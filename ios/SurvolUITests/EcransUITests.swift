@@ -104,12 +104,7 @@ final class EcransUITests: XCTestCase {
         let avant = photos.count
         app.buttons["Ajouter"].firstMatch.tap()
         app.buttons["Photos et vidéos"].firstMatch.tap()
-        let image = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
-        XCTAssertTrue(image.waitForExistence(timeout: 15), "la photothèque ne s'ouvre pas")
-        image.tap()
-        // Le « ✓ » du sélecteur n'a pas le même nom d'un iOS à l'autre : il est toujours en haut à droite.
-        Thread.sleep(forTimeInterval: 1)
-        app.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 200 }.max { $0.frame.maxX < $1.frame.maxX }?.tap()
+        app.choisirUnePhoto()
         let envoi = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Envoi de '")).firstMatch
         XCTAssertTrue(envoi.waitForExistence(timeout: 10), "l'envoi ne se montre pas")
         garder("\(theme)-Envoi", fond: false)

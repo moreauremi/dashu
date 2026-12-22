@@ -158,6 +158,25 @@ extension XCUIApplication {
 
     func fermer(_ feuille: String) { boutonDuHaut(feuille).tap() }
 
+    /// La première photo du sélecteur du système, puis son « ✓ » : son nom change d'un iOS à l'autre, il est en haut à droite.
+    func choisirUnePhoto() {
+        let image = images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 20), "la photothèque ne s'ouvre pas")
+        image.tap()
+        // Le « ✓ » met parfois du temps à répondre : on le touche jusqu'à ce que la photothèque se ferme.
+        for _ in 0..<8 {
+            Thread.sleep(forTimeInterval: 1.5)
+            guard image.exists else { return }
+            let valider = buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 200 }.max { $0.frame.maxX < $1.frame.maxX }
+            if let valider, valider.frame.maxX > frame.width * 0.85 {
+                valider.tap()
+            } else {
+                coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.155)).tap()
+            }
+        }
+        XCTAssertFalse(image.exists, "la photothèque reste ouverte")
+    }
+
     /// La ligne d'une tâche : un seul élément, dont le libellé commence par le titre.
     func tache(_ debut: String) -> XCUIElement {
         buttons.matching(NSPredicate(format: "label BEGINSWITH %@", debut)).firstMatch

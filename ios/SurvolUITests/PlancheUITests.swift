@@ -180,8 +180,11 @@ final class PlancheUITests: XCTestCase {
         toucher(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hugo Lambert'")).firstMatch)
         Thread.sleep(forTimeInterval: 2)
         garder("Messages-Fil", fond: false)
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo'")).allElementsBoundByIndex
-            .last { $0.isHittable && $0.frame.minY > 150 }?.press(forDuration: 1.2)
+        // En très grand texte, le haut de la bulle passe sous la barre : c'est son milieu qui compte.
+        let bulle = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo'")).allElementsBoundByIndex
+            .last { $0.isHittable && $0.frame.midY > 180 }
+        XCTAssertNotNil(bulle, "aucune bulle à toucher")
+        bulle?.press(forDuration: 1.2)
         let signaler = app.buttons["Signaler ce message"].firstMatch
         attendre(signaler)
         garder("Messages-Menu", fond: false)

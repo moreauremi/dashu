@@ -291,7 +291,7 @@ import Testing
 
         let liste = await lireTout(api.lire("/messaging/conversations", [:]) as AsyncThrowingStream<Lu<ListeConversations>, Error>)
         #expect(liste.valeurs.last?.valeur.conversations.first?.invitation == true, "les invitations d'abord")
-        #expect(liste.valeurs.last?.valeur.unread == 3)
+        #expect(liste.valeurs.last?.valeur.unread == 4, "deux messages, une invitation, une demande")
     }
 
     @Test func lesAnciennesPagesNeRestentPasSurLeTelephone() async {

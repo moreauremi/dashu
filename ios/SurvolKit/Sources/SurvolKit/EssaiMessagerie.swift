@@ -81,7 +81,7 @@ struct EssaiMessagerie {
             let demande = demandes.received.remove(at: i)
             guard corps["accept"] as? Bool == true else { return try json(SuiteDemande(conversation: nil)) }
             let ouverte = creer("deux", demande.from.name, [demande.from])
-            nouveau(fils.count - 1, demande.from, "", now, evenement: "rejoint")
+            nouveau(fils.count - 1, Self.moi, "", now, evenement: "rejoint")
             return try json(SuiteDemande(conversation: ouverte))
         case "POST /messaging/conversations":
             guard let autre = Self.gens.first(where: { $0.id == corps["user"] as? Int }) else { throw Self.absent }

@@ -36,7 +36,7 @@ enum PageEssai {
           ecrire() { ouvrir(true); texte.focus(); return true; },
           format() { return true; }, annuler() { return true; }, retablir() { return true; },
           async enregistrer() { return true; },
-          photosNatives() { return true; },
+          photosNatives() { return \(CommandLine.arguments.contains("-essai-ancienne-page") ? "false" : "true"); },
           photo(cle, nom) {
             let p = document.getElementById(cle);
             if (!p) { p = document.createElement("p"); p.id = cle; texte.prepend(p); }

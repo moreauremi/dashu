@@ -53,6 +53,64 @@ final class NotesUITests: XCTestCase {
         XCTAssertTrue(texte.waitForExistence(timeout: 5), "la note se rouvre sans son texte")
     }
 
+    /// Choisie dans la barre de l'éditeur, la photo montre son envoi, puis se pose dans la note ; on continue d'écrire.
+    func testUnePhotoDansUneNote() {
+        let app = notes(["-essai-envoi-lent"])
+        ouvrirLEditeur(app)
+        ajouterUnePhoto(app)
+        XCTAssertTrue(texte(app, "Envoi de").waitForExistence(timeout: 15), "la note ne dit pas que la photo part")
+        garder("\(theme)-Photo-Envoi", fond: false)
+        XCTAssertTrue(texte(app, "Photo n°").waitForExistence(timeout: 20), "la photo n'arrive pas dans la note")
+        garder("\(theme)-Photo-Posée", fond: false)
+        app.typeText("La suite. ")
+        // XCTest baisse le clavier un instant pour taper.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(app.keyboards.firstMatch.isHittable, "le clavier ne revient pas après la photo")
+        garder("\(theme)-Photo-Suite", fond: false)
+    }
+
+    /// Sans réseau, elle attend sur l'iPhone ; l'app relancée avec du réseau, elle se pose en rouvrant la note.
+    func testUnePhotoSansReseau() {
+        let app = notes(["-essai-hors-ligne"])
+        // L'éditeur s'ouvre avant la coupure (10 s) : hors connexion, une note se lit seulement.
+        ouvrirLEditeur(app)
+        Thread.sleep(forTimeInterval: 10)
+        ajouterUnePhoto(app)
+        XCTAssertTrue(texte(app, "Envoi de").waitForExistence(timeout: 15), "la note ne garde pas la photo")
+        garder("\(theme)-Photo-Sans-Réseau", fond: false)
+        app.terminate()
+        let relancee = notes()
+        ouvrirLEditeur(relancee)
+        XCTAssertTrue(texte(relancee, "Photo n°").waitForExistence(timeout: 20), "la photo est perdue")
+    }
+
+    /// Un serveur qui ne sait pas mettre de photo dans une note : pas de bouton.
+    func testSansPhotosSurUneAnciennePage() {
+        let app = notes(["-essai-ancienne-page"])
+        ouvrirLEditeur(app)
+        XCTAssertTrue(app.buttons["Gras"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Ajouter une photo"].waitForExistence(timeout: 3))
+    }
+
+    private func ouvrirLEditeur(_ app: XCUIApplication) {
+        app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Cours réseau'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+        app.buttons["Modifier"].tap()
+        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 20))
+    }
+
+    private func ajouterUnePhoto(_ app: XCUIApplication) {
+        let photo = app.buttons["Ajouter une photo"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5), "pas de bouton photo")
+        photo.tap()
+        app.buttons["Choisir une photo"].firstMatch.tap()
+        app.choisirUnePhoto()
+    }
+
+    private func texte(_ app: XCUIApplication, _ debut: String) -> XCUIElement {
+        app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", debut)).firstMatch
+    }
+
     func testMenuEtRecherche() {
         let app = notes()
         lire(app, "Cours réseau")
@@ -71,8 +129,8 @@ final class NotesUITests: XCTestCase {
         garder("\(theme)-Notes-Recherche", fond: false)
     }
 
-    private func notes() -> XCUIApplication {
-        let app = XCUIApplication.essai()
+    private func notes(_ arguments: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication.essai(arguments)
         app.ouvrir("Notes", "ecran-notes")
         XCTAssertTrue(ligne(app, "Cours réseau").waitForExistence(timeout: 10))
         return app

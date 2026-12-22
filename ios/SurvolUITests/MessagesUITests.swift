@@ -59,6 +59,13 @@ final class MessagesUITests: XCTestCase {
         toucher(app, app.buttons["J'accepte dès maintenant"].firstMatch)
         XCTAssertTrue(app.buttons["Nouvelle conversation"].waitForExistence(timeout: 5), "la messagerie ne s'ouvre pas")
         garder("\(theme)-Accord-Accepté", fond: false)
+        // La question, laissée sans réponse, se pose une fois dans la liste ; répondue, elle ne revient pas.
+        let non = app.buttons["Non, d'essai"].firstMatch
+        XCTAssertTrue(non.waitForExistence(timeout: 5))
+        non.tap()
+        XCTAssertTrue(non.waitForNonExistence(timeout: 5), "la question reste là")
+        app.swipeDown()
+        XCTAssertFalse(non.waitForExistence(timeout: 3), "la question revient")
         toucher(app, commence("Hugo Lambert", app))
         XCTAssertTrue(app.navigationBars["Hugo Lambert"].waitForExistence(timeout: 5))
     }
@@ -76,6 +83,35 @@ final class MessagesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Bloquer Hugo Lambert ?"].waitForNonExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         garder("\(theme)-Bloqué", fond: false)
+    }
+
+    /// Accepter une demande ouvre la conversation ; en envoyer une, par le nom exact, la montre dans la liste.
+    func testLesDemandes() {
+        let app = messages([])
+        let accepter = app.buttons["Accepter la demande de Karim Benali"].firstMatch
+        XCTAssertTrue(accepter.waitForExistence(timeout: 10))
+        garder("\(theme)-Demandes", fond: false)
+        accepter.tap()
+        XCTAssertTrue(app.navigationBars["Karim Benali"].waitForExistence(timeout: 5), "la conversation ne s'ouvre pas")
+        app.boutonDuHaut("Karim Benali").tap()
+        XCTAssertTrue(app.buttons["Nouvelle conversation"].waitForExistence(timeout: 5))
+        XCTAssertFalse(accepter.exists, "la demande est encore là")
+
+        app.buttons["Nouvelle conversation"].tap()
+        let champ = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN {45, 49}")).firstMatch
+        XCTAssertTrue(champ.waitForExistence(timeout: 5))
+        champ.tap()
+        champ.typeText("@sacha.morin")
+        let envoyer = app.buttons["Envoyer une demande à @sacha.morin"].firstMatch
+        XCTAssertTrue(envoyer.waitForExistence(timeout: 5))
+        garder("\(theme)-Demande-Nouvelle", fond: false)
+        envoyer.tap()
+        XCTAssertTrue(app.alerts["Demande envoyée"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        let envoyee = app.staticTexts["@sacha.morin"].firstMatch
+        for _ in 0..<4 where !envoyee.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(envoyee.exists)
+        garder("\(theme)-Demande-Envoyée", fond: false)
     }
 
     private func messages(_ arguments: [String]) -> XCUIApplication {
