@@ -12,7 +12,9 @@ struct LigneTache: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
+            // 44 points à toucher, mais l'air de la ligne se compte depuis le texte.
             CaseACocher(cochee: tache.done, action: cocher)
+                .padding(.vertical, -10)
             VStack(alignment: .leading, spacing: 6) {
                 Text(tache.title)
                     .font(.body)
