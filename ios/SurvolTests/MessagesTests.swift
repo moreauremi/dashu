@@ -95,7 +95,10 @@ struct ModeleMessagesTests {
 
         try await session.client.supprimer("/messaging/agreement")
         await modele.charger()
+        #expect(modele.accord?.decline != nil)
+        #expect(await modele.refuser() == nil)
         let accord = try #require(modele.accord)
+        #expect(accord.decline == nil, "refusé : on peut encore accepter, sans bouton de refus")
         #expect(modele.liste.isEmpty)
         #expect(modele.nonLus == 0)
         modele.envoyer("Bonjour", a: 1, reponse: nil)

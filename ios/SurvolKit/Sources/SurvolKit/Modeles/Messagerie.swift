@@ -104,13 +104,15 @@ public struct AccordMessagerie: Codable, Sendable, Hashable {
     public var version: String
     public var title: String
     public var paragraphs: [String]
-    /// Le texte du bouton.
+    /// Les textes des deux boutons ; `decline` est nul si la personne a déjà refusé.
     public var agree: String
+    public var decline: String?
 }
 
 /// L'accord déjà donné, tant qu'il peut se retirer.
 public struct AccordDonne: Codable, Sendable, Hashable {
-    public var accepted_at: Int
+    /// `nil` : l'accord vaut sans avoir été demandé (conditions en vigueur).
+    public var accepted_at: Int?
     /// Ce que retirer l'accord change.
     public var withdraw: String
 }

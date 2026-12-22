@@ -23,7 +23,7 @@ struct VueAccord: View {
             }
             .listRowBackground(Jeton.carte)
             Section {
-                Button(action: accepter) {
+                Button { envoyer { await modele.accepter(accord) } } label: {
                     // Le texte garde sa place pendant l'envoi : le bouton ne change pas de taille.
                     Text(accord.agree)
                         .opacity(envoi ? 0 : 1)
@@ -36,8 +36,20 @@ struct VueAccord: View {
                 .accessibilityLabel(envoi ? "Envoi en cours" : accord.agree)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                if let refus = accord.decline {
+                    Button(refus) { envoyer { await modele.refuser() } }
+                        .buttonStyle(.borderless)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .disabled(envoi)
+                        .listRowBackground(Color.clear)
+                }
             } footer: {
-                if let erreur { Text(erreur).foregroundStyle(Jeton.danger) }
+                if let erreur {
+                    Text(erreur).foregroundStyle(Jeton.danger)
+                } else if accord.decline == nil {
+                    Text("Messages est fermé. Tu peux l’ouvrir ici quand tu veux.")
+                }
             }
         }
         .accessibilityIdentifier("ecran-accord-messages")
@@ -49,12 +61,12 @@ struct VueAccord: View {
         .bandeauHorsLigne(modele.horsLigne)
     }
 
-    private func accepter() {
+    private func envoyer(_ reponse: @escaping () async -> String?) {
         guard !envoi else { return }
         envoi = true
         erreur = nil
         Task {
-            erreur = await modele.accepter(accord)
+            erreur = await reponse()
             if let erreur { AccessibilityNotification.Announcement(erreur).post() }
             envoi = false
         }
@@ -73,8 +85,10 @@ struct SectionAccordMessagerie: View {
 
     var body: some View {
         Section {
-            LabeledContent("Accord donné le", value: Date(timeIntervalSince1970: Double(accord.accepted_at)).formatted(date: .long, time: .omitted))
-                .foregroundStyle(Jeton.texte)
+            if let date = accord.accepted_at {
+                LabeledContent("Accord donné le", value: Date(timeIntervalSince1970: Double(date)).formatted(date: .long, time: .omitted))
+                    .foregroundStyle(Jeton.texte)
+            }
             Button("Retirer mon accord", role: .destructive) { confirmer = true }
                 .disabled(envoi)
                 .confirmationDialog("Retirer ton accord ?", isPresented: $confirmer, titleVisibility: .visible) {

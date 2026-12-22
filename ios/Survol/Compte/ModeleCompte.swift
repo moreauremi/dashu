@@ -128,7 +128,13 @@ final class ModeleCompte {
 
     func chargerLAccord() async {
         let flux: AsyncThrowingStream<Lu<ReglagesMessages>, Error> = session.client.lire("/messaging/settings", [:])
-        do { for try await lu in flux { accord = lu.valeur.agreement } } catch { session.noter(error) }
+        do {
+            for try await lu in flux { accord = lu.valeur.agreement }
+        } catch {
+            session.noter(error)
+            // Retiré ailleurs : la copie de l'iPhone le montrait encore.
+            if case ErreurSurvol.refus(code: 404, message: _) = error { accord = nil }
+        }
     }
 
     func retirerLAccord() async -> String? {

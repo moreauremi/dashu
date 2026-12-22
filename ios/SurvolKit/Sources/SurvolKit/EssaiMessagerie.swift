@@ -25,6 +25,7 @@ struct EssaiMessagerie {
     private var lus = true
     /// Donné d'avance : l'écran d'accord se voit en le retirant dans Réglages › Compte.
     private var accord = true
+    private var refuse = false
     private var signalements: [SuiviSignalement] = []
     private var bloques: Set<Int> = []
 
@@ -38,9 +39,11 @@ struct EssaiMessagerie {
 
         switch route {
         case "GET /messaging/conversations" where !accord:
-            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: ["Premier texte d'essai.", "Second texte d'essai."], agree: "J'accepte dès maintenant")
+            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: ["Premier texte d'essai.", "Second texte d'essai."], agree: "J'accepte dès maintenant", decline: refuse ? nil : "Ne pas ouvrir Messages")
             return try json(ListeConversations(conversations: [], unread: 0, agreement: texte))
         case "PUT /messaging/agreement", "DELETE /messaging/agreement":
+            // Retirer l'accord, puis refuser l'écran qui revient.
+            refuse = route.hasPrefix("DELETE") && !accord
             accord = route.hasPrefix("PUT")
             return fait
         case "GET /messaging/conversations":

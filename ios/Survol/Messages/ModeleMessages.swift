@@ -190,6 +190,19 @@ final class ModeleMessages {
         oublierLaCopie(Self.route)
         withAnimation(.snappy) { (accord, charge) = (nil, true) }
         await charger()
+        await chargerReglages()
+        return nil
+    }
+
+    /// L'écran reste, sans le bouton de refus : accepter plus tard se fait au même endroit.
+    func refuser() async -> String? {
+        do {
+            try await session.client.supprimer("/messaging/agreement")
+        } catch {
+            session.noter(error)
+            return ((error as? ErreurSurvol) ?? .illisible).phrase
+        }
+        await charger()
         return nil
     }
 
@@ -197,6 +210,7 @@ final class ModeleMessages {
     private func fermerSansAccord() {
         for conversation in liste { oublierLaCopie("\(Self.route)/\(conversation.id)") }
         fils = [:]
+        luMontre = nil
         for envoi in file.envois where envoi.refus == nil { file.refuser(envoi.key, "Pas envoyé : la messagerie attend ton accord.") }
     }
 

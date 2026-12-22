@@ -26,6 +26,9 @@ import Testing
         #expect(fermee.agreement?.paragraphs == ["a", "b"])
         let donne: ReglagesMessages = try lire(#"{"read_receipts":true,"agreement":{"accepted_at":1800000000,"withdraw":"W"}}"#)
         #expect(donne.agreement?.accepted_at == 1_800_000_000)
+        #expect(fermee.agreement?.decline == nil, "déjà refusé : pas de bouton de refus")
+        let sansDate: ReglagesMessages = try lire(#"{"read_receipts":true,"agreement":{"accepted_at":null,"withdraw":"W"}}"#)
+        #expect(sansDate.agreement != nil && sansDate.agreement?.accepted_at == nil, "l'accord sans date se retire aussi")
         // Régler « Lu » ne renvoie jamais l'accord.
         #expect(String(decoding: try JSONEncoder().encode(ReglagesMessages(read_receipts: true)), as: UTF8.self) == #"{"read_receipts":true}"#)
     }
