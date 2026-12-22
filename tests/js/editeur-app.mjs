@@ -69,8 +69,9 @@ async function iphone(id, { mode = "ok", attendre = true } = {}) {
     attendre: (type, champs = {}, timeout = 10000) =>
       page.waitForFunction(([x, c]) => { const m = window.__recu.filter((v) => v.type === x).at(-1); return m && Object.entries(c).every(([k, v]) => m[k] === v); }, [type, champs], { timeout }),
     commande: (nom, ...args) => page.evaluate(([n, a]) => window.survolEditeur[n](...a), [nom, args]),
-    texte: () => page.locator(".ProseMirror").innerText(),
-    voit: (mot, timeout = 10000) => page.waitForFunction((m) => document.querySelector(".ProseMirror")?.innerText.includes(m), mot, { timeout }),
+    // Le document, pas la page : le prénom du curseur des autres y est écrit aussi.
+    texte: () => page.evaluate(() => { const { doc } = document.querySelector("#editor").pmView.state; return doc.textBetween(0, doc.content.size, "\n"); }),
+    voit: (mot, timeout = 10000) => page.waitForFunction((m) => document.querySelector("#editor").pmView?.state.doc.textContent.includes(m), mot, { timeout }),
     brouillon: (mot) => page.waitForFunction((m) => window.__recu.filter((v) => v.type === "brouillon").at(-1)?.md.includes(m), mot, { timeout: 5000 }),
     /** Écrit à la fin du n-ième bloc. */
     async ecrire(bloc, mots) {
@@ -156,6 +157,8 @@ try {
 
   // ---- Terminer : clavier fermé, tout est en base quand la promesse est tenue
   await a.ecrire(0, " fini");
+  assert.equal(await a.commande("enregistrer"), true);
+  assert.equal(await editable(a), "true", "l'arrière-plan ne ferme pas l'écriture");
   assert.equal(await a.commande("terminer"), true);
   assert.match((await enBase(id)).body_md, /fini/);
   assert.equal(await editable(a), "false");

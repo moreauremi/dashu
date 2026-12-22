@@ -109,6 +109,13 @@ export function creerPont({ title, textarea, revisionField, view, live, canEdit 
     return true;
   };
 
+  async function enregistrer() {
+    sendDraft();
+    live()?.leaving();
+    for (const end = Date.now() + FINISH_TIMEOUT; live()?.unsaved() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 100));
+    return !live()?.unsaved();
+  }
+
   window.survolEditeur = Object.freeze({
     format: (kind) => FORMATS.includes(kind) && command((v) => runFormat(v, kind)),
     annuler: () => command((v) => undo(v.state, v.dispatch)),
@@ -123,17 +130,16 @@ export function creerPont({ title, textarea, revisionField, view, live, canEdit 
       else title.focus();
       return true;
     },
-    /** Ferme le clavier et enregistre. Vrai si tout est au serveur ; sinon le
-     *  brouillon que l'app vient de recevoir fait foi. */
-    async terminer() {
+    /** L'app passe à l'arrière-plan : tout part maintenant. Vrai si tout est au
+     *  serveur ; sinon le brouillon que l'app vient de recevoir fait foi. */
+    enregistrer,
+    /** « OK » : ferme le clavier, repasse en lecture et enregistre. */
+    terminer() {
       editing = false;
       refresh();
       title.blur();
       view()?.dom.blur();
-      sendDraft();
-      live()?.leaving();
-      for (const end = Date.now() + FINISH_TIMEOUT; live()?.unsaved() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 100));
-      return !live()?.unsaved();
+      return enregistrer();
     },
   });
 

@@ -1,0 +1,228 @@
+import SurvolKit
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+/// Une note : la lecture native d'abord, la page de l'éditeur dessous, prête à prendre sa place.
+struct EcranNote: View {
+    @Bindable var note: ModeleNote
+    let espaces: EspaceActif
+    let supprimer: () async -> Void
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var ouvrirAdresse
+
+    var body: some View {
+        ZStack {
+            VueWeb(web: note.editeur.web)
+                .ignoresSafeArea(.container, edges: .top)
+                .opacity(note.enDirect ? 1 : 0)
+                .allowsHitTesting(note.enDirect)
+                .accessibilityHidden(!note.enDirect)
+            if !note.enDirect { lecture.transition(.opacity) }
+        }
+        .animation(.easeOut(duration: 0.12), value: note.enDirect)
+        .background(Jeton.fond)
+        .safeAreaInset(edge: .top) { bandeau }
+        .safeAreaInset(edge: .bottom) { if note.ecriture { BarreFormat(editeur: note.editeur) } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { outils }
+        .toolbar(note.ecriture ? .hidden : .automatic, for: .tabBar)
+        .task { await note.charger() }
+        .onChange(of: phase) { _, phase in
+            if phase != .active { note.editeur.enregistrerEnQuittant() }
+        }
+        .onChange(of: note.editeur.pairs) { avant, apres in annoncer(avant, apres) }
+        .alert(item: $note.annonce)
+        .confirmationDialog(
+            "Écrire à \(note.courriel?.path() ?? "") ?",
+            isPresented: Binding(get: { note.courriel != nil }, set: { if !$0 { note.oublierLeCourriel() } }),
+            titleVisibility: .visible,
+            presenting: note.courriel
+        ) { adresse in
+            Button("Ouvrir Mail") { ouvrirAdresse(adresse) }
+        }
+        .environment(\.garderLeTexte) { brouillon, oui in Task { await note.garderLeTexte(brouillon, oui: oui) } }
+    }
+
+    @ViewBuilder
+    private var lecture: some View {
+        if let erreur = note.erreur {
+            ContentUnavailableView {
+                Label("Note indisponible", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(erreur)
+            } actions: {
+                Button("Réessayer") { Task { await note.charger() } }
+            }
+        } else {
+            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: note.ouvrir, defilement: $note.defilement)
+                .redacted(reason: note.note == nil ? .placeholder : [])
+        }
+    }
+
+    /// Ce qui empêche d'écrire, ou ce que devient le texte : toujours dit à l'écran.
+    @ViewBuilder
+    private var bandeau: some View {
+        if note.enDirect, note.editeur.etat == .horsLigne {
+            Bandeau(
+                texte: note.editeur.fige
+                    ? "Hors connexion : la note se lit seulement. Ton texte est gardé sur cet iPhone."
+                    : "Hors connexion. Ce que tu écris est gardé et partira au retour du réseau."
+            )
+        } else if note.horsLigne {
+            Bandeau(texte: "Hors connexion : la note se lit seulement.")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var outils: some ToolbarContent {
+        if !note.editeur.pairs.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) { Presents(pairs: note.editeur.pairs) }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if note.ecriture {
+                Button("OK") { Task { await note.terminer() } }.buttonStyle(.glassProminent)
+            } else if note.attend {
+                ProgressView().accessibilityLabel("L’éditeur s’ouvre")
+            } else {
+                Button("Modifier") { Task { await note.modifier() } }
+                    .disabled(!note.peutModifier)
+                    .accessibilityHint(note.horsLigne ? "Modifier est impossible hors connexion." : "")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) { menu }
+    }
+
+    private var menu: some View {
+        Menu("Actions de la note", systemImage: "ellipsis") {
+            Group {
+                Button(note.epinglee ? "Désépingler" : "Épingler", systemImage: note.epinglee ? "pin.slash" : "pin") {
+                    Task { await note.epingler() }
+                }
+                Menu("Déplacer vers…", systemImage: "folder") {
+                    ForEach(espaces.ouverts.filter { $0.slug != note.espace }) { espace in
+                        Button(espace.name) { Task { await note.deplacer(vers: espace.slug) } }
+                    }
+                }
+            }
+            .disabled(espaces.lectureSeule || note.horsLigne)
+            if let entiere = note.note {
+                ShareLink("Partager le texte", item: entiere.body_md, subject: Text(note.titre))
+                ShareLink("Exporter en Markdown", item: FichierMarkdown(titre: note.titre, md: entiere.body_md), preview: SharePreview(note.titre))
+            }
+            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await supprimer() } }
+                .disabled(espaces.lectureSeule || note.horsLigne)
+        }
+    }
+
+    private func annoncer(_ avant: [MessagePont.Pair], _ apres: [MessagePont.Pair]) {
+        if let arrive = apres.first(where: { !avant.contains($0) }) {
+            AccessibilityNotification.Announcement("\(arrive.nom) a rejoint la note").post()
+        } else if let parti = avant.first(where: { !apres.contains($0) }) {
+            AccessibilityNotification.Announcement("\(parti.nom) a quitté la note").post()
+        }
+    }
+}
+
+// MARK: Les morceaux
+
+/// La même `WKWebView` à chaque fois : elle appartient au modèle, SwiftUI ne fait que la poser.
+private struct VueWeb: UIViewRepresentable {
+    let web: WKWebView
+
+    func makeUIView(context: Context) -> WKWebView { web }
+    func updateUIView(_ web: WKWebView, context: Context) {}
+}
+
+private struct Bandeau: View {
+    let texte: String
+
+    var body: some View {
+        Label(texte, systemImage: "wifi.slash")
+            .font(.footnote)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal)
+            .padding(.top, 4)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// Qui est sur la note : deux pastilles au plus, puis « +3 ».
+private struct Presents: View {
+    let pairs: [MessagePont.Pair]
+    @ScaledMetric(relativeTo: .caption) private var taille: CGFloat = 30
+
+    var body: some View {
+        HStack(spacing: -8) {
+            ForEach(Array(pairs.prefix(2).enumerated()), id: \.offset) { _, pair in
+                Text(pair.initiales)
+                    .font(.caption.bold())
+                    .foregroundStyle(Jeton.fond)
+                    .frame(width: taille, height: taille)
+                    .background(CouleurEspace(cle: pair.couleur, usage: .texte), in: .circle)
+                    .overlay { Circle().stroke(Jeton.fond, lineWidth: 1.5) }
+            }
+            if pairs.count > 2 {
+                Text("+\(pairs.count - 2)").font(.caption.bold()).padding(.leading, 12)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sur la note : \(pairs.map(\.nom).formatted(.list(type: .and)))")
+    }
+}
+
+/// La note en fichier `.md`, écrite seulement quand la feuille de partage le demande.
+private struct FichierMarkdown: Transferable {
+    let titre: String
+    let md: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: UTType(filenameExtension: "md") ?? .plainText) { note in
+            let nom = note.titre.replacing(/[\/:\\\p{Cc}]/, with: " ").trimmingCharacters(in: .whitespaces).prefix(80)
+            let fichier = URL.temporaryDirectory.appending(path: "\(nom.isEmpty ? "Note" : String(nom)).md")
+            try Data(note.md.utf8).write(to: fichier, options: [.atomic, .completeFileProtectionUnlessOpen])
+            return SentTransferredFile(fichier)
+        }
+    }
+}
+
+// MARK: Les annonces
+
+private extension EnvironmentValues {
+    @Entry var garderLeTexte: (Brouillon, Bool) -> Void = { _, _ in }
+}
+
+private extension View {
+    func alert(item: Binding<ModeleNote.Annonce?>) -> some View { modifier(AlerteNote(annonce: item)) }
+}
+
+private struct AlerteNote: ViewModifier {
+    @Binding var annonce: ModeleNote.Annonce?
+    @Environment(\.garderLeTexte) private var garderLeTexte
+
+    func body(content: Content) -> some View {
+        content.alert(
+            titre,
+            isPresented: Binding(get: { annonce != nil }, set: { if !$0 { annonce = nil } }),
+            presenting: annonce
+        ) { annonce in
+            switch annonce {
+            case .message: Button("OK") {}
+            case .garder(let brouillon):
+                Button("Garder mon texte") { garderLeTexte(brouillon, true) }
+                Button("Abandonner", role: .destructive) { garderLeTexte(brouillon, false) }
+            }
+        }
+    }
+
+    private var titre: String {
+        switch annonce {
+        case .message(let texte): texte
+        case .garder: "Tu n’as plus accès à cette note, et ton dernier texte n’est pas enregistré. Le garder dans une nouvelle note ?"
+        case nil: ""
+        }
+    }
+}
