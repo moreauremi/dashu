@@ -54,6 +54,8 @@ struct EcranPlus<Ecran: View>: View {
                             NavigationLink(value: DestinationReglages.candidatures) {
                                 Label("Candidatures", systemImage: "briefcase").foregroundStyle(Jeton.texte)
                             }
+                            // Les autres écrans de cette liste s'ouvrent en feuille, sans flèche.
+                            .navigationLinkIndicatorVisibility(.hidden)
                         }
                     } header: {
                         EnTete(titre: "Écrans")
@@ -116,9 +118,9 @@ struct EcranPlus<Ecran: View>: View {
             HStack(spacing: 12) {
                 PastilleCompte(nom: espaces.moi?.nom ?? "", photo: reglages.photo)
                 VStack(alignment: .leading) {
-                    Text("Compte").font(.headline).foregroundStyle(Jeton.texte)
+                    Text(espaces.moi?.nom ?? "Compte").font(.headline).foregroundStyle(Jeton.texte)
+                        .accessibilityLabel(espaces.moi.map { "Compte, \($0.nom)" } ?? "Compte")
                     if let moi = espaces.moi {
-                        Text(moi.nom).font(.subheadline).foregroundStyle(Jeton.texte2)
                         Text(moi.email).font(.subheadline).foregroundStyle(Jeton.texte2)
                         if let ecole = moi.ecole {
                             Text(ecole).font(.subheadline).foregroundStyle(Jeton.texte2)
