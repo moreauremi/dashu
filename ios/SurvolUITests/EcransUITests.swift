@@ -94,6 +94,35 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Fichiers-École", fond: false)
     }
 
+    /// Une photo envoyée pendant qu'on change d'onglet, et de dossier, n'arrive qu'une fois.
+    func testUnEnvoiPendantUnChangementDOnglet() {
+        let app = XCUIApplication.essai(["-essai-envoi-lent"])
+        app.ouvrir("Fichiers", "ecran-fichiers-espaces")
+        app.cells.containing(NSPredicate(format: "label BEGINSWITH 'École'")).firstMatch.tap()
+        let photos = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Image, '"))
+        XCTAssertTrue(app.buttons["Ajouter"].firstMatch.waitForExistence(timeout: 5))
+        let avant = photos.count
+        app.buttons["Ajouter"].firstMatch.tap()
+        app.buttons["Photos et vidéos"].firstMatch.tap()
+        let image = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 15), "la photothèque ne s'ouvre pas")
+        image.tap()
+        // Le « ✓ » du sélecteur n'a pas le même nom d'un iOS à l'autre : il est toujours en haut à droite.
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 200 }.max { $0.frame.maxX < $1.frame.maxX }?.tap()
+        let envoi = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Envoi de '")).firstMatch
+        XCTAssertTrue(envoi.waitForExistence(timeout: 10), "l'envoi ne se montre pas")
+        garder("\(theme)-Envoi", fond: false)
+        app.ouvrir("Notes", "ecran-notes")
+        app.ouvrir("Tâches", "ecran-taches")
+        app.tabBars.buttons["Fichiers"].firstMatch.tap()
+        XCTAssertTrue(envoi.waitForNonExistence(timeout: 20), "l'envoi ne finit pas")
+        // Un second envoi, s'il y en avait un, serait arrivé.
+        Thread.sleep(forTimeInterval: 7)
+        garder("\(theme)-Envoi-Fini", fond: false)
+        XCTAssertEqual(photos.count, avant + 1)
+    }
+
     /// Candidatures, depuis Plus : la liste par étape, une fiche, une création, un changement d'étape par le menu.
     func testCandidatures() {
         let app = plus()

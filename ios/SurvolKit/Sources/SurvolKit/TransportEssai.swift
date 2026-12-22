@@ -39,6 +39,8 @@ public actor TransportEssai: Transport {
         if CommandLine.arguments.contains("-essai-ancien-serveur"), Self.recentes.contains(where: { chemin.hasPrefix($0) }) {
             return (Data(), Self.reponse(url, 404))
         }
+        // `-essai-envoi-lent` : chaque morceau met cinq secondes, le temps de changer d'écran.
+        if CommandLine.arguments.contains("-essai-envoi-lent"), methode == "PUT", chemin.contains("/uploads/") { try await Task.sleep(for: .seconds(5)) }
         do {
             if etat == nil { etat = try Etat(dossier: dossier, maintenant: maintenant()) }
             let (code, octets) = try etat!.repondre(methode, chemin, query, corps, longueur: longueur, maintenant: maintenant())
