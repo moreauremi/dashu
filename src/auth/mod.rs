@@ -88,7 +88,12 @@ pub async fn login_page(
     if session.get::<i64>(USER_ID).await?.is_some() {
         return Ok(see_other("/"));
     }
+    // Posé par le retour de Google ou de Microsoft, montré une fois.
+    let suspension = session
+        .remove::<String>(crate::signalements::SUSPENSION)
+        .await?;
     let error = match query.e.as_deref() {
+        Some("suspendu") => suspension.as_deref(),
         // Le visiteur a prouvé à Google que ce compte est le sien : lui dire
         // qu'il n'a pas accès ne révèle rien sur les autres adresses.
         Some("refuse") => Some("Ce compte Google n'a pas accès à Survol."),
@@ -163,6 +168,22 @@ pub async fn login(
     // La vérification tourne toujours, même pour un compte inconnu (voir password::verify).
     let password_ok = password::verify(form.password, stored_hash).await;
     let allowed = state.is_allowed(&email).await?;
+
+    // Compte suspendu : la raison, seulement à qui a donné le bon mot de passe.
+    if password_ok
+        && let Some(message) = crate::signalements::message_suspension(&state.db, &email).await?
+    {
+        tracing::warn!("connexion refusée : compte suspendu");
+        return render_login(
+            &state,
+            &session,
+            &email,
+            Some(&message),
+            None,
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+    }
 
     // « Microsoft seul » : vérifié après le mot de passe, pour qu'un mot de
     // passe faux reçoive l'erreur neutre.

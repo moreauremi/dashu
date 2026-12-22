@@ -41,6 +41,7 @@ pub mod rejoindre;
 pub mod restart;
 pub mod settings;
 pub mod setup;
+pub mod signalements;
 pub mod spaces;
 pub mod tabbar;
 pub mod tasks;
@@ -127,7 +128,15 @@ impl AppState {
     /// dans la base : un compte créé par le lien d'une école (`/rejoindre`) se
     /// connecte tout de suite, sans relancer dashu. Seule `ALLOWED_EMAILS`
     /// (variable d'environnement) fige la liste : celle du fichier fait foi.
+    /// Jamais pour un compte suspendu (`signalements`) : sessions, connexions,
+    /// jetons, connecteur et invitations passent tous par ici.
     pub async fn is_allowed(&self, email: &str) -> sqlx::Result<bool> {
+        if signalements::message_suspension(&self.db, email)
+            .await?
+            .is_some()
+        {
+            return Ok(false);
+        }
         if self.config.from_env.allowed_emails {
             return Ok(self.config.is_allowed(email));
         }
@@ -741,6 +750,28 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mon-ecole/liste", get(annuaire::fragment))
         .route("/mon-ecole/photo/{id}", get(annuaire::photo))
         .route("/mon-ecole/inviter", post(annuaire::inviter))
+        .route(
+            "/signaler/{genre}/{id}",
+            get(signalements::signaler_page).post(signalements::signaler_envoi),
+        )
+        .route(
+            "/bloquer/{id}",
+            get(signalements::bloquer_page).post(signalements::bloquer_envoi),
+        )
+        .route("/debloquer/{id}", post(signalements::debloquer_envoi))
+        .route("/settings/signalements", get(signalements::suivi_page))
+        .route(
+            "/settings/instance/signalements",
+            get(signalements::admin_page),
+        )
+        .route(
+            "/settings/instance/signalements/{id}",
+            post(signalements::decider),
+        )
+        .route(
+            "/settings/instance/comptes/{id}/reactiver",
+            post(signalements::reactiver),
+        )
         .route(
             "/settings/profil/annuaire-photo",
             post(annuaire::enregistrer_photo),

@@ -526,3 +526,21 @@ async fn essai_fini_le_canal_en_direct_est_refuse() {
     );
     assert_eq!(note_row(&app, note).await.1, "Bonjour");
 }
+
+#[tokio::test]
+async fn un_compte_suspendu_perd_le_canal_ouvert() {
+    let app = TestApp::new().await;
+    let addr = app.serve().await;
+    let mut bob = app.logged_in(BOB).await;
+    let note = crate::common::note_id(&bob.post("/notes", &[]).await);
+    let mut ws = open(addr, &bob, note, None).await.expect("canal ouvert");
+    assert_eq!(recv_type(&mut ws, "init").await["type"], "init");
+    sqlx::query("UPDATE users SET suspended_at = 1 WHERE email = ?")
+        .bind(BOB)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let titre = json!({"type": "title", "title": "encore là"}).to_string();
+    ws.send(Message::Text(titre.into())).await.unwrap();
+    assert_eq!(recv_type(&mut ws, "gone").await["type"], "gone");
+}

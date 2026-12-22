@@ -256,6 +256,14 @@ pub async fn callback(
     {
         tracing::warn!(error = %error, "invitation : compte Google non créé");
     }
+    if let Some(message) =
+        crate::signalements::message_suspension(&state.db, &identity.email).await?
+    {
+        session
+            .insert(crate::signalements::SUSPENSION, message)
+            .await?;
+        return Ok(see_other("/login?e=suspendu"));
+    }
     // Inscription fermée : même refus qu'un mauvais mot de passe.
     if !state.is_allowed(&identity.email).await? {
         tracing::warn!("connexion Google refusée : email hors de ALLOWED_EMAILS");

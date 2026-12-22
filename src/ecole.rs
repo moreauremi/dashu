@@ -3,7 +3,8 @@
 //!
 //! Elle ne parle que de l'école de l'administrateur, lue sur la ligne du compte
 //! que `Ctx` recharge à chaque requête (jamais l'adresse ni un formulaire), et
-//! ne rend que des nombres et des dates : ni adresse, ni nom d'élève (G23).
+//! ne rend que des nombres, des dates et le motif des signalements qu'on lui a
+//! transmis : ni adresse, ni nom d'élève (G23), ni contenu.
 //! Pour tout autre compte, 404 (pas 403 : la page n'existe pas pour lui).
 
 use askama::Template;
@@ -62,6 +63,7 @@ struct EcolePage {
     anciens: i64,
     inactifs: Option<i64>,
     inactif_jours: i64,
+    signalements: Vec<crate::signalements::Transmis>,
 }
 
 /// `GET /ecole`
@@ -116,6 +118,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         anciens,
         inactifs: masquer(sans_activite, anciens),
         inactif_jours: INACTIF_JOURS,
+        signalements: crate::signalements::transmis(&state.db, ecole).await?,
         shell: ctx.shell("settings").await?,
     }))
 }

@@ -117,7 +117,9 @@ async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppR
                 u.annuaire_photo = 1 AND u.avatar IS NOT NULL, u.org_admin
            FROM users u
           WHERE u.organisation_id = ?1 AND u.id != ?2
-            AND u.trouvable = 1 AND u.username IS NOT NULL",
+            AND u.trouvable = 1 AND u.username IS NOT NULL
+            AND u.suspended_at IS NULL
+            AND u.id NOT IN (SELECT autre_id FROM blocages_mutuels WHERE user_id = ?2)",
     )
     .bind(ecole)
     .bind(ctx.user.id)
@@ -241,10 +243,12 @@ pub async fn photo(
     let jpeg = sqlx::query_scalar::<_, Option<Vec<u8>>>(
         "SELECT avatar FROM users
           WHERE id = ? AND organisation_id = ? AND trouvable = 1
-            AND username IS NOT NULL AND annuaire_photo = 1",
+            AND username IS NOT NULL AND annuaire_photo = 1 AND suspended_at IS NULL
+            AND id NOT IN (SELECT autre_id FROM blocages_mutuels WHERE user_id = ?)",
     )
     .bind(id)
     .bind(ecole)
+    .bind(ctx.user.id)
     .fetch_optional(&state.db)
     .await?
     .flatten();

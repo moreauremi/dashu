@@ -47,10 +47,11 @@ pub async fn croisements(db: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<(i64, 
     sqlx::query_as(CROISEMENTS).fetch_all(db).await
 }
 
-/// L'erreur vient d'un déclencheur d'isolement de 0052 : à traiter comme un
-/// refus ordinaire, pas comme une panne.
+/// L'erreur vient d'un déclencheur d'isolement de 0052, ou d'un blocage entre
+/// deux comptes (0064) : à traiter comme un refus ordinaire, pas comme une panne.
 pub fn refus_de_la_base(error: &sqlx::Error) -> bool {
-    matches!(error, sqlx::Error::Database(e) if e.message().contains("organisation différente"))
+    matches!(error, sqlx::Error::Database(e)
+        if e.message().contains("organisation différente") || e.message().contains("comptes bloqués"))
 }
 
 /// L'organisation du compte, `None` s'il n'en a pas (ou n'existe pas).

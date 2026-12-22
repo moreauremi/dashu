@@ -74,7 +74,14 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/abonnement/gerer",
         "/settings/abonnement/retracter",
     ];
-    EXACT.contains(&chemin) || chemin.starts_with("/settings/sessions/")
+    // Se protéger reste possible (`signalements`).
+    const PREFIXES: &[&str] = &[
+        "/settings/sessions/",
+        "/signaler/",
+        "/bloquer/",
+        "/debloquer/",
+    ];
+    EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
 }
 
 #[cfg(test)]

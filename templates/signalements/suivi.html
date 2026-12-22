@@ -1,0 +1,65 @@
+{% extends "layout.html" %}
+{% block title %}Signalements et blocages · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{% let ios_back_href = "/settings/compte" %}
+{% let ios_back_label = "Retour au compte" %}
+{% let ios_title = "Signalements" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <h1>Signalements et blocages</h1>
+</header>
+
+<div class="settings">
+  {% if !recues.is_empty() %}
+  <section class="card" aria-labelledby="sig-recues">
+    <header class="card-head"><h2 id="sig-recues">Décisions sur ton compte</h2></header>
+    <div class="card-body stack">
+      <ul class="space-list" role="list">
+        {% for d in recues %}
+        <li><strong>{{ d.action }}</strong> <span class="muted">{{ d.date }}</span><br>{{ d.raison }}</li>
+        {% endfor %}
+      </ul>
+      <p class="hint">Pour contester, écris à <a href="mailto:support@survol.dev">support@survol.dev</a>.</p>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card" aria-labelledby="sig-miens">
+    <header class="card-head"><h2 id="sig-miens">Tes signalements</h2></header>
+    <div class="card-body stack">
+      {% if signalements.is_empty() %}
+      <p>Aucun signalement.</p>
+      {% else %}
+      <ul class="space-list" role="list">
+        {% for s in signalements %}
+        <li><strong>{{ s.libelle }}</strong> <span class="muted">{{ s.motif }}, {{ s.date }}</span><br>{{ s.etat }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p class="hint">Pour signaler : le menu d'une note partagée, la page Membres d'un espace, une invitation reçue ou l'annuaire de ton école.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="sig-bloques">
+    <header class="card-head"><h2 id="sig-bloques">Personnes bloquées</h2></header>
+    <div class="card-body">
+      {% if bloques.is_empty() %}
+      <p>Personne.</p>
+      {% else %}
+      <ul class="space-list" role="list">
+        {% for (id, nom) in bloques %}
+        <li class="space-archived-row">
+          <span class="space-name">{{ nom }}</span>
+          <form method="post" action="/debloquer/{{ id }}">
+            <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+            <button class="btn" type="submit" aria-label="Débloquer {{ nom }}">Débloquer</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

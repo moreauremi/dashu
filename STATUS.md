@@ -1225,6 +1225,14 @@ SPEC : « Récapitulatif du matin et modèles de notes ». Les rappels de cours 
 - [x] Modèles de notes : trois d'origine, modèles du compte, `#cours` et `#date`, page `/notes/modeles`, menu « Depuis un modèle », `/add note %modèle`. Tests `tests/integration/modeles_notes.rs`.
 - [ ] Non vu dans un navigateur : le menu « Depuis un modèle » et la page `/notes/modeles` (HTML relu et testé seulement).
 
+## Signaler et bloquer : avancement (22 décembre 2026)
+
+SPEC : « Signaler et bloquer ». Migration 0064, `src/signalements.rs`, `src/api/signalements.rs`.
+
+- [ ] Code et tests écrits (`tests/integration/signalements.rs`, `notes_direct::un_compte_suspendu_perd_le_canal_ouvert`), **pas encore compilés ni joués**.
+- [ ] Non vu dans un navigateur : les quatre pages, les entrées « Signaler » (note, membres, invitation, annuaire).
+- [ ] À écrire avant l'ouverture : CGU et Confidentialité (signalement, conservation 12 mois, suspension).
+
 ## Pour la grille d'évaluation
 
 - **Interventions** : une seule question posée (comment compiler, la machine n'ayant ni Rust, ni compilateur C, ni Docker). Rust et GCC ont été installés avec winget.

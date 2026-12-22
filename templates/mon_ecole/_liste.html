@@ -22,6 +22,7 @@
       <button class="btn" type="submit">Inviter à un espace</button>
     </form>
     {% endif %}
+    <a class="btn" href="/signaler/profil/{{ p.id }}" aria-label="Signaler ou bloquer {{ p.nom }}">Signaler ou bloquer</a>
   </li>
   {% endfor %}
 </ul>

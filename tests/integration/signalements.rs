@@ -1,0 +1,532 @@
+//! Signaler, bloquer, suspendre (src/signalements.rs, migration 0064 ; SPEC,
+//! « Signaler et bloquer »).
+
+use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, note_id, token};
+use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+
+const SUIVI: &str = "/settings/signalements";
+const ADMIN: &str = "/settings/instance/signalements";
+
+async fn compter(app: &TestApp, table: &str) -> i64 {
+    sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+async fn nommer(app: &TestApp, email: &str, prenom: &str, username: &str) {
+    sqlx::query(
+        "UPDATE users SET first_name = ?, last_name = 'Test', username = ? WHERE email = ?",
+    )
+    .bind(prenom)
+    .bind(username)
+    .bind(email)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+}
+
+/// Deux écoles, l'annuaire de A ouvert, chacun nommé.
+async fn ecoles() -> TestApp {
+    let (app, a, _) = deux_ecoles().await;
+    nommer(&app, ADMIN_A, "Hélène", "helene.dir").await;
+    nommer(&app, A1, "Aline", "aline.un").await;
+    nommer(&app, A2, "Bruno", "bruno.deux").await;
+    nommer(&app, A3, "Emile", "emile.trois").await;
+    nommer(&app, B1, "Zoe", "zoe.bee").await;
+    dashu::annuaire::regler(&app.state.db, a, true)
+        .await
+        .unwrap();
+    app
+}
+
+/// Une note de `client` dans son espace `slug`.
+async fn note(client: &mut Client, slug: &str, titre: &str, texte: &str) -> i64 {
+    let id = note_id(&client.post(&format!("/e/{slug}/notes"), &[]).await);
+    let saved = client
+        .post(
+            &format!("/notes/{id}"),
+            &[("title", titre), ("body_md", texte)],
+        )
+        .await;
+    assert!(saved.status.is_success(), "note : {}", saved.status);
+    id
+}
+
+async fn signaler(client: &mut Client, quoi: &str, form: &[(&str, &str)]) -> StatusCode {
+    client.post(&format!("/signaler/{quoi}"), form).await.status
+}
+
+async fn decider(app: &TestApp, admin: &mut Client, action: &str, raison: &str) {
+    let id: i64 = sqlx::query_scalar("SELECT max(id) FROM signalements")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let reponse = admin
+        .post(
+            &format!("{ADMIN}/{id}"),
+            &[("action", action), ("raison", raison)],
+        )
+        .await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{action}");
+}
+
+/// Une note de Bob dans son espace « ecole », qu'Alice (administratrice) a
+/// rejoint.
+async fn bob_partage_avec_alice(app: &TestApp) -> (Client, Client, i64) {
+    let mut bob = app.logged_in(BOB).await;
+    let alice = app.logged_in(ALICE).await;
+    let id = note(
+        &mut bob,
+        "ecole",
+        "Potins",
+        "Tu es **vraiment** nul. Secret bancaire.",
+    )
+    .await;
+    app.share_space(BOB, "ecole", ALICE).await;
+    (alice, bob, id)
+}
+
+#[tokio::test]
+async fn une_note_signalee_ne_livre_que_son_titre_et_le_passage() {
+    let app = TestApp::new().await;
+    let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
+    assert!(
+        alice
+            .get(&format!("/signaler/note/{id}"))
+            .await
+            .body
+            .contains("Potins")
+    );
+    let form = [
+        ("motif", "harcelement"),
+        ("passage", "tu es vraiment nul"),
+        ("texte", "Je me sens visée"),
+    ];
+    assert_eq!(
+        signaler(&mut alice, &format!("note/{id}"), &form).await,
+        StatusCode::SEE_OTHER
+    );
+    // Un second envoi rend le même accusé et ne crée rien.
+    signaler(&mut alice, &format!("note/{id}"), &form).await;
+    assert_eq!(compter(&app, "signalements").await, 1);
+    assert!(alice.get(SUIVI).await.body.contains("Potins"));
+
+    let page = alice.get(ADMIN).await.body;
+    for vu in [
+        "Potins",
+        "tu es vraiment nul",
+        "Je me sens visée",
+        "Passage retrouvé",
+    ] {
+        assert!(page.contains(vu), "{vu}");
+    }
+    assert!(!page.contains("bancaire"), "le reste de la note est montré");
+
+    // Rien de tout cela en clair dans la base.
+    let (libelle, passage, texte): (String, String, String) =
+        sqlx::query_as("SELECT libelle, passage, texte FROM signalements")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    let range = format!("{libelle}{passage}{texte}");
+    for mot in ["Potins", "vraiment", "visée"] {
+        assert!(!range.contains(mot), "en clair : {mot}");
+    }
+}
+
+#[tokio::test]
+async fn un_passage_invente_est_marque() {
+    let app = TestApp::new().await;
+    let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
+    let form = [("motif", "haine"), ("passage", "phrase jamais écrite")];
+    signaler(&mut alice, &format!("note/{id}"), &form).await;
+    assert!(
+        alice
+            .get(ADMIN)
+            .await
+            .body
+            .contains("n'était pas dans la note")
+    );
+}
+
+#[tokio::test]
+async fn ce_qui_est_prive_ou_invisible_ne_se_signale_pas() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut a2 = app.logged_in(A2).await;
+    let mut b1 = app.logged_in(B1).await;
+    let privee = note(&mut a1, "ecole", "Journal", "intime").await;
+    let espace = app.space_id(A1, "ecole").await;
+    let id_a1 = app.user_id(A1).await;
+    let motif = [("motif", "illegal")];
+    // Sa propre note privée, celle d'un camarade, celle d'une autre école.
+    for client in [&mut a1, &mut a2, &mut b1] {
+        for quoi in [format!("note/{privee}"), format!("espace/{espace}")] {
+            assert_eq!(
+                signaler(client, &quoi, &motif).await,
+                StatusCode::NOT_FOUND,
+                "{quoi}"
+            );
+        }
+    }
+    // Une personne d'une autre école : ni signaler, ni bloquer. Soi-même non plus.
+    for client in [&mut a1, &mut b1] {
+        let quoi = format!("profil/{id_a1}");
+        assert_eq!(signaler(client, &quoi, &motif).await, StatusCode::NOT_FOUND);
+        assert_eq!(
+            client.post(&format!("/bloquer/{id_a1}"), &[]).await.status,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(compter(&app, "signalements").await, 0);
+    assert_eq!(compter(&app, "blocages").await, 0);
+    // Partagée, la note se signale ; un motif inconnu est refusé.
+    app.share_space(A1, "ecole", A2).await;
+    signaler(&mut a2, &format!("note/{privee}"), &[("motif", "x")]).await;
+    assert_eq!(compter(&app, "signalements").await, 0);
+    signaler(&mut a2, &format!("note/{privee}"), &motif).await;
+    assert_eq!(compter(&app, "signalements").await, 1);
+}
+
+#[tokio::test]
+async fn l_ecole_ne_voit_que_ce_qui_lui_est_transmis_sans_nom() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut direction = app.logged_in(ADMIN_A).await;
+    let (a2, a3, dir) = (
+        app.user_id(A2).await,
+        app.user_id(A3).await,
+        app.user_id(ADMIN_A).await,
+    );
+    // Non transmis : l'école ne sait rien.
+    signaler(&mut a1, &format!("profil/{a3}"), &[("motif", "haine")]).await;
+    let page = direction.get("/ecole").await.body;
+    assert!(page.contains("Aucun signalement transmis"));
+    // Transmis à la demande de l'auteur : le motif, aucun nom, aucun texte.
+    signaler(
+        &mut a1,
+        &format!("profil/{a2}"),
+        &[
+            ("motif", "harcelement"),
+            ("texte", "détail privé"),
+            ("ecole", "1"),
+        ],
+    )
+    .await;
+    // Contre la direction : jamais montré à la direction.
+    signaler(
+        &mut a1,
+        &format!("profil/{dir}"),
+        &[("motif", "usurpation"), ("ecole", "1")],
+    )
+    .await;
+    assert_eq!(compter(&app, "signalements").await, 3);
+    let page = direction.get("/ecole").await.body;
+    assert!(page.contains("Harcèlement ou menaces"));
+    for tu in ["haineux", "Usurpation", "Aline", "Bruno", "détail privé"] {
+        assert!(!page.contains(tu), "montré à l'école : {tu}");
+    }
+    // La direction n'a pas accès à la page de l'administrateur de Survol.
+    assert_eq!(direction.get(ADMIN).await.status, StatusCode::NOT_FOUND);
+    let refus = direction
+        .post(
+            &format!("{ADMIN}/1"),
+            &[("action", "classer"), ("raison", "x")],
+        )
+        .await;
+    assert_eq!(refus.status, StatusCode::NOT_FOUND);
+    // L'école B n'a rien.
+    let b: i64 = sqlx::query_scalar("SELECT organisation_id FROM users WHERE email = ?")
+        .bind(B1)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let transmis = dashu::signalements::transmis(&app.state.db, b)
+        .await
+        .unwrap();
+    assert!(transmis.is_empty());
+}
+
+#[tokio::test]
+async fn l_auteur_n_est_jamais_revele_a_la_personne_visee() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut a2 = app.logged_in(A2).await;
+    let mut admin = app.logged_in(ALICE).await;
+    let id = note(&mut a2, "ecole", "Exposé", "texte").await;
+    app.share_space(A2, "ecole", A1).await;
+    signaler(
+        &mut a1,
+        &format!("note/{id}"),
+        &[("motif", "vie_privee"), ("texte", "c'est ma photo")],
+    )
+    .await;
+    // Signalé mais pas décidé : la personne visée ne voit rien.
+    assert!(
+        !a2.get(SUIVI)
+            .await
+            .body
+            .contains("Décisions sur ton compte")
+    );
+    decider(&app, &mut admin, "retirer", "Photo sans accord").await;
+    let page = a2.get(SUIVI).await.body;
+    assert!(page.contains("Partage retiré") && page.contains("Photo sans accord"));
+    for tu in [
+        "Aline",
+        "aline.un",
+        "c'est ma photo",
+        "c&#39;est ma photo",
+        "Vie privée",
+    ] {
+        assert!(!page.contains(tu), "révélé : {tu}");
+    }
+    // La note est sortie de l'espace, dans le Perso de son auteur.
+    assert_eq!(
+        a1.get(&format!("/notes/{id}")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let perso = app.space_id(A2, "perso").await;
+    let place: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(place, perso);
+    // L'auteur du signalement apprend qu'une mesure est prise, pas laquelle.
+    let page = a1.get(SUIVI).await.body;
+    assert!(page.contains("une mesure a été prise") && !page.contains("Photo sans accord"));
+}
+
+#[tokio::test]
+async fn un_blocage_vaut_dans_les_deux_sens() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut a2 = app.logged_in(A2).await;
+    let (id1, id2) = (app.user_id(A1).await, app.user_id(A2).await);
+    app.share_space(A1, "ecole", A2).await;
+    app.share_space(A2, "entreprise", A1).await;
+    app.share_space(A3, "ecole", A1).await;
+    app.share_space(A3, "ecole", A2).await;
+    // Une invitation en attente, d'A2 à A1.
+    sqlx::query("INSERT INTO space_invitations (space_id, user_id, invited_by, created_at) VALUES (?, ?, ?, 0)")
+        .bind(app.space_id(A2, "ecole").await)
+        .bind(id1)
+        .bind(id2)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = a1.get(&format!("/bloquer/{id2}")).await.body;
+    assert!(page.contains("sort de tes espaces") && page.contains("Tu sors de ses espaces"));
+    assert!(page.contains("espaces d'autres personnes"));
+    let fait = a1.post(&format!("/bloquer/{id2}"), &[]).await;
+    assert_eq!(fait.status, StatusCode::SEE_OTHER);
+    assert!(a1.get(SUIVI).await.body.contains("Bruno"));
+
+    assert_eq!(compter(&app, "space_invitations").await, 0);
+    // Il ne reste que l'espace d'A3, où rien ne change.
+    let restes: Vec<i64> = sqlx::query_scalar("SELECT DISTINCT space_id FROM space_members")
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(restes, [app.space_id(A3, "ecole").await]);
+    assert_eq!(compter(&app, "space_members").await, 2);
+
+    for (client, autre, nom, arobase) in [
+        (&mut a1, id2, "Bruno Test", "@bruno.deux"),
+        (&mut a2, id1, "Aline Test", "@aline.un"),
+    ] {
+        let liste = client.get_fragment("/mon-ecole/liste").await.body;
+        assert!(
+            liste.contains("Emile Test") && !liste.contains(nom),
+            "{nom}"
+        );
+        assert_eq!(
+            client
+                .get(&format!("/mon-ecole/photo/{autre}"))
+                .await
+                .status,
+            StatusCode::NOT_FOUND
+        );
+        let email = if autre == id1 { A1 } else { A2 };
+        let mien = app
+            .space_id(if autre == id1 { A2 } else { A1 }, "ecole")
+            .await;
+        let trouve = client
+            .get_fragment(&format!(
+                "/settings/spaces/{mien}/chercher?membre={}",
+                &arobase[1..]
+            ))
+            .await;
+        assert!(!trouve.body.contains(arobase), "{arobase} trouvé");
+        // Invitation par nom ou par adresse : aucune n'est créée.
+        for membre in [arobase, email] {
+            let url = format!("/settings/spaces/{mien}/invitations");
+            let reponse = client.post(&url, &[("membre", membre)]).await;
+            assert_eq!(reponse.status, StatusCode::SEE_OTHER);
+        }
+    }
+    assert_eq!(compter(&app, "space_invitations").await, 0);
+
+    // Seul celui qui a bloqué débloque ; ensuite l'invitation repasse.
+    assert_eq!(
+        a2.post(&format!("/debloquer/{id1}"), &[]).await.status,
+        StatusCode::NOT_FOUND
+    );
+    a1.post(&format!("/debloquer/{id2}"), &[]).await;
+    let mien = app.space_id(A1, "ecole").await;
+    a1.post(
+        &format!("/settings/spaces/{mien}/invitations"),
+        &[("membre", "@bruno.deux")],
+    )
+    .await;
+    assert_eq!(compter(&app, "space_invitations").await, 1);
+}
+
+#[tokio::test]
+async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
+    let app = TestApp::new().await;
+    let (mut alice, mut bob, id) = bob_partage_avec_alice(&app).await;
+    let jeton = token(&app, BOB, "essai").await;
+    let fichier = bob.upload("photo.png", b"contenu").await;
+    assert!(fichier.status.is_success());
+    let fichier: i64 = sqlx::query_scalar("SELECT max(id) FROM files")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let partage = bob
+        .post(&format!("/files/{fichier}/share"), &[("duree", "1j")])
+        .await;
+    let at = partage.body.find("/s/").expect("lien affiché");
+    let lien = partage.body[at..at + 67].to_string();
+    let mut inconnu = app.client();
+    assert_eq!(inconnu.get(&lien).await.status, StatusCode::OK);
+
+    signaler(&mut alice, &format!("note/{id}"), &[("motif", "haine")]).await;
+    decider(&app, &mut alice, "suspendre", "Propos haineux répétés").await;
+
+    // La session ouverte, l'API, le lien public.
+    let page = bob.get("/").await;
+    assert_eq!(
+        (page.status, page.location()),
+        (StatusCode::SEE_OTHER, "/login")
+    );
+    let (statut, _) = app
+        .api(Method::GET, "/api/v1/notes", None, Some(&jeton))
+        .await;
+    assert_eq!(statut, StatusCode::UNAUTHORIZED);
+    assert_ne!(inconnu.get(&lien).await.status, StatusCode::OK);
+    // La raison, seulement avec le bon mot de passe.
+    let refus = app.client().login(BOB, "mauvais mot de passe").await;
+    assert!(!refus.body.contains("suspendu"));
+    let refus = app.client().login(BOB, PASSWORD).await;
+    assert_eq!(refus.status, StatusCode::UNAUTHORIZED);
+    assert!(refus.body.contains("Propos haineux répétés"));
+
+    let id_bob = app.user_id(BOB).await;
+    alice
+        .post(
+            &format!("/settings/instance/comptes/{id_bob}/reactiver"),
+            &[],
+        )
+        .await;
+    // L'ancienne session reste morte ; une connexion neuve retrouve la note.
+    assert_eq!(bob.get("/").await.location(), "/login");
+    let mut bob = app.logged_in(BOB).await;
+    assert!(bob.get("/e/ecole/notes").await.body.contains("Potins"));
+    assert_eq!(inconnu.get(&lien).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn l_administrateur_ne_se_suspend_pas_et_seul_decide() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let mut alice = app.logged_in(ALICE).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let id_alice = app.user_id(ALICE).await;
+    signaler(
+        &mut bob,
+        &format!("profil/{id_alice}"),
+        &[("motif", "danger")],
+    )
+    .await;
+    assert_eq!(bob.get(ADMIN).await.status, StatusCode::NOT_FOUND);
+    decider(&app, &mut alice, "suspendre", "essai").await;
+    assert_eq!(alice.get(ADMIN).await.status, StatusCode::OK);
+    assert_eq!(compter(&app, "signalement_decisions").await, 0);
+    // Une décision sans raison n'est pas prise.
+    decider(&app, &mut alice, "classer", " ").await;
+    assert_eq!(compter(&app, "signalement_decisions").await, 0);
+    decider(&app, &mut alice, "classer", "Rien à signaler").await;
+    assert!(bob.get(SUIVI).await.body.contains("aucune mesure"));
+}
+
+#[tokio::test]
+async fn dix_signalements_par_jour_puis_effacement_a_douze_mois() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let mut alice = app.logged_in(ALICE).await;
+    app.share_space(BOB, "ecole", ALICE).await;
+    let mut derniere = 0;
+    for n in 0..11 {
+        derniere = note(&mut bob, "ecole", &format!("Note {n}"), "texte").await;
+        signaler(
+            &mut alice,
+            &format!("note/{derniere}"),
+            &[("motif", "illegal")],
+        )
+        .await;
+    }
+    assert_eq!(compter(&app, "signalements").await, 10);
+    let refus = alice.get(&format!("/signaler/note/{derniere}")).await;
+    assert!(refus.body.contains("10 signalements en 24 heures"));
+
+    decider(&app, &mut alice, "classer", "vu").await;
+    let now = dashu::time::now();
+    let purger = |at| dashu::signalements::purger(&app.state.db, at);
+    assert_eq!(purger(now + 364 * 86_400).await.unwrap(), 0);
+    // Le seul traité part, avec son journal ; les ouverts restent.
+    assert_eq!(purger(now + 366 * 86_400).await.unwrap(), 1);
+    assert_eq!(compter(&app, "signalements").await, 9);
+    assert_eq!(compter(&app, "signalement_decisions").await, 0);
+}
+
+#[tokio::test]
+async fn l_api_signale_et_bloque_comme_le_site() {
+    let app = TestApp::new().await;
+    let (_, _, id) = bob_partage_avec_alice(&app).await;
+    let jeton = token(&app, ALICE, "app").await;
+    let id_bob = app.user_id(BOB).await;
+    let corps = |id: i64| json!({"type": "note", "id": id, "reason": "haine", "excerpt": "nul"});
+    let appel = |m: Method, p: String, c| {
+        let (app, jeton) = (&app, &jeton);
+        async move { app.api(m, &p, c, Some(jeton)).await }
+    };
+    let reports = "/api/v1/reports".to_string();
+    let (statut, _) = appel(Method::POST, reports.clone(), Some(corps(id))).await;
+    assert_eq!(statut, StatusCode::CREATED);
+    let (statut, _) = appel(Method::POST, reports.clone(), Some(corps(id + 999))).await;
+    assert_eq!(statut, StatusCode::NOT_FOUND);
+    let (_, liste) = appel(Method::GET, reports, None).await;
+    assert_eq!(liste[0]["target"], "Potins");
+    assert_eq!(liste[0]["status"], "Reçu, en cours d'examen");
+
+    let bloc = format!("/api/v1/blocks/{id_bob}");
+    let (_, avant) = appel(Method::GET, bloc.clone(), None).await;
+    assert_eq!(avant["spaces"]["theirs"].as_array().unwrap().len(), 1);
+    let (statut, _) = appel(Method::PUT, bloc.clone(), None).await;
+    assert_eq!(statut, StatusCode::NO_CONTENT);
+    assert_eq!(compter(&app, "space_members").await, 0);
+    let (_, liste) = appel(Method::GET, "/api/v1/blocks".into(), None).await;
+    assert_eq!(liste[0]["id"], id_bob);
+    let (statut, _) = appel(Method::DELETE, bloc.clone(), None).await;
+    assert_eq!(statut, StatusCode::NO_CONTENT);
+    let (statut, _) = appel(Method::PUT, bloc, None).await;
+    assert_eq!(
+        statut,
+        StatusCode::NOT_FOUND,
+        "plus visible : plus blocable"
+    );
+}

@@ -742,6 +742,12 @@ pub async fn retour(
     .fetch_optional(&state.db)
     .await?;
     if let Some((user_id, organisation_id, email)) = lie {
+        if let Some(message) = crate::signalements::message_suspension(&state.db, &email).await? {
+            session
+                .insert(crate::signalements::SUSPENSION, message)
+                .await?;
+            return Ok(see_other("/login?e=suspendu"));
+        }
         if organisation_id != Some(ecole.id) || !state.is_allowed(&email).await? {
             tracing::warn!(code = "compte", "connexion Microsoft refusée");
             return Ok(see_other(REFUS));

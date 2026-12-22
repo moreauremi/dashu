@@ -233,6 +233,7 @@ pub(crate) struct InvitationRow {
     pub(crate) space_icon: String,
     /// Qui invite.
     pub(crate) from: String,
+    pub(crate) from_id: i64,
 }
 
 /// Invitations reçues par un compte, en attente. Aussi pour l'API.
@@ -240,28 +241,40 @@ pub(crate) async fn received_invitations(
     db: &sqlx::SqlitePool,
     user: i64,
 ) -> AppResult<Vec<InvitationRow>> {
-    let invitations =
-        sqlx::query_as::<_, (i64, String, String, String, String, String, Option<String>)>(
-            "SELECT i.id, s.name, s.color, s.icon, u.first_name, u.last_name, u.username
+    let invitations = sqlx::query_as::<
+        _,
+        (
+            i64,
+            String,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            i64,
+        ),
+    >(
+        "SELECT i.id, s.name, s.color, s.icon, u.first_name, u.last_name, u.username, u.id
            FROM space_invitations i
            JOIN spaces s ON s.id = i.space_id
            JOIN users u ON u.id = i.invited_by
            WHERE i.user_id = ? ORDER BY i.id",
-        )
-        .bind(user)
-        .fetch_all(db)
-        .await?
-        .into_iter()
-        .map(
-            |(id, space_name, space_color, space_icon, first, last, username)| InvitationRow {
-                id,
-                space_name,
-                space_color,
-                space_icon,
-                from: nom_vu_par_un_autre(&first, &last, username.as_deref()),
-            },
-        )
-        .collect();
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(
+        |(id, space_name, space_color, space_icon, first, last, username, from_id)| InvitationRow {
+            id,
+            space_name,
+            space_color,
+            space_icon,
+            from: nom_vu_par_un_autre(&first, &last, username.as_deref()),
+            from_id,
+        },
+    )
+    .collect();
     Ok(invitations)
 }
 
@@ -313,6 +326,11 @@ async fn render(
     }
     // Toujours lues : leur nombre s'affiche sur le menu Espaces.
     let invitations = received_invitations(&state.db, ctx.user.id).await?;
+    let signalements = if admin {
+        crate::signalements::ouverts(&state.db).await? as usize
+    } else {
+        0
+    };
     let menus = MENUS
         .iter()
         .filter(|m| m.slug != "instance" || admin)
@@ -322,6 +340,8 @@ async fn render(
             menu,
             badge: if menu.slug == "espaces" {
                 invitations.len()
+            } else if menu.slug == "instance" {
+                signalements
             } else {
                 0
             },

@@ -11,7 +11,7 @@
           <span class="settings-menu-label">{{ entry.menu.label }}</span>
           <span class="settings-menu-hint">{{ entry.menu.hint }}</span>
         </span>
-        {% if entry.badge > 0 %}<span class="settings-badge" title="{{ entry.badge }} invitation{% if entry.badge > 1 %}s{% endif %} en attente">{{ entry.badge }}<span class="sr-only"> invitation{% if entry.badge > 1 %}s{% endif %} en attente</span></span>{% endif %}
+        {% if entry.badge > 0 %}<span class="settings-badge" title="{{ entry.badge }} {% if entry.menu.slug == "instance" %}signalement{% else %}invitation{% endif %}{% if entry.badge > 1 %}s{% endif %} en attente">{{ entry.badge }}<span class="sr-only"> {% if entry.menu.slug == "instance" %}signalement{% else %}invitation{% endif %}{% if entry.badge > 1 %}s{% endif %} en attente</span></span>{% endif %}
         <span class="settings-menu-chevron" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
       </a>
     </li>
