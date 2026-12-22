@@ -2,7 +2,7 @@ import SurvolKit
 import SwiftUI
 
 extension TypeFichier {
-    /// Noms de SF Symbols donnés de mémoire (DESIGN.md § 6.3) : un nom faux affiche du vide, il est à vérifier au simulateur.
+    /// `SymbolesTests` vérifie que chacun existe.
     var symbole: String {
         switch self {
         case .image: "photo"
@@ -27,7 +27,7 @@ struct LigneFichier: View {
     private var type: TypeFichier { TypeFichier(mime: fichier.mime) }
 
     private var detail: String {
-        let taille = ByteCountFormatter.string(fromByteCount: Int64(fichier.size), countStyle: .file)
+        let taille = fichier.size.enOctets
         let date = fichier.updated_at.date.formatted(date: .abbreviated, time: .omitted)
         return "\(taille) · \(date)"
     }
@@ -158,7 +158,7 @@ struct PanneauEnvois: View {
                 }
             }
             .padding(14)
-            .glassEffect(.regular, in: .rect(cornerRadius: 26))
+            .modifier(VerreLisible(forme: .rect(cornerRadius: 26)))
             .frame(maxWidth: 560)
             .padding(.horizontal)
             .padding(.bottom, 8)
@@ -250,7 +250,7 @@ struct BandeauTelechargement: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .modifier(VerreLisible(forme: .rect(cornerRadius: 26)))
         .frame(maxWidth: 560)
         .padding(.horizontal)
         .padding(.bottom, 8)

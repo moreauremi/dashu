@@ -19,6 +19,14 @@ struct EcranNotes: View {
         NavigationSplitView {
             liste
                 .navigationTitle("Notes")
+                // Sous les coins arrondis du clavier.
+                .containerBackground(Jeton.fond, for: .navigation)
+                .containerBackground(Jeton.fond, for: .navigationSplitView)
+                .toolbar {
+                    // Avant `choixEspace` : la loupe se range à sa droite, à part.
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+                }
                 .choixEspace(espaces)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -113,7 +121,7 @@ struct EcranNotes: View {
                         }
                 }
             } header: {
-                Text(nom).font(.title3.weight(.semibold)).foregroundStyle(Jeton.texte).textCase(nil)
+                EnTete(titre: nom)
             }
         }
     }

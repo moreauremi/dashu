@@ -45,7 +45,7 @@ final class Session {
         self.brouillons = brouillons
         self.menage = menage
         self.essai = essai
-        client = ClientAPI(base: serveur, transport: transport, coffre: coffre, cache: cache)
+        client = ClientAPI(base: serveur, transport: TransportTemoin(interne: transport), coffre: coffre, cache: cache)
         etat = Self.lire(coffre, menage)
     }
 

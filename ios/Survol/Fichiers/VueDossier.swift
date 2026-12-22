@@ -252,6 +252,7 @@ struct VueDossier: View {
             } label: {
                 Label("Trier", systemImage: "arrow.up.arrow.down")
             }
+            .tint(Jeton.texte)
         }
         if ecriture {
             ToolbarItem(placement: .topBarTrailing) {

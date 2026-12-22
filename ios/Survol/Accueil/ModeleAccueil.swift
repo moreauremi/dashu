@@ -78,7 +78,7 @@ final class ModeleAccueil {
         if !Task.isCancelled { await agenda.charger(mois.decale(mois: 1)) }
     }
 
-    private func chargerNotes() async {
+    func chargerNotes() async {
         let espace = espaces.slug
         // La même demande que l'écran Notes : les deux partagent le cache.
         var query = ["limit": "100"]

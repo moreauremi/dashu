@@ -1,3 +1,4 @@
+import QuickLook
 import SurvolKit
 import SwiftUI
 
@@ -8,10 +9,13 @@ struct BoutonRecherche: View {
     let espaces: EspaceActif
     var taches: ModeleTaches?
     var agenda: ModeleAgenda?
+    /// En noir dans une barre d'outils ; l'accent sinon.
+    var teinte: Color?
     @State private var ouverte = false
 
     var body: some View {
         Button("Rechercher", systemImage: "magnifyingglass") { ouverte = true }
+            .tint(teinte)
             .fullScreenCover(isPresented: $ouverte) {
                 EcranRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda)
             }
@@ -24,6 +28,8 @@ struct EcranRecherche: View {
     let espaces: EspaceActif
 
     @State private var modele: ModeleRecherche
+    @State private var notesOuvertes: ModeleNotes
+    @State private var fichiers: OuvreurFichiers
     @State private var saisie = true
     @State private var evenement: Evenement?
     @Namespace private var espaceDeNoms
@@ -32,7 +38,12 @@ struct EcranRecherche: View {
     init(session: Session, espaces: EspaceActif, taches: ModeleTaches?, agenda: ModeleAgenda?) {
         self.session = session
         self.espaces = espaces
-        _modele = State(initialValue: ModeleRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda))
+        let modele = ModeleRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda)
+        let notes = ModeleNotes(session: session, espaces: espaces)
+        notes.change = { [weak modele] in await modele?.chercher() }
+        _modele = State(initialValue: modele)
+        _notesOuvertes = State(initialValue: notes)
+        _fichiers = State(initialValue: OuvreurFichiers(session: session))
     }
 
     var body: some View {
@@ -41,7 +52,7 @@ struct EcranRecherche: View {
                 .navigationTitle("Rechercher")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() } }
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
                 }
                 .searchable(text: $modele.texte, isPresented: $saisie, prompt: "Tâches, cours, notes, fichiers")
                 .autocorrectionDisabled()
@@ -50,11 +61,18 @@ struct EcranRecherche: View {
                     espaces: espaces,
                     taches: modele.taches,
                     agenda: modele.agenda,
+                    notes: notesOuvertes,
                     evenement: $evenement,
                     espaceDeNoms: espaceDeNoms
                 ))
         }
-        .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda) }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if let recu = fichiers.telechargement { BandeauTelechargement(fichier: recu) { fichiers.annuler() } }
+                AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes, fichiers: fichiers)
+            }
+        }
+        .quickLookPreview($fichiers.apercu)
         .task(id: session.reveils) { await modele.preparer() }
         .task(id: Demande(question: modele.question, reveils: session.reveils)) { await modele.chercher() }
         .sensoryFeedback(.success, trigger: modele.taches.terminees)
@@ -86,7 +104,10 @@ struct EcranRecherche: View {
                 }
             }
             groupe("Fichiers", modele.fichiers) { fichier in
-                lien(.fichier(fichier)) { LigneFichierTrouve(fichier: fichier, espace: nomDeLEspace(fichier.space)) }
+                Button { fichiers.ouvrir(fichier) } label: {
+                    LigneFichierTrouve(fichier: fichier, espace: nomDeLEspace(fichier.space))
+                }
+                .accessibilityHint("Ouvre un aperçu")
             }
             if !vide, let erreur = modele.erreur {
                 Section { LigneEchec(erreur: erreur, reessayer: rechercher) }
@@ -191,7 +212,11 @@ private struct LigneFichierTrouve: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "doc").foregroundStyle(Jeton.texte2).accessibilityHidden(true)
+            Image(systemName: TypeFichier(mime: fichier.mime).symbole)
+                .font(.title3)
+                .foregroundStyle(Jeton.texte2)
+                .frame(minWidth: 32)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(fichier.name).foregroundStyle(Jeton.texte)
                 HStack(spacing: 6) {
@@ -200,7 +225,7 @@ private struct LigneFichierTrouve: View {
                         Text(espace.name)
                         Text("·").accessibilityHidden(true)
                     }
-                    Text(Int64(fichier.size).formatted(.byteCount(style: .file)))
+                    Text(fichier.size.enOctets)
                 }
                 .font(.footnote)
                 .foregroundStyle(Jeton.texte2)

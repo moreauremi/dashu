@@ -77,10 +77,7 @@ struct EcranTaches: View {
                         Section {
                             lignes(groupe.taches)
                         } header: {
-                            Text(groupe.section.titre)
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(Jeton.texte)
-                                .textCase(nil)
+                            EnTete(titre: groupe.section.titre)
                         }
                     }
                 }

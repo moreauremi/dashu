@@ -42,17 +42,16 @@ final class ModeleFichiers {
     var apercu: URL?
     var presentation: Presentation?
     /// Un téléchargement en cours (le nom du fichier) ; on peut l'annuler.
-    private(set) var telechargement: Fichier?
+    var telechargement: Fichier? { ouvreur.telechargement }
 
     let envois: EnvoisEnCours
 
     @ObservationIgnored private let session: Session
-    @ObservationIgnored private let locaux: FichiersLocaux
-    @ObservationIgnored private var tacheTelechargement: Task<Void, Never>?
+    private let ouvreur: OuvreurFichiers
 
     init(session: Session) {
         self.session = session
-        locaux = FichiersLocaux(cache: session.client.dossierDuCache)
+        ouvreur = OuvreurFichiers(session: session)
         envois = EnvoisEnCours(session: session)
         envois.termine = { [weak self] fichier in self?.apparu(fichier) }
     }
@@ -158,45 +157,10 @@ final class ModeleFichiers {
     func partager(_ fichier: Fichier) { telecharger(fichier) { self.presentation = .partage($0) } }
     func enregistrer(_ fichier: Fichier) { telecharger(fichier) { self.presentation = .enregistrement($0) } }
 
-    func annulerTelechargement() {
-        tacheTelechargement?.cancel()
-        tacheTelechargement = nil
-        telechargement = nil
-    }
+    func annulerTelechargement() { ouvreur.annuler() }
 
     private func telecharger(_ fichier: Fichier, suite: @escaping @MainActor (URL) -> Void) {
-        guard telechargement == nil else { return }
-        telechargement = fichier
-        tacheTelechargement = Task {
-            defer { telechargement = nil }
-            do {
-                let url = try await recevoir(fichier)
-                if !Task.isCancelled { suite(url) }
-            } catch is CancellationError {
-                return
-            } catch {
-                session.noter(error)
-                avis = Avis(texte: ((error as? ErreurSurvol) ?? .horsLigne).phrase, sorte: .echec)
-            }
-        }
-    }
-
-    /// Le fichier sur le téléphone : déjà là (ouvert plus tôt dans ce lancement), ou téléchargé vers un fichier, jamais en mémoire.
-    private func recevoir(_ fichier: Fichier) async throws -> URL {
-        let destination = locaux.destination(id: fichier.id, modifie: fichier.updated_at.instant, nom: fichier.name)
-        if FileManager.default.fileExists(atPath: destination.path) { return destination }
-        try locaux.preparer(destination.deletingLastPathComponent())
-        if ModeEssai.actif {
-            try Data("Fichier d’essai : \(fichier.name)\n".utf8).write(to: destination, options: .atomic)
-        } else {
-            let temporaire = try await TelechargeurFichiers.telecharger(session.client, "/files/\(fichier.id)/download")
-            do { try FileManager.default.moveItem(at: temporaire, to: destination) } catch {
-                try? FileManager.default.removeItem(at: temporaire)
-                throw error
-            }
-        }
-        locaux.proteger(destination)
-        return destination
+        ouvreur.telecharger(fichier, echec: { self.avis = $0 }, suite: suite)
     }
 
     // MARK: Fichiers : renommer, déplacer, supprimer

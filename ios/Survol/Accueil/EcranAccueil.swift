@@ -7,6 +7,7 @@ struct EcranAccueil: View {
     let espaces: EspaceActif
 
     @State private var modele: ModeleAccueil
+    @State private var notesOuvertes: ModeleNotes
     @State private var evenement: Evenement?
     @State private var toutesLesTaches = false
     @Namespace private var espaceDeNoms
@@ -17,7 +18,11 @@ struct EcranAccueil: View {
     init(session: Session, espaces: EspaceActif) {
         self.session = session
         self.espaces = espaces
-        _modele = State(initialValue: ModeleAccueil(session: session, espaces: espaces))
+        let modele = ModeleAccueil(session: session, espaces: espaces)
+        let notes = ModeleNotes(session: session, espaces: espaces)
+        notes.change = { [weak modele] in await modele?.chargerNotes() }
+        _modele = State(initialValue: modele)
+        _notesOuvertes = State(initialValue: notes)
     }
 
     var body: some View {
@@ -31,7 +36,7 @@ struct EcranAccueil: View {
             .navigationTitle("Accueil")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    BoutonRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda)
+                    BoutonRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda, teinte: Jeton.texte)
                 }
             }
             .choixEspace(espaces)
@@ -40,11 +45,12 @@ struct EcranAccueil: View {
                 espaces: espaces,
                 taches: modele.taches,
                 agenda: modele.agenda,
+                notes: notesOuvertes,
                 evenement: $evenement,
                 espaceDeNoms: espaceDeNoms
             ))
         }
-        .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda) }
+        .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes) }
         .task(id: Demande(espace: espaces.slug, reveils: session.reveils)) { await modele.charger() }
         .sensoryFeedback(.success, trigger: modele.taches.terminees)
     }
@@ -86,6 +92,7 @@ struct EcranAccueil: View {
             }
         }
         .safeAreaBar(edge: .top) { bandeaux }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await modele.actualiser() }
     }
 
@@ -234,18 +241,24 @@ struct EcranAccueil: View {
     }
 }
 
-/// Les avis des tâches et de l'agenda, au même endroit.
+/// Les avis des tâches, de l'agenda, des notes et des fichiers, au même endroit.
 struct AvisReunis: View {
     @Bindable var taches: ModeleTaches
     @Bindable var agenda: ModeleAgenda
+    @Bindable var notes: ModeleNotes
+    var fichiers: OuvreurFichiers?
 
     var body: some View {
         VStack(spacing: 0) {
             VueAvis(avis: $agenda.avis)
             VueAvis(avis: $taches.avis)
+            VueAvis(avis: $notes.avis)
+            if let fichiers { VueAvis(avis: Bindable(fichiers).avis) }
         }
         .animation(.default, value: taches.avis?.id)
         .animation(.default, value: agenda.avis?.id)
+        .animation(.default, value: notes.avis?.id)
+        .animation(.default, value: fichiers?.avis?.id)
         .sensoryFeedback(trigger: taches.avis?.id) { _, _ in taches.avis?.sorte == .echec ? .error : nil }
     }
 }
