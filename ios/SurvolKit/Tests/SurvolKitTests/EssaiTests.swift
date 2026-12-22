@@ -43,7 +43,7 @@ import FoundationNetworking
 
     @Test func lesDatesSontDecaleesPourQueLeJourDeReferenceSoitAujourdhui() async throws {
         let ref = Horodatage("2027-01-13T09:41:00+01:00")!.date
-        // Les fichiers parlent du 13 janvier 2027 ; ce test se passe le 22 décembre 2026 (9 jours plus tôt... à rebours : -22).
+        // Les fichiers parlent du 13 janvier 2027 ; ici « aujourd'hui » est le 22 décembre 2026, soit 22 jours plus tôt.
         let aujourdhui = Horodatage("2026-12-22T09:41:00+01:00")!.date
         let a = api(TransportEssai(maintenant: { aujourdhui }), maintenant: aujourdhui)
         let evenement = try await lire(a, "/events/1", [:], EvenementPerso.self)
@@ -53,7 +53,11 @@ import FoundationNetworking
         // Les échéances aussi, en AAAA-MM-JJ.
         let t0 = try await lire(api(TransportEssai(maintenant: { ref })), "/tasks", ["status": "all"], [Tache].self)
         let t1 = try await lire(a, "/tasks", ["status": "all"], [Tache].self)
-        #expect(zip(t0, t1).allSatisfy { $0.due_date.map { d in d.jours(jusqua: $1.due_date!) } == -22 || $0.due_date == nil })
+        #expect(t0.count == t1.count)
+        #expect(zip(t0, t1).allSatisfy { paire in
+            guard let avant = paire.0.due_date else { return paire.1.due_date == nil }
+            return paire.1.due_date.map { avant.jours(jusqua: $0) == -22 } ?? false
+        })
     }
 
     @Test func heureLocaleGardeeAcrossUnChangementDHeure() async throws {
