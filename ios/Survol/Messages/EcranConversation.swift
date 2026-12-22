@@ -106,14 +106,17 @@ struct EcranConversation: View {
     private var fil: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if let fil = modele.fil {
-                    if fil.conversation.more { anciens }
-                    lignes(fil)
+                // La marge dans chaque ligne, pas autour de la pile : `position` collerait les messages au bord de l'écran.
+                Group {
+                    if let fil = modele.fil {
+                        if fil.conversation.more { anciens }
+                        lignes(fil)
+                    }
+                    LigneEcrit(modele: modele)
                 }
-                LigneEcrit(modele: modele)
+                .padding(.horizontal)
             }
             .scrollTargetLayout()
-            .padding(.horizontal)
             .padding(.vertical, 8)
         }
         .scrollPosition($position)

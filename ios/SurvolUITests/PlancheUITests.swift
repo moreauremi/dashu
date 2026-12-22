@@ -108,6 +108,23 @@ final class PlancheUITests: XCTestCase {
         garder("Compte-Appareils", fond: false)
     }
 
+    func testCorbeillePleine() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Notes", "ecran-notes")
+        let note = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Cours réseau'")).firstMatch
+        attendre(note)
+        note.press(forDuration: 1.2)
+        toucher(app.buttons["Supprimer"])
+        Thread.sleep(forTimeInterval: 1)
+        garder("Notes-Annuler", fond: false)
+        app.ouvrir("Plus", "ecran-plus")
+        toucher(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réglages'")).firstMatch)
+        toucher(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Corbeille'")).firstMatch)
+        attendre(app.navigationBars["Corbeille"])
+        Thread.sleep(forTimeInterval: 1)
+        garder("Corbeille-Pleine", fond: false)
+    }
+
     func testAgenda() {
         let app = XCUIApplication.essai()
         app.ouvrir("Agenda", "ecran-agenda")
