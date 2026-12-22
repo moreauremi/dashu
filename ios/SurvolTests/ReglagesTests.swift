@@ -61,6 +61,16 @@ struct ReglagesTests {
         #expect(try json(CorpsSuppression(compte: 1)) == #"{"compte":1}"#)
     }
 
+    // MARK: Les phrases
+
+    /// Un serveur plus ancien que l'app : l'écran manque, rien n'a été supprimé.
+    @Test func unePartieAbsenteDuServeurNEstPasUnElementDisparu() {
+        let inconnue = ErreurSurvol.refus(code: 404, message: "route d'API inconnue")
+        #expect(inconnue.phrase == ErreurSurvol.phraseRouteInconnue)
+        #expect(RefusCompte(code: 404, message: "route d'API inconnue").phrase == ErreurSurvol.phraseRouteInconnue)
+        #expect(ErreurSurvol.refus(code: 404, message: "note introuvable").phrase == "Cet élément n’existe plus, ou tu n’y as plus accès.")
+    }
+
     // MARK: Apparence, compte, adresses
 
     @Test func leThemeSuitLIPhoneParDefaut() {

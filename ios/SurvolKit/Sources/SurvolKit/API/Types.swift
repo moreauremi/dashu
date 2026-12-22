@@ -70,6 +70,17 @@ public enum ErreurSurvol: Error, Equatable {
 /// La demande est partie et la réponse n'est pas venue (`ClientAPI.creer`).
 public struct EnvoiIncertain: Error {}
 
+extension ErreurSurvol {
+    /// Ce que répond un serveur plus ancien que l'app (`unknown_route`, src/api/mod.rs).
+    /// raccourci : reconnu à son message ; un code à lui serait plus sûr.
+    static let messageRouteInconnue = "route d'API inconnue"
+
+    /// La partie elle-même manque sur le serveur : ce n'est pas un élément supprimé ni un accès retiré.
+    public var routeInconnue: Bool { self == .refus(code: 404, message: Self.messageRouteInconnue) }
+
+    public static let phraseRouteInconnue = "Cette partie n’est pas encore disponible sur ton serveur."
+}
+
 /// Corps vide : `{}`.
 public struct Vide: Codable, Sendable { public init() {} }
 

@@ -79,6 +79,7 @@ public struct RefusCompte: Error, Equatable, Sendable {
             guard let attente, attente > 0 else { return "Trop d’essais. Réessaie dans quelques minutes." }
             return attente <= 60 ? "Trop d’essais. Réessaie dans une minute." : "Trop d’essais. Réessaie dans \((attente + 59) / 60) minutes."
         case 500...: return "Survol est momentanément indisponible. Réessaie dans un instant."
+        case 404 where message == ErreurSurvol.messageRouteInconnue: return ErreurSurvol.phraseRouteInconnue
         default: return message
         }
     }

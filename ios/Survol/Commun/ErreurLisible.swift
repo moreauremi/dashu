@@ -9,6 +9,7 @@ extension ErreurSurvol {
         case .indisponible: "Survol est momentanément indisponible. Ce n’est pas de ta faute, réessaie dans un instant."
         case .lectureSeule(let message): message
         case .conflit: "Cet élément a changé entre-temps. Regarde-le, puis recommence."
+        case .refus where routeInconnue: Self.phraseRouteInconnue
         case .refus(code: 404, message: _): "Cet élément n’existe plus, ou tu n’y as plus accès."
         case .refus(code: 403, message: _): "Tu n’as plus accès à cet élément."
         case .refus(_, let message): message
