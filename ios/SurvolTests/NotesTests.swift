@@ -103,6 +103,107 @@ struct BlocsMarkdownTests {
 }
 
 /// Écrit hors connexion, app tuée, note rouverte avant que le brouillon soit parti.
+/// « Nouvelle note » : rien pour une page vide, jamais un texte perdu, jamais deux notes.
+@MainActor
+struct NouvellePageTests {
+    /// Le serveur d'essai, dont on peut couper le réseau ou perdre la réponse à une création.
+    private final class Reseau: Transport, @unchecked Sendable {
+        let essai = TransportEssai()
+        private let verrou = NSLock()
+        private var _coupe = false
+        private var _perdre = false
+        private var _creations = 0
+        private func avec<T>(_ f: () -> T) -> T { verrou.lock(); defer { verrou.unlock() }; return f() }
+        var coupe: Bool { get { avec { _coupe } } set { avec { _coupe = newValue } } }
+        var perdreLaReponse: Bool { get { avec { _perdre } } set { avec { _perdre = newValue } } }
+        var creations: Int { avec { _creations } }
+
+        func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if coupe { throw URLError(.notConnectedToInternet) }
+            let reponse = try await essai.envoyer(r)
+            guard r.httpMethod == "POST", r.url?.path().hasSuffix("/notes") == true else { return reponse }
+            avec { _creations += 1 }
+            if perdreLaReponse {
+                perdreLaReponse = false
+                throw URLError(.networkConnectionLost)
+            }
+            return reponse
+        }
+    }
+
+    private let dossier = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private var brouillons: Brouillons { Brouillons(dossier: dossier.appending(path: "brouillons")) }
+
+    private func session(_ reseau: Reseau) -> Session {
+        Session(
+            serveur: URL(string: "https://essai.invalid")!, transport: reseau, coffre: CoffreMemoire(renouvellement: "essai"),
+            cache: Cache(dossier: dossier.appending(path: "cache"))
+        )
+    }
+
+    private func page(_ session: Session) -> PriseDeNote {
+        PriseDeNote(session: session, compte: 1, espace: "perso", brouillons: brouillons)
+    }
+
+    @Test func unePageVideNeLaisseRien() async throws {
+        let reseau = Reseau()
+        let prise = page(session(reseau))
+        prise.corps = "  \n"
+        prise.garder()
+        #expect(brouillons.tous.isEmpty)
+        let note = try await prise.creer()
+        #expect(note == nil)
+        #expect(reseau.creations == 0)
+    }
+
+    @Test func leFichierPartAvecLaNoteEtNeRevientPas() async throws {
+        let prise = page(session(Reseau()))
+        prise.titre = "Cours"
+        prise.corps = "une\ndeux"
+        prise.garder()
+        #expect(brouillons.tous.count == 1)
+        let creee = try await prise.creer()
+        #expect(creee?.body_md == "une\n\ndeux")
+        prise.garder()
+        #expect(brouillons.tous.isEmpty, "l'écran qui s'en va ne récrit pas le texte")
+    }
+
+    @Test func sansReseauLeTexteAttendPuisPartUneSeuleFois() async throws {
+        let reseau = Reseau()
+        reseau.coupe = true
+        let session = session(reseau)
+        do {
+            let prise = page(session)
+            prise.titre = "Tunnel"
+            await #expect(throws: ErreurSurvol.horsLigne) { _ = try await prise.creer() }
+            reseau.coupe = false
+            await session.client.reseauRevenu()
+            _ = try await brouillons.envoyer(client: session.client, compte: 1)
+            #expect(reseau.creations == 0, "la page est encore ouverte : son texte n'est pas fini")
+            withExtendedLifetime(prise) {}
+        }
+        _ = try await brouillons.envoyer(client: session.client, compte: 2)
+        #expect(reseau.creations == 0, "jamais depuis un autre compte")
+        _ = try await brouillons.envoyer(client: session.client, compte: 1)
+        _ = try await brouillons.envoyer(client: session.client, compte: 1)
+        #expect(reseau.creations == 1)
+        #expect(brouillons.tous.isEmpty)
+    }
+
+    @Test func uneReponsePerdueNeFaitPasDeuxNotes() async throws {
+        let reseau = Reseau()
+        reseau.perdreLaReponse = true
+        let prise = page(session(reseau))
+        prise.titre = "Une seule"
+        prise.corps = "texte"
+        await #expect(throws: ErreurSurvol.horsLigne) { _ = try await prise.creer() }
+        let note = try await prise.creer()
+        #expect(note?.title == "Une seule")
+        #expect(reseau.creations == 1)
+        #expect(brouillons.tous.isEmpty)
+    }
+}
+
 @MainActor
 struct BrouillonALaReouvertureTests {
     private struct SansReseau: Transport {

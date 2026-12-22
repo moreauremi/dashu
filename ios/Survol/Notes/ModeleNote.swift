@@ -98,6 +98,9 @@ final class ModeleNote: Identifiable {
         if peutModifier { await editeur.ouvrir() }
     }
 
+    /// Une note qu'on vient d'écrire : son texte est déjà là, la lecture n'a rien à attendre.
+    func amorcer(_ note: Note) async { await montrer(note) }
+
     private func montrer(_ lue: Note) async {
         if note?.body_md != lue.body_md { blocs = await Self.decouper(lue.body_md) }
         note = lue

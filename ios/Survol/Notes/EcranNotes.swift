@@ -6,8 +6,6 @@ struct EcranNotes: View {
     let espaces: EspaceActif
     private let session: Session
     @State private var modele: ModeleNotes
-    @State private var nouvelle = false
-    @State private var titre = ""
     @State private var cherche = false
     @Environment(\.teinte) private var teinte
 
@@ -30,7 +28,9 @@ struct EcranNotes: View {
             // La pile donne à chaque note sa propre apparition : sans elle, sur un écran étroit, le chargement
             // de la deuxième note ouverte est annulé et ne repart pas.
             NavigationStack {
-                if let ouverte = modele.ouverte {
+                if let prise = modele.prise {
+                    EcranNouvellePage(prise: prise, modele: modele).id(prise.cle)
+                } else if let ouverte = modele.ouverte {
                     EcranNote(note: ouverte, espaces: espaces, reveils: session.reveils) { await modele.supprimer(ouverte.id) }
                         .id(ouverte.id)
                 } else {
@@ -41,19 +41,14 @@ struct EcranNotes: View {
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
         .onAppear { modele.montrerLaCopie() }
-        .alert("Nouvelle note", isPresented: $nouvelle) {
-            TextField("Titre", text: $titre)
-            Button("Annuler", role: .cancel) { titre = "" }
-            Button("Créer") {
-                let choisi = titre.trimmingCharacters(in: .whitespacesAndNewlines)
-                titre = ""
-                Task { await modele.creer(choisi.isEmpty ? "Nouvelle note" : choisi) }
-            }
-        }
         .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
-            guard case .note(let creee) = destination else { return }
+            guard destination == .nouvelleNote else { return }
             Demandes.partagees.destination = nil
-            Task { await modele.ecrire(dans: creee) }
+            Task {
+                // Au lancement, le compte peut ne pas être encore connu : sans lui, le texte n'aurait pas de propriétaire.
+                if espaces.moi == nil { await espaces.charger() }
+                modele.prendre()
+            }
         }
         .task(id: Demande(espace: espaces.slug, recherche: modele.recherche, reveils: session.reveils, compte: espaces.moi?.id)) {
             // La frappe d'une recherche : une demande quand elle s'arrête.
@@ -75,12 +70,18 @@ struct EcranNotes: View {
     }
 
     private var liste: some View {
-        List(selection: Binding(get: { modele.ouverte?.id }, set: { modele.ouvrir($0) })) {
+        List(selection: Binding(get: { modele.selection }, set: { modele.ouvrir($0) })) {
             if modele.charge {
                 ForEach(0..<3, id: \.self) { LigneFactice().selectionDisabled().modifier(ApresUnDelai(millisecondes: 150)).id("fantome-\($0)") }
             } else {
+                if modele.recherche.isEmpty { enAttente }
                 section("Épinglées", modele.epinglees)
-                section("Toutes les notes", modele.autres)
+                if modele.recherche.isEmpty {
+                    ForEach(PeriodeNote.ranger(modele.autres, aujourdhui: aujourdhui)) { section($0.periode.titre(aujourdhui), $0.notes) }
+                } else {
+                    // Une recherche garde son ordre : ce que le serveur ajoute vient à la suite.
+                    section("Résultats", modele.autres)
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -94,8 +95,21 @@ struct EcranNotes: View {
         .overlay { vide }
         .bandeauHorsLigne(modele.horsLigne)
         .overlay(alignment: .bottomTrailing) {
-            if !espaces.lectureSeule, !modele.horsLigne {
-                BoutonPlus(titre: "Nouvelle note") { nouvelle = true }.padding()
+            if !espaces.lectureSeule {
+                BoutonPlus(titre: "Nouvelle note") { modele.prendre() }.padding()
+            }
+        }
+    }
+
+    private var aujourdhui: Jour { Paris.jour(Date()) }
+
+    @ViewBuilder
+    private var enAttente: some View {
+        if !modele.enAttente.isEmpty {
+            Section(entete: "Pas encore envoyées") {
+                ForEach(modele.enAttente, id: \.cle) { brouillon in
+                    LigneEnAttente(brouillon: brouillon) { modele.prendre(brouillon) }.selectionDisabled()
+                }
             }
         }
     }
@@ -105,7 +119,10 @@ struct EcranNotes: View {
         if !notes.isEmpty {
             Section {
                 ForEach(notes) { note in
-                    LigneNote(note: note, espace: espaces.slug == EspaceActif.ensemble ? espaces.espace(note.space) : nil)
+                    LigneNote(
+                        note: note, espace: espaces.slug == EspaceActif.ensemble ? espaces.espace(note.space) : nil,
+                        aujourdhui: aujourdhui
+                    )
                         .tag(note.id)
                         .contextMenu {
                             MenuNote(note: note, modele: modele) { modele.ouvrir(note.id) }
@@ -136,7 +153,7 @@ struct EcranNotes: View {
 
     @ViewBuilder
     private var vide: some View {
-        if !modele.charge, modele.epinglees.isEmpty, modele.autres.isEmpty {
+        if !modele.charge, modele.epinglees.isEmpty, modele.autres.isEmpty, modele.enAttente.isEmpty || !modele.recherche.isEmpty {
             if let erreur = modele.erreur {
                 ContentUnavailableView {
                     Label("Notes indisponibles", systemImage: "exclamationmark.triangle")
@@ -155,7 +172,7 @@ struct EcranNotes: View {
                 } description: {
                     Text("Écris ta première note, ou crée-en une pour ton équipe.")
                 } actions: {
-                    if !espaces.lectureSeule { Button("Nouvelle note") { nouvelle = true } }
+                    if !espaces.lectureSeule { Button("Nouvelle note") { modele.prendre() } }
                 }
             }
         }
@@ -175,31 +192,58 @@ extension ResumeNote {
     }
 }
 
+private extension PeriodeNote {
+    /// « 7 derniers jours », « Décembre », « Novembre 2025 ».
+    func titre(_ aujourdhui: Jour) -> String {
+        switch self {
+        case .aujourdhui: return "Aujourd’hui"
+        case .hier: return "Hier"
+        case .septJours: return "7 derniers jours"
+        case .trenteJours: return "30 derniers jours"
+        case .mois(let annee, let mois):
+            guard let premier = Jour(annee: annee, mois: mois, jour: 1) else { return "Plus tôt" }
+            let nom = premier.nomDuMois.prefix(1).uppercased() + premier.nomDuMois.dropFirst()
+            return annee == aujourdhui.annee ? nom : "\(nom) \(annee)"
+        }
+    }
+}
+
 private struct LigneNote: View {
     let note: ResumeNote
     /// Dans la vue d'ensemble seulement : l'espace de la note.
     let espace: Espace?
+    let aujourdhui: Jour
+    @Environment(\.dynamicTypeSize) private var tailleDuTexte
+
+    /// L'heure aujourd'hui et hier, le jour dans la semaine, puis la date : la section dit déjà le reste.
+    private var quand: String {
+        let jour = note.updated_at.jour
+        switch jour.jours(jusqua: aujourdhui) {
+        case ...1: return note.updated_at.heure.description
+        case ...6: return jour.nomDuJour.prefix(1).uppercased() + jour.nomDuJour.dropFirst()
+        default: return jour.relatif(a: aujourdhui)
+        }
+    }
 
     var body: some View {
         let apercu = note.apercu
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(note.title.isEmpty ? "Sans titre" : note.title)
                 .font(.headline)
                 .foregroundStyle(note.title.isEmpty ? Jeton.texte2 : Jeton.texte)
+                .lineLimit(tailleDuTexte.isAccessibilitySize ? 3 : 1)
+            Text("\(Text(quand).foregroundStyle(Jeton.texte).monospacedDigit())  \(apercu)")
+                .font(.subheadline)
+                .foregroundStyle(Jeton.texte2)
                 .lineLimit(2)
-            if !apercu.isEmpty {
-                Text(apercu).font(.subheadline).foregroundStyle(Jeton.texte2).lineLimit(2)
-            }
-            HStack(spacing: 6) {
-                if let espace {
+            if let espace {
+                HStack(spacing: 6) {
                     PointEspace(couleur: espace.color)
                     Text(espace.name)
-                    Text("·").accessibilityHidden(true)
                 }
-                Text(note.updated_at.jour.relatif(a: Paris.jour(Date())))
+                .font(.footnote)
+                .foregroundStyle(Jeton.texte2)
             }
-            .font(.footnote)
-            .foregroundStyle(Jeton.texte2)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)

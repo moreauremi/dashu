@@ -25,12 +25,11 @@ final class NotesUITests: XCTestCase {
     func testNoteVide() {
         let app = notes()
         app.buttons["Nouvelle note"].firstMatch.tap()
-        let champ = app.alerts.textFields.firstMatch
-        XCTAssertTrue(champ.waitForExistence(timeout: 5))
-        champ.typeText("Note vide")
-        // Le clavier monte et pousse l'alerte : attendre qu'elle soit posée, sinon le toucher tombe à côté.
-        Thread.sleep(forTimeInterval: 1.5)
-        app.alerts.buttons["Créer"].tap()
+        // La page est prête à écrire : on tape sans rien toucher d'abord, et Entrée mène au texte.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "le clavier n'est pas prêt")
+        garder("\(theme)-Note-Nouvelle", fond: false)
+        app.typeText("Note rapide\nSon texte")
+        app.buttons["OK"].tap()
         XCTAssertTrue(app.buttons["Actions de la note"].waitForExistence(timeout: 5))
         garder("\(theme)-Note-Vide", fond: false)
     }

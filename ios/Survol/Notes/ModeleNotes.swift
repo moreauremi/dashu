@@ -26,6 +26,13 @@ final class ModeleNotes {
     /// Une suppression en route : la ligne disparaît tout de suite, et revient si le serveur refuse.
     private var supprimees: Set<Int> = []
     private(set) var ouverte: ModeleNote?
+    /// La page vide de « Nouvelle note », à la place de la note ouverte.
+    private(set) var prise: PriseDeNote?
+    /// Les notes écrites ici que le serveur n'a pas encore.
+    private(set) var enAttente: [Brouillon] = []
+    /// La ligne que la liste croit choisie pendant qu'on écrit cette page.
+    static let idDeLaPrise = -1
+    var selection: Int? { prise == nil ? ouverte?.id : Self.idDeLaPrise }
 
     /// Une note a pu changer (fermée, supprimée, restaurée) : l'écran qui l'a ouverte relit sa propre liste.
     @ObservationIgnored var change: () async -> Void = {}
@@ -58,6 +65,7 @@ final class ModeleNotes {
 
     /// La copie de l'iPhone, dès la première image de l'écran.
     func montrerLaCopie() {
+        relireEnAttente()
         guard charge, let lu: Lu<[ResumeNote]> = session.client.enCache("/notes", query) else { return }
         recevoir(lu, query, gestes)
     }
@@ -133,6 +141,80 @@ final class ModeleNotes {
             let copies = try await brouillons.envoyer(client: session.client, compte: compte, sauf: ouverte?.id)
             if let copie = copies.first { avis = Avis(texte: "Un texte écrit hors connexion est gardé dans « \(copie) ».") }
         } catch { session.noter(error) }
+        let avant = enAttente.count
+        relireEnAttente()
+        // Parties : elles entrent dans la liste.
+        if enAttente.count < avant { await charger() }
+    }
+
+    // MARK: Nouvelle note
+
+    /// Ouvre la page vide, ou celle qu'on avait commencée sans réseau.
+    func prendre(_ reprise: Brouillon? = nil) {
+        guard !espaces.lectureSeule, let compte = espaces.moi?.id else { return }
+        if let cle = reprise?.cle, !Brouillons.libre(cle) { return }
+        ouvrir(nil)
+        prise = PriseDeNote(session: session, compte: compte, espace: espaces.slug, brouillons: brouillons, reprise: reprise)
+    }
+
+    /// « OK » ou « Mise en forme » : la note se crée, puis se lit ou s'écrit dans l'éditeur.
+    func terminerLaPrise(ecrire: Bool) async {
+        guard let prise, !prise.envoi else { return }
+        do {
+            guard let note = try await prise.creer() else {
+                self.prise = nil
+                return
+            }
+            // Partie pendant l'envoi : la liste la montrera.
+            guard self.prise === prise else {
+                relireEnAttente()
+                return await charger()
+            }
+            if ecrire {
+                self.prise = nil
+                await self.ecrire(dans: note)
+            } else {
+                let nouvelle = modele(note)
+                await nouvelle.amorcer(note)
+                self.prise = nil
+                ouverte = nouvelle
+                await charger()
+            }
+            await change()
+        } catch {
+            session.noter(error)
+            let echec = (error as? ErreurSurvol) ?? .illisible
+            guard session.etat == .connectee else { return }
+            if echec.serveurInjoignable, !ecrire {
+                if self.prise === prise { self.prise = nil }
+                relireEnAttente()
+                avis = Avis(texte: "Survol est injoignable : ta note est gardée sur cet iPhone, et partira toute seule.")
+            } else {
+                avis = Avis(texte: echec.serveurInjoignable ? "La mise en forme demande le réseau. Ton texte est gardé." : echec.phrase, sorte: .echec)
+            }
+        }
+    }
+
+    /// On quitte la page sans « OK » : comme « OK », sans ouvrir la note. Vide, il n'en reste rien.
+    private func laisserLaPrise() {
+        guard let prise else { return }
+        self.prise = nil
+        prise.garder()
+        relireEnAttente()
+        // « OK » a déjà lancé la création : elle finira seule.
+        guard !prise.vide, !prise.envoi else { return }
+        Task {
+            do { _ = try await prise.creer() } catch { session.noter(error) }
+            relireEnAttente()
+            await charger()
+            await change()
+        }
+    }
+
+    func relireEnAttente() {
+        let compte = espaces.moi?.id
+        let attendent = brouillons.tous.map(\.brouillon).filter { $0.cle != nil && $0.cle != prise?.cle && $0.compte == compte }
+        withAnimation(.snappy) { enAttente = attendent.sorted { ($0.titre, $0.cle ?? "") < ($1.titre, $1.cle ?? "") } }
     }
 
     /// En Wi-Fi, garde le texte des notes récentes pour le métro. Doucement : le serveur limite le débit.
@@ -155,6 +237,10 @@ final class ModeleNotes {
     // MARK: Ouvrir
 
     func ouvrir(_ id: Int?) {
+        if prise != nil {
+            guard id != Self.idDeLaPrise else { return }
+            laisserLaPrise()
+        }
         guard id != ouverte?.id else { return }
         if let ancienne = ouverte {
             Task {
@@ -211,14 +297,7 @@ final class ModeleNotes {
         }
     }
 
-    // MARK: Créer, épingler, supprimer
-
-    func creer(_ titre: String) async {
-        do {
-            let note: Note = try await session.client.ecrire(.post, "/notes", NouvelleNote(title: titre, space: espaces.slug))
-            await ecrire(dans: note)
-        } catch { dire(error) }
-    }
+    // MARK: Écrire, épingler, supprimer
 
     /// Une note qui vient d'être créée s'ouvre en écriture.
     func ecrire(dans note: Note) async {

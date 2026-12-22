@@ -12,6 +12,10 @@ struct Brouillon: Codable, Equatable, Sendable {
     var md: String
     /// La version de la note que ce texte remplace. `nil` : à garder comme copie, quoi qu'il arrive.
     var revision: Int?
+    /// Une note jamais créée (`PriseDeNote`) : son texte est tel que tapé, et cette clé nomme son fichier.
+    var cle: String?
+    /// Un envoi est déjà parti, sa réponse a pu se perdre : avant de recommencer, on regarde si la note existe.
+    var essayee: Bool?
 }
 
 /// Le dossier des brouillons. Il survit à une session expirée (« Ce que tu as écrit est gardé »), pas à « Se déconnecter ».
@@ -36,7 +40,8 @@ struct Brouillons: Sendable {
             try dossier.setResourceValues(valeurs)
         }
         // Une copie a son propre fichier : le prochain brouillon de la note ne doit pas la remplacer.
-        let nom = brouillon.revision == nil ? "copie-\(UUID().uuidString)" : "note-\(brouillon.note)"
+        let nom = brouillon.cle.map { "nouvelle-\($0)" }
+            ?? (brouillon.revision == nil ? "copie-\(UUID().uuidString)" : "note-\(brouillon.note)")
         try JSONEncoder().encode(brouillon)
             .write(to: dossier.appending(path: "\(nom).json"), options: [.atomic, .completeFileProtectionUnlessOpen])
     }
@@ -50,6 +55,8 @@ struct Brouillons: Sendable {
 
     /// Sans condition : la personne a choisi, ou une copie vient d'être écrite.
     func oublier(note: Int) { try? FileManager.default.removeItem(at: dossier.appending(path: "note-\(note).json")) }
+
+    func oublier(nouvelle cle: String) { try? FileManager.default.removeItem(at: dossier.appending(path: "nouvelle-\(cle).json")) }
 
     /// Le brouillon devient une copie, dans son propre fichier : la note peut se rouvrir et en écrire un autre.
     func mettreDeCote(note: Int) throws {
@@ -76,7 +83,21 @@ struct Brouillons: Sendable {
     /// Un échec laisse le fichier : on recommence au prochain réveil.
     func envoyer(client: ClientAPI, compte: Int, sauf ouverte: Int? = nil) async throws -> [String] {
         var copies: [String] = []
-        for (fichier, brouillon) in tous where brouillon.compte == compte && (brouillon.note != ouverte || brouillon.revision == nil) {
+        for (fichier, brouillon) in tous where brouillon.compte == compte {
+            guard let cle = brouillon.cle, await Self.reserver(cle) else { continue }
+            var panne: (any Error)?
+            do {
+                // Relu une fois réservé : un autre réveil a pu l'envoyer entre-temps.
+                if let courant = Self.lire(fichier) { _ = try await creer(courant, client) }
+            } catch let erreur as ErreurSurvol where !erreur.serveurInjoignable && erreur != .deconnecte {
+                // Refusé (trop long…) : il reste dans la liste, et n'empêche pas les autres de partir.
+            } catch {
+                panne = error
+            }
+            await Self.rendre(cle)
+            if let panne { throw panne }
+        }
+        for (fichier, brouillon) in tous where brouillon.compte == compte && brouillon.cle == nil && (brouillon.note != ouverte || brouillon.revision == nil) {
             if let copie = try await envoyer(brouillon, client) { copies.append(copie) }
             // Un brouillon plus récent a pu prendre sa place pendant l'envoi.
             if Self.lire(fichier) == brouillon { try? FileManager.default.removeItem(at: fichier) }
@@ -111,14 +132,68 @@ struct Brouillons: Sendable {
 
     private func creerCopie(_ brouillon: Brouillon, _ client: ClientAPI) async throws -> String {
         let titre = Self.titreDeCopie(brouillon.titre)
-        do {
-            let _: Note = try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: brouillon.md, space: brouillon.espace))
-        } catch ErreurSurvol.refus {
-            // L'espace n'est plus à nous : la copie va dans Perso.
-            let _: Note = try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: brouillon.md, space: "perso"))
-        }
+        _ = try await poster(titre, brouillon.md, brouillon.espace, client)
         return titre
     }
+
+    private func poster(_ titre: String, _ md: String, _ espace: String, _ client: ClientAPI) async throws -> Note {
+        do {
+            return try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: md, space: espace))
+        } catch ErreurSurvol.refus {
+            // L'espace n'est plus à nous : la note va dans Perso.
+            return try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: md, space: "perso"))
+        }
+    }
+
+    // MARK: Les notes jamais créées
+
+    /// Crée la note, une fois, et oublie son fichier. `nil` : le texte était vide.
+    func creer(_ brouillon: Brouillon, _ client: ClientAPI) async throws -> Note? {
+        guard let cle = brouillon.cle else { return nil }
+        guard let texte = TexteLibre.note(titre: brouillon.titre, corps: brouillon.md) else {
+            oublier(nouvelle: cle)
+            return nil
+        }
+        if brouillon.essayee == true, let deja = try await dejaCreee(texte, client) {
+            oublier(nouvelle: cle)
+            return deja
+        }
+        var essai = brouillon
+        essai.essayee = true
+        // Sans place, l'envoi vaut mieux que l'abandon.
+        try? garder(essai)
+        let note = try await poster(texte.titre, texte.md, brouillon.espace, client)
+        oublier(nouvelle: cle)
+        return note
+    }
+
+    /// `POST /notes` n'a pas de clé d'envoi : après une réponse perdue, la note se reconnaît à son texte exact.
+    private func dejaCreee(_ texte: (titre: String, md: String), _ client: ClientAPI) async throws -> Note? {
+        var recentes: [ResumeNote] = []
+        let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = client.lire("/notes", ["limit": "20"])
+        for try await lu in flux {
+            // Une copie de l'iPhone ne dirait rien de l'envoi perdu.
+            if lu.horsLigne { throw ErreurSurvol.horsLigne }
+            recentes = lu.valeur
+        }
+        for resume in recentes where resume.title == texte.titre || texte.titre.isEmpty {
+            var entiere: Note?
+            let flux: AsyncThrowingStream<Lu<Note>, Error> = client.lire("/notes/\(resume.id)", [:])
+            for try await lu in flux { entiere = lu.valeur }
+            if let entiere, entiere.title == texte.titre, entiere.body_md.trimmingCharacters(in: .whitespacesAndNewlines) == texte.md { return entiere }
+        }
+        return nil
+    }
+
+    /// Les pages encore ouvertes : leur texte n'est pas fini, le réveil ne l'envoie pas. Oubliées avec elles.
+    @MainActor private static let ouvertes = NSMapTable<NSString, PriseDeNote>.strongToWeakObjects()
+    /// Ceux qu'un envoi tient déjà : l'Accueil et Notes se réveillent ensemble.
+    @MainActor private static var enVol: Set<String> = []
+
+    @MainActor static func tenir(_ prise: PriseDeNote) { ouvertes.setObject(prise, forKey: prise.cle as NSString) }
+    @MainActor static func libre(_ cle: String) -> Bool { ouvertes.object(forKey: cle as NSString) == nil && !enVol.contains(cle) }
+    @MainActor private static func reserver(_ cle: String) -> Bool { libre(cle) && enVol.insert(cle).inserted }
+    @MainActor private static func rendre(_ cle: String) { enVol.remove(cle) }
 
     /// 200 caractères au plus, comme le serveur (`TITLE_MAX_CHARS`).
     static func titreDeCopie(_ titre: String) -> String {

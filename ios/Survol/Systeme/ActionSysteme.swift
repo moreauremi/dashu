@@ -23,14 +23,14 @@ final class Demandes {
     enum Destination: Equatable {
         case agenda(Jour), taches, minuteur
         case tache(Int)
-        /// La note que l'app vient de créer : elle s'ouvre en écriture.
-        case note(Note)
+        /// La page vide de Notes, clavier prêt.
+        case nouvelleNote
 
         var onglet: Onglet {
             switch self {
             case .agenda: .agenda
             case .taches, .tache: .taches
-            case .note: .notes
+            case .nouvelleNote: .notes
             case .minuteur: .minuteur
             }
         }
@@ -84,9 +84,6 @@ private struct ActionsDuSysteme: ViewModifier {
 
     @State private var ajout = false
     @State private var modele: ModeleTaches?
-    @State private var note = false
-    @State private var titre = ""
-    @State private var erreur: String?
     @State private var cours = false
     @State private var phrase = ""
 
@@ -104,13 +101,6 @@ private struct ActionsDuSysteme: ViewModifier {
             .sheet(isPresented: $ajout, onDismiss: apresAjout) {
                 if let modele { FeuilleNouvelleTache(modele: modele, espaces: espaces) }
             }
-            .alert("Nouvelle note", isPresented: $note) {
-                TextField("Titre", text: $titre)
-                Button("Annuler", role: .cancel) { titre = "" }
-                Button("Créer") { Task { await creerLaNote() } }
-            } message: {
-                if let erreur { Text(erreur) }
-            }
             .alert("Ensuite", isPresented: $cours) {
                 Button("Voir l’agenda") { montrer(.agenda(Paris.jour(Date()))) }
                 Button("OK", role: .cancel) {}
@@ -124,9 +114,7 @@ private struct ActionsDuSysteme: ViewModifier {
         case .nouvelleTache:
             modele = ModeleTaches(session: session, espaces: espaces)
             ajout = true
-        case .nouvelleNote:
-            erreur = nil
-            note = true
+        case .nouvelleNote: montrer(.nouvelleNote)
         case .prochainCours:
             Task { await direLeProchainCours() }
         case .agenda:
@@ -152,23 +140,6 @@ private struct ActionsDuSysteme: ViewModifier {
         guard ajoutee else { return }
         montrer(.taches)
         Task { await session.reveiller() }
-    }
-
-    private func creerLaNote() async {
-        let choisi = titre.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            let creee: Note = try await session.client.ecrire(
-                .post, "/notes", NouvelleNote(title: choisi.isEmpty ? "Nouvelle note" : choisi, space: espaces.slug)
-            )
-            titre = ""
-            montrer(.note(creee))
-        } catch {
-            session.noter(error)
-            guard session.etat == .connectee else { return }
-            // Le titre tapé reste.
-            erreur = ((error as? ErreurSurvol) ?? .illisible).phrase
-            note = true
-        }
     }
 
     private func direLeProchainCours() async {
