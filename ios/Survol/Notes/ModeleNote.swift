@@ -1,6 +1,7 @@
 import Observation
 import SurvolKit
 import SwiftUI
+import UIKit
 
 /// Une note ouverte : la lecture native, l'éditeur web dessous, et le texte que le serveur n'a pas encore.
 /// Il vit dans `ModeleNotes`, pas dans l'écran : ouvrir ou fermer un iPhone Duo ne perd rien.
@@ -44,16 +45,20 @@ final class ModeleNote: Identifiable {
     @ObservationIgnored private let brouillons: Brouillons
     @ObservationIgnored private let ouvrirNote: (Int) -> Void
 
-    init(_ resume: ResumeNote, session: Session, espaces: EspaceActif, brouillons: Brouillons = .deLApp, ouvrirNote: @escaping (Int) -> Void) {
-        id = resume.id
-        titre = resume.title
-        espace = resume.space
-        epinglee = resume.pinned
+    /// Le titre, l'espace et l'épingle connus de la liste s'affichent avant le texte.
+    init(
+        id: Int, titre: String, espace: String, epinglee: Bool,
+        session: Session, espaces: EspaceActif, brouillons: Brouillons = .deLApp, ouvrirNote: @escaping (Int) -> Void
+    ) {
+        self.id = id
+        self.titre = titre
+        self.espace = espace
+        self.epinglee = epinglee
         self.session = session
         self.espaces = espaces
         self.brouillons = brouillons
         self.ouvrirNote = ouvrirNote
-        editeur = EditeurWeb(note: resume.id, client: session.client, serveur: session.serveur)
+        editeur = EditeurWeb(note: id, client: session.client, serveur: session.serveur)
         editeur.recevoir = { [weak self] in self?.recevoir($0) }
         editeur.echouer = { [weak self] in self?.echec($0) }
         editeur.avantDeRecharger = { [weak self] in await self?.envoyerLeBrouillon() }

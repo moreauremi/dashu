@@ -1,3 +1,4 @@
+import Foundation
 import Network
 import Observation
 import SurvolKit
@@ -13,7 +14,7 @@ final class ModeleNotes {
     var annonce: String?
     var recherche = ""
     /// La note qu'on vient de supprimer, le temps d'« Annuler ».
-    private(set) var supprimee: ResumeNote?
+    private(set) var supprimee: Int?
     private(set) var ouverte: ModeleNote?
 
     @ObservationIgnored let session: Session
@@ -28,7 +29,7 @@ final class ModeleNotes {
 
     var epinglees: [ResumeNote] { visibles.filter(\.pinned) }
     var autres: [ResumeNote] { visibles.filter { !$0.pinned } }
-    private var visibles: [ResumeNote] { notes.filter { espaces.montre($0.space) && $0.id != supprimee?.id } }
+    private var visibles: [ResumeNote] { notes.filter { espaces.montre($0.space) && $0.id != supprimee } }
 
     // MARK: Lire
 
@@ -78,15 +79,11 @@ final class ModeleNotes {
         for resume in notes {
             guard !Task.isCancelled else { return }
             let flux: AsyncThrowingStream<Lu<Note>, Error> = session.client.lire("/notes/\(resume.id)", [:])
-            var garde = false
             do {
-                for try await lu in flux {
-                    // La copie est à jour : quitter la boucle annule la demande au serveur.
-                    garde = lu.valeur.updated_at >= resume.updated_at
-                    if garde { break }
-                }
+                // La copie est à jour : quitter la boucle annule la demande au serveur.
+                for try await lu in flux where lu.valeur.updated_at >= resume.updated_at { break }
             } catch { return }
-            if !garde { try? await Task.sleep(for: .seconds(1)) }
+            try? await Task.sleep(for: .milliseconds(600))
         }
     }
 
@@ -110,18 +107,25 @@ final class ModeleNotes {
             Task { await ouvrirDepuisLeServeur(id) }
             return
         }
-        ouverte = modele(resume)
+        ouverte = modele(id, resume.title, resume.space, resume.pinned)
     }
 
-    private func modele(_ resume: ResumeNote) -> ModeleNote {
-        ModeleNote(resume, session: session, espaces: espaces) { [weak self] in self?.ouvrir($0) }
+    private func modele(_ id: Int, _ titre: String, _ espace: String, _ epinglee: Bool) -> ModeleNote {
+        ModeleNote(id: id, titre: titre, espace: espace, epinglee: epinglee, session: session, espaces: espaces) { [weak self] in
+            self?.ouvrir($0)
+        }
     }
+
+    private func modele(_ note: Note) -> ModeleNote { modele(note.id, note.title, note.space, note.pinned) }
 
     /// Le lien d'une note vers une autre, absente de la liste.
     private func ouvrirDepuisLeServeur(_ id: Int) async {
         do {
             let flux: AsyncThrowingStream<Lu<Note>, Error> = session.client.lire("/notes/\(id)", [:])
-            for try await lu in flux { ouverte = modele(ResumeNote(lu.valeur)); return }
+            for try await lu in flux {
+                ouverte = modele(lu.valeur)
+                return
+            }
         } catch {
             session.noter(error)
             annonce = (error as? ErreurSurvol)?.phrase
@@ -133,10 +137,11 @@ final class ModeleNotes {
     func creer(_ titre: String) async {
         do {
             let note: Note = try await session.client.ecrire(.post, "/notes", NouvelleNote(title: titre, space: espaces.slug))
-            let resume = ResumeNote(note)
-            notes.insert(resume, at: 0)
-            ouvrir(note.id)
-            await ouverte?.modifier()
+            ouvrir(nil)
+            let nouvelle = modele(note)
+            ouverte = nouvelle
+            await nouvelle.modifier()
+            await charger()
         } catch { dire(error) }
     }
 
@@ -148,12 +153,11 @@ final class ModeleNotes {
     }
 
     func supprimer(_ id: Int) async {
-        guard let resume = notes.first(where: { $0.id == id }) ?? ouverte?.resume else { return }
         if ouverte?.id == id {
             await ouverte?.fermer()
             ouverte = nil
         }
-        supprimee = resume
+        supprimee = id
         do {
             try await session.client.supprimer("/notes/\(id)")
             brouillons.oublier(note: id)
@@ -165,10 +169,10 @@ final class ModeleNotes {
     }
 
     func annulerLaSuppression() async {
-        guard let resume = supprimee else { return }
+        guard let id = supprimee else { return }
         supprimee = nil
         do {
-            let _: Vide = try await session.client.ecrire(.post, "/trash/note/\(resume.id)/restore", Vide())
+            let _: Vide = try await session.client.ecrire(.post, "/trash/note/\(id)/restore", Vide())
             await charger()
         } catch { dire(error) }
     }
@@ -178,15 +182,5 @@ final class ModeleNotes {
     private func dire(_ erreur: any Error) {
         session.noter(erreur)
         annonce = (erreur as? ErreurSurvol)?.phrase ?? "Ça n’a pas marché. Réessaie."
-    }
-}
-
-extension ResumeNote {
-    /// Une note entière, vue comme une ligne de la liste.
-    init(_ note: Note) {
-        self.init(
-            id: note.id, title: note.title, space: note.space, pinned: note.pinned,
-            tags: note.tags, excerpt: String(note.body_md.prefix(200)), updated_at: note.updated_at
-        )
     }
 }

@@ -32,16 +32,21 @@ struct EcranNote: View {
             if phase != .active { note.editeur.enregistrerEnQuittant() }
         }
         .onChange(of: note.editeur.pairs) { avant, apres in annoncer(avant, apres) }
-        .alert(item: $note.annonce)
+        .modifier(AlerteNote(annonce: $note.annonce) { brouillon, oui in
+            Task { await note.garderLeTexte(brouillon, oui: oui) }
+        })
         .confirmationDialog(
-            "Écrire à \(note.courriel?.path() ?? "") ?",
+            "Écrire à \(destinataire) ?",
             isPresented: Binding(get: { note.courriel != nil }, set: { if !$0 { note.oublierLeCourriel() } }),
             titleVisibility: .visible,
             presenting: note.courriel
         ) { adresse in
             Button("Ouvrir Mail") { ouvrirAdresse(adresse) }
         }
-        .environment(\.garderLeTexte) { brouillon, oui in Task { await note.garderLeTexte(brouillon, oui: oui) } }
+    }
+
+    private var destinataire: String {
+        String((note.courriel?.absoluteString ?? "").dropFirst("mailto:".count).prefix { $0 != "?" })
     }
 
     @ViewBuilder
@@ -191,17 +196,9 @@ private struct FichierMarkdown: Transferable {
 
 // MARK: Les annonces
 
-private extension EnvironmentValues {
-    @Entry var garderLeTexte: (Brouillon, Bool) -> Void = { _, _ in }
-}
-
-private extension View {
-    func alert(item: Binding<ModeleNote.Annonce?>) -> some View { modifier(AlerteNote(annonce: item)) }
-}
-
 private struct AlerteNote: ViewModifier {
     @Binding var annonce: ModeleNote.Annonce?
-    @Environment(\.garderLeTexte) private var garderLeTexte
+    let garderLeTexte: (Brouillon, Bool) -> Void
 
     func body(content: Content) -> some View {
         content.alert(

@@ -1,5 +1,6 @@
 import SurvolKit
 import SwiftUI
+import UIKit
 
 /// Les notes : la liste, puis la note. Une pile sur un écran étroit, deux colonnes sur un iPhone Duo ouvert.
 struct EcranNotes: View {
@@ -67,13 +68,14 @@ struct EcranNotes: View {
     private var liste: some View {
         List(selection: Binding(get: { modele.ouverte?.id }, set: { modele.ouvrir($0) })) {
             if modele.charge {
-                ForEach(0..<3, id: \.self) { _ in LigneFactice() }
+                ForEach(0..<3, id: \.self) { _ in LigneFactice().selectionDisabled() }
             } else {
                 section("Épinglées", modele.epinglees)
                 section("Toutes les notes", modele.autres)
             }
         }
         .listStyle(.insetGrouped)
+        .accessibilityIdentifier("ecran-notes")
         .scrollContentBackground(.hidden)
         .background(Jeton.fond)
         .refreshable { await modele.charger() }
@@ -82,7 +84,7 @@ struct EcranNotes: View {
         .overlay { vide }
         .safeAreaInset(edge: .top) { if modele.horsLigne { BandeauHorsLigne().padding(.top, 4) } }
         .safeAreaInset(edge: .bottom) { if modele.supprimee != nil { annulation } }
-        .task(id: modele.supprimee?.id) {
+        .task(id: modele.supprimee) {
             guard modele.supprimee != nil else { return }
             AccessibilityNotification.Announcement("Note supprimée. Annuler disponible.").post()
             try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 10 : 5))
