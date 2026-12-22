@@ -415,7 +415,11 @@ async fn moi_dit_qui_est_connecte() {
         .unwrap();
     let (_, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
     assert_eq!(moi["nom"], "Alice Martin");
-    assert_eq!(moi["modules_coupes"], json!([]), "activé : plus coupé");
+    assert_eq!(
+        moi["modules_coupes"],
+        json!(["candidatures", "minuteur", "revisions"]),
+        "journal activé : plus coupé"
+    );
 
     // Essai fini : lecture seule, avec la raison.
     sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE id = ?")

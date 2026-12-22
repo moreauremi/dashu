@@ -448,7 +448,7 @@ async fn la_cinquante_et_unieme_fiche_propose_de_continuer() {
     .await
     .unwrap();
 
-    let (_, s) = api(&app, &t, Method::GET, "/revisions/seance", None).await;
+    let (_, s) = api(&app, &t, Method::GET, "/revisions/session", None).await;
     assert_eq!(s["due"], 60);
     assert_eq!(s["cards"].as_array().unwrap().len(), 50);
 
