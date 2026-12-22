@@ -64,6 +64,8 @@ enum Systeme {
     /// À la déconnexion : plus rien du compte hors de l'app.
     static func effacer() {
         Demandes.partagees.action = nil
+        // Une note ou une tâche pas encore ouverte ne s'ouvre pas chez le compte suivant.
+        Demandes.partagees.destination = nil
         fin = nil
         let centre = UNUserNotificationCenter.current()
         centre.removeAllPendingNotificationRequests()

@@ -89,6 +89,8 @@ struct EcranPlus<Ecran: View>: View {
                 VueAvis(avis: $reglages.avis)
             }
         }
+        // Une tâche cochée depuis la recherche, comme dans l'Accueil.
+        .sensoryFeedback(.success, trigger: recherche.taches.terminees)
         // Le widget, un rappel ou l'icône visent un écran absent de la barre.
         .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
             if let onglet = destination?.onglet, !barre.onglets.contains(onglet) { ouvert = onglet }
