@@ -406,5 +406,6 @@ pub async fn confirmer(
 
     tracing::info!("compte créé par le lien d'une école");
     sign_in(&state, &session, user).await?;
-    Ok(see_other("/"))
+    let app = crate::appli::connexion::suite(&session).await?;
+    Ok(see_other(app.unwrap_or("/")))
 }

@@ -45,9 +45,12 @@ struct LoginPage<'a> {
     microsoft_enabled: bool,
     /// Application qui attend une autorisation (OAuth) : la page le dit.
     oauth_client: Option<String>,
+    /// L'app iPhone attend la connexion : la page le dit.
+    app: bool,
 }
 
-/// Où aller après une connexion réussie : la page « Autoriser » si une
+/// Où aller après une connexion réussie : la page de l'app iPhone si elle
+/// attend (`crate::appli::connexion`), la page « Autoriser » si une
 /// application attend une autorisation (OAuth, voir `crate::oauth`), sinon
 /// le dashboard. L'autorisation en attente est gardée dans la session, que
 /// la connexion conserve.
@@ -58,11 +61,14 @@ pub async fn after_sign_in(session: &Session) -> AppResult<String> {
         .remove::<String>(session::AFTER_LOGIN)
         .await?
         .filter(|path| crate::web::local_path(Some(path)) == path.as_str());
+    if let Some(app) = crate::appli::connexion::suite(session).await? {
+        return Ok(app.to_string());
+    }
     Ok(
         if session
             .get::<crate::oauth::Pending>(crate::oauth::PENDING)
             .await?
-            .is_some()
+            .is_some_and(|p| p.en_cours())
         {
             "/oauth/authorize".to_string()
         } else {
@@ -126,15 +132,17 @@ async fn render_login(
         .get::<crate::oauth::Pending>(crate::oauth::PENDING)
         .await?
         .map(|p| p.client_name().to_string());
+    let canal = crate::appli::connexion::canal(session).await?;
     let microsoft_enabled = microsoft::bouton_connexion(state).await?;
     let page = LoginPage {
         csrf: &csrf,
         email,
         error,
         notice,
-        google_enabled: state.google.is_some(),
+        google_enabled: state.google.is_some() && canal.as_deref() != Some("store"),
         microsoft_enabled,
         oauth_client,
+        app: canal.is_some(),
     };
     let mut response = web::html(page);
     if microsoft_enabled {
@@ -256,6 +264,7 @@ pub async fn set_password(
     .fetch_one(&mut *tx)
     .await?;
     crate::oauth::retirer_autorisations(&mut tx, user).await?;
+    crate::appli::jetons::retirer_tout(&mut tx, user).await?;
     tx.commit().await?;
     Ok(())
 }

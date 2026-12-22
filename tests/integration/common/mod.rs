@@ -389,6 +389,7 @@ impl TestApp {
             smtp: None,
             stripe: None,
             memoire: None,
+            app_ios: true,
             from_env,
         };
         tweak(&mut config);

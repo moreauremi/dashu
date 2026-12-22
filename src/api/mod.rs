@@ -37,6 +37,7 @@ use serde_json::json;
 use sqlx::SqlitePool;
 
 use crate::AppState;
+use crate::appli::Identite;
 use crate::auth::{ratelimit, tokens};
 use crate::calendar::ical;
 use crate::notes::cle::cle;
@@ -46,9 +47,9 @@ use crate::spaces::{self, Space};
 use crate::time;
 use crate::web::AppError;
 
-mod agenda;
-mod contenu;
-mod espaces;
+pub(crate) mod agenda;
+pub(crate) mod contenu;
+pub(crate) mod espaces;
 mod outils;
 
 pub(crate) use agenda::{
@@ -120,11 +121,22 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
         Self {
             status,
             message: message.into(),
             attente: None,
+        }
+    }
+
+    /// 429, avec les secondes à attendre.
+    pub(crate) fn trop_d_appels(attente: u64) -> Self {
+        Self {
+            attente: Some(attente),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("trop d'appels : réessaie dans {attente} s"),
+            )
         }
     }
 
@@ -215,13 +227,13 @@ impl From<QueryRejection> for ApiError {
 
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
-async fn unknown_route() -> ApiError {
+pub(crate) async fn unknown_route() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "route d'API inconnue")
 }
 
 /// Middleware : les refus produits par axum lui-même (identifiant non
 /// numérique dans l'URL…) sont en texte brut ; on les remet en JSON.
-async fn json_errors(request: Request, next: Next) -> Response {
+pub(crate) async fn json_errors(request: Request, next: Next) -> Response {
     let response = next.run(request).await;
     let is_text = response
         .headers()
@@ -314,6 +326,41 @@ impl FromRequestParts<AppState> for ApiUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        // Sous `/api/app/v1`, `appli::garde` a déjà lu le jeton de l'app ;
+        // ailleurs, personne ne dépose d'identité.
+        let app = parts.extensions.get::<Identite>().cloned();
+        let par_l_app = app.is_some();
+
+        let (id, via) = if let Some(app) = app {
+            (app.compte, app.nom)
+        } else {
+            Self::du_jeton(parts, state).await?
+        };
+
+        ratelimit::passer(&state.debit_api, &id).map_err(ApiError::trop_d_appels)?;
+
+        // La trace : la méthode et la route (en modèle) viennent de la couche
+        // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.
+        tracing::info!("appel d'API");
+        let user = if par_l_app {
+            Self::charger(state, id, via).await?
+        } else {
+            Self::load(state, id, via).await?
+        };
+        if !matches!(parts.method, Method::GET | Method::HEAD) {
+            user.ecriture()?;
+        }
+        // Les routes d'un module coupé n'existent pas (même règle que les pages).
+        if let Some(module) = registry::module_of_path(parts.uri.path()) {
+            user.open(module)?;
+        }
+        Ok(user)
+    }
+}
+
+impl ApiUser {
+    /// Le compte d'un jeton personnel, ou de `API_TOKEN`, et son nom.
+    async fn du_jeton(parts: &Parts, state: &AppState) -> ApiResult<(i64, String)> {
         let refused = || {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
@@ -322,12 +369,12 @@ impl FromRequestParts<AppState> for ApiUser {
         };
         let presented = bearer(parts).ok_or_else(refused)?;
 
-        let (id, via) = if presented.starts_with(tokens::PREFIX) {
+        if presented.starts_with(tokens::PREFIX) {
             // Jeton personnel. Ceux d'une autorisation OAuth ne valent que
             // pour /mcp (SPEC, « Connecteur Claude », « Chaque jeton à sa place »).
             match tokens::authenticate(state, presented).await? {
-                Some(owner) if owner.grant_id.is_none() => (owner.user_id, owner.name),
-                _ => return Err(refused()),
+                Some(owner) if owner.grant_id.is_none() => Ok((owner.user_id, owner.name)),
+                _ => Err(refused()),
             }
         } else {
             let api = state.config.api.as_ref().ok_or_else(refused)?;
@@ -346,33 +393,10 @@ impl FromRequestParts<AppState> for ApiUser {
                     "le compte de API_USER_EMAIL n'existe pas encore : crée-le avec `dashu set-password` ou connecte-toi une fois",
                 )
             })
-            .map(|id| (id, "Hermès".to_string()))?
-        };
-
-        ratelimit::passer(&state.debit_api, &id).map_err(|attente| ApiError {
-            attente: Some(attente),
-            ..ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("trop d'appels : réessaie dans {attente} s"),
-            )
-        })?;
-
-        // La trace : la méthode et la route (en modèle) viennent de la couche
-        // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.
-        tracing::info!("appel d'API");
-        let user = Self::load(state, id, via).await?;
-        if !matches!(parts.method, Method::GET | Method::HEAD) {
-            user.ecriture()?;
+            .map(|id| (id, "Hermès".to_string()))
         }
-        // Les routes d'un module coupé n'existent pas (même règle que les pages).
-        if let Some(module) = registry::module_of_path(parts.uri.path()) {
-            user.open(module)?;
-        }
-        Ok(user)
     }
-}
 
-impl ApiUser {
     /// Le compte et ses espaces, relus à chaque requête.
     pub(crate) async fn load(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
         // Ni API ni connecteur pour un compte d'organisation ou Basic : c'est
@@ -384,6 +408,12 @@ impl ApiUser {
                 "jeton absent ou invalide (en-tête Authorization: Bearer …)",
             ));
         }
+        Self::charger(state, id, via).await
+    }
+
+    /// Sans le refus des écoles et des comptes Basic : seulement pour un compte
+    /// que `appli::garde` a vérifié.
+    async fn charger(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
         let mut spaces = spaces::list(&state.db, id).await?;
         if spaces.is_empty() {
             // Compte créé en ligne de commande et jamais ouvert dans le navigateur.
@@ -533,7 +563,7 @@ pub(crate) struct TaskListQuery {
 }
 
 /// `GET /api/v1/tasks?space=ecole&status=open`
-async fn list_tasks(
+pub(crate) async fn list_tasks(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<TaskListQuery>, QueryRejection>,
@@ -636,7 +666,7 @@ async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskO
 }
 
 /// `GET /api/v1/tasks/{id}`
-async fn get_task(
+pub(crate) async fn get_task(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -691,7 +721,7 @@ fn api_note(raw: &str) -> ApiResult<String> {
 }
 
 /// `POST /api/v1/tasks` `{"title": "…", "space": "ecole", "due_date": "2026-11-20"}`
-async fn create_task(
+pub(crate) async fn create_task(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewTask>, JsonRejection>,
@@ -766,7 +796,7 @@ pub(crate) struct TaskChanges {
 
 /// `PATCH /api/v1/tasks/{id}` `{"done": true}` (champs facultatifs : title,
 /// done ou status, due_date, due_time, priority, note, repeat, space)
-async fn update_task(
+pub(crate) async fn update_task(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -893,7 +923,7 @@ pub(crate) async fn task_update(
 }
 
 /// `DELETE /api/v1/tasks/{id}`
-async fn delete_task(
+pub(crate) async fn delete_task(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -955,7 +985,7 @@ pub(crate) struct NoteListQuery {
 }
 
 /// `GET /api/v1/notes?q=vlan&space=ecole&tag=reseau&limit=20`
-async fn list_notes(
+pub(crate) async fn list_notes(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<NoteListQuery>, QueryRejection>,
@@ -1112,7 +1142,7 @@ pub(crate) async fn fetch_note(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiR
 }
 
 /// `GET /api/v1/notes/{id}` : la note complète, avec son texte Markdown.
-async fn get_note(
+pub(crate) async fn get_note(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -1131,7 +1161,7 @@ pub(crate) struct NewNote {
 }
 
 /// `POST /api/v1/notes` `{"title": "…", "body_md": "…", "space": "ecole", "tags": ["reseau"]}`
-async fn create_note(
+pub(crate) async fn create_note(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewNote>, JsonRejection>,
@@ -1204,7 +1234,7 @@ pub(crate) struct NoteChanges {
 
 /// `PATCH /api/v1/notes/{id}` (champs facultatifs : title, body_md ou append,
 /// pinned, space, add_tags)
-async fn update_note(
+pub(crate) async fn update_note(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -1338,7 +1368,7 @@ pub(crate) async fn note_update(
 
 /// `DELETE /api/v1/notes/{id}` : dans la corbeille (30 jours pour la
 /// restaurer, depuis le site ou par `POST /api/v1/trash/note/{id}/restore`).
-async fn delete_note(
+pub(crate) async fn delete_note(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -1391,7 +1421,7 @@ pub(crate) struct CalendarQuery {
 ///
 /// `space=perso` donne, comme dans l'application, les agendas de tous les
 /// espaces ; chaque événement garde le slug de son espace.
-async fn calendar(
+pub(crate) async fn calendar(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<CalendarQuery>, QueryRejection>,
@@ -1468,7 +1498,7 @@ pub(crate) struct RefreshOut {
 }
 
 /// `POST /api/v1/calendar/refresh` : resynchronise tout de suite les flux iCal.
-async fn refresh_calendar(
+pub(crate) async fn refresh_calendar(
     user: ApiUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<RefreshOut>> {

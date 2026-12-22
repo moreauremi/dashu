@@ -116,12 +116,15 @@ async fn reread(
 }
 
 /// `GET /api/v1/spaces`
-async fn list_spaces(user: ApiUser) -> Json<Vec<SpaceOut>> {
+pub(crate) async fn list_spaces(user: ApiUser) -> Json<Vec<SpaceOut>> {
     Json(spaces_out(&user))
 }
 
 /// `GET /api/v1/spaces/{slug}`
-async fn read_space(user: ApiUser, Path(slug): Path<String>) -> ApiResult<Json<SpaceOut>> {
+pub(crate) async fn read_space(
+    user: ApiUser,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<SpaceOut>> {
     Ok(Json(space_out(user.space_at(&slug)?)))
 }
 
@@ -332,7 +335,7 @@ pub(crate) struct DashboardOut {
 }
 
 /// `GET /api/v1/spaces/{slug}/dashboard`
-async fn read_dashboard(
+pub(crate) async fn read_dashboard(
     user: ApiUser,
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -427,7 +430,7 @@ pub(crate) struct ToolsOut {
 }
 
 /// `GET /api/v1/spaces/{slug}/tools`
-async fn read_tools(
+pub(crate) async fn read_tools(
     user: ApiUser,
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -752,7 +755,7 @@ pub(crate) struct SettingsOut {
 }
 
 /// `GET /api/v1/settings`
-async fn read_settings(
+pub(crate) async fn read_settings(
     user: ApiUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<SettingsOut>> {
@@ -835,7 +838,7 @@ pub(crate) struct SettingsChanges {
 }
 
 /// `PATCH /api/v1/settings` : les champs donnés changent, les autres restent.
-async fn update_settings(
+pub(crate) async fn update_settings(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<SettingsChanges>, JsonRejection>,
@@ -988,7 +991,10 @@ pub(crate) async fn settings_update(
 }
 
 /// `GET /api/v1/settings/avatar` : la photo du compte, en JPEG.
-async fn read_avatar(user: ApiUser, State(state): State<AppState>) -> ApiResult<Response> {
+pub(crate) async fn read_avatar(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Response> {
     let jpeg = sqlx::query_scalar!("SELECT avatar FROM users WHERE id = ?", user.id)
         .fetch_one(&state.db)
         .await?
@@ -998,7 +1004,7 @@ async fn read_avatar(user: ApiUser, State(state): State<AppState>) -> ApiResult<
 
 /// `PUT /api/v1/settings/avatar` : l'image en corps brut (JPEG, PNG ou WebP,
 /// 2 Mo au plus), recadrée et réenregistrée comme sur le site.
-async fn put_avatar(
+pub(crate) async fn put_avatar(
     user: ApiUser,
     State(state): State<AppState>,
     body: Bytes,
@@ -1008,7 +1014,10 @@ async fn put_avatar(
 }
 
 /// `DELETE /api/v1/settings/avatar` : retour aux initiales.
-async fn delete_avatar(user: ApiUser, State(state): State<AppState>) -> ApiResult<StatusCode> {
+pub(crate) async fn delete_avatar(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<StatusCode> {
     profile::remove_avatar(&state.db, user.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

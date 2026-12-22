@@ -215,9 +215,11 @@ pub async fn nouveau(
         .execute(&mut *tx)
         .await?;
     crate::oauth::retirer_autorisations(&mut tx, user).await?;
+    crate::appli::jetons::retirer_tout(&mut tx, user).await?;
     tx.commit().await?;
 
     tracing::info!("mot de passe changé par le lien reçu par courriel");
     sign_in(&state, &session, user).await?;
-    Ok(see_other("/"))
+    let app = crate::appli::connexion::suite(&session).await?;
+    Ok(see_other(app.unwrap_or("/")))
 }

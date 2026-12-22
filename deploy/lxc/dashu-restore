@@ -15,6 +15,8 @@
 #
 # Un compte supprimé dans dashu revient avec une sauvegarde plus ancienne :
 # le script le rappelle, et sa suppression est à refaire à la main.
+# Les iPhone connectés à l'app sont tous oubliés : l'un d'eux a pu être retiré
+# depuis la sauvegarde. Chacun se reconnecte une fois.
 #
 # Étapes : vérification du fichier choisi, copie de la base actuelle, arrêt de
 # dashu, remplacement, redémarrage. Si dashu ne répond pas ensuite, la base
@@ -52,6 +54,11 @@ put_in_place() {
   systemctl stop dashu
   rm -f "$DB-wal" "$DB-shm"
   install -o dashu -g dashu -m 640 "$1" "$DB"
+  if [ "${2:-}" = sans-iphone ] &&
+    [ -n "$(sqlite3 -readonly "$1" "SELECT 1 FROM sqlite_master WHERE name = 'app_autorisations'")" ]; then
+    # Les jetons d'abord : ici, SQLite n'efface pas en cascade.
+    runuser -u dashu -- sqlite3 "$DB" "DELETE FROM app_jetons; DELETE FROM app_autorisations;"
+  fi
   systemctl start dashu
 }
 
@@ -113,7 +120,7 @@ if ! dashu-cle-notes pour "$FILE"; then
 fi
 
 # 3. Remplacement, et vérification que dashu répond.
-put_in_place "$FILE"
+put_in_place "$FILE" sans-iphone
 if healthy; then
   echo "Restauration terminée : dashu tourne sur $(basename "$FILE")."
   # 4. Les fichiers envoyés de ce soir-là, s'ils ont été copiés.
