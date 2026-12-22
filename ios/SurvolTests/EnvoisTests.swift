@@ -37,6 +37,7 @@ struct EnvoisTests {
         envois.ouvrir(compte: 1)
         envois.ajouter([try photo()], dans: lieu, stockage: nil)
         #expect(envois.transferts.count == 1)
+        #expect(envois.resteUnFichier, "« Se déconnecter » prévient")
         envois.oublier()
         #expect(envois.transferts.isEmpty)
         envois.ouvrir(compte: 2)

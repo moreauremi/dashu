@@ -172,6 +172,9 @@ final class EnvoisEnCours {
         transferts.removeAll { $0.id == t.id }
     }
 
+    /// Un fichier n'est pas encore au serveur (avant « Se déconnecter »).
+    var resteUnFichier: Bool { transferts.contains { $0.etat != .termine } }
+
     // MARK: La file
 
     private func lancer() {
