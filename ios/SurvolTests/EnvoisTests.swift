@@ -94,6 +94,16 @@ struct EnvoisTests {
         #expect(apres.photos(de: 7).isEmpty)
     }
 
+    @Test func lEchecDUnePhotoSeRegleDansSaNote() async throws {
+        let envois = try file(Refuse(code: 400))
+        envois.ouvrir(compte: 1)
+        let envoi = try #require(envois.ajouter([try photo()], dans: lieu, stockage: nil, place: place).first)
+        try await attendre { envois.photos(de: 7).allSatisfy { if case .echec = $0.etat { true } else { false } } }
+        #expect(envois.montres.isEmpty, "Fichiers ne propose pas de la fermer")
+        envois.reessayer(envoi.id)
+        #expect(envois.photos(de: 7).map(\.etat) == [.enRoute])
+    }
+
     /// Dernière réponse perdue, serveur sans mémoire : ni l'app ni son prochain lancement ne renvoient ; « Réessayer », si.
     @Test func unFichierPeutEtreArriveNeRepartQueSurDemande() async throws {
         let compteur = Compteur()

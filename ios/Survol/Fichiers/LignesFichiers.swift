@@ -172,11 +172,11 @@ struct PanneauEnvois: View {
     private static let visibles = 4
 
     var body: some View {
-        if !envois.transferts.isEmpty {
+        if !envois.montres.isEmpty {
             VStack(spacing: 10) {
-                ForEach(envois.transferts.prefix(Self.visibles)) { LigneEnvoi(transfert: $0, envois: envois) }
-                if envois.transferts.count > Self.visibles {
-                    Text("et \(envois.transferts.count - Self.visibles) autres envois")
+                ForEach(envois.montres.prefix(Self.visibles)) { LigneEnvoi(transfert: $0, envois: envois) }
+                if envois.montres.count > Self.visibles {
+                    Text("et \(envois.montres.count - Self.visibles) autres envois")
                         .font(.footnote)
                         .foregroundStyle(Jeton.texte2)
                 }

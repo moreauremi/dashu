@@ -199,6 +199,11 @@ final class EnvoisEnCours {
     /// Un fichier n'est pas encore au serveur (avant « Se déconnecter »).
     var resteUnFichier: Bool { transferts.contains { $0.envoi.place == nil && $0.etat != .termine } }
 
+    /// Pour Fichiers. L'échec d'une photo de note se règle dans la note : la fermer d'ici la perdrait sans le dire.
+    var montres: [Transfert] {
+        transferts.filter { t in if case .echec = t.etat { t.envoi.place == nil } else { true } }
+    }
+
     // MARK: Les photos des notes
 
     /// La photo d'une note n'est pas encore au serveur (avant « Se déconnecter »).
