@@ -2,6 +2,12 @@
 {% block title %}Gérer l'école · {{ crate::assets::APP_NAME }}{% endblock %}
 
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/settings" %}
+{% let ios_back_label = "Retour aux réglages" %}
+{% let ios_title = "Gérer l'école" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 {#- Page de l'administrateur d'une école (src/ecole.rs) : lecture seule, des
     nombres et des dates, jamais une adresse ni un nom d'élève. -#}
 <header class="page-head">

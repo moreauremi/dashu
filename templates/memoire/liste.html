@@ -3,6 +3,10 @@
 {#- Les notes de la mémoire de Claude : liste, recherche, filtres de type et
     de tag, épinglées en tête (src/memoire/pages.rs). Lecture seule. -#}
 {% block content %}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Mémoire" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 
 {#- Recherche au fil de la frappe : htmx redemande la page et n'en garde que

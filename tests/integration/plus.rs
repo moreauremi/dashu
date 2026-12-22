@@ -125,12 +125,12 @@ async fn l_espace_actif_est_nomme_et_la_feuille_des_espaces_est_la() {
     // Sur la page Plus la pastille du haut n'est pas là (l'espace est une
     // ligne de la liste) ; sur une page d'onglet elle l'est, et sur Réglages
     // ni la pastille ni la feuille.
-    assert!(!page.body.contains(r#"class="space-pill""#));
+    assert!(!page.body.contains("pastille"));
     let notes = alice.get("/e/ecole/notes").await;
-    assert!(notes.body.contains(r#"class="space-pill""#));
+    assert!(notes.body.contains(r#"class="gbtn glass pastille""#));
     assert!(notes.body.contains("Espace École : changer d"));
     let reglages = alice.get("/settings").await;
-    assert!(!reglages.body.contains("space-pill"));
+    assert!(!reglages.body.contains("pastille"));
     assert!(!reglages.body.contains("sheet-espaces"));
 }
 

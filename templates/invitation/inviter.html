@@ -2,6 +2,12 @@
 {% block title %}Inviter quelqu'un · {{ crate::assets::APP_NAME }}{% endblock %}
 
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/settings" %}
+{% let ios_back_label = "Retour aux réglages" %}
+{% let ios_title = "Inviter quelqu'un" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 {#- Réglages › Inviter quelqu'un (src/parrainage.rs), pour tout compte. -#}
 <header class="page-head">
   <div>

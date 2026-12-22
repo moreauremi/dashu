@@ -4,7 +4,13 @@
     consignes, marqueurs des notes, et le modèle intégré en exemple. La même
     chose est dans le README (« Modèles d'audit »). -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = list_url %}
+{% let ios_back_label = "Retour aux audits" %}
+{% let ios_title = "Modèles d'audit" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <div>
     <a class="back-link" href="{{ list_url }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Audit</span></a>
     <h1>Modèles d'audit</h1>
@@ -19,7 +25,7 @@
 
   <h2>Les variables</h2>
   <p>Le serveur les remplace avant l'envoi, à partir de la fiche du client, de l'audit et des réglages. Une variable vide ou inconnue devient « [À compléter : nom] », et la page de l'audit la signale.</p>
-  <table>
+  <table tabindex="0" aria-label="Les variables d'un modèle d'audit">
     <thead><tr><th>Variable</th><th>Valeur</th></tr></thead>
     <tbody>
       {%- for var in vars %}

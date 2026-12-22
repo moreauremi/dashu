@@ -2,6 +2,12 @@
 {% block title %}Mon école · {{ crate::assets::APP_NAME }}{% endblock %}
 
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Mon école" %}
+{% let ios_sub = nom %}
+{% include "_ios_en_tete.html" %}
 {#- L'annuaire d'une école (src/annuaire.rs) : prénom, nom et @nom des
     personnes qui ont accepté d'y figurer, jamais une adresse. -#}
 <header class="page-head">

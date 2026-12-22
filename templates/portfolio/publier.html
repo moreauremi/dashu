@@ -3,6 +3,12 @@
 {#- Confirmation avant de publier une synthèse sur remim.me
     (src/portfolio/mod.rs). Rien ne part sans ce second clic. -#}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = back %}
+{% let ios_back_label = "Retour aux synthèses" %}
+{% let ios_title = "Publier" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
     <a class="back-link" href="{{ back }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Synthèses</span></a>

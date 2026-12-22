@@ -3,6 +3,10 @@
 {#- Le service de la mémoire ne répond pas (src/memoire/pages.rs) : le message,
     dans l'habillage de l'outil. Le reste de Survol marche. -#}
 {% block content %}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Mémoire" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
 {% endblock %}

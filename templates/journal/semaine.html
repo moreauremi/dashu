@@ -3,7 +3,13 @@
 {#- La semaine du journal d'alternance, en lecture seule, et la sortie d'une
     période en Markdown ou en PDF (src/journal/mod.rs). -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/journal" %}
+{% let ios_back_label = "Retour au journal" %}
+{% let ios_title = titre %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <div>
     <a class="back-link" href="/journal">{{ crate::assets::icon("arrow-left")|safe }}Journal</a>
     <h1>{{ titre }}</h1>

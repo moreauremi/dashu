@@ -4,7 +4,13 @@
     par le serveur de Survol, qui appelle le pilote du portfolio ; le brouillon
     en cours est gardé dans la session. -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Synthèses" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <div>
     <a class="back-link" href="/">{{ crate::assets::icon("arrow-left")|safe }}<span>Accueil</span></a>
     <h1>Synthèses de veille</h1>

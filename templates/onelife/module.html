@@ -2,6 +2,12 @@
 {% block title %}{{ module.name }} · 1Life · {{ crate::assets::APP_NAME }}{% endblock %}
 {#- Page d'un module de 1Life : vide tant que le module n'est pas fait. -#}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "{}/1life"|format(shell.base) %}
+{% let ios_back_label = "Retour à 1Life" %}
+{% let ios_title = module.name %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
     <a class="back-link" href="{{ shell.base }}/1life">{{ crate::assets::icon("arrow-left")|safe }}<span>1Life</span></a>

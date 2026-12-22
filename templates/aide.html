@@ -3,9 +3,18 @@
 {% block body %}
 {#- Page publique, sans connexion (route sans session, comme /confidentialite).
     Chaque question est un details/summary : repliable au clavier et au lecteur d'écran. -#}
+{#- Téléphone : en-tête de verre (« < » et titre centré), sans pastille : la page est publique. -#}
+<div class="ios-head">
+  <header class="mnav" data-mini data-rond>
+    <div class="mnav-l"><a class="gbtn glass" href="/" data-retour aria-label="Retour à {{ crate::assets::APP_NAME }}">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Aide</h1></div>
+    <div class="mnav-r"></div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <main class="prose legal">
-  <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
-  <h1>Aide</h1>
+  <p class="ios-masque"><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
+  <h1 class="ios-masque">Aide</h1>
   <p>Les questions qu'on se pose le plus souvent. Si la tienne n'y est pas, écris-moi : <a href="mailto:support@survol.dev">support@survol.dev</a>.</p>
 
   <h2>Les questions</h2>

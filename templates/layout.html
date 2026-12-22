@@ -42,19 +42,6 @@
   </div>
   {% endif %}
 
-  {#- Téléphone (moins de 861 px) : barre du haut. À droite, la pastille de
-      l'espace actif, qui ouvre la feuille des espaces (plus bas) ; la page
-      Plus et les Réglages n'en ont pas (l'espace y est une ligne de la liste,
-      ou ne compte pas). La barre latérale et l'île ne servent qu'à l'ordinateur. -#}
-  <header class="topbar">
-    <button class="icon-btn" type="button" data-cmd-open aria-label="Commandes">{{ crate::assets::icon("commands")|safe }}</button>
-    {% if !shell.is_settings() && shell.nav != "plus" %}
-    <button class="space-pill" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog" aria-label="Espace {{ shell.active.name }} : changer d'espace">
-      <i class="dot" data-accent="{{ shell.active.color }}" aria-hidden="true"></i><span>{{ shell.active.name }}</span>{{ crate::assets::icon("chevron-down")|safe }}
-    </button>
-    {% endif %}
-  </header>
-
   {#- L'« île » (ordinateur) : sélecteur d'espace flottant en haut de l'écran.
       L'espace actif s'élargit et affiche son nom ; les autres ne montrent que
       leur icône. On change aussi d'espace en balayant au trackpad (app.js,

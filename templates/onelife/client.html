@@ -4,7 +4,13 @@
     identité, ses infos, ses audits, ses journées dans la grille de l'Agenda
     et son contenu. Les encarts s'empilent sur téléphone. -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = list_url %}
+{% let ios_back_label = "Retour aux clients" %}
+{% let ios_title = name %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <div>
     <a class="back-link" href="{{ list_url }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Clients</span></a>
     <h1>{{ name }}</h1>

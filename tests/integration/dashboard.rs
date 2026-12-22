@@ -444,12 +444,9 @@ async fn le_catalogue_des_widgets_garde_sa_marge() {
 async fn sur_telephone_la_pastille_remplace_l_ile_et_la_barre_laterale() {
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let mobile = &css[css.find("@media (max-width: 860px)").unwrap()..];
-    let rule = |sel: &str| {
-        let at = mobile.find(&format!("\n  {sel} {{")).expect(sel);
-        mobile[at..at + mobile[at..].find('}').unwrap()].to_string()
-    };
     assert!(mobile.contains("  .island,\n  .sidebar {\n    display: none;"));
-    assert!(rule(".space-pill").contains("min-height: 44px"));
+    // L'ancienne barre du haut et sa pastille n'existent plus : chaque page porte son en-tête de verre.
+    assert!(!css.contains(".topbar") && !css.contains(".space-pill"));
     // Le tiroir, son voile et son glissé ont disparu.
     for gone in ["data-nav-open", "data-nav-drag", "--nav-p", ".scrim"] {
         assert!(!css.contains(gone), "{gone}");

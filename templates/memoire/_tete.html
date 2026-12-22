@@ -4,12 +4,14 @@
     Variables : banner (Option<Banner>), locataire (vue d'un compte non
     administrateur : ni Historique, Quota ni Équipe), current (onglet actif ; « historique »
     et « historique-runs » allument la puce Historique et sa seconde rangée). -#}
+{#- Téléphone : en-tête de verre (titre et « < » viennent de la page qui inclut celle-ci). -#}
+{% include "_ios_en_tete.html" %}
 {% if let Some(banner) = banner %}
 <div class="mem-banner mem-banner-{{ banner.level }}" role="alert" data-mem-banner>
   {{ crate::assets::icon("alert")|safe }}<span>{{ banner.text }}</span>
 </div>
 {% endif %}
-<header class="page-head">
+<header class="page-head ios-keep">
   <h1 class="mem-title">{{ crate::assets::icon("brain")|safe }}<span>Mémoire</span></h1>
   <a class="btn" href="/memoire/vault.zip" download hx-boost="false">{{ crate::assets::icon("download")|safe }}<span>Télécharger le vault</span></a>
 </header>

@@ -936,10 +936,6 @@ html {
   grid-column: 1 / -1;
 }
 
-.topbar {
-  display: none;
-}
-
 .main {
   width: 100%;
   max-width: 1160px;
@@ -1157,16 +1153,9 @@ html {
   view-transition-name: sidebar;
 }
 
-.topbar {
-  view-transition-name: topbar;
-}
-
 ::view-transition-group(sidebar),
 ::view-transition-old(sidebar),
-::view-transition-new(sidebar),
-::view-transition-group(topbar),
-::view-transition-old(topbar),
-::view-transition-new(topbar) {
+::view-transition-new(sidebar) {
   animation: none;
 }
 
@@ -1208,11 +1197,7 @@ html {
     animation: vt-dessous var(--push-t) var(--push-inv) reverse both;
   }
 
-  /* La barre du haut des pages pas encore refaites glisse avec sa page ; une seule barre d'onglets de verre à la fois. */
-  .topbar {
-    view-transition-name: none;
-  }
-
+  /* Une seule barre d'onglets de verre à la fois. */
   ::view-transition-old(tabbar) {
     display: none;
   }
@@ -8750,12 +8735,10 @@ ol.setup-hint {
 /* Coque du téléphone (moins de 861 px) : en-tête, barre d'onglets, barre repliée. */
 @media (max-width: 860px) {
   /* En-tête de verre, posé sur la page (elle défile dessous). Chaque page qui
-     l'emploie porte son .mnav ; le .topbar opaque des pages pas encore
-     refaites disparaît quand il est là. À gauche : retour ; au centre : le
+     l'emploie porte son .mnav. À gauche : retour ; au centre : le
      titre (toujours là, ou après le défilement avec data-sc posé par verre.js) ;
      à droite : les actions. */
   .app:has(.mnav)::before,
-  .app:has(.mnav) > .topbar,
   .app:has(.mnav) > .main > .space-kicker {
     display: none;
   }
@@ -9162,77 +9145,11 @@ ol.setup-hint {
     display: block;
   }
 
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    /* La zone sous la barre d'état s'ajoute aux 56 px, sans les rogner. */
-    height: calc(56px + env(safe-area-inset-top, 0px));
-    padding: 0 8px;
-    padding-top: env(safe-area-inset-top, 0);
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-  }
-
-  .topbar {
-    justify-content: flex-end;
-  }
-
   /* La barre latérale et l'île sont celles de l'ordinateur. Sur téléphone, la
      barre du bas, la page Plus et la pastille d'espace (ci-dessous) les
      remplacent. */
   .island,
   .sidebar {
-    display: none;
-  }
-
-  /* Barre du haut : le bouton Commandes, puis la pastille de l'espace. */
-  .topbar .icon-btn {
-    width: 44px;
-    height: 44px;
-  }
-
-  .space-pill {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-    max-width: 55%;
-    min-height: 44px;
-    padding: 0 8px 0 6px;
-    border: 0;
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--text-2);
-    font: 500 15px/20px var(--font-ui);
-  }
-
-  .space-pill span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .space-pill .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-  }
-
-  .space-pill .i {
-    width: 16px;
-    height: 16px;
-  }
-
-  .space-pill:active {
-    background: color-mix(in oklab, var(--text) 6%, transparent);
-  }
-
-  /* L'éditeur garde tout l'écran : sa barre a ses propres boutons. */
-  .app:has(.editor-page) .space-pill {
     display: none;
   }
 
@@ -12185,11 +12102,7 @@ html {
     font-weight: 600;
   }
 
-  /* Une note : pas de barre du haut ; l'en-tête de verre (.mnav) flotte sur la page. */
-  .app:has(.editor-page) > .topbar {
-    display: none;
-  }
-
+  /* Une note : l'en-tête de verre (.mnav) flotte sur la page. */
   .main:has(.editor-page) {
     height: calc(100dvh / var(--zoom, 1));
     padding: 0;
@@ -13324,6 +13237,97 @@ html {
 
   .cmd-keys {
     display: none;
+  }
+}
+
+/* ---------- Mémoire, 1Life, Journal et pages restantes, téléphone (lot 4 de la refonte v14) ----------
+ * Ces pages gardent leur contenu : l'en-tête de verre (_ios_en_tete.html) remplace le titre, le « < » remplace le
+ * lien de retour, et les actions du .page-head (classe ios-keep) deviennent des capsules sur une ligne. */
+@media (max-width: 860px) {
+  .main:has(.ios-head) > .back-link {
+    display: none;
+  }
+
+  .main:has(.ios-head) .page-head.ios-keep {
+    display: block;
+    margin-bottom: 12px;
+    padding: 0;
+    border: 0;
+  }
+
+  .ios-keep h1,
+  .ios-keep .crumbs,
+  .ios-keep .back-link,
+  .ios-keep > div:has(> h1) {
+    display: none;
+  }
+
+  .ios-keep > .btn,
+  .ios-keep .toolbar,
+  .ios-keep .btn-group {
+    display: flex;
+    flex-flow: row nowrap;
+    gap: 8px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ios-keep .btn {
+    flex: none;
+    height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--group);
+    color: var(--text);
+    font: 600 15px/20px var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .ios-keep .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* Contrastes : le week-end du Journal se distingue par le texte secondaire, pas par l'opacité ; le lien d'un avertissement reprend sa couleur. */
+  .journal-weekend {
+    opacity: 1;
+  }
+
+  .journal-weekend .card-head h2 {
+    color: var(--text-2);
+  }
+
+  .alert-warn a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  /* Pages publiques (Aide) : le verre porte le titre et le retour ; le corps passe dessous. */
+  .ios-masque {
+    display: none;
+  }
+
+  .ios-head + .legal {
+    padding-top: 84px;
+  }
+
+  /* Champs de saisie des pages sans habillage propre : 16 px au moins (sinon Safari zoome à la saisie). */
+  .main:has(.ios-head):not(:has(.editor-page)) :is(textarea, select, input[type="text"], input[type="date"], input[type="time"], input[type="search"], input[type="email"], input[type="url"], input[type="number"]) {
+    font-size: 16px;
+  }
+
+  /* Mémoire : les onglets (Notes, Graphe, Historique…) défilent sur une ligne, comme les filtres des Notes. */
+  .mem-tabs {
+    margin-bottom: 12px;
+  }
+
+  .mem-banner {
+    margin-bottom: 12px;
+    border-radius: 18px;
+    font: var(--f-sub);
   }
 }
 

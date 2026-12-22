@@ -4,6 +4,12 @@
     par défaut, le dossier des modèles d'audit (fenêtre « Ranger »), le modèle
     et le modèle d'IA par défaut. -#}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = home %}
+{% let ios_back_label = "Retour à 1Life" %}
+{% let ios_title = "Réglages" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
     <a class="back-link" href="{{ home }}">{{ crate::assets::icon("arrow-left")|safe }}<span>1Life</span></a>

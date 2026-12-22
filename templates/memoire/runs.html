@@ -3,6 +3,10 @@
 {#- Les runs des sous-agents de Claude, du plus récent au plus ancien,
     filtrables par compte et par statut (src/memoire/pages.rs). -#}
 {% block content %}
+{% let ios_back_href = "/memoire/historique" %}
+{% let ios_back_label = "Retour à l'historique" %}
+{% let ios_title = "Runs" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 
 {% if !account_chips.is_empty() %}

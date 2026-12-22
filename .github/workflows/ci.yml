@@ -187,7 +187,7 @@ jobs:
       # Les Notes et l'Accueil du téléphone contre le vrai dashu : ces tests prennent le
       # binaire de debug que `cargo test` vient de compiler, et lisent static/ sur le disque.
       # Chromium et playwright-core sont ceux de l'étape « Tests navigateur ».
-      - name: Tests navigateur des Notes, de l'Accueil, du verre, des Tâches, de l'Agenda, des Fichiers et des Réglages (le vrai binaire)
+      - name: Tests navigateur des Notes, de l'Accueil, du verre, des Tâches, de l'Agenda, des Fichiers, des Réglages et des pages restantes (le vrai binaire)
         if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
         timeout-minutes: 10
         run: |
@@ -199,6 +199,7 @@ jobs:
           node tests/js/agenda-ios.mjs target/debug/dashu
           node tests/js/fichiers-ios.mjs target/debug/dashu
           node tests/js/reglages-ios.mjs target/debug/dashu
+          node tests/js/pages-ios.mjs target/debug/dashu
       # Le vrai modèle de vecteurs contre l'implémentation officielle : la
       # release `modele-e5-small-<rev8>` (workflow modele.yml, dont la ligne
       # REVISION donne <rev8>) porte les poids, SHA256SUMS et reference.json.

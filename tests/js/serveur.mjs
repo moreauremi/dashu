@@ -13,7 +13,7 @@ const MDP = "mot-de-passe-de-test-12";
 const JETON = "jeton-de-test-" + "x".repeat(40);
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function demarrer({ bin, port, staticDir, racine = process.cwd() }) {
+export async function demarrer({ bin, port, staticDir, racine = process.cwd(), env: extra = {}, preparer }) {
   const { chromium } = await import(
     process.env.PLAYWRIGHT_CORE ? pathToFileURL(join(process.env.PLAYWRIGHT_CORE, "index.mjs")).href : "playwright-core"
   );
@@ -33,9 +33,17 @@ export async function demarrer({ bin, port, staticDir, racine = process.cwd() })
     API_TOKEN: JETON,
     API_USER_EMAIL: EMAIL,
     ...(staticDir ? { DASHU_STATIC_DIR: resolve(staticDir) } : {}),
+    ...extra,
   };
   const cli = spawnSync(resolve(bin), ["set-password", EMAIL], { env, input: MDP + "\n", encoding: "utf8", cwd: racine });
   if (cli.status !== 0) throw new Error(`set-password : ${cli.stderr}`);
+  // `preparer({ cli, env, dir })` : accorde des outils, lance un service de plus (renvoie ses processus, arrêtés avec le serveur).
+  const cli2 = (args, entree = "") => {
+    const r = spawnSync(resolve(bin), args, { env, input: entree, encoding: "utf8", cwd: racine });
+    if (r.status !== 0) throw new Error(`${args.join(" ")} : ${r.stderr}`);
+    return r.stdout;
+  };
+  const enfants = (await preparer?.({ cli: cli2, env, dir })) ?? [];
   const serveur = spawn(resolve(bin), [], { env, stdio: "ignore", cwd: racine });
   for (let i = 0; i < 120; i++) {
     try {
@@ -81,6 +89,7 @@ export async function demarrer({ bin, port, staticDir, racine = process.cwd() })
     async arreter() {
       await nav.close();
       serveur.kill();
+      enfants.forEach((e) => e.kill());
     },
   };
 }

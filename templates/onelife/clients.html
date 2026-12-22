@@ -5,7 +5,13 @@
     comptes autorisés (404 pour les autres). Dépôt public : aucun vrai nom de
     client ici. -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "{}/1life"|format(shell.base) %}
+{% let ios_back_label = "Retour à 1Life" %}
+{% let ios_title = "Clients" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <div>
     <a class="back-link" href="{{ shell.base }}/1life">{{ crate::assets::icon("arrow-left")|safe }}<span>1Life</span></a>
     <h1>Clients</h1>

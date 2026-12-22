@@ -4,7 +4,7 @@
     a une. Variables : ios_back_href, ios_back_label, ios_title, ios_sub.
     Style : « Interface du téléphone » de app.css. -#}
 <div class="ios-head">
-  <header class="mnav" data-mini>
+  <header class="mnav" data-mini data-rond>
     <div class="mnav-l">
       {% if !ios_back_href.is_empty() %}<a class="gbtn glass" href="{{ ios_back_href }}" data-retour aria-label="{{ ios_back_label }}">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
     </div>

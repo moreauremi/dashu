@@ -4,6 +4,12 @@
     l'approbateur et le modèle. Crée la note de notes dans le sous-dossier
     Audit du client, puis ouvre l'éditeur. -#}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = list_url %}
+{% let ios_back_label = "Retour aux audits" %}
+{% let ios_title = "Nouvel audit" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
     <a class="back-link" href="{{ list_url }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Audit</span></a>

@@ -3,6 +3,10 @@
 {#- Le quota Claude (src/memoire/pages.rs) : par compte, fenêtre de 5 heures
     et de 7 jours, rythme. Le gardien prévient, c'est tout. -#}
 {% block content %}
+{% let ios_back_href = "/memoire" %}
+{% let ios_back_label = "Retour à la mémoire" %}
+{% let ios_title = "Quota" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 
 {% if view.accounts.is_empty() %}

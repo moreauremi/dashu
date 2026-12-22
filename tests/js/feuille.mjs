@@ -18,7 +18,7 @@ const statique = (chemin) => readFileSync(new URL(`../../static/${chemin}`, impo
 const page = `<!doctype html><html lang="fr"><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/app.css"></head><body>
 <div id="app" class="app" data-accent="orange" hx-boost="true">
-<header class="topbar"><button id="pastille" class="space-pill" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog">École</button></header>
+<header class="mnav" data-mini><button id="pastille" class="gbtn glass pastille" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog">École</button></header>
 <main class="main"><button id="ailleurs" type="button">Un bouton de la page</button></main>
 <dialog id="sheet-espaces" class="sheet" aria-labelledby="t">
   <div class="sheet-group">

@@ -4,6 +4,10 @@
     Markdown rendu par `notes::markdown::render_wiki_with` : nettoyé par ammonia,
     liens [[slug]] cliquables, liens manquants marqués. -#}
 {% block content %}
+{% let ios_back_href = "/memoire" %}
+{% let ios_back_label = "Retour à la mémoire" %}
+{% let ios_title = title %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 <a class="back-link" href="/memoire">{{ crate::assets::icon("arrow-left")|safe }}<span>Notes</span></a>
 

@@ -4,6 +4,10 @@
     captures d'écran, relayées par /memoire/runs/{jour}/{nom}/fichiers/{fichier}
     (src/memoire/pages.rs). -#}
 {% block content %}
+{% let ios_back_href = "/memoire/runs" %}
+{% let ios_back_label = "Retour aux runs" %}
+{% let ios_title = "Run" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 <a class="back-link" href="/memoire/runs">{{ crate::assets::icon("arrow-left")|safe }}<span>Historique › Runs</span></a>
 

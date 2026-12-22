@@ -12,8 +12,9 @@ async fn la_page_aide_est_publique_et_accessible() {
     let page = visiteur.get("/aide").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("<title>Aide · Survol</title>"));
-    // Titres hiérarchisés : un h1, des h2, jamais de saut.
-    assert_eq!(page.body.matches("<h1").count(), 1);
+    // Titres hiérarchisés : un h1 par affichage (celui de l'en-tête de verre du téléphone et celui de la page, dont le
+    // CSS cache l'un ou l'autre : jamais les deux à l'écran), des h2, jamais de saut.
+    assert_eq!(page.body.matches("<h1").count(), 2);
     assert!(page.body.contains("<h2>"));
     assert!(!page.body.contains("<h3"));
     // 8 questions au plus, chacune repliable.

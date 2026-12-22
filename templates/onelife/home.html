@@ -3,7 +3,13 @@
 {#- Accueil de 1Life (src/onelife/mod.rs) : une carte par module du
     registre MODULES. Réservé aux comptes autorisés (404 pour les autres). -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "1Life" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <h1 class="onelife-title"><span class="module-icon onelife-logo">{{ crate::assets::icon("1life")|safe }}</span>1Life</h1>
   <a class="btn" href="{{ settings_url }}">{{ crate::assets::icon("settings")|safe }}<span>Réglages</span></a>
 </header>

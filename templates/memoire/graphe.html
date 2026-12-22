@@ -5,6 +5,10 @@
     memoireGraph) ; les données viennent de /memoire/graphe.json, jamais du
     service directement. -#}
 {% block content %}
+{% let ios_back_href = "/memoire" %}
+{% let ios_back_label = "Retour à la mémoire" %}
+{% let ios_title = "Graphe" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 <section class="card mem-graph-card" aria-labelledby="mem-graph-title">
   <div class="card-head mem-graph-head">

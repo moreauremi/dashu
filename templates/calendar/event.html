@@ -1,6 +1,12 @@
 {% extends "layout.html" %}
 {% block title %}{% if id.is_some() %}Modifier l'événement{% else %}Nouvel événement{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/calendar" %}
+{% let ios_back_label = "Retour à l'agenda" %}
+{% let ios_title = "Événement" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
     <h1>{% if id.is_some() %}Modifier l'événement{% else %}Nouvel événement{% endif %}</h1>

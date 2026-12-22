@@ -3,7 +3,13 @@
 {#- Un jour du journal d'alternance (src/journal/mod.rs) : la page d'accueil du
     module (aujourd'hui, avec les 5 derniers jours) et un jour passé. -#}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Journal" %}
+{% let ios_sub = titre %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
   <div>
     <h1>{% if aujourdhui %}Aujourd'hui{% else %}Journal{% endif %}</h1>
     <p class="hint">{{ titre }}</p>

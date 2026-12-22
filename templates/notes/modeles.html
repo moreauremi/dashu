@@ -1,6 +1,12 @@
 {% extends "layout.html" %}
 {% block title %}Modèles de notes · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
+{% let ios_back_href = "/notes" %}
+{% let ios_back_label = "Retour aux notes" %}
+{% let ios_title = "Modèles de notes" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <h1>Modèles de notes</h1>
   <a class="btn" href="/notes">Retour aux notes</a>

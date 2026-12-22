@@ -7,6 +7,10 @@
     tableau (<details>) ; les textes venus des hooks (modèle, compte, agent,
     effort) passent par l'échappement d'askama, jamais par |safe. -#}
 {% block content %}
+{% let ios_back_href = "/memoire" %}
+{% let ios_back_label = "Retour à la mémoire" %}
+{% let ios_title = "Historique" %}
+{% let ios_sub = "" %}
 {% include "memoire/_tete.html" %}
 
 <nav class="chips hist-choix" aria-label="Période">
