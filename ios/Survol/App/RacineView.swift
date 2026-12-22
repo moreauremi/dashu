@@ -59,7 +59,9 @@ struct RacineView: View {
             EcranNotes(session: session, espaces: espaces)
         case .accueil:
             EcranAccueil(session: session, espaces: espaces)
-        case .fichiers, .plus:
+        case .fichiers:
+            EcranFichiers(session: session, espaces: espaces)
+        case .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }
     }
