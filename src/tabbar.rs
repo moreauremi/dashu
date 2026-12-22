@@ -78,9 +78,6 @@ pub const ALL: [Tab; 8] = [
 /// Choix par défaut, tant que l'utilisateur n'a rien réglé.
 const DEFAULT: [&str; MAX] = ["dashboard", "notes", "calendar", "search"];
 
-/// Entrées à afficher, d'après la valeur enregistrée (`None` : par défaut), dans
-/// l'ordre enregistré. Les identifiants inconnus ou répétés sont ignorés ;
-/// au-delà de quatre, on coupe.
 /// Le raccourci mène à la page ouverte (gabarit `_tabbar.html`).
 pub fn is_current(key: &str, nav: &str) -> bool {
     key == nav
@@ -91,6 +88,9 @@ pub fn plus_is_current(tabs: &[&Tab], nav: &str) -> bool {
     !nav.is_empty() && !tabs.iter().any(|tab| is_current(tab.key, nav))
 }
 
+/// Entrées à afficher, d'après la valeur enregistrée (`None` : par défaut), dans
+/// l'ordre enregistré. Les identifiants inconnus ou répétés sont ignorés ;
+/// au-delà de quatre, on coupe.
 pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
     let keys: Vec<&str> = match stored {
         Some(text) => text.split(',').map(str::trim).collect(),

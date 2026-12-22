@@ -44,6 +44,12 @@
     if (node) node.textContent = text;
   }
 
+  /** Un refus se dit aussi dans un message : sur téléphone, la ligne d'état est en haut de la page et « OK » l'efface. */
+  function echec(text) {
+    status(text);
+    document.dispatchEvent(new CustomEvent("dashu:erreur", { detail: text }));
+  }
+
   // Les envois partent l'un après l'autre : le dernier arrivé gagne toujours.
   let queue = Promise.resolve();
   function send(value, empty) {
@@ -58,8 +64,8 @@
           body,
         }),
       )
-      .then((response) => status(response.ok ? "Enregistré" : "Pas enregistré : recharge la page"))
-      .catch(() => status("Pas enregistré : connexion perdue"));
+      .then((response) => (response.ok ? status("Enregistré") : echec("Pas enregistré : recharge la page")))
+      .catch(() => echec("Pas enregistré : connexion perdue"));
     return queue;
   }
 
@@ -201,6 +207,7 @@
       stepX: (width - gap * (columns - 1)) / columns + gap,
       stepY: (parseFloat(style.gridAutoRows) || 140) * zoom + rowGap,
       changed: false,
+      colonne: style.display === "block",
     };
     widget.classList.add("dragging");
   });
@@ -218,7 +225,9 @@
     const over = document.elementFromPoint(event.clientX, event.clientY)?.closest(".dw");
     if (!over || over === drag.widget || !grid().contains(over)) return;
     const box = over.getBoundingClientRect();
-    const after = (event.clientX - box.left) / box.width + (event.clientY - box.top) / box.height > 1;
+    // Téléphone : les widgets sont en colonne et la poignée à droite, seule la hauteur compte.
+    const x = drag.colonne ? 0.5 : (event.clientX - box.left) / box.width;
+    const after = x + (event.clientY - box.top) / box.height > 1;
     const sibling = after ? over.nextElementSibling : over.previousElementSibling;
     if (sibling === drag.widget) return;
     over[after ? "after" : "before"](drag.widget);

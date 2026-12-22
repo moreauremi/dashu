@@ -114,6 +114,24 @@ try {
   const apres = await titres(p);
   assert.deepEqual(apres, [avant[1], avant[0], avant[2]], "le widget a descendu d'un cran");
   await p.waitForTimeout(600);
+  // Au pointeur : tirée au-dessus du milieu du voisin (la poignée est à droite), la carte passe devant ; un serveur
+  // qui refuse se dit dans un message.
+  const tirer = async () => {
+    const [haut, bas] = [await p.locator(".dw").nth(0).boundingBox(), await p.locator('.dw [data-dw="move"]').nth(1).boundingBox()];
+    await p.mouse.move(bas.x + 22, bas.y + 22);
+    await p.mouse.down();
+    await p.mouse.move(bas.x + 22, haut.y + haut.height * 0.3, { steps: 6 });
+    await p.mouse.up();
+  };
+  await p.evaluate(() => scrollTo(0, 0));
+  await p.route("**/dashboard/layout", (route) => route.fulfill({ status: 500 }));
+  await tirer();
+  assert.deepEqual(await titres(p), avant, "la carte tirée passe devant sa voisine");
+  await p.waitForSelector(".toast:has-text('Pas enregistré')");
+  await p.unroute("**/dashboard/layout");
+  await tirer();
+  assert.deepEqual(await titres(p), apres);
+  await p.waitForTimeout(600);
   // « + » : la feuille du catalogue ; un widget déjà là n'y propose plus ses tailles.
   await p.tap(".dash-ios-add button");
   await p.waitForSelector(".dash-catalog[open]");
