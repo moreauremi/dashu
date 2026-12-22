@@ -1134,7 +1134,7 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
     let app_js = include_str!("../../frontend/js/app.js");
     let on_page = between(app_js, "function onPage()", "function setupPage()").expect("onPage");
     assert!(on_page.contains("memoireGraph();"));
-    let loader = between(app_js, "function memoireGraph()", "function limitTabs").expect("loader");
+    let loader = between(app_js, "function memoireGraph()", "function tabPicker").expect("loader");
     assert!(loader.contains("import(el.dataset.script)"));
     assert!(loader.contains("module.mount("));
 

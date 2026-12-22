@@ -92,7 +92,7 @@ async fn l_ordre_choisi_est_enregistre_puis_relu() {
         dans.find(r#"name="tab_calendar""#).expect("agenda"),
     );
     assert!(r < n && n < a, "ordre enregistré : {r} {n} {a}");
-    assert!(page.body.contains("Dans la barre · 3 sur 4"));
+    assert!(page.body.contains("data-tab-count>3</span> sur 4"));
 }
 
 /// « Messages » est affiché grisé (« bientôt ») mais le serveur n'en accepte aucune valeur.
