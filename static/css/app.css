@@ -14277,27 +14277,59 @@ html {
   }
 }
 
+/* Modules Candidatures, Minuteur et Révisions : les cartes (.card, qui prennent l'habit des Réglages au
+   téléphone), les listes (.ios-list) et les champs du reste de l'app. Ici, seulement ce qui leur est propre. */
+.mod-pile {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 861px) {
+  /* Une liste groupée dans une carte du bureau prend le fond et la police de la carte. */
+  .mod-pile .card {
+    overflow: hidden;
+  }
+
+  .mod-pile .ios-list {
+    border-radius: 0;
+    background: none;
+  }
+
+  .mod-pile .ios-row {
+    padding-inline: 16px;
+    font: inherit;
+  }
+
+  .mod-pile .ios-s {
+    font: inherit;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 860px) {
+  .mod-pile {
+    gap: 28px;
+  }
+
+  /* La place de la flèche, que le retrait des champs du téléphone recouvre. */
+  .main:has(> .ios-head) :is(.mod-pile, .min-depart) select {
+    padding-right: 38px;
+    text-overflow: ellipsis;
+  }
+}
+
 /* Candidatures (src/candidatures) : le tableau des Tâches à quatre colonnes
    (.board-4), « À relancer », la fiche. Les classes .board-* sont celles des
    Tâches et tasks.js leur sert de script ; ici seulement ce qui change. */
-.cand-bandeau {
-  margin-bottom: 16px;
-}
-
-.cand-bandeau p {
-  margin: 0;
-}
-
+.cand-prive,
 .cand-relances {
   margin-bottom: 16px;
 }
 
-.cand-relances-aide {
-  margin: 0;
-  padding: 8px 16px 12px;
-}
-
 .cand-liste {
+  display: grid;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -14307,98 +14339,34 @@ html {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  min-height: 44px;
-  padding: 8px 16px;
 }
 
-.cand-ligne form {
-  flex: none;
-}
-
-.cand-ligne .btn {
-  white-space: nowrap;
-}
-
-.cand-ligne + .cand-ligne {
-  border-top: 1px solid var(--border);
-}
-
-.cand-ligne-texte {
+.cand-lien {
   display: flex;
-  flex: 1 1 160px;
+  flex: 1 1 180px;
   flex-direction: column;
+  justify-content: center;
   min-width: 0;
+  min-height: 44px;
   overflow-wrap: anywhere;
-}
-
-.cand-nom {
   color: var(--text);
   text-decoration: none;
 }
 
-.cand-form,
-.cand-fichiers,
-.cand-actions {
+.cand-fiche {
   max-width: 640px;
 }
 
-.cand-dates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.cand-contact {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.cand-contact .hint {
-  margin: 0;
-}
-
-.cand-save {
-  padding: 12px 0;
-}
-
-.cand-save .btn,
-.cand-supprimer .btn {
-  min-height: 44px;
-}
-
-.cand-fichiers,
-.cand-actions {
-  margin-top: 16px;
-}
-
-.cand-actions > .hint {
-  margin: 0;
-  padding: 8px 16px 0;
-}
-
-.cand-joindre,
 .cand-ligne-action {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
-  padding: 12px 16px;
 }
 
-.cand-joindre .field,
 .cand-ligne-action .field {
   flex: 1 1 200px;
-}
-
-.cand-supprimer {
-  margin-top: 24px;
 }
 
 @media (min-width: 861px) {
@@ -14427,9 +14395,17 @@ html {
 
   .board-tabs.board-4 > a {
     white-space: nowrap;
-    gap: 3px;
     padding: 0 2px;
     font-size: 13px;
+  }
+
+  /* Quatre libellés tiennent (320 px, zoom 1,12) sans leur nombre. */
+  .board-tabs.board-4 .chip-count {
+    display: none;
+  }
+
+  .board-tabs.board-4 {
+    margin-bottom: 14px;
   }
 
   .board-zones.board-4 {
@@ -14458,19 +14434,8 @@ html {
     box-shadow: none;
   }
 
-  .cand-dates {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* « Enregistrer » reste à sa place, sinon il se colle sous la barre d'onglets. */
+  /* « OK », dans l'en-tête, enregistre. */
   .cand-save {
-    position: static;
-  }
-}
-
-/* Téléphone étroit : les quatre libellés tiennent sans leur nombre (il reste dans le titre de la colonne). */
-@media (max-width: 360px) {
-  .board-tabs.board-4 .chip-count {
     display: none;
   }
 }
@@ -14494,11 +14459,55 @@ html {
   overflow-wrap: anywhere;
 }
 
+/* Départ : la durée se saisit dans le grand compteur, là où elle se décomptera. */
+.min-duree {
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.min-pause {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.min-depart input {
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  text-align: center;
+  appearance: textfield;
+}
+
+.min-depart input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.min-pause input {
+  width: 72px;
+  height: var(--control);
+}
+
+/* !important : la règle « 16 px au moins » des champs du téléphone. */
+.min-duree .min-compteur {
+  width: 100%;
+  padding-block: 12px;
+  font-size: clamp(64px, calc(26vw / var(--zoom, 1)), 120px) !important;
+}
+
+.min-semaines > span {
+  display: none;
+}
+
 /* Lisible de loin : la largeur se divise par le zoom de l'interface (--zoom). */
 .min-compteur {
   margin: 0;
   font-size: clamp(64px, calc(22vw / var(--zoom, 1)), 168px);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -14604,18 +14613,54 @@ html {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .min-bilan .min-barres {
+    padding: 16px;
+  }
+
   .min-depart {
     max-width: 560px;
   }
 }
 
 @media (max-width: 860px) {
+  /* La séance occupe l'écran, entre l'en-tête et la barre du bas. */
+  .min-carte {
+    justify-content: center;
+    min-height: calc(100dvh / var(--zoom, 1) - 330px);
+    padding-inline: 0;
+    font: var(--f-body);
+  }
+
+  /* data-long : cent minutes ou plus, six signes au lieu de cinq. */
+  .min-carte .min-compteur:not([data-long]) {
+    font-size: calc(26vw / var(--zoom, 1));
+  }
+
+  .min-actions {
+    width: 100%;
+  }
+
   .min-actions > form {
-    flex: 1 1 40%;
+    flex: 1 1 auto;
   }
 
   .min-actions .min-btn {
     width: 100%;
+    min-width: 0;
+  }
+
+  /* La semaine affichée, entre ses deux flèches. */
+  .min-semaines {
+    align-items: center;
+  }
+
+  .min-semaines > span {
+    display: block;
+    flex: 1;
+    font: var(--f-body);
+    font-weight: 600;
+    text-align: center;
+    text-wrap: balance;
   }
 }
 
@@ -14651,52 +14696,47 @@ html {
   min-height: 48px;
 }
 
-.rev-nouveau,
-.rev-fiches + .card,
-.empty-state + .card {
-  margin-top: 28px;
+/* Listes à déplier : une fiche, « Ajouter », un réglage du paquet. */
+.rev-liste > * {
+  position: relative;
 }
 
-.rev-form textarea {
-  width: 100%;
-  min-height: 72px;
-  padding: 10px 12px;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius);
-  background: var(--field);
-  resize: vertical;
+.rev-liste > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 20px auto;
+  height: 0.7px;
+  background: var(--sep);
 }
 
-.rev-form textarea:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.rev-fiche + .rev-fiche {
-  border-top: 0.7px solid var(--sep);
-}
-
-.rev-fiche > summary {
+.rev-liste summary {
   list-style: none;
 }
 
-.rev-fiche > summary::-webkit-details-marker {
+.rev-liste summary::-webkit-details-marker {
   display: none;
 }
 
-.rev-fiche[open] > summary > .i:last-child {
+.rev-liste [open] > summary > .i:last-child {
   rotate: 180deg;
 }
 
-.rev-fiche-corps {
+.rev-corps {
   padding: 4px 20px 16px;
 }
 
-.rev-liens {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.rev-form .task-note {
+  min-height: 72px;
+}
+
+@media (min-width: 861px) {
+  .rev-form {
+    max-width: 640px;
+  }
+
+  .rev-form > .btn {
+    align-self: flex-start;
+  }
 }
 
 .rev-seance {

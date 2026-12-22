@@ -6,16 +6,17 @@
 {% let ios_back_href = "/minuteur" %}
 {% let ios_back_label = "Retour au minuteur" %}
 {% let ios_title = "Bilan" %}
-{% let ios_sub = titre.trim_start_matches("Semaine ") %}
+{% let ios_sub = format!("{} · {} séance{}", self.total, self.bilan.sessions, if self.bilan.sessions > 1 { "s" } else { "" }) %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head ios-keep">
   <div>
     <a class="back-link" href="/minuteur">{{ crate::assets::icon("arrow-left")|safe }}Minuteur</a>
     <h1>{{ titre }}</h1>
-    <p class="hint">{{ total }} de travail · {{ bilan.sessions }} séance{% if bilan.sessions > 1 %}s{% endif %}</p>
+    <p class="hint ios-masque">{{ total }} de travail · {{ bilan.sessions }} séance{% if bilan.sessions > 1 %}s{% endif %}</p>
   </div>
-  <nav class="btn-group" aria-label="Changer de semaine">
+  <nav class="btn-group min-semaines" aria-label="Changer de semaine">
     <a class="btn" href="{{ precedente }}" aria-label="Semaine précédente">{{ crate::assets::icon("chevron-left")|safe }}</a>
+    <span>{{ titre.trim_start_matches("Semaine du ").replace(" au ", "\u{a0}– ") }}</span>
     <a class="btn" href="{{ suivante }}" aria-label="Semaine suivante">{{ crate::assets::icon("chevron-right")|safe }}</a>
   </nav>
 </header>

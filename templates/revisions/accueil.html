@@ -16,6 +16,7 @@
   </div>
 </header>
 
+<div class="mod-pile">
 <section class="card rev-jour" aria-labelledby="rev-jour-t">
   <div class="card-body">
     <h2 id="rev-jour-t" class="rev-jour-t"><b>{{ a_revoir }}</b> à revoir aujourd'hui</h2>
@@ -30,7 +31,8 @@
 {% if paquets.is_empty() %}
 <div class="empty-state"><p>Crée un paquet (une matière), puis des fiches : à la main, ou en collant un fichier CSV.</p></div>
 {% else %}
-<h2 class="ios-label">Paquets</h2>
+<section class="card" aria-labelledby="rev-paquets-t">
+<header class="card-head"><h2 id="rev-paquets-t">Paquets</h2></header>
 <div class="ios-list">
   {% for p in paquets %}
   <a class="ios-row" href="/revisions/paquets/{{ p.id }}">
@@ -40,9 +42,10 @@
   </a>
   {% endfor %}
 </div>
+</section>
 {% endif %}
 
-<section class="card rev-nouveau" aria-labelledby="rev-nouveau-t">
+<section class="card" aria-labelledby="rev-nouveau-t">
   <header class="card-head"><h2 id="rev-nouveau-t">Nouveau paquet</h2></header>
   <div class="card-body">
     <form class="stack rev-form" method="post" action="/revisions/paquets">
@@ -64,4 +67,5 @@
     </form>
   </div>
 </section>
+</div>
 {% endblock %}

@@ -25,33 +25,28 @@
   <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
   <header class="card-head"><h2 id="min-depart-titre">Nouvelle séance</h2></header>
   <div class="card-body stack">
+    <label class="min-duree">
+      <input class="min-compteur" type="number" name="minutes" value="{{ duree_defaut }}" min="1" max="180" inputmode="numeric" required>
+      <span>minutes de travail</span>
+    </label>
+    <label class="min-pause"><span>Pause, en minutes</span><input type="number" name="pause" value="{{ pause_defaut }}" min="1" max="30" inputmode="numeric" required></label>
     <label class="field">
       <span class="field-label">Tâche</span>
       <select name="tache">
-        <option value="">Sans tâche (compté dans « {{ shell.active.name }} »)</option>
+        <option value="">Sans tâche (espace {{ shell.active.name }})</option>
         {% for c in choix %}
         <option value="{{ c.id }}"{% if c.choisi %} selected{% endif %}>{{ c.titre }} · {{ c.espace }}</option>
         {% endfor %}
       </select>
     </label>
-    <div class="task-fields">
-      <label class="field">
-        <span class="field-label">Travail (minutes)</span>
-        <input type="number" name="minutes" value="{{ duree_defaut }}" min="1" max="180" inputmode="numeric" required>
-      </label>
-      <label class="field">
-        <span class="field-label">Pause (minutes)</span>
-        <input type="number" name="pause" value="{{ pause_defaut }}" min="1" max="30" inputmode="numeric" required>
-      </label>
-    </div>
-    <p class="hint">Rien n'est classé ni comparé : ce temps n'est visible que par toi. Une notification prévient à la fin si tu as déjà autorisé celles de Survol, sinon l'écran seulement.</p>
     <button class="btn btn-primary min-go" type="submit">{{ crate::assets::icon("clock")|safe }}<span>Démarrer</span></button>
+    <p class="hint">Ce temps n'est visible que par toi. À la fin, une notification si tu les as autorisées, sinon l'écran.</p>
   </div>
 </form>
 {% else %}
 <section class="card min-carte" data-minuteur data-etat="{{ etat }}" data-reste="{{ reste }}" data-source="/minuteur/etat" aria-labelledby="min-quoi">
   <p class="min-quoi" id="min-quoi">{{ libelle }}</p>
-  <p class="min-compteur" role="timer" data-compteur>{{ affichage }}</p>
+  <p class="min-compteur" role="timer" data-compteur{% if affichage.len() > 5 %} data-long{% endif %}>{{ affichage }}</p>
   <progress class="min-barre" max="{{ total }}" value="{{ ecoule }}" data-barre aria-hidden="true"></progress>
 
   {% if etat == "pause" %}

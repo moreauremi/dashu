@@ -329,6 +329,21 @@ async fn allumer_puis_eteindre_garde_paquets_fiches_et_progression() {
     let page = alice.get(&format!("/revisions/paquets/{paquet}")).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("VLAN"));
+    // « Ajouter une fiche » est replié, sauf juste après un ajout : on en saisit plusieurs à la suite.
+    assert!(!page.body.contains("<details open>"));
+    let r = alice
+        .post(
+            &format!("/revisions/paquets/{paquet}/cartes"),
+            &[("question", "Et un trunk ?"), ("reponse", "Plusieurs VLAN")],
+        )
+        .await;
+    assert!(
+        alice
+            .get(r.location())
+            .await
+            .body
+            .contains("<details open>")
+    );
     // Une ligne de réglage seulement quand le module est allumé : pas de
     // `revisions` dans les listes de modules_compte.rs.
     let user = app.user_id(ALICE).await;
