@@ -1,0 +1,307 @@
+// Le client de l'API de l'app (`/api/app/v1`). Un seul acteur : lui seul renouvelle le jeton.
+// Règle d'or : seul un refus du renouvellement (`invalid_grant`) déconnecte. Réseau absent, 429, 5xx
+// (dont le 503 « app coupée côté serveur ») et trousseau illisible ne déconnectent jamais.
+// Un seul renouvellement à la fois, dans une tâche que l'écran ne peut pas annuler.
+
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public actor ClientAPI {
+    private let racine: URL
+    private let transport: any Transport
+    private let coffre: any Coffre
+    private let cache: Cache
+    private let maintenant: @Sendable () -> Date
+
+    private var acces: String?
+    private var accesExpire = Date.distantPast
+    /// Dernier jeton de renouvellement reçu : plus sûr que le trousseau si celui-ci a refusé l'écriture.
+    private var renouvellement: String?
+    private var renouvellementEnCours: Task<String, Error>?
+    private var dernierContactNote = Date.distantPast
+
+    /// `base` : l'adresse du serveur, sans `/api/app/v1` (celle-ci s'ajoute ; `/app/jeton` est à la racine).
+    public init(base: URL, transport: any Transport, coffre: any Coffre, cache: Cache,
+                maintenant: @escaping @Sendable () -> Date = { Date() }) {
+        self.racine = base
+        self.transport = transport
+        self.coffre = coffre
+        self.cache = cache
+        self.maintenant = maintenant
+    }
+
+    // MARK: Lire, écrire, supprimer
+
+    /// Émet le cache s'il existe, puis la réponse du serveur. Sans réseau : le cache est ré-émis avec `horsLigne`,
+    /// et sans cache le flux se termine par `ErreurSurvol.horsLigne`.
+    public nonisolated func lire<T: Codable & Sendable>(_ chemin: String, _ query: [String: String]) -> AsyncThrowingStream<Lu<T>, Error> {
+        AsyncThrowingStream { suite in
+            let tache = Task {
+                do {
+                    try await self.diffuser(chemin, query, suite)
+                    suite.finish()
+                } catch {
+                    suite.finish(throwing: error)
+                }
+            }
+            suite.onTermination = { _ in tache.cancel() }
+        }
+    }
+
+    public func ecrire<C: Encodable & Sendable, T: Decodable & Sendable>(_ methode: Methode, _ chemin: String, _ corps: C) async throws -> T {
+        guard let octets = try? JSONEncoder().encode(corps) else { throw ErreurSurvol.illisible }
+        let reponse = try await appeler(methode.rawValue, chemin, [:], octets)
+        // Une réponse vide (204) se lit comme `{}` : `Vide` la reçoit.
+        guard let valeur = try? JSONDecoder().decode(T.self, from: reponse.isEmpty ? Data("{}".utf8) : reponse) else {
+            throw ErreurSurvol.illisible
+        }
+        return valeur
+    }
+
+    public func supprimer(_ chemin: String) async throws {
+        _ = try await appeler("DELETE", chemin, [:], nil)
+    }
+
+    // MARK: Connexion et déconnexion
+
+    /// Échange le code reçu au retour de `ASWebAuthenticationSession` contre les jetons (`POST /app/jeton`).
+    /// Un code ne s'essaie qu'une fois : un code rejoué retire l'autorisation qu'il a créée.
+    public func connecter(code: String, verificateur: String) async throws {
+        do {
+            _ = appliquer(try await demanderJetons(["sorte": "code", "code": code, "verificateur": verificateur]))
+        } catch is RefusDeGrant {
+            throw ErreurSurvol.refus(code: 400, message: "La connexion a expiré. Recommence.")
+        }
+    }
+
+    /// Efface d'abord ici (jeton d'accès, trousseau, cache), même hors ligne ; révoque ensuite.
+    /// Le jeton de renouvellement passe à l'entrée « à révoquer » : `revoquerEnAttente()` le retente jusqu'à une réponse.
+    public func deconnecter() async {
+        let jeton = renouvellement ?? ((try? coffre.lire(.renouvellement)) ?? nil)
+        acces = nil
+        renouvellement = nil
+        if let jeton { try? coffre.ecrire(jeton, .aRevoquer) }
+        try? coffre.ecrire(nil, .renouvellement)
+        try? cache.effacer()
+        await revoquerEnAttente()
+    }
+
+    /// `POST /app/revoquer` pour le jeton gardé à l'entrée « à révoquer », s'il y en a un. À appeler aussi au lancement
+    /// et au retour du réseau. L'entrée n'est effacée que sur une réponse du serveur (le serveur répond toujours 200,
+    /// sauf 429, 503 et 5xx, qu'on retentera).
+    public func revoquerEnAttente() async {
+        guard let jeton = (try? coffre.lire(.aRevoquer)) ?? nil,
+              let url = Self.url(racine, "/app/revoquer", [:]),
+              let corps = try? JSONEncoder().encode(["jeton": jeton]) else { return }
+        var r = URLRequest(url: url)
+        r.httpMethod = "POST"
+        r.httpBody = corps
+        r.timeoutInterval = 20
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let (_, rep) = try? await transport.envoyer(r), rep.statusCode != 429, rep.statusCode < 500 else { return }
+        try? coffre.ecrire(nil, .aRevoquer)
+    }
+
+    // MARK: Lecture avec cache
+
+    private func diffuser<T: Codable & Sendable>(_ chemin: String, _ query: [String: String],
+                                                 _ suite: AsyncThrowingStream<Lu<T>, Error>.Continuation) async throws {
+        let cle = Self.cle(chemin, query)
+        // raccourci : une recherche (`q`) change à chaque frappe, on ne la garde pas en fichier.
+        let gardee = query["q"] == nil
+        var enCache: Lu<T>?
+        if gardee, let (octets, date) = cache.lire(cle: cle), let v = try? JSONDecoder().decode(T.self, from: octets) {
+            let l = Lu(valeur: v, date: date, horsLigne: false)
+            enCache = l
+            suite.yield(l)
+        }
+        do {
+            let octets = try await appeler("GET", chemin, query, nil)
+            guard let v = try? JSONDecoder().decode(T.self, from: octets) else { throw ErreurSurvol.illisible }
+            let date = maintenant()
+            if gardee { try? cache.ecrire(octets, cle: cle, date: date) }
+            suite.yield(Lu(valeur: v, date: date, horsLigne: false))
+        } catch let e as ErreurSurvol where e.serveurInjoignable {
+            guard let c = enCache else { throw e }
+            suite.yield(Lu(valeur: c.valeur, date: c.date, horsLigne: true))
+        }
+    }
+
+    static func cle(_ chemin: String, _ query: [String: String]) -> String {
+        query.isEmpty ? chemin : chemin + "?" + queryString(query)
+    }
+
+    // MARK: Appel authentifié
+
+    private func appeler(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?) async throws -> Data {
+        var jeton = try await jetonValide()
+        for tentative in 0..<2 {
+            let (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, jeton))
+            switch rep.statusCode {
+            case 200..<300:
+                noterContact()
+                return octets
+            case 401 where tentative == 0:
+                jeton = try await renouveler(echoue: jeton)
+            default:
+                throw Self.erreur(rep.statusCode, octets)
+            }
+        }
+        throw ErreurSurvol.illisible // inatteignable : la 2e tentative rend ou lève
+    }
+
+    /// Seul endroit qui prépare une requête avec le jeton : c'est ici que les requêtes signées (J7) s'ajouteront.
+    private func preparer(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?, _ jeton: String) throws -> URLRequest {
+        guard chemin.hasPrefix("/"), let url = Self.url(racine, "/api/app/v1" + chemin, query) else { throw ErreurSurvol.illisible }
+        var r = URLRequest(url: url)
+        r.httpMethod = methode
+        r.timeoutInterval = 20
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        r.setValue("Bearer \(jeton)", forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let corps {
+            r.httpBody = corps
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return r
+    }
+
+    private func envoyerBrut(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await transport.envoyer(r)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw ErreurSurvol.horsLigne
+        }
+    }
+
+    private func noterContact() {
+        let now = maintenant()
+        guard now.timeIntervalSince(dernierContactNote) > 600 else { return }
+        dernierContactNote = now
+        cache.noterContact(now)
+    }
+
+    // MARK: Jetons
+
+    private func jetonValide() async throws -> String {
+        if let a = acces, accesExpire.timeIntervalSince(maintenant()) > 30 { return a }
+        return try await renouveler(echoue: nil)
+    }
+
+    /// Un seul renouvellement à la fois : les autres appels attendent le même résultat. `echoue` est le jeton
+    /// d'accès que le serveur vient de refuser : s'il a déjà été remplacé, on prend le nouveau sans rien redemander.
+    private func renouveler(echoue: String?) async throws -> String {
+        if let enCours = renouvellementEnCours { return try await enCours.value }
+        if let a = acces, a != echoue, accesExpire.timeIntervalSince(maintenant()) > 30 { return a }
+        // Tâche à part : une annulation de l'appelant ne doit pas perdre le jeton que le serveur vient de changer.
+        let tache = Task { try await self.renouvelerMaintenant() }
+        renouvellementEnCours = tache
+        defer { renouvellementEnCours = nil }
+        return try await tache.value
+    }
+
+    private func renouvelerMaintenant() async throws -> String {
+        let ancien: String
+        if let r = renouvellement {
+            ancien = r
+        } else {
+            // Un trousseau illisible (iPhone pas encore déverrouillé) n'est pas une déconnexion.
+            guard let lu = try? coffre.lire(.renouvellement) else { throw ErreurSurvol.horsLigne }
+            guard let r = lu else { throw ErreurSurvol.deconnecte }
+            ancien = r
+        }
+        do {
+            do {
+                return appliquer(try await demanderJetons(["sorte": "renouvellement", "jeton": ancien]))
+            } catch ErreurSurvol.horsLigne {
+                // Réponse peut-être perdue en route : on redemande tout de suite, le serveur garde 30 s de grâce.
+                return appliquer(try await demanderJetons(["sorte": "renouvellement", "jeton": ancien]))
+            }
+        } catch is RefusDeGrant {
+            acces = nil
+            renouvellement = nil
+            try? coffre.ecrire(nil, .renouvellement)
+            try? cache.effacer()
+            throw ErreurSurvol.deconnecte
+        }
+    }
+
+    private struct Jetons: Decodable { let acces: String; let renouvellement: String; let expire_dans: Int }
+    private struct RefusDeGrant: Error {}
+
+    @discardableResult
+    private func appliquer(_ j: Jetons) -> String {
+        acces = j.acces
+        accesExpire = maintenant().addingTimeInterval(TimeInterval(j.expire_dans))
+        renouvellement = j.renouvellement
+        // Écrit au trousseau avant tout usage ; le serveur a déjà changé le jeton, donc une écriture ratée se retente une fois.
+        if (try? coffre.ecrire(j.renouvellement, .renouvellement)) == nil { try? coffre.ecrire(j.renouvellement, .renouvellement) }
+        return j.acces
+    }
+
+    /// `POST /app/jeton` (à la racine, sans jeton d'accès). 400 `invalid_grant` : `RefusDeGrant` ; tout le reste : erreur ordinaire.
+    private func demanderJetons(_ corps: [String: String]) async throws -> Jetons {
+        guard let url = Self.url(racine, "/app/jeton", [:]), let octets = try? JSONEncoder().encode(corps) else { throw ErreurSurvol.illisible }
+        var r = URLRequest(url: url)
+        r.httpMethod = "POST"
+        r.httpBody = octets
+        r.timeoutInterval = 20
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (reponse, rep) = try await envoyerBrut(r)
+        if (200..<300).contains(rep.statusCode) {
+            guard let j = try? JSONDecoder().decode(Jetons.self, from: reponse) else { throw ErreurSurvol.illisible }
+            return j
+        }
+        if rep.statusCode == 400, (try? JSONDecoder().decode(CorpsErreur.self, from: reponse))?.error == "invalid_grant" {
+            throw RefusDeGrant()
+        }
+        throw Self.erreur(rep.statusCode, reponse)
+    }
+
+    // MARK: Erreurs et adresses
+
+    struct CorpsErreur: Decodable { let error: String }
+
+    static func erreur(_ code: Int, _ octets: Data) -> ErreurSurvol {
+        let message = (try? JSONDecoder().decode(CorpsErreur.self, from: octets))?.error ?? "Erreur \(code)"
+        switch code {
+        case 409: return .conflit
+        case 429, 500...: return .indisponible(message)
+        // raccourci : le serveur ne distingue la lecture seule que par son message (`essai::MESSAGE`) ; un code dédié serait plus sûr.
+        case 403 where message.contains("lecture seule"): return .lectureSeule(message)
+        default: return .refus(code: code, message: message)
+        }
+    }
+
+    static func url(_ base: URL, _ chemin: String, _ query: [String: String]) -> URL? {
+        var s = base.absoluteString
+        while s.hasSuffix("/") { s.removeLast() }
+        s += chemin
+        if !query.isEmpty { s += "?" + queryString(query) }
+        return URL(string: s)
+    }
+
+    /// Clés triées, tout sauf les caractères non réservés encodé (un `+` ne devient pas une espace).
+    static func queryString(_ query: [String: String]) -> String {
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: nonReserves) ?? s }
+        return query.sorted { $0.key < $1.key }.map { "\(enc($0.key))=\(enc($0.value))" }.joined(separator: "&")
+    }
+
+    private static let nonReserves = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+}
+
+extension ErreurSurvol {
+    /// Réseau coupé, 429 ou 5xx : on retombe sur le cache, sans jamais déconnecter.
+    var serveurInjoignable: Bool {
+        switch self {
+        case .horsLigne, .indisponible: return true
+        default: return false
+        }
+    }
+}
