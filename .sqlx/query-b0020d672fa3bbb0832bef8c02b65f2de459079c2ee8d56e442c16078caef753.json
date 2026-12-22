@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id\n           FROM tasks t\n           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)\n             AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)\n           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at\n           LIMIT 500",
+  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id, t.done_at\n           FROM tasks t\n           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)\n             AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)\n           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at\n           LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -52,23 +52,29 @@
         "name": "space_id",
         "ordinal": 9,
         "type_info": "Integer"
+      },
+      {
+        "name": "done_at",
+        "ordinal": 10,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
       "Right": 4
     },
     "nullable": [
-      true,
       false,
       false,
-      false,
-      true,
-      true,
       false,
       false,
       true,
-      false
+      true,
+      false,
+      false,
+      true,
+      false,
+      true
     ]
   },
-  "hash": "e8d2e806c5d1f5cb6fc03089768dd657bfff2fbf8c1c3a6b44357447bc857105"
+  "hash": "b0020d672fa3bbb0832bef8c02b65f2de459079c2ee8d56e442c16078caef753"
 }
