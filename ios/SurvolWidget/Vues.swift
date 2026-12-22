@@ -27,10 +27,13 @@ struct VueProchainCours: View {
         let cours = prochain.evenement
         let quand = prochain.etat == .enCours
             ? "Jusqu’à \(cours.end.heure)"
+            : famille == .systemSmall && cours.start.jour == Paris.jour(moment.date)
+            // Le petit widget coupait l'heure : « Aujourd’hui à 1… ».
+            ? "À \(cours.start.heure)"
             : "\(cours.start.jour.quand(depuis: Paris.jour(moment.date)).majuscule) à \(cours.start.heure)"
         switch famille {
         case .accessoryInline:
-            Text(extrait.discret ? "Cours : \(quand)" : "\(cours.start.heure) \(cours.title)")
+            Text(verbatim: extrait.discret ? "Cours : \(quand)" : "\(cours.start.heure) \(cours.title)")
                 .privacySensitive(!extrait.discret)
         case .accessoryRectangular:
             VStack(alignment: .leading) {
@@ -48,7 +51,7 @@ struct VueProchainCours: View {
                     BarreEspace(couleur: extrait.couleurs[cours.space])
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cours.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-                        Text(quand).font(.subheadline)
+                        Text(quand).font(.subheadline).minimumScaleFactor(0.8)
                         if !cours.location.isEmpty {
                             Text(cours.location).font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -110,7 +113,7 @@ struct VueAujourdhui: View {
                     BarreEspace(couleur: extrait.couleurs[evenement.space])
                     VStack(alignment: .leading) {
                         Text(evenement.title).fontWeight(.semibold)
-                        Text(evenement.all_day ? "Toute la journée" : "\(evenement.start.heure) – \(evenement.end.heure)")
+                        Text(verbatim: evenement.all_day ? "Toute la journée" : "\(evenement.start.heure) – \(evenement.end.heure)")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -127,7 +130,7 @@ struct VueAujourdhui: View {
         VStack(alignment: .leading) {
             Text("Aujourd’hui").font(.headline).widgetAccentable()
             if let premier = agenda.first(where: { !$0.all_day }) {
-                Text(extrait.discret ? "À l’agenda à \(premier.start.heure)" : "\(premier.start.heure) \(premier.title)")
+                Text(verbatim: extrait.discret ? "À l’agenda à \(premier.start.heure)" : "\(premier.start.heure) \(premier.title)")
             } else {
                 Text("Plus rien à l’agenda")
             }

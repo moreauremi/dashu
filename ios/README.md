@@ -78,22 +78,36 @@ Dans ton compte (le dossier de `claude` ne t'est pas ouvert) :
 
 Pour récupérer les mises à jour : `cd ~/survol && git pull`. Dans Xcode, choisis un iPhone (par exemple « iPhone 17 ») en haut de la fenêtre et appuie sur ▶ pour voir l'app dans le simulateur.
 
-## 9. Plus tard : ton iPhone, avec le compte Apple gratuit
-1. Xcode > Settings > Accounts (ou « Apple Accounts » selon la version) > **+** > ajoute ton identifiant Apple. L'équipe apparaît comme « Personal Team ».
-2. Dans Xcode : le projet Survol > la cible Survol > Signing & Capabilities > « Automatically manage signing » > Team : ta Personal Team.
-3. Pour ne pas modifier le projet versionné, recopie l'équipe dans un fichier local (jamais envoyé), puis remets le projet à l'identique :
+## 9. Installer l'app sur ton iPhone (compte Apple gratuit)
+Dans **ta** session du Mac, pas celle de Claude. Il faut un iPhone en iOS 26 ou plus, et un câble. Compte un quart d'heure la première fois.
+
+1. **Le projet.** Dans le Terminal :
+
+       [ -d ~/survol ] && git -C ~/survol pull || git clone https://github.com/moreauremi/dashu.git ~/survol
+       open ~/survol/ios/Survol.xcodeproj
+
+2. **Ton compte.** Xcode > Settings > Apple Accounts (ou « Accounts ») > **+** > ton identifiant Apple. Ton équipe s'appelle « (Personal Team) ».
+3. **L'iPhone, avant la suite** : Apple ne prépare rien pour une équipe sans appareil. Branche-le, déverrouille-le, touche « Se fier ». Choisis-le en haut de la fenêtre de Xcode, à la place du simulateur.
+4. **Le mode développeur**, sur l'iPhone : Réglages > Confidentialité et sécurité > Mode développeur (tout en bas ; il n'apparaît qu'une fois l'iPhone vu par Xcode). L'iPhone redémarre, puis demande de confirmer.
+5. **La signature.** Dans Xcode, clique sur le projet Survol (icône bleue, en haut à gauche), puis sur la cible **Survol** > Signing & Capabilities > Team : ta Personal Team. Recopie ensuite ce choix dans un fichier local, jamais envoyé, qui vaut aussi pour le widget :
 
        cd ~/survol/ios
-       echo "DEVELOPMENT_TEAM = $(grep -m1 -o 'DEVELOPMENT_TEAM = [A-Z0-9]*' Survol.xcodeproj/project.pbxproj | sed 's/.*= //')" > Config/Local.xcconfig
-       git checkout Survol.xcodeproj
+       equipe=$(grep -m1 -oE 'DEVELOPMENT_TEAM = [A-Z0-9]{10}' Survol.xcodeproj/project.pbxproj) && echo "$equipe" > Config/Local.xcconfig && git checkout Survol.xcodeproj; cat Config/Local.xcconfig
 
-   Si Apple refuse l'identifiant `dev.survol.app` (déjà pris), ajoute dans ce fichier une ligne `SURVOL_BUNDLE_ID = dev.survol.app.remi`.
-4. Branche l'iPhone par câble, déverrouille-le, touche « Trust » (Se fier). Active le mode développeur : Settings > Privacy & Security > Developer Mode (il n'apparaît qu'après une première connexion à Xcode ; l'iPhone redémarre).
-5. Choisis ton iPhone en haut de la fenêtre Xcode et appuie sur ▶. Si l'iPhone refuse d'ouvrir l'app (« Développeur non approuvé ») : Settings > General > VPN & Device Management > ton identifiant > Trust.
+   Il doit répondre `DEVELOPMENT_TEAM = ` et dix caractères. Si Xcode dit que le projet a changé sur le disque, choisis la version du disque.
+6. **Lance** avec ▶. Si le Mac demande un mot de passe pour « codesign », c'est celui de ta session : « Always Allow ».
+7. **La première fois**, l'iPhone refuse d'ouvrir l'app (« Développeur non approuvé ») : Réglages > Général > VPN et gestion de l'appareil > ton identifiant > Faire confiance. Puis ▶ encore.
+8. **Le widget** : ouvre l'app une fois et connecte-toi, puis appuie longtemps sur l'écran d'accueil > Modifier > Ajouter un widget > Survol.
 
-Si Xcode refuse le groupe d'apps (« App Groups ») à ta Personal Team, ajoute une ligne `SURVOL_DROITS =` (rien après le signe égal) dans `Config/Local.xcconfig` : l'app marche pareil, seul le widget reste sans données.
+### Si Xcode refuse
+Chaque ligne s'ajoute à la fin de `Config/Local.xcconfig` ; relance ensuite ▶.
 
-Avec le compte gratuit, l'app cesse de s'ouvrir au bout de 7 jours (relance ▶ pour la réinstaller), et il n'y a ni notifications à distance, ni TestFlight, ni App Store : cela demande le programme à 99 €.
+- **« App Groups » refusé** : `SURVOL_DROITS =` (rien après le signe égal). L'app marche pareil, le widget dit seulement d'ouvrir l'app. Peu probable : Apple l'accorde aux comptes gratuits ([tableau d'Apple](https://developer.apple.com/help/account/reference/supported-capabilities-ios)).
+- **Identifiant `dev.survol.app.essai` indisponible** : `SURVOL_BUNDLE_ID = dev.survol.app.remi`.
+- **« Your team has no devices »** : l'iPhone n'est pas branché ou pas déverrouillé ; reprends à l'étape 3.
+
+### Ce que le compte gratuit limite
+L'app cesse de s'ouvrir au bout de **7 jours** : rebranche l'iPhone et appuie sur ▶, tes données restent. Il permet 3 apps par iPhone et 10 identifiants par 7 jours (Survol en prend 2 : l'app et le widget). Ni notifications à distance, ni TestFlight, ni App Store : cela demande le programme à 99 €. Les rappels de Survol marchent, ils sont posés par l'iPhone lui-même.
 
 ## Si ça ne va pas
 - `claude: command not found` : étape 3 (rouvre le Terminal).
