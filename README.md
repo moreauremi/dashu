@@ -195,7 +195,7 @@ dashu enregistre, ouvre la session et se relance pour prendre ces réglages (que
 Il n'y a volontairement **pas de page d'inscription**. Après le premier compte, un compte se crée de deux façons :
 
 1. **Par Google** : la première connexion d'une adresse autorisée crée le compte. Un mot de passe peut ensuite être défini dans Réglages.
-2. **En ligne de commande**, sur le serveur : `dashu set-password <email>` crée le compte ou remplace son mot de passe (c'est aussi la procédure en cas d'oubli). L'adresse doit être autorisée (`ALLOWED_EMAILS`, ou la liste de Réglages › Instance).
+2. **En ligne de commande**, sur le serveur : `dashu set-password <email>` crée le compte ou remplace son mot de passe (c'est aussi la procédure en cas d'oubli) ; un mot de passe remplacé déconnecte tous les appareils et retire les applications autorisées. L'adresse doit être autorisée (`ALLOWED_EMAILS`, ou la liste de Réglages › Instance).
 
 Pourquoi : un formulaire d'inscription sans vérification d'email laisserait quiconque connaît une adresse autorisée créer le compte avant son propriétaire. Google prouve que l'adresse appartient au visiteur ; la ligne de commande prouve qu'on a la main sur le serveur.
 

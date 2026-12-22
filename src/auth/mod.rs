@@ -238,18 +238,24 @@ pub async fn set_password(
     let email = email.trim().to_lowercase();
     let hash = password::hash(new_password).await?;
     let now = crate::time::now();
-    sqlx::query!(
+    let mut tx = db.begin().await?;
+    let user = sqlx::query_scalar!(
         // `session_epoch` tiré au hasard : un identifiant réutilisé après une
         // suppression de compte n'ouvre pas le nouveau compte à une vieille
-        // session (voir `settings::suppression`).
-        "INSERT INTO users (email, password_hash, created_at, session_epoch)
+        // session (voir `settings::suppression`), et un mot de passe remplacé
+        // coupe les sessions ouvertes avant.
+        r#"INSERT INTO users (email, password_hash, created_at, session_epoch)
          VALUES (?, ?, ?, 1 + abs(random() % 1000000000000))
-         ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash",
+         ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash,
+                                           session_epoch = excluded.session_epoch
+         RETURNING id AS "id!""#,
         email,
         hash,
         now
     )
-    .execute(db)
+    .fetch_one(&mut *tx)
     .await?;
+    crate::oauth::retirer_autorisations(&mut tx, user).await?;
+    tx.commit().await?;
     Ok(())
 }

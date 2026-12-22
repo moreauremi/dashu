@@ -124,7 +124,7 @@ async fn refresh(app: &TestApp, client_id: &str, refresh_token: &str) -> (Status
 }
 
 /// Statut d'un appel à `/mcp` avec ce jeton.
-async fn mcp_status(app: &TestApp, access: &str) -> StatusCode {
+pub(crate) async fn mcp_status(app: &TestApp, access: &str) -> StatusCode {
     app.api(
         Method::POST,
         "/mcp",
@@ -136,7 +136,7 @@ async fn mcp_status(app: &TestApp, access: &str) -> StatusCode {
 }
 
 /// Autorisation complète pour un compte : (client, jeton d'accès, jeton de renouvellement).
-async fn full_grant(app: &TestApp, email: &str) -> (String, String, String) {
+pub(crate) async fn full_grant(app: &TestApp, email: &str) -> (String, String, String) {
     let client_id = register(app, CLAUDE_CALLBACK).await;
     let mut browser = app.logged_in(email).await;
     let code = authorize(&mut browser, &client_id, CLAUDE_CALLBACK).await;

@@ -825,3 +825,28 @@ async fn trente_comptes_derriere_la_meme_adresse() {
     }
     assert!(refus >= 23, "{refus} refus sur 30");
 }
+
+/// `dashu set-password`, sur le serveur : un mot de passe remplacé coupe les
+/// sessions ouvertes et les applications autorisées, de ce compte seulement.
+#[tokio::test]
+async fn set_password_deconnecte_le_compte() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (_, access, _) = crate::oauth::full_grant(&app, ALICE).await;
+    dashu::auth::set_password(&app.state.db, ALICE, "un autre mot de passe".into())
+        .await
+        .unwrap();
+    assert_eq!(alice.get("/").await.location(), "/login");
+    assert_eq!(
+        crate::oauth::mcp_status(&app, &access).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(bob.get("/styleguide").await.status, StatusCode::OK);
+    assert_ne!(bob.get("/").await.location(), "/login");
+    let mut encore = app.client();
+    assert_eq!(
+        encore.login(ALICE, "un autre mot de passe").await.status,
+        StatusCode::SEE_OTHER
+    );
+}
