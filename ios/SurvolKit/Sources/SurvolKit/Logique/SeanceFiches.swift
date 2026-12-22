@@ -2,7 +2,7 @@
 
 import Foundation
 
-public struct SeanceFiches: Sendable, Hashable {
+public struct SeanceFiches: Codable, Sendable, Hashable {
     public private(set) var fiches: [FicheSeance]
     public private(set) var sues = 0
     public private(set) var aRevoir = 0
@@ -19,10 +19,62 @@ public struct SeanceFiches: Sendable, Hashable {
         if sait { sues += 1 } else { aRevoir += 1 }
     }
 
+    /// Les fiches qui restent, dans leur version du jour ; `nil` retire la fiche. Celles déjà faites ne bougent pas.
+    mutating func actualiser(_ version: (FicheSeance) -> FicheSeance?) {
+        fiches = Array(fiches.prefix(faites)) + fiches.dropFirst(faites).compactMap(version)
+    }
+
+    /// Les numéros des fiches répondues.
+    public var vues: Set<Int> { Set(fiches.prefix(faites).map(\.id)) }
+
     /// « 12 fiches revues : 9 sues, 3 à revoir. »
     public var bilan: String {
         let revues = faites > 1 ? "\(faites) fiches revues" : "\(faites) fiche revue"
         return "\(revues) : \(sues) \(sues > 1 ? "sues" : "sue"), \(aRevoir) à revoir."
+    }
+}
+
+/// Une séance quittée en route : la même fiche, du même côté, avec le même compte.
+public struct SeanceGardee: EnAttente {
+    public let compte: Int
+    /// L'espace où elle a commencé, et le jour : demain, les fiches à revoir ne sont plus les mêmes.
+    public let espace: String
+    public let jour: Jour
+    public let seance: SeanceFiches
+    public let retournee: Bool
+
+    public var nom: String { "seance-\(compte)" }
+
+    public init(compte: Int, espace: String, jour: Jour, seance: SeanceFiches, retournee: Bool) {
+        self.compte = compte
+        self.espace = espace
+        self.jour = jour
+        self.seance = seance
+        self.retournee = retournee
+    }
+
+    /// Ce qu'il en reste ici et maintenant. `aFaire` : les fiches que le serveur attend encore ; une fiche supprimée ou déjà
+    /// répondue ailleurs n'y est plus, une fiche corrigée y est dans sa nouvelle version. `nil` : rien à reprendre.
+    public func reprise(espace: String, jour: Jour, aFaire: [FicheSeance]) -> SeanceGardee? {
+        guard espace == self.espace, jour == self.jour else { return nil }
+        let actuelles = Dictionary(aFaire.map { ($0.id, $0) }, uniquingKeysWith: { premiere, _ in premiere })
+        var reste = seance
+        reste.actualiser { ancienne in actuelles[ancienne.id].flatMap { $0.seen_at == ancienne.seen_at ? $0 : nil } }
+        guard let courante = reste.courante else { return nil }
+        return SeanceGardee(compte: compte, espace: espace, jour: jour, seance: reste, retournee: retournee && courante == seance.courante)
+    }
+}
+
+/// « demain : 6 fiches » : quand reviennent les fiches qu'on vient de voir.
+public struct RetourDeFiches: Sendable, Hashable, Identifiable {
+    public let jour: Jour
+    public let nombre: Int
+    public var id: Int { jour.numero }
+
+    /// `fiches` : lues après les réponses. Une échéance passée revient aujourd'hui.
+    public static func parJour(_ fiches: [Fiche], vues: Set<Int>, aujourdhui: Jour) -> [RetourDeFiches] {
+        let jours = fiches.filter { vues.contains($0.id) }.compactMap(\.due_on).map { max($0, aujourdhui) }
+        return Dictionary(grouping: jours) { $0 }.map { RetourDeFiches(jour: $0.key, nombre: $0.value.count) }.sorted { $0.jour < $1.jour }
     }
 }
 

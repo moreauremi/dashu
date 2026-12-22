@@ -26,7 +26,7 @@ struct EcranRevisions: View {
     var body: some View {
         NavigationStack {
             List {
-                if modele.chargement == .pret {
+                if modele.chargement == .pret, !premiereFois {
                     Section { seance }
                     if !modele.paquets.isEmpty {
                         Section(entete: "Paquets") {
@@ -50,7 +50,7 @@ struct EcranRevisions: View {
             .overlay { etatVide }
             .bandeauHorsLigne(modele.horsLigne)
             .overlay(alignment: .bottomTrailing) {
-                if modele.peutModifier, modele.chargement == .pret {
+                if modele.peutModifier, modele.chargement == .pret, !premiereFois {
                     BoutonPlus(titre: "Nouveau paquet") { nouveau = true }
                         .padding(.trailing)
                         .padding(.bottom, modele.avis == nil ? 12 : 76)
@@ -65,6 +65,7 @@ struct EcranRevisions: View {
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
         .sheet(isPresented: $nouveau) { FeuillePaquet(paquet: nil, modele: modele, espaces: espaces) }
         .fullScreenCover(isPresented: $enSeance) {
+            modele.relireLaSeance()
             Task { await modele.charger() }
         } content: {
             EcranSeance(modele: modele)
@@ -76,11 +77,14 @@ struct EcranRevisions: View {
         }
     }
 
+    private var premiereFois: Bool { modele.chargement == .pret && modele.aucunPaquet && modele.peutModifier }
+
     @ViewBuilder
     private var seance: some View {
         let nombre = modele.aFaire.count
+        let reprise = modele.interrompue?.seance
         VStack(alignment: .leading, spacing: 12) {
-            Text(nombre == 0 ? "Rien à revoir pour l’instant" : nombre == 1 ? "1 fiche à revoir" : "\(nombre) fiches à revoir")
+            Text(reprise != nil ? "Séance en cours" : nombre == 0 ? "Rien à revoir pour l’instant" : nombre == 1 ? "1 fiche à revoir" : "\(nombre) fiches à revoir")
                 .font(.title2.weight(.semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText(value: Double(nombre)))
@@ -90,8 +94,14 @@ struct EcranRevisions: View {
                     .font(.subheadline)
                     .foregroundStyle(Jeton.texte2)
             } else {
+                if let reprise {
+                    Text("Tu en es à la fiche \(reprise.faites + 1) sur \(reprise.fiches.count).")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(Jeton.texte2)
+                }
                 Button { enSeance = true } label: {
-                    Text("Commencer").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
+                    Text(reprise == nil ? "Commencer" : "Reprendre").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.plein)
                 .disabled(!modele.peutReviser)
@@ -114,6 +124,12 @@ struct EcranRevisions: View {
                 Text(erreur.phraseDEcran)
             } actions: {
                 Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
+            }
+        } else if premiereFois {
+            PremierPas(phrase: "Une question d’un côté, la réponse de l’autre. Survol te les repose au bon moment.", bouton: "Créer un paquet") {
+                nouveau = true
+            } exemple: {
+                CarteAEssayer()
             }
         } else if modele.chargement == .premier {
             AttenteDiscrete()

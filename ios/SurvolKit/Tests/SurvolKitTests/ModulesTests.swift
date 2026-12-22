@@ -92,6 +92,49 @@ import Testing
         #expect(s.faites == 3, "répondre après la fin ne compte pas")
     }
 
+    // MARK: Reprendre une séance
+
+    private func gardee(_ retournee: Bool = true) -> SeanceGardee {
+        var s = SeanceFiches(fiches: [fiche(1), fiche(2), fiche(3), fiche(4)])
+        s.repondre(sait: true)
+        s.repondre(sait: false)
+        return SeanceGardee(compte: 1, espace: "ecole", jour: Jour("2027-01-13")!, seance: s, retournee: retournee)
+    }
+
+    @Test func laSeanceReprendLaOuElleSEstArretee() throws {
+        let dossier = dossierTemporaire()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        let file = FileEnAttente<SeanceGardee>(dossier: dossier)
+        try file.garder(gardee())
+        let lue = try #require(file.toutes(compte: 1).first)
+        let reprise = try #require(lue.reprise(espace: "ecole", jour: Jour("2027-01-13")!, aFaire: [fiche(3), fiche(4), fiche(2, vue: 9)]))
+        #expect(reprise == gardee(), "même fiche, même côté, même compte")
+        #expect(reprise.seance.courante?.id == 3)
+        #expect(file.toutes(compte: 2).isEmpty, "un autre compte ne la voit pas")
+    }
+
+    @Test func demainOuAilleursElleNeSeReprendPas() {
+        #expect(gardee().reprise(espace: "ecole", jour: Jour("2027-01-14")!, aFaire: [fiche(3), fiche(4)]) == nil)
+        #expect(gardee().reprise(espace: "perso", jour: Jour("2027-01-13")!, aFaire: [fiche(3), fiche(4)]) == nil)
+    }
+
+    @Test func ceQuiAChangeAilleursNeSeReposePas() throws {
+        // La 3 a eu sa réponse sur un autre appareil : la 4 vient, du côté de la question.
+        let reprise = try #require(gardee().reprise(espace: "ecole", jour: Jour("2027-01-13")!, aFaire: [fiche(3, vue: 50), fiche(4)]))
+        #expect(reprise.seance.courante?.id == 4)
+        #expect(!reprise.retournee)
+        #expect(reprise.seance.fiches.count == 3)
+        #expect(gardee().reprise(espace: "ecole", jour: Jour("2027-01-13")!, aFaire: []) == nil, "plus rien à faire")
+    }
+
+    @Test func quandLesFichesReviennent() {
+        func carte(_ id: Int, _ jour: String?) -> Fiche { Fiche(id: id, deck: 1, question: "Q", answer: "R", step: 1, due_on: jour.flatMap { Jour($0) }) }
+        let fiches = [carte(1, "2027-01-16"), carte(2, "2027-01-13"), carte(3, "2027-01-14"), carte(4, "2027-01-14"), carte(5, "2027-01-14"), carte(6, nil), carte(7, "2027-01-10")]
+        let retours = RetourDeFiches.parJour(fiches, vues: [1, 2, 3, 4, 6, 7], aujourdhui: Jour("2027-01-13")!)
+        #expect(retours.map(\.jour.description) == ["2027-01-13", "2027-01-14", "2027-01-16"])
+        #expect(retours.map(\.nombre) == [2, 2, 1], "la 5 n'était pas dans la séance")
+    }
+
     @Test func uneFicheRepondueHorsConnexionNeRevientPas() throws {
         let attente = ReponsesEnAttente(dossier: dossierTemporaire())
         defer { attente.effacerTout() }

@@ -7,17 +7,21 @@ struct EcranSeance: View {
     @Bindable var modele: ModeleRevisions
 
     @State private var seance: SeanceFiches
-    @State private var retournee = false
+    @State private var retournee: Bool
     /// Les cartes répondues qui sortent encore de l'écran.
     @State private var departs: [CartePartie] = []
     /// À la fin, on demande au serveur les fiches ratées.
     @State private var recherche = false
+    /// Quand reviennent les fiches vues ; `nil` tant que le serveur ne l'a pas dit.
+    @State private var retours: [RetourDeFiches]?
     @Environment(\.dismiss) private var fermer
     @Environment(\.accessibilityReduceMotion) private var calme
 
     init(modele: ModeleRevisions) {
         self.modele = modele
-        _seance = State(initialValue: SeanceFiches(fiches: modele.aFaire))
+        // Quittée en route : la même fiche, du même côté.
+        _seance = State(initialValue: modele.interrompue?.seance ?? SeanceFiches(fiches: modele.aFaire))
+        _retournee = State(initialValue: modele.interrompue?.retournee ?? false)
     }
 
     var body: some View {
@@ -42,7 +46,7 @@ struct EcranSeance: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                if seance.courante != nil { reponses }
+                if seance.courante != nil { reponses } else { suite }
             }
             .frame(maxWidth: 560)
             .padding()
@@ -70,6 +74,7 @@ struct EcranSeance: View {
         guard let fiche = seance.courante else { return }
         // Un ressort : retoucher la carte en plein tour la ramène d'où elle est.
         withAnimation(calme ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.2)) { retournee.toggle() }
+        modele.garder(seance, retournee: retournee)
         AccessibilityNotification.Announcement(retournee ? "Réponse : \(fiche.answer)" : "Question : \(fiche.question)").post()
     }
 
@@ -82,6 +87,7 @@ struct EcranSeance: View {
             seance.repondre(sait: sait)
             retournee = false
         }
+        modele.garder(seance, retournee: false)
         AccessibilityNotification.Announcement(seance.courante.map { "Question : \($0.question)" } ?? seance.bilan).post()
     }
 
@@ -111,25 +117,76 @@ struct EcranSeance: View {
     // MARK: La fin
 
     private var fin: some View {
-        ContentUnavailableView {
-            Label(seance.aRevoir == 0 ? "Tout est su" : "Séance terminée", systemImage: "checkmark.circle")
-        } description: {
-            Text(seance.bilan)
-            if modele.horsLigne { Text("Tes réponses partiront au retour du réseau.") }
-        } actions: {
-            // Les fiches ratées, et la suite au-delà de cinquante, viennent du serveur ; le bouton a déjà sa place.
-            if !modele.aFaire.isEmpty || (recherche && seance.aRevoir > 0) {
-                Button("Continuer") { withAnimation(.smooth) { seance = SeanceFiches(fiches: modele.aFaire) } }
-                    .buttonStyle(.plein)
-                    .disabled(modele.aFaire.isEmpty)
+        ScrollView {
+            VStack(spacing: 24) {
+                VStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle").font(.largeTitle).foregroundStyle(Jeton.succes).accessibilityHidden(true)
+                    Text(seance.aRevoir == 0 ? "Tout est su" : "Séance terminée").font(.title2.weight(.semibold)).foregroundStyle(Jeton.texte)
+                    Text(seance.bilan).foregroundStyle(Jeton.texte2)
+                }
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .combine)
+                if let retours, !retours.isEmpty { quand(retours).transition(.opacity) }
+                if modele.horsLigne {
+                    Text("Tes réponses partiront au retour du réseau. Survol dira alors quand ces fiches reviennent.")
+                        .font(.footnote)
+                        .foregroundStyle(Jeton.texte2)
+                        .multilineTextAlignment(.center)
+                }
             }
-            Button("Terminer") { fermer() }.buttonStyle(.glass)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .task {
             recherche = true
             await modele.finirLesEnvois()
             await modele.charger()
-            withAnimation { recherche = false }
+            let dits = await modele.retours(seance)
+            withAnimation(.smooth) {
+                retours = dits
+                recherche = false
+            }
+        }
+    }
+
+    /// « Demain : 6 fiches » : ce qui revient, et quand.
+    private func quand(_ retours: [RetourDeFiches]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Elles reviennent").font(.headline).foregroundStyle(Jeton.texte).padding(.bottom, 8)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(retours) { retour in
+                Divider()
+                LabeledContent {
+                    Text(retour.nombre == 1 ? "1 fiche" : "\(retour.nombre) fiches").monospacedDigit()
+                } label: {
+                    let jour = retour.jour.relatif(a: Paris.jour(Date()))
+                    Text(jour.prefix(1).uppercased() + jour.dropFirst())
+                }
+                .foregroundStyle(Jeton.texte)
+                .frame(minHeight: 44)
+            }
+        }
+        .padding(16)
+        .background(Jeton.carte, in: .rect(cornerRadius: 20))
+    }
+
+    /// Les fiches ratées, et la suite au-delà de cinquante, viennent du serveur ; le bouton a déjà sa place en attendant.
+    @ViewBuilder
+    private var suite: some View {
+        let encore = !modele.aFaire.isEmpty || (recherche && seance.aRevoir > 0)
+        VStack(spacing: 12) {
+            if encore {
+                Button {
+                    retours = nil
+                    withAnimation(.smooth) { seance = SeanceFiches(fiches: modele.aFaire) }
+                } label: { libelle("Continuer") }
+                    .buttonStyle(.plein)
+                    .disabled(modele.aFaire.isEmpty)
+                Button { fermer() } label: { libelle("Terminer") }.buttonStyle(.glass)
+            } else {
+                Button { fermer() } label: { libelle("Terminer") }.buttonStyle(.plein)
+            }
         }
     }
 }

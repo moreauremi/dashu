@@ -177,6 +177,26 @@ private struct DeuxFaces: View {
     }
 }
 
+/// L'exemple de la première ouverture : une vraie carte, à retourner sur place. Elle ne crée rien.
+struct CarteAEssayer: View {
+    @State private var retournee = false
+    @ScaledMetric private var hauteur: CGFloat = 190
+    @Environment(\.accessibilityReduceMotion) private var calme
+
+    private let fiche = FicheSeance(exemple: "Touche-moi : quel port utilise HTTPS ?", reponse: "Le port 443.")
+
+    var body: some View {
+        Button {
+            withAnimation(calme ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.2)) { retournee.toggle() }
+        } label: {
+            DeuxFaces(fiche: fiche, reponse: retournee, calme: calme).frame(height: hauteur).contentShape(.rect(cornerRadius: 28))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(retournee ? "Réponse : \(fiche.answer)" : fiche.question)
+        .accessibilityHint("Exemple. \(retournee ? "Revient à la question" : "Montre la réponse")")
+    }
+}
+
 /// Une face à l'angle exact du tour, en perspective. De dos, elle n'est pas là : le ressort peut dépasser ou repartir
 /// en arrière, la bonne face se montre toujours, ce que deux opacités minutées ne garantissent pas.
 private struct Tour: GeometryEffect {

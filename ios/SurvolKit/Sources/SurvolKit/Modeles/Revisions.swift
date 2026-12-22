@@ -36,6 +36,11 @@ public struct FicheSeance: Codable, Sendable, Hashable, Identifiable {
     public let seen_at: Int
 }
 
+extension FicheSeance {
+    /// Une fiche de démonstration, qui n'est sur aucun serveur.
+    public init(exemple question: String, reponse: String) { self.init(id: 0, deck: "Exemple", question: question, answer: reponse, seen_at: 0) }
+}
+
 /// `GET /revisions/session` : 50 fiches au plus, dans l'ordre de la séance.
 public struct SeanceRevisions: Codable, Sendable, Hashable {
     public var due: Int
