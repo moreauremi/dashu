@@ -15,12 +15,13 @@ struct FormulaireCandidature: View {
     @FocusState private var clavier: Bool
     @Environment(\.dismiss) private var fermer
 
-    init(modele: ModeleCandidatures, session: Session, candidature: Candidature?) {
+    /// `exemple` : déjà saisi, donc prêt à s'ajouter ou à se corriger.
+    init(modele: ModeleCandidatures, session: Session, candidature: Candidature?, exemple: SaisieCandidature? = nil) {
         self.modele = modele
         self.session = session
         self.candidature = candidature
         avant = SaisieCandidature(candidature)
-        _saisie = State(initialValue: avant)
+        _saisie = State(initialValue: exemple ?? avant)
     }
 
     var body: some View {

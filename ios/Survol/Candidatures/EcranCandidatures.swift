@@ -8,7 +8,7 @@ struct EcranCandidatures: View {
 
     @State private var modele: ModeleCandidatures
     @State private var etape = EtapeCandidature.to_send
-    @State private var ajout = false
+    @State private var ajout: DebutDeCandidature?
     @State private var aSupprimer: Candidature?
     /// Ouverte par le menu de l'appui long ; un simple toucher passe par le lien de la ligne.
     @State private var ouverte: Candidature?
@@ -27,7 +27,7 @@ struct EcranCandidatures: View {
     var body: some View {
         List {
             if modele.chargement == .pret, !modele.candidatures.isEmpty { sections }
-            if modele.chargement == .pret { Section {} footer: { MotDeConfidentialite(session: session) } }
+            if modele.chargement == .pret, !premiereFois { Section {} footer: { MotDeConfidentialite(session: session) } }
         }
         .accessibilityIdentifier("ecran-candidatures")
         .listStyle(.insetGrouped)
@@ -44,8 +44,8 @@ struct EcranCandidatures: View {
         .navigationDestination(for: Candidature.self) { fiche($0) }
         .navigationDestination(item: $ouverte) { fiche($0) }
         .overlay(alignment: .bottom) { if enVue { VueAvis(avis: $modele.avis) } }
-        .sheet(isPresented: $ajout) {
-            FormulaireCandidature(modele: modele, session: session, candidature: nil)
+        .sheet(item: $ajout) { debut in
+            FormulaireCandidature(modele: modele, session: session, candidature: nil, exemple: debut.exemple)
                 .navigationTransition(.zoom(sourceID: "ajout", in: espaceDeNoms))
         }
         .confirmerSuppression($aSupprimer) { modele.supprimer($0.id) }
@@ -152,10 +152,12 @@ struct EcranCandidatures: View {
         .animation(.default, value: modele.horsLigne)
     }
 
+    private var premiereFois: Bool { modele.chargement == .pret && modele.candidatures.isEmpty && !espaces.lectureSeule }
+
     @ViewBuilder
     private var boutonPlus: some View {
-        if !espaces.lectureSeule {
-            BoutonPlus(titre: "Nouvelle candidature") { ajout = true }
+        if !espaces.lectureSeule, !premiereFois {
+            BoutonPlus(titre: "Nouvelle candidature") { ajout = DebutDeCandidature() }
                 .matchedTransitionSource(id: "ajout", in: espaceDeNoms)
                 .padding(.trailing)
                 .padding(.bottom, modele.avis == nil ? 12 : 76)
@@ -177,17 +179,28 @@ struct EcranCandidatures: View {
                 Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
         case .pret:
-            if modele.candidatures.isEmpty {
-                ContentUnavailableView {
-                    Label("Aucune candidature", systemImage: "briefcase")
-                } description: {
-                    Text("Suis ici tes stages, tes alternances et tes écoles.")
-                } actions: {
-                    if !espaces.lectureSeule { Button("Nouvelle candidature") { ajout = true } }
+            if premiereFois {
+                PremierPas(phrase: "Suis tes stages, tes alternances et tes écoles, de l’envoi à la réponse.", bouton: "Nouvelle candidature") {
+                    ajout = DebutDeCandidature()
+                } exemple: {
+                    CarteExemple(titre: "Atelier Dubois", detail: "Stage au service informatique. Touche pour essayer.") {
+                        var exemple = SaisieCandidature()
+                        exemple.organization = "Atelier Dubois"
+                        exemple.position = "Stage au service informatique"
+                        ajout = DebutDeCandidature(exemple: exemple)
+                    }
                 }
+            } else if modele.candidatures.isEmpty {
+                ContentUnavailableView("Aucune candidature", systemImage: "briefcase")
             }
         }
     }
+}
+
+/// Ce qui ouvre le formulaire : vide, ou l'exemple de la première ouverture.
+private struct DebutDeCandidature: Identifiable {
+    let id = UUID()
+    var exemple: SaisieCandidature?
 }
 
 /// L'organisme, le poste, et la date qui compte à cette étape.
