@@ -14837,8 +14837,16 @@ html {
 /* ---------- Tableaux (src/tableaux) ----------
    Liste seulement : la page d'un tableau a sa feuille (frontend/tableau). */
 .tableau-lien {
+  padding-block: 8px;
   color: inherit;
   text-decoration: none;
+}
+
+/* Un titre long passe à la ligne au lieu d'être coupé (liste, et « Envoyer une demande à @nom »). */
+.tableau-lien .ios-n,
+[data-demander-envoi] .ios-n {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* ---------- Révisions (src/revisions) ----------
@@ -15685,6 +15693,11 @@ li > .msg-boutons {
   .msg-feuille .ios-row > input:not([type="checkbox"]) {
     flex: 1;
     min-width: 0;
+  }
+
+  /* Le libellé d'un champ (« Espace ») garde sa largeur : il ne se coupe pas. */
+  .msg-feuille label.ios-row > .ios-n {
+    flex: none;
   }
 
   .msg-feuille .ios-centre {

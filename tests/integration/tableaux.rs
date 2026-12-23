@@ -317,6 +317,22 @@ async fn page_titre_et_liens_avec_survol() {
     assert!(!alice.get(&note).await.body.contains("data-tableaux"));
 }
 
+/// La liste crée par une feuille (bouton de l'en-tête, « + » du téléphone) et dit ce que la page taisait.
+#[tokio::test]
+async fn la_liste_cree_par_une_feuille() {
+    let (_app, mut alice, _, _) = a_deux().await;
+    let page = alice.get("/tableaux").await.body;
+    assert_eq!(
+        page.matches(r#"data-sheet-open="sheet-tableau""#).count(),
+        2
+    );
+    let feuille = crate::common::between(&page, r#"<dialog id="sheet-tableau""#, "</dialog>")
+        .expect("feuille de création");
+    assert!(feuille.contains(r#"action="/tableaux""#) && feuille.contains(r#"name="space_id""#));
+    assert!(feuille.contains("Il ne changera pas d'espace ensuite."));
+    assert!(!page.contains("Un tableau ne s'ouvre plus"));
+}
+
 // ---------------------------------------------------------------------
 // Direct
 // ---------------------------------------------------------------------

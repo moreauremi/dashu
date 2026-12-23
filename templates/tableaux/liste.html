@@ -13,6 +13,9 @@
     <h1>Tableaux</h1>
     <p class="hint ios-masque">{{ sous_titre }}</p>
   </div>
+  {% if !shell.lecture_seule %}
+  <button class="btn btn-primary ios-masque" type="button" data-sheet-open="sheet-tableau" aria-haspopup="dialog">{{ crate::assets::icon("plus")|safe }}<span>Nouveau tableau</span></button>
+  {% endif %}
 </header>
 
 <div class="mod-pile">
@@ -35,32 +38,32 @@
   {% endfor %}
 </div>
 </section>
-<p class="hint">Un tableau ne s'ouvre plus ? Recharge la page ; sinon, supprime-le d'ici.</p>
 {% endif %}
 
-{% if !shell.lecture_seule %}
-<section class="card" aria-labelledby="tab-nouveau-t">
-  <header class="card-head"><h2 id="tab-nouveau-t">Nouveau tableau</h2></header>
-  <div class="card-body">
-    <form class="stack rev-form" method="post" action="/tableaux">
-      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-      <label class="field">
-        <span class="field-label">Titre</span>
-        <input type="text" name="titre" maxlength="200" autocomplete="off" placeholder="Schéma du réseau">
-      </label>
-      <label class="field">
-        <span class="field-label">Espace</span>
-        <select name="space_id">
-          {% for space in spaces %}
-          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
-          {% endfor %}
-        </select>
-        <span class="hint">Tous les membres d'un espace partagé lisent et modifient ses tableaux.</span>
-      </label>
-      <button class="btn btn-primary" type="submit">Créer le tableau</button>
-    </form>
-  </div>
-</section>
-{% endif %}
 </div>
+
+{% if !shell.lecture_seule %}
+{#- Créer : une feuille (boîte centrée sur ordinateur, comme Messages), ouverte par le bouton de l'en-tête ou le « + » du téléphone. -#}
+<div class="bar-search bar-seul">
+  <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-tableau" aria-haspopup="dialog" aria-label="Nouveau tableau">{{ crate::assets::icon("plus")|safe }}</button>
+</div>
+<dialog id="sheet-tableau" class="sheet msg-feuille" aria-labelledby="sheet-tableau-t">
+  <form class="sheet-group" method="post" action="/tableaux">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <p class="sheet-head"><b id="sheet-tableau-t">Nouveau tableau</b><span>Tous les membres d'un espace partagé le modifient. Il ne changera pas d'espace ensuite.</span></p>
+    <label class="ios-row"><span class="ios-n">Titre</span><input type="text" name="titre" maxlength="200" autocomplete="off" placeholder="Schéma du réseau"></label>
+    <label class="ios-row"><span class="ios-n">Espace</span>
+      <select name="space_id">
+        {% for space in spaces %}
+        <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="ios-row ios-centre" type="submit">Créer</button>
+  </form>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}
