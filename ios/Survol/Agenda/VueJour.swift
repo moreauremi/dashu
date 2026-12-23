@@ -183,7 +183,12 @@ private struct PageDuJour: View {
 
     /// En très grand texte, une grille d'heures ne se lit plus : la journée devient une liste.
     private func liste(_ journee: JourneeAgenda) -> some View {
-        List(journee.tous) { LigneEvenement(evenement: $0, jour: jour, espaces: espaces, ouvrir: ouvrir) }
+        List(journee.tous) { evenement in
+            LigneEvenement(
+                evenement: evenement, jour: jour, espaces: espaces,
+                deplacer: espaces.lectureSeule ? nil : { modele.deplacer(evenement, a: $0) }, ouvrir: ouvrir
+            )
+        }
             .listStyle(.insetGrouped)
             .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollContentBackground(.hidden)

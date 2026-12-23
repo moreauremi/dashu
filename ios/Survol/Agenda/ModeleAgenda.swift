@@ -23,8 +23,9 @@ final class ModeleAgenda {
     /// Supprimés à l'écran, en attente de la réponse du serveur.
     private var retires: Set<Int> = []
 
-    /// Les déplacements pas encore confirmés : ce que le serveur a de sûr, et le numéro du dernier geste.
-    @ObservationIgnored private var enRoute: [Int: (sur: Evenement, geste: Int)] = [:]
+    /// Les déplacements pas encore confirmés : ce que le serveur a de sûr, ce qui lui a été envoyé en dernier (sa réponse a pu
+    /// se perdre), et le numéro du dernier geste.
+    @ObservationIgnored private var enRoute: [Int: (sur: Evenement, envoye: Evenement?, geste: Int)] = [:]
     @ObservationIgnored private var gestes = 0
     @ObservationIgnored private(set) var dernierDeplacement: Task<Void, Never>?
 
@@ -107,10 +108,14 @@ final class ModeleAgenda {
                 // Le cache passe d'abord : il n'écrase pas une réponse plus récente.
                 if let connu = parMois[mois], lu.date <= connu.date { continue }
                 let parJour = await Self.rangerAPart(lu.valeur)
+                // Un déplacement attend sa confirmation : la lecture montrerait l'ancienne heure. Un mois jamais lu s'affiche quand même.
+                let deplacement = !enRoute.isEmpty && parMois[mois] != nil
                 // Un événement a changé pendant la lecture : elle date d'avant, on redemande.
-                guard version == depart else {
+                guard version == depart, !deplacement else {
                     // Sa copie est déjà sur l'iPhone : datée pareil, elle ne repassera pas.
                     if let connu = parMois[mois] { parMois[mois] = Lu(valeur: connu.valeur, date: lu.date, horsLigne: connu.horsLigne) }
+                    // La fin du déplacement relit.
+                    if deplacement { continue }
                     return await charger(mois)
                 }
                 // Une autre réponse a pu arriver pendant le rangement.
@@ -177,7 +182,7 @@ final class ModeleAgenda {
         deplace.end = Horodatage(date: Paris.debut(jour, heure: creneau.fin))
         gestes += 1
         let geste = gestes
-        enRoute[id] = (enRoute[id]?.sur ?? evenement, geste)
+        enRoute[id] = (enRoute[id]?.sur ?? evenement, enRoute[id]?.envoye, geste)
         if avis?.sorte == .fait { avis = nil }
         withAnimation(Self.mouvement) { remplacer(id, par: deplace) }
         // L'un après l'autre : deux gestes rapides arrivent dans l'ordre.
@@ -191,7 +196,7 @@ final class ModeleAgenda {
     private static var mouvement: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .snappy }
 
     private func envoyer(_ deplace: Evenement, _ id: Int, _ creneau: Creneau, _ geste: Int, annulation: Bool) async {
-        guard let sur = enRoute[id]?.sur else { return }
+        guard var sur = enRoute[id]?.sur else { return }
         /// Ce que l'écran montrera si le serveur refuse.
         var vrai: Evenement? = sur
         do {
@@ -201,12 +206,19 @@ final class ModeleAgenda {
             // La copie de l'iPhone passe d'abord : seule la dernière réponse, celle du serveur, compte.
             for try await lu in flux { actuel = lu.horsLigne ? nil : lu.valeur }
             guard let actuel else { throw ErreurSurvol.horsLigne }
+            // La réponse du geste d'avant s'était perdue : c'est de lui que part celui-ci.
+            if let envoye = enRoute[id]?.envoye, envoye.start == actuel.start, envoye.end == actuel.end {
+                sur = envoye
+                vrai = envoye
+                enRoute[id]?.sur = envoye
+            }
             // Déjà à la nouvelle heure : la réponse d'un premier essai s'était perdue.
             guard [sur, deplace].contains(where: { $0.start == actuel.start && $0.end == actuel.end }) else {
                 vrai = Evenement(actuel)
                 throw ErreurSurvol.conflit
             }
             let corps = CorpsEvenement(date: deplace.start.jour, start: creneau.debut, end: creneau.fin)
+            enRoute[id]?.envoye = deplace
             let recu: EvenementPerso = try await session.client.ecrire(.patch, "/events/\(id)", corps)
             let nouveau = Evenement(recu)
             enregistres += 1
@@ -239,7 +251,7 @@ final class ModeleAgenda {
                 avis = Avis(
                     texte: erreur.phrase,
                     sorte: .echec,
-                    action: passager ? Avis.Action(titre: "Réessayer") { [weak self] in
+                    action: passager ? Avis.Action(titre: "Réessayer") { [weak self, sur] in
                         self?.deplacer(sur, a: creneau, annulation: annulation)
                     } : nil
                 )

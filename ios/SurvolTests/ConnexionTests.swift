@@ -138,9 +138,25 @@ struct DeconnexionTests {
 final class TransportCoupable: Transport, @unchecked Sendable {
     private let dedans = TransportEssai()
     var coupe = false
+    /// « PATCH /events/3 » : la demande attend, avant d'arriver au serveur.
+    var retenue: String?
+    /// La prochaine demande de ce nom arrive, sa réponse se perd.
+    var perdue: String?
+    private let verrou = NSLock()
+    private var demandes: [String] = []
+    var journal: [String] { verrou.withLock { demandes } }
+
     func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let nom = "\(r.httpMethod ?? "GET") \((r.url?.path() ?? "").replacing("/api/app/v1", with: ""))"
+        verrou.withLock { demandes.append(nom) }
+        while retenue == nom { try await Task.sleep(for: .milliseconds(1)) }
         if coupe { throw URLError(.notConnectedToInternet) }
-        return try await dedans.envoyer(r)
+        let reponse = try await dedans.envoyer(r)
+        if perdue == nom {
+            perdue = nil
+            throw URLError(.networkConnectionLost)
+        }
+        return reponse
     }
 }
 

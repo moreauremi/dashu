@@ -129,6 +129,8 @@ struct LigneEvenement: View {
     let evenement: Evenement
     let jour: Jour
     let espaces: EspaceActif
+    /// Dans la journée seulement, pour VoiceOver.
+    var deplacer: ((Creneau) -> Void)?
     let ouvrir: (Evenement) -> Void
 
     var body: some View {
@@ -150,6 +152,13 @@ struct LigneEvenement: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(evenement.lecture(espaces))
         .accessibilityAddTraits(.isButton)
+        // Les mêmes que dans la grille des heures (`BlocEvenement`).
+        .accessibilityActions {
+            if let deplacer, let creneau = evenement.creneauDeplacable {
+                if let tot = creneau.decale(de: -15) { Button("Un quart d’heure plus tôt") { deplacer(tot) } }
+                if let tard = creneau.decale(de: 15) { Button("Un quart d’heure plus tard") { deplacer(tard) } }
+            }
+        }
     }
 }
 

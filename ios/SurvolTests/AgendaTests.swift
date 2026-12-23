@@ -170,6 +170,36 @@ struct AgendaTests {
         #expect(debut(modele) == (try h("14:00")), "« Réessayer » refait le même geste")
     }
 
+    /// Tirer pour actualiser pendant l'envoi : le serveur a encore l'ancienne heure, l'écran garde la nouvelle.
+    @Test @MainActor func uneRelecturePendantLeDeplacementNeLeDefaitPas() async throws {
+        let (modele, _, transport) = try await agenda()
+        let oral = try await oralBlanc(modele)
+        transport.retenue = "PATCH /events/\(try #require(oral.event))"
+        modele.deplacer(oral, a: Creneau(debut: try h("14:00"), fin: try h("15:00")))
+        await modele.charger(modele.mois)
+        #expect(debut(modele) == (try h("14:00")))
+        transport.retenue = nil
+        await modele.dernierDeplacement?.value
+        await modele.charger(modele.mois)
+        #expect(debut(modele) == (try h("14:00")), "la relecture d'après passe")
+    }
+
+    /// 10:00 → 14:00 → 15:00, la réponse du premier perdue : le second part de 14:00, sans accuser personne.
+    @Test @MainActor func uneReponsePerdueNEstPasUnConflit() async throws {
+        let (modele, _, transport) = try await agenda()
+        let oral = try await oralBlanc(modele)
+        transport.perdue = "PATCH /events/\(try #require(oral.event))"
+        modele.deplacer(oral, a: Creneau(debut: try h("14:00"), fin: try h("15:00")))
+        modele.deplacer(try #require(trouver(modele)), a: Creneau(debut: try h("15:00"), fin: try h("16:00")))
+        await modele.dernierDeplacement?.value
+        #expect(transport.perdue == nil)
+        #expect(debut(modele) == (try h("15:00")))
+        #expect(modele.avis?.sorte == .fait)
+        try #require(modele.avis?.action).faire()
+        await modele.dernierDeplacement?.value
+        #expect(debut(modele) == (try h("14:00")), "« Annuler » ne défait que le dernier geste")
+    }
+
     @MainActor private func agenda() async throws -> (ModeleAgenda, Session, TransportCoupable) {
         let transport = TransportCoupable()
         let session = Session(
