@@ -304,7 +304,7 @@ pub(crate) async fn admettre(
 
 /// La méthode **et** la route en modèle, jamais un préfixe : `/notes/modeles`
 /// ressemble à `/notes/{id}`. La page n'envoie ni formulaire ni fichier : tout
-/// s'enregistre par le canal en direct.
+/// s'enregistre par le canal en direct, et une photo part de l'app, avec son jeton.
 async fn route_ouverte(state: &AppState, editeur: &Editeur, parts: &mut Parts) -> AppResult<bool> {
     let route = parts.extensions.get::<MatchedPath>().cloned();
     let id = Path::<i64>::from_request_parts(parts, state).await;
@@ -321,11 +321,12 @@ async fn route_ouverte(state: &AppState, editeur: &Editeur, parts: &mut Parts) -
             "/app/tableaux/{id}" | "/tableaux/{id}/live" | "/tableaux/{id}/export",
             Cible::Tableau(tableau),
         ) => id == tableau,
-        // Une image de la note : un fichier de son espace.
+        // Une image de la note : une image de son espace, jamais un autre fichier.
         ("/files/{id}/raw" | "/files/{id}/thumb" | "/files/{id}/preview", Cible::Note(note)) => {
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM files f JOIN notes n ON n.space_id = f.space_id
-                                 WHERE f.id = ? AND f.expires_at IS NULL AND n.id = ?)",
+                                 WHERE f.id = ? AND f.expires_at IS NULL AND n.id = ?
+                                   AND f.mime LIKE 'image/%')",
             )
             .bind(id)
             .bind(note)

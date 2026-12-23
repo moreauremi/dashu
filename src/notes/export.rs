@@ -11,14 +11,25 @@
 //!   texte (un titre qui serait coupé de son paragraphe en bas d'une page
 //!   passe en haut de la suivante, voir `src/tools/pdf/gabarit.typst`).
 //!
+//! Dans le PDF et le Word, les images de la note sont copiées à côté du
+//! Markdown ; le service de conversion les réduit et les écrit dedans
+//! (`data:`). pandoc garde son bac à sable, et ne lit rien d'autre. Voir
+//! [`avec_photos`].
+//!
 //! On télécharge la version enregistrée : la page envoie d'abord les
 //! modifications en attente (`frontend/js/app.js`, « Télécharger une note »).
+
+use std::ops::Range;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use chrono::Datelike;
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 
 use crate::AppState;
 use crate::auth::session::Ctx;
@@ -29,6 +40,20 @@ use crate::web::{AppError, AppResult};
 
 /// Longueur gardée du titre dans le nom du fichier téléchargé.
 const NAME_MAX_CHARS: usize = 120;
+
+/// Images d'une note placées dans son PDF ou son Word. Au-delà, leur texte.
+const PHOTOS_MAX: usize = 20;
+const PHOTO_MAX_OCTETS: i64 = 5 * 1024 * 1024;
+const PHOTOS_MAX_OCTETS: i64 = 25 * 1024 * 1024;
+
+/// Un seul document avec photos à la fois, pour tout le serveur : une
+/// personne qui clique six fois n'occupe pas le service de conversion.
+static EXPORT_AVEC_PHOTOS: Semaphore = Semaphore::const_new(1);
+/// Attente de cette place ; au-delà, la note sort sans ses photos.
+const PLACE_ATTENTE: Duration = Duration::from_secs(20);
+/// Durée d'un document avec photos. Avec l'attente de la place, il reste du
+/// temps pour refaire la note sans elles : Cloudflare coupe à 100 secondes.
+const PHOTOS_TOTAL: Duration = Duration::from_secs(45);
 
 /// Tailles du texte proposées pour le PDF, en pourcentage. Le serveur
 /// refuse toute autre valeur : elle part telle quelle dans le gabarit Typst.
@@ -145,13 +170,16 @@ pub(crate) async fn pdf_download(
     let options = query.check()?;
     let note = load(state, user, id).await?;
     let date = time::paris_date(note.updated_at);
-    let source = pdf_source(
-        &note.title,
+    let modifiee = format!("{} {}", time::day_month(date), date.year());
+    let bytes = exporter(
+        state,
+        user,
         &note.body_md,
-        &format!("{} {}", time::day_month(date), date.year()),
-        options,
-    );
-    let bytes = tools::export_pdf(state, source).await?;
+        |corps| pdf_source(&note.title, corps, &modifiee, options),
+        tools::Conversion::Pdf,
+        None,
+    )
+    .await?;
     Ok(download(
         bytes,
         "application/pdf",
@@ -173,11 +201,15 @@ pub(crate) async fn docx_download(
     reference: Option<Vec<u8>>,
 ) -> AppResult<Response> {
     let note = load(state, user, id).await?;
-    let mut source = note.body_md;
-    if !source.ends_with('\n') {
-        source.push('\n');
-    }
-    let bytes = tools::export_document(state, source, tools::Conversion::Docx, reference).await?;
+    let bytes = exporter(
+        state,
+        user,
+        &note.body_md,
+        |corps| format!("{}\n", corps.trim_end_matches('\n')),
+        tools::Conversion::Docx,
+        reference,
+    )
+    .await?;
     Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
 }
 
@@ -193,9 +225,178 @@ pub async fn docx(
     }
     let note = load(&state, ctx.user.id, id).await?;
     // Le même texte que le .md : « # Titre » sans caractère de contrôle, puis la note.
-    let source = markdown_file(&note.title, &note.body_md);
-    let bytes = tools::export_document(&state, source, tools::Conversion::Docx, None).await?;
+    let bytes = exporter(
+        &state,
+        ctx.user.id,
+        &note.body_md,
+        |corps| markdown_file(&note.title, corps),
+        tools::Conversion::Docx,
+        None,
+    )
+    .await?;
     Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
+}
+
+/// Le document de la note, avec ses photos ; sans elles si la conversion
+/// échoue ou dure trop : le texte, lui, sort toujours.
+async fn exporter(
+    state: &AppState,
+    user: i64,
+    corps: &str,
+    source: impl Fn(&str) -> String,
+    to: tools::Conversion,
+    reference: Option<Vec<u8>>,
+) -> AppResult<Vec<u8>> {
+    if let Some(avec) = avec_photos(state, user, corps).await?
+        && let Ok(_place) = tokio::time::timeout(PLACE_ATTENTE, EXPORT_AVEC_PHOTOS.acquire()).await
+    {
+        let AvecPhotos { markdown, photos } = avec;
+        let markdown = source(&markdown);
+        let reference = reference.clone();
+        match tools::export_avec_photos(state, markdown, to, reference, photos, PHOTOS_TOTAL).await
+        {
+            Ok(Ok(document)) => return Ok(document),
+            // Service arrêté : il ne ferait pas mieux sans les photos.
+            Ok(Err(raison @ tools::NoResult::NotStarted)) => {
+                return Err(tools::document_refuse(to, raison));
+            }
+            Ok(Err(raison)) => tracing::warn!(?raison, "note refaite sans ses photos"),
+            Err(error) => tracing::warn!(?error, "note refaite sans ses photos"),
+        }
+    }
+    tools::export_document(state, source(corps), to, reference).await
+}
+
+/// Une image de la note : où elle est écrite, le fichier de Survol, sa légende.
+struct Citee {
+    place: Range<usize>,
+    adresse: Range<usize>,
+    fichier: i64,
+    legende: String,
+    dans_un_tableau: bool,
+}
+
+/// `/files/12/raw`, suivi ou non de la taille que l'éditeur ajoute
+/// (`#1600x1200`). Rien d'autre : jamais un autre site.
+fn fichier_cite(adresse: &str) -> Option<i64> {
+    let chemin = adresse.split('#').next()?;
+    let id = chemin.strip_prefix("/files/")?.strip_suffix("/raw")?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
+}
+
+fn images_citees(markdown: &str) -> Vec<Citee> {
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
+    let mut citees = Vec::new();
+    let mut dans_un_tableau = false;
+    for (event, place) in Parser::new_ext(markdown, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Table(_)) => dans_un_tableau = true,
+            Event::End(TagEnd::Table) => dans_un_tableau = false,
+            Event::Start(Tag::Image {
+                dest_url, title, ..
+            }) => {
+                let Some(fichier) = fichier_cite(&dest_url) else {
+                    continue;
+                };
+                // L'adresse telle qu'elle est écrite ; une image par référence garde son texte.
+                let Some(avant) = markdown[place.clone()].find(&format!("]({dest_url}")) else {
+                    continue;
+                };
+                let debut = place.start + avant + 2;
+                citees.push(Citee {
+                    adresse: debut..debut + dest_url.len(),
+                    place,
+                    fichier,
+                    legende: title.to_string(),
+                    dans_un_tableau,
+                });
+            }
+            _ => {}
+        }
+    }
+    citees
+}
+
+/// Une note et ses photos, pour le service de conversion.
+struct AvecPhotos {
+    markdown: String,
+    /// Nom écrit dans le Markdown, et fichier à copier.
+    photos: Vec<(String, PathBuf)>,
+}
+
+/// Le texte de la note, l'adresse de ses images remplacée par un nom de
+/// fichier et leur légende dessous ; `None` s'il n'y en a aucune à montrer.
+/// Une image garde son texte si `user` n'a pas accès au fichier, s'il est à la
+/// corbeille, trop lourd, ou au-delà des bornes. Le service de conversion lit
+/// et réduit les images (`tools::worker`) : dashu n'en décode aucune.
+async fn avec_photos(state: &AppState, user: i64, markdown: &str) -> AppResult<Option<AvecPhotos>> {
+    let Some(files) = state.config.files.as_ref() else {
+        return Ok(None);
+    };
+    // Lu par le filtre du PDF (`images.lua`) : sans lui, il écarte les images.
+    let mut out = String::from("---\nphotos: true\n---\n\n");
+    // Au hasard : une note ne peut pas nommer d'avance un de ces fichiers.
+    let marque = format!("{}{:08x}", tools::PHOTO, rand::random::<u32>());
+    let mut photos = Vec::new();
+    let (mut fait, mut octets) = (0, 0);
+    for citee in images_citees(markdown) {
+        if photos.len() == PHOTOS_MAX {
+            break;
+        }
+        // Une image dans le texte d'une autre : celle du dehors suffit.
+        if citee.place.start < fait {
+            continue;
+        }
+        let Some((cle, taille)) = trouver_photo(state, user, citee.fichier).await? else {
+            continue;
+        };
+        let source = files::stored_path(&files.dir, &cle);
+        if octets + taille > PHOTOS_MAX_OCTETS
+            || !tokio::fs::try_exists(&source).await.unwrap_or(false)
+        {
+            continue;
+        }
+        octets += taille;
+        let nom = format!("{marque}-{:02}", photos.len() + 1);
+        out.push_str(&markdown[fait..citee.adresse.start]);
+        out.push_str(&nom);
+        out.push_str(&markdown[citee.adresse.end..citee.place.end]);
+        photos.push((nom, source));
+        let legende = citee.legende.replace(['\r', '\n'], " ");
+        if !legende.trim().is_empty() {
+            // Une cellule de tableau tient sur une ligne.
+            out.push_str(if citee.dans_un_tableau { " " } else { "\\\n" });
+            out.push_str(&format!("*{}*", md_text(legende.trim())));
+        }
+        fait = citee.place.end;
+    }
+    if photos.is_empty() {
+        return Ok(None);
+    }
+    out.push_str(&markdown[fait..]);
+    Ok(Some(AvecPhotos {
+        markdown: out,
+        photos,
+    }))
+}
+
+/// Où est une image et combien elle pèse, avec le contrôle de
+/// `GET /files/{id}/raw`.
+async fn trouver_photo(state: &AppState, user: i64, id: i64) -> AppResult<Option<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT storage_key, size FROM files WHERE id = ? AND expires_at IS NULL
+           AND mime LIKE 'image/%' AND size <= ?
+           AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+    )
+    .bind(id)
+    .bind(PHOTO_MAX_OCTETS)
+    .bind(user)
+    .fetch_optional(&state.db)
+    .await?)
 }
 
 /// Réponse de téléchargement : jamais affichée comme une page (même en-têtes
@@ -395,6 +596,37 @@ mod tests {
                 assert_eq!(piege.as_bytes()[i - 1], b'\\', "{c} nu dans {piege}");
             }
         }
+    }
+
+    #[test]
+    fn images_d_une_note() {
+        for (adresse, attendu) in [
+            ("/files/12/raw", Some(12)),
+            ("/files/12/raw#1600x1200", Some(12)),
+            ("/files/12", None),
+            ("/files/12/raw/../../3/raw", None),
+            ("/files/-1/raw", None),
+            ("/files//raw", None),
+            ("/files/99999999999999999999/raw", None),
+            ("https://ailleurs.test/files/12/raw", None),
+            ("//ailleurs.test/files/12/raw", None),
+            ("data:image/png;base64,AAAA", None),
+        ] {
+            assert_eq!(fichier_cite(adresse), attendu, "{adresse}");
+        }
+        let md = "![a](/files/1/raw#4x3 \"Le ](/files/1/raw tableau\") et `![b](/files/2/raw)`\n\n\
+                  ![c][r]\n\n| x |\n| --- |\n| ![d](/files/4/raw) |\n\n[r]: /files/3/raw\n";
+        let citees = images_citees(md);
+        let vues: Vec<_> = citees
+            .iter()
+            .map(|c| (c.fichier, &md[c.adresse.clone()], c.dans_un_tableau))
+            .collect();
+        assert_eq!(
+            vues,
+            [(1, "/files/1/raw#4x3", false), (4, "/files/4/raw", true)]
+        );
+        assert_eq!(citees[0].legende, "Le ](/files/1/raw tableau");
+        assert!(md[citees[0].place.clone()].ends_with("tableau\")"));
     }
 
     #[test]

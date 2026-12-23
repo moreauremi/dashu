@@ -392,7 +392,7 @@ const nodes = {
   image(state, node) {
     state.write(
       `![${state.esc(node.attrs.alt || "")}](${escapeUrl(node.attrs.src)}` +
-        (node.attrs.title ? ` "${node.attrs.title.replace(/"/g, '\\"')}"` : "") +
+        (node.attrs.title ? ` "${node.attrs.title.replace(/["\\]/g, "\\$&")}"` : "") +
         ")",
     );
   },

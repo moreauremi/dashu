@@ -184,7 +184,7 @@ jobs:
           node tests/js/sphere.mjs
       # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
       - name: Test JS des liens de l'éditeur
-        run: node tests/js/wikilinks.mjs && node tests/js/adresses.mjs
+        run: node tests/js/wikilinks.mjs && node tests/js/adresses.mjs && node tests/js/exif.mjs
       # Les totaux des tableaux : nombres français, Markdown, deux personnes en direct.
       - name: Test JS du total des tableaux
         run: node tests/js/total.mjs
@@ -209,7 +209,7 @@ jobs:
           sudo apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends chromium-headless-shell fonts-liberation
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund playwright-core@1.66.0
           export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
-          for t in menu-notes precharge editeur-tableau feuille verre; do node "tests/js/$t.mjs"; done
+          for t in menu-notes precharge editeur-tableau photo feuille verre; do node "tests/js/$t.mjs"; done
       # Les fonctionnalités par défaut sont dans le clippy `--all-features` de
       # l'étape « Démo statique » ; il reste le cas sans `vecteurs`.
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
@@ -349,9 +349,11 @@ jobs:
             -p RestrictSUIDSGID=yes \
             -p MemoryMax=1536M \
             -E DOCUMENT_PDF=/srv/dashu/tmp/document.pdf \
-            /usr/local/bin/dashu-tests --ignored --exact tools::worker::tests::documents_dans_le_bac_a_sable \
+            /usr/local/bin/dashu-tests --ignored --show-output --exact \
+            tools::worker::tests::documents_dans_le_bac_a_sable \
+            tools::worker::tests::photos_dans_le_bac_a_sable \
             | tee documents.log
-          grep -q "test result: ok. 1 passed" documents.log
+          grep -q "test result: ok. 2 passed" documents.log
       - name: PDF d'exemple
         uses: actions/upload-artifact@v4
         with:

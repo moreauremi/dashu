@@ -586,6 +586,46 @@ pub async fn export_document(
     to: Conversion,
     reference: Option<Vec<u8>>,
 ) -> AppResult<Vec<u8>> {
+    export_avec_photos(state, markdown, to, reference, Vec::new(), EXPORT_TOTAL)
+        .await?
+        .map_err(|raison| document_refuse(to, raison))
+}
+
+/// Ce que la personne lit quand son document n'a pas pu être fait.
+pub fn document_refuse(to: Conversion, raison: NoResult) -> AppError {
+    let what = if to == Conversion::Pdf {
+        "Le PDF"
+    } else {
+        "Le fichier Word"
+    };
+    AppError::Unavailable(match raison {
+        NoResult::Failed(message) => format!("{what} n'a pas pu être préparé. {message}"),
+        NoResult::NotStarted => "Le service de conversion ne répond pas : il est occupé ou \
+                                 arrêté. Réessaie dans un moment ; le Markdown, lui, se \
+                                 télécharge toujours."
+            .into(),
+        NoResult::TooLong => {
+            format!("{what} prend trop de temps à préparer. Réessaie dans un moment.")
+        }
+    })
+}
+
+/// Début du nom d'une photo dans le dossier d'une tâche : le service la réduit
+/// et la place dans le document (`worker::poser_photos`).
+pub const PHOTO: &str = "photo-";
+
+/// Comme [`export_document`], avec des `photos` : le nom écrit dans le
+/// Markdown (il commence par [`PHOTO`]) et le fichier à copier sous ce nom.
+/// dashu ne les lit jamais en mémoire. `total` : l'attente la plus longue. La
+/// raison d'un échec revient telle quelle, pour refaire le document sans elles.
+pub async fn export_avec_photos(
+    state: &AppState,
+    markdown: String,
+    to: Conversion,
+    reference: Option<Vec<u8>>,
+    photos: Vec<(String, PathBuf)>,
+    total: std::time::Duration,
+) -> AppResult<Result<Vec<u8>, NoResult>> {
     let work_dir = state.config.work_dir.clone().ok_or(AppError::NotFound)?;
     let dir = new_export_dir(&work_dir).await?;
     let spec = JobSpec {
@@ -601,6 +641,13 @@ pub async fn export_document(
         if let Some(reference) = reference.filter(|_| to == Conversion::Docx) {
             tokio::fs::write(dir.join(REFERENCE_DOCX), reference).await?;
         }
+        for (nom, source) in photos {
+            let photo = dir.join(nom);
+            copy_file(&source, &photo)
+                .await
+                .context("copie d'une photo")?;
+            share_with_worker(&dir, &[&photo]).context("droits d'une photo")?;
+        }
         let input = dir.join(&spec.input);
         tokio::fs::write(&input, markdown).await?;
         publish_job(&dir, &input, &spec).await
@@ -612,29 +659,13 @@ pub async fn export_document(
     }
 
     let waited = tokio::spawn(async move {
-        let result = wait_for_output(&dir, &spec.output, EXPORT_START, EXPORT_TOTAL).await;
+        let result = wait_for_output(&dir, &spec.output, EXPORT_START, total).await;
         let _ = tokio::fs::remove_dir_all(&dir).await;
         result
     })
     .await
     .context("attente du document")?;
-    let what = if to == Conversion::Pdf {
-        "Le PDF"
-    } else {
-        "Le fichier Word"
-    };
-    waited.map_err(|reason| {
-        AppError::Unavailable(match reason {
-            NoResult::Failed(message) => format!("{what} n'a pas pu être préparé. {message}"),
-            NoResult::NotStarted => "Le service de conversion ne répond pas : il est occupé ou \
-                                     arrêté. Réessaie dans un moment ; le Markdown, lui, se \
-                                     télécharge toujours."
-                .into(),
-            NoResult::TooLong => {
-                format!("{what} prend trop de temps à préparer. Réessaie dans un moment.")
-            }
-        })
-    })
+    Ok(waited)
 }
 
 /// Crée le dossier d'une tâche faite à la demande, sous un numéro libre.

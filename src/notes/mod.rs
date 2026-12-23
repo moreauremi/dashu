@@ -1938,6 +1938,8 @@ mod tests {
                     `/files/99abc` /files/ seul, /files/3?depuis=x";
         assert_eq!(attachments(body), vec![12, 7, 3]);
         assert!(attachments("aucun fichier").is_empty());
+        // L'éditeur ajoute la taille de l'image : elle ne cache pas le fichier.
+        assert_eq!(attachments("![p](/files/12/raw#1600x1200 \"x\")"), vec![12]);
     }
 
     #[test]

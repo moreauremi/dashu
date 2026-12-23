@@ -420,8 +420,11 @@ Un fichier envoyé est une donnée, jamais une page. Toute réponse qui sert un 
 
 ### Notes
 
-- Une image collée dans l'éditeur est envoyée comme fichier de l'espace, puis insérée en Markdown : `![nom](/files/<id>/raw)`.
-- ammonia n'accepte une image que si son adresse est un fichier de dashu ; la CSP (`img-src 'self'`) bloque le reste.
+- Une image collée dans l'éditeur est envoyée comme fichier de l'espace, puis insérée en Markdown : `![nom](/files/<id>/raw)`. L'éditeur ajoute sa taille (`…/raw#1600x1200`) pour réserver la place ; la légende est le titre Markdown.
+- Dans l'app iPhone, c'est l'app qui envoie la photo, avec son jeton ; l'éditeur n'en reçoit que le numéro (ios/ARCHITECTURE.md § 3.4).
+- PDF et Word d'une note : ses images y sont, avec leur légende (20 au plus, 5 Mo chacune, 25 Mo en tout), réduites à 2 000 px et sans leurs métadonnées, si la personne a accès au fichier. Sinon, leur texte.
+- Une photo JPEG mise dans une note depuis le site perd ses métadonnées avant l'envoi, dont la position GPS ; seule son orientation reste. Un fichier envoyé dans Fichiers n'est pas modifié.
+- Sur le site, une note peut aussi afficher l'image d'un autre site (la CSP permet `https:`). La page de l'éditeur dans l'app iPhone les bloque (`img-src 'self' data:`).
 - Un fichier se lie à une note par un lien Markdown, proposé par la palette.
 
 ### Partage par lien

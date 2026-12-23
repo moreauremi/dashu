@@ -3,8 +3,14 @@
 -- Images. Pour un PDF, pandoc les laisse à Typst, qui ne lit que des fichiers
 -- présents (et pandoc, en bac à sable, ne va rien chercher) : une image du
 -- Markdown ferait échouer toute la conversion. Elle devient son texte de
--- remplacement, en italique.
+-- remplacement, en italique. Sauf celles que dashu a écrites dans le document
+-- lui-même (métadonnée « photos », src/notes/export.rs) : elles restent.
+local photos = false
+
 function Image(img)
+  if photos and img.src:match("^data:image/%a+;base64,") then
+    return nil
+  end
   if #img.caption == 0 then
     return pandoc.Emph({ pandoc.Str("[image]") })
   end
@@ -112,6 +118,7 @@ end
 local ZOOMS = { ["0.80"] = true, ["0.90"] = true, ["1.10"] = true, ["1.25"] = true, ["1.50"] = true }
 
 local function note_options(doc)
+  photos = doc.meta.photos == true
   if doc.meta.zoom ~= nil and not ZOOMS[pandoc.utils.stringify(doc.meta.zoom)] then
     doc.meta.zoom = nil
   end

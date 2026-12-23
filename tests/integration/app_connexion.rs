@@ -2016,15 +2016,18 @@ async fn t16_l_editeur_reste_dans_sa_note_et_son_espace() {
     let (acces, _) = connecter(&app, &mut alice).await;
     let note = note_in(&app, ALICE, "perso", "Bonjour").await;
     let autre = note_in(&app, ALICE, "perso", "Autre").await;
-    let image = async |c: &mut Client, espace: &str| {
+    let fichier = async |c: &mut Client, nom: &str, espace: &str| {
         let espace = app.space_id(ALICE, espace).await;
-        let envoi = c.start_upload_in("image.png", 4, espace).await.body;
+        let envoi = c.start_upload_in(nom, 4, espace).await.body;
         let r = c.put_chunk(&envoi, 0, b"\x89PNG", true).await;
         assert_eq!(r.status, StatusCode::CREATED);
         r.header("x-file-id").to_string()
     };
-    let ici = image(&mut alice, "perso").await;
-    let ailleurs = image(&mut alice, "ecole").await;
+    let ici = fichier(&mut alice, "image.png", "perso").await;
+    let ailleurs = fichier(&mut alice, "image.png", "ecole").await;
+    // Du même espace que la note, mais pas des images.
+    let pdf = fichier(&mut alice, "cours.pdf", "perso").await;
+    let video = fichier(&mut alice, "film.mp4", "perso").await;
     let mut vue = editeur(&app, &acces, note).await;
     vue.csrf = session_de(&app, &vue).get("csrf").await.unwrap();
     assert_eq!(
@@ -2033,6 +2036,8 @@ async fn t16_l_editeur_reste_dans_sa_note_et_son_espace() {
     );
     for refusee in [
         format!("/files/{ailleurs}/raw"),
+        format!("/files/{pdf}/raw"),
+        format!("/files/{video}/raw"),
         format!("/files/{ici}"),
         format!("/files/{ici}/download"),
         format!("/notes/{note}"),
@@ -2058,6 +2063,11 @@ async fn t16_l_editeur_reste_dans_sa_note_et_son_espace() {
         assert_eq!(r.status, StatusCode::NOT_FOUND);
     }
     assert_eq!(app.note_text(note).await.1, "Bonjour");
+    // Ni envoi de fichier : la photo part de l'app, avec son jeton.
+    let envoi = vue
+        .start_upload_in("image.png", 4, app.space_id(ALICE, "perso").await)
+        .await;
+    assert_eq!(envoi.status, StatusCode::NOT_FOUND);
     // Le site montre toujours les deux fichiers à Alice.
     assert_eq!(
         alice.get(&format!("/files/{ailleurs}/raw")).await.status,

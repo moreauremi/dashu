@@ -287,6 +287,32 @@ try {
   await Promise.all([t1.fermer(), t2.fermer()]);
   console.log("ok : total à deux");
 
+  // ---- Une photo : envoyée avec le jeton de l'app, posée par la page, vue par l'autre ; à la corbeille, on le dit
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const jeton = { authorization: `Bearer ${acces}`, "content-type": "application/json" };
+  const envoi = await fetch(`${s.base}/api/app/v1/files/uploads`, { method: "POST", headers: jeton, body: JSON.stringify({ name: "photo.png", size: PNG.length, space: "perso" }) });
+  assert.equal(envoi.status, 201);
+  const recue = await fetch(`${s.base}/api/app/v1/files/uploads/${(await envoi.json()).upload}?offset=0`, { method: "PUT", headers: { ...jeton, "content-type": "application/octet-stream" }, body: PNG });
+  assert.equal(recue.status, 201);
+  const photo = (await recue.json()).id;
+  const idPhoto = await note("Photo", "Un\n\nDeux");
+  const p1 = await iphone(idPhoto);
+  const p2 = await iphone(idPhoto);
+  assert.equal(await p1.commande("photosNatives"), true);
+  // Sans toucher « Modifier » : l'app pose une photo arrivée quand la note était fermée.
+  assert.equal(await p1.commande("photo", "cle-1", "photo.png"), true);
+  assert.equal(await p1.commande("photoEnvoyee", "cle-1", photo, 1, 1), true);
+  const vue = (t) => t.page.waitForFunction(() => document.querySelector(".ed-image img")?.naturalWidth === 1, null, { timeout: 10000 });
+  await Promise.all([vue(p1), vue(p2)]);
+  assert.equal(await p2.page.locator(".ed-uploading").count(), 0, "le repère ne se voit pas chez l'autre");
+  await jusqua(idPhoto, (n) => n.body_md.trim() === `Un\n\nDeux![Photo](/files/${photo}/raw#1x1)`, "la photo en base");
+  await Promise.all([p1.fermer(), p2.fermer()]);
+  await fetch(`${s.base}/api/app/v1/files/${photo}`, { method: "DELETE", headers: jeton });
+  const p3 = await iphone(idPhoto);
+  await p3.page.waitForSelector(".ed-image.is-absente");
+  await p3.fermer();
+  console.log("ok : photo");
+
   // ---- Note retirée du partage pendant l'écriture : prévenu, plus rien ne part, le texte est chez l'app
   await a.attendre("etat", { valeur: "enregistre" });
   sql(s.dir, `

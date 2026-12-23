@@ -2,9 +2,11 @@
 // toujours présent en fin de note, fichiers collés ou lâchés, et l'affichage
 // des cases à cocher et des tableaux.
 
-import { Plugin, PluginKey } from "prosemirror-state";
+import { Plugin, PluginKey, Selection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { schema } from "./format.js";
+import { ImageView, noeudImage } from "./images.js";
+import { sansPosition } from "./exif.js";
 
 const N = schema.nodes;
 
@@ -66,7 +68,28 @@ export function trailingParagraph() {
 
 const uploadKey = new PluginKey("uploads");
 
-/** Repères « Envoi de photo.jpg… » pendant l'envoi d'un fichier. */
+/** Le repère d'un envoi : « Envoi de photo.jpg… », ou l'échec et ses deux boutons. */
+function repere({ name, refaire, retirer }) {
+  const label = document.createElement("span");
+  label.className = "ed-uploading";
+  label.contentEditable = "false";
+  label.setAttribute("role", "status");
+  label.textContent = refaire ? `Échec : ${name}. ` : `Envoi de ${name}…`;
+  if (!refaire) return label;
+  label.classList.add("is-echec");
+  for (const [texte, action] of [["Réessayer", refaire], ["Retirer", retirer]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = texte;
+    // Le curseur reste dans le texte.
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", action);
+    label.append(button);
+  }
+  return label;
+}
+
+/** Repères des envois en cours ou ratés. Seule la page qui envoie les voit. */
 export function uploads() {
   return new Plugin({
     key: uploadKey,
@@ -75,15 +98,12 @@ export function uploads() {
       apply(tr, set) {
         set = set.map(tr.mapping, tr.doc);
         const meta = tr.getMeta(uploadKey);
-        if (meta?.add) {
-          const label = document.createElement("span");
-          label.className = "ed-uploading";
-          label.textContent = `Envoi de ${meta.add.name}…`;
-          set = set.add(tr.doc, [Decoration.widget(meta.add.pos, label, { id: meta.add.id })]);
-        } else if (meta?.remove) {
-          set = set.remove(set.find(null, null, (spec) => spec.id === meta.remove));
-        }
-        return set;
+        if (!meta) return set;
+        const found = set.find(null, null, (spec) => spec.id === meta.id);
+        set = set.remove(found);
+        if (!meta.name) return set;
+        const pos = Math.min(found[0]?.from ?? meta.pos ?? Infinity, Selection.atEnd(tr.doc).from);
+        return set.add(tr.doc, [Decoration.widget(pos, repere(meta), { id: meta.id, stopEvent: () => true })]);
       },
     },
     props: {
@@ -92,9 +112,28 @@ export function uploads() {
   });
 }
 
-function placeholderPos(state, id) {
-  const found = uploadKey.getState(state).find(null, null, (spec) => spec.id === id);
-  return found.length ? found[0].from : null;
+const trouver = (state, id) => uploadKey.getState(state).find(null, null, (spec) => spec.id === id)[0];
+
+export const aRepere = (state, id) => Boolean(trouver(state, id));
+
+/** Pose le repère d'un envoi à `pos` (sans `pos`, à la fin), ou remplace sur
+ *  place celui de cet `id` ; avec `refaire` et `retirer`, l'envoi a raté. */
+export function poserRepere(view, { id, name, pos, refaire, retirer }) {
+  view.dispatch(view.state.tr.setMeta(uploadKey, { id, name, pos, refaire, retirer }));
+}
+
+/** Retire un repère et met `node` à sa place. Si son paragraphe a été supprimé
+ *  entre-temps, à la fin de la note : rien ne se perd sans le dire. */
+export function finirRepere(view, id, node = null) {
+  const found = trouver(view.state, id);
+  const tr = view.state.tr.setMeta(uploadKey, { id });
+  if (node) {
+    const $at = found ? tr.doc.resolve(found.from) : Selection.atEnd(tr.doc).$from;
+    const { parent } = $at;
+    if (parent.inlineContent && parent.canReplaceWith($at.index(), $at.index(), node.type)) tr.insert($at.pos, node);
+    else tr.insert(parent.inlineContent ? $at.after() : $at.pos, N.paragraph.create(null, node)); // dans du code : dessous
+  }
+  view.dispatch(tr);
 }
 
 /** « 2026-11-13-140512 » : nom d'une image collée. */
@@ -114,31 +153,29 @@ export function uploadFiles(view, files, pos = null) {
     const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
     const name = pasted ? `collage-${stamp()}.${ext}` : file.name;
     const id = {};
-    const tr = view.state.tr;
     if (at === null) {
-      if (!tr.selection.empty) tr.deleteSelection();
-      at = tr.selection.from;
+      if (!view.state.selection.empty) view.dispatch(view.state.tr.deleteSelection());
+      at = view.state.selection.from;
     }
-    view.dispatch(tr.setMeta(uploadKey, { add: { id, pos: at, name } }));
-
-    const done = (node) => {
-      if (view.isDestroyed) return;
-      const where = placeholderPos(view.state, id);
-      const tr2 = view.state.tr.setMeta(uploadKey, { remove: id });
-      if (where !== null && node) tr2.insert(where, node);
-      view.dispatch(tr2);
+    const debut = at;
+    const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+    const envoyer = async () => {
+      poserRepere(view, { id, name, pos: debut });
+      try {
+        const [fileId, mesure] = await Promise.all([
+          sansPosition(file).then((propre) => window.dashuUpload(propre, name)),
+          image ? createImageBitmap(file).catch(() => null) : null,
+        ]);
+        const node = image
+          ? noeudImage(fileId, name, mesure?.width, mesure?.height)
+          : schema.text(name, [schema.marks.link.create({ href: `/files/${fileId}` })]);
+        mesure?.close();
+        if (!view.isDestroyed) finirRepere(view, id, node);
+      } catch {
+        if (!view.isDestroyed) poserRepere(view, { id, name, refaire: envoyer, retirer: () => finirRepere(view, id) });
+      }
     };
-    window.dashuUpload(file, name).then(
-      (fileId) => {
-        const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
-        done(
-          image
-            ? N.image.create({ src: `/files/${fileId}/raw`, alt: name })
-            : schema.text(name, [schema.marks.link.create({ href: `/files/${fileId}` })]),
-        );
-      },
-      () => done(null),
-    );
+    envoyer();
   }
   return true;
 }
@@ -244,4 +281,5 @@ class TableView {
 export const nodeViews = {
   list_item: (node, view, getPos) => new ListItemView(node, view, getPos),
   table: () => new TableView(),
+  image: (node) => new ImageView(node),
 };

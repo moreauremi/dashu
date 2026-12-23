@@ -552,6 +552,15 @@ mod tests {
     }
 
     #[test]
+    fn image_avec_sa_taille() {
+        let html = render("![p](/files/12/raw#1600x1200 \"Le tableau\")");
+        assert!(
+            html.contains(r#"src="/files/12/raw#1600x1200""#) && html.contains("Le tableau"),
+            "{html}"
+        );
+    }
+
+    #[test]
     fn liens_javascript_neutralises() {
         let html = render("[clic](javascript:alert(1)) <a href=\"javascript:alert(2)\">x</a>");
         assert!(!html.contains("javascript:"));

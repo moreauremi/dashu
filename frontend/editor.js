@@ -30,10 +30,11 @@ import { schema, parseMarkdown, toMarkdown, sliceToMarkdown, safeHref } from "./
 import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, editorKeys } from "./editor/commands.js";
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { totaux } from "./editor/total.js";
-import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet } from "./editor/ui.js";
+import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
 import { startLive, liveCursors } from "./editor/live.js";
 import { mobileMode } from "./editor/mobile.js";
 import { creerPont } from "./editor/pont.js";
+import { images } from "./editor/images.js";
 import { adresses } from "./editor/adresses.js";
 
 /** Blocs du menu « / ». `hint` : le raccourci Markdown équivalent. `id` : figé, l'app iPhone le renvoie. */
@@ -126,7 +127,7 @@ function initEditor() {
   // commandes passent par le pont (frontend/editor/pont.js).
   const pont =
     "pont" in host.dataset
-      ? creerPont({ host, title, textarea, revisionField, view: () => view, live: () => live, slash: () => slash, canEdit: () => !readOnly })
+      ? creerPont({ host, title, textarea, revisionField, view: () => view, live: () => live, slash: () => slash, avecPhotos: () => blocks.splice(-1, 0, photo), canEdit: () => !readOnly })
       : null;
 
   const setStatus = (state, text, etat) => {
@@ -176,7 +177,9 @@ function initEditor() {
       });
 
   const tools = floatingTools(page);
-  // App iPhone : pas d'envoi de fichiers (files.js n'est pas chargé).
+  // App iPhone : la page n'envoie aucun fichier (files.js n'est pas chargé). L'app
+  // envoie les photos elle-même, et ajoute ce choix au menu si elle sait le faire.
+  const photo = { ...slashItems().find((item) => item.id === "image"), desc: "Prendre ou choisir une photo", run: () => pont.choisirPhoto() };
   const blocks = slashItems(tools.editLink).filter((item) => !pont || !["image", "fichier"].includes(item.id));
   if ("tableaux" in form.dataset) blocks.push(tableauBlanc(form));
   const slash = slashMenu(blocks, page, pont?.menu);
@@ -195,6 +198,7 @@ function initEditor() {
     totaux(),
     uploads(),
     tools.plugin,
+    images(page, pont ? pont.agrandir : (fichier) => openHref(`/files/${fichier}`), pont?.photos),
   ];
 
   /** Document d'un Markdown, toujours construit de la même façon : en direct,

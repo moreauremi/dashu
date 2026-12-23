@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::common::{ALICE, API_TOKEN, BOB, TestApp, between, note_id, token};
+use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp, between, note_id, token};
 use axum::http::{Method, StatusCode};
 use dashu::tools::{Conversion, JobSpec, Media, Task, worker};
 
@@ -46,6 +46,11 @@ pub(crate) fn fake_worker(
                 std::fs::write(dir.join("started"), "").unwrap();
                 let spec: JobSpec =
                     serde_json::from_slice(&std::fs::read(dir.join("job.json")).unwrap()).unwrap();
+                // La vignette d'une image envoyée n'est pas un document : on la jette, sans la lire.
+                if !matches!(spec.task, Task::Convert) {
+                    std::fs::remove_dir_all(&dir).unwrap();
+                    continue;
+                }
                 let input = std::fs::read_to_string(dir.join(&spec.input)).unwrap();
                 log.lock().unwrap().push((spec, input));
                 worker::process_job(&dir, &|spec, dir, _| convert(spec, dir));
@@ -309,4 +314,136 @@ async fn le_pdf_de_l_api_demande_un_jeton_et_le_bon_compte() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     worker.abort();
+}
+
+/// Les photos d'une note partent avec elle au service de conversion ; une image
+/// que la personne n'a pas le droit de voir, d'un autre site, à la corbeille ou
+/// trop lourde garde son texte.
+#[tokio::test]
+async fn les_photos_vont_dans_le_pdf_et_le_word() {
+    const JPEG: &[u8] = include_bytes!("../fixtures/photo.jpg");
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let envoyer = async |c: &mut Client, nom: &str, contenu: &[u8]| {
+        let r = c.upload(nom, contenu).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        r.header("x-file-id").to_string()
+    };
+    let photo = envoyer(&mut alice, "photo.jpg", JPEG).await;
+    // Au-delà de 5 Mo : la taille est changée en base, l'essai limite les envois à 64 Ko.
+    let lourde = envoyer(&mut alice, "lourde.jpg", JPEG).await;
+    sqlx::query("UPDATE files SET size = 5 * 1024 * 1024 + 1 WHERE id = ?")
+        .bind(lourde.parse::<i64>().unwrap())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let jetee = envoyer(&mut alice, "jetee.jpg", JPEG).await;
+    let r = alice.post(&format!("/files/{jetee}/delete"), &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let de_bob = envoyer(&mut bob, "secret.jpg", JPEG).await;
+
+    let refusees = format!(
+        "![b](/files/{de_bob}/raw) ![c](/files/{jetee}/raw) \
+         ![e](/files/{lourde}/raw) ![f](https://ailleurs.test/files/{photo}/raw)"
+    );
+    let id = note(
+        &app,
+        "Photos",
+        &format!(
+            "![a](/files/{photo}/raw#64x48 \"Le *tableau*\")\n\n{refusees}\n\n\
+             ![dehors ![dedans](/files/{photo}/raw)](/files/{photo}/raw)\n\nFin"
+        ),
+    )
+    .await;
+    // Le service trouve les photos à côté du Markdown, intactes, et elles seules.
+    let (worker, seen) = fake_worker(app.work_dir.clone(), |spec, dir| {
+        let photos: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with("photo-"))
+            .map(|f| std::fs::read(f.path()).unwrap())
+            .collect();
+        if photos != [JPEG, JPEG] {
+            return Err(format!("{} photos", photos.len()));
+        }
+        fake_pdf(spec, dir)
+    });
+    for format in ["pdf", "docx"] {
+        let r = alice.get(&format!("/notes/{id}/download.{format}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{format}");
+    }
+    worker.abort();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    for (_, source) in seen.iter() {
+        assert!(source.contains("\n---\nphotos: true\n---\n"), "{source}");
+        assert!(source.contains("![a](photo-"), "{source}");
+        assert!(source.contains("\\\n*Le \\*tableau\\**\n\n"), "{source}");
+        assert_eq!(source.matches("](photo-").count(), 2, "{source}");
+        assert!(source.contains(&refusees), "{source}");
+        assert!(source.ends_with("Fin\n"));
+    }
+}
+
+/// Six clics à la fois : les documents avec photos passent un par un, et tous sortent.
+#[tokio::test]
+async fn un_seul_document_avec_photos_a_la_fois() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let r = alice
+        .upload("photo.jpg", include_bytes!("../fixtures/photo.jpg"))
+        .await;
+    let photo = r.header("x-file-id").to_string();
+    let id = note(&app, "Photos", &format!("![a](/files/{photo}/raw)")).await;
+    let path = format!("/api/v1/notes/{id}/download.pdf");
+    let demander = || app.api_bytes(Method::GET, &path, None, Some(API_TOKEN));
+    let (worker, seen) = fake_worker(app.work_dir.clone(), |spec, dir| {
+        // Une autre tâche avec photos déjà dans le dossier de travail : deux à la fois.
+        let taches = std::fs::read_dir(dir.parent().unwrap()).unwrap().count();
+        if taches > 1 {
+            return Err(format!("{taches} tâches à la fois"));
+        }
+        fake_pdf(spec, dir)
+    });
+    let (a, b, c, d, e, f) = tokio::join!(
+        demander(),
+        demander(),
+        demander(),
+        demander(),
+        demander(),
+        demander()
+    );
+    worker.abort();
+    for (status, ..) in [a, b, c, d, e, f] {
+        assert_eq!(status, StatusCode::OK);
+    }
+    // Un échec aurait refait le document sans ses photos : plus de six tâches.
+    assert_eq!(seen.lock().unwrap().len(), 6);
+}
+
+/// Une photo qui fait échouer la conversion n'emporte pas la note.
+#[tokio::test]
+async fn sans_ses_photos_si_la_conversion_echoue() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let r = alice
+        .upload("photo.jpg", include_bytes!("../fixtures/photo.jpg"))
+        .await;
+    let photo = r.header("x-file-id").to_string();
+    let id = note(&app, "Photos", &format!("![a](/files/{photo}/raw)")).await;
+    let (worker, seen) = fake_worker(app.work_dir.clone(), |spec, dir| {
+        let source = std::fs::read_to_string(dir.join(&spec.input)).unwrap();
+        if source.contains("](photo-") {
+            return broken(spec, dir);
+        }
+        fake_pdf(spec, dir)
+    });
+    let r = alice.get(&format!("/notes/{id}/download.pdf")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    worker.abort();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[1].1.contains(&format!("![a](/files/{photo}/raw)")));
+    assert_eq!(leftovers(&app), 0);
 }

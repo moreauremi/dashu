@@ -87,7 +87,12 @@ html {
   padding-inline: 5px;
 }
 
-/* La fiche d'un lien : des boutons de 44 px au doigt. */
+/* La fiche d'un lien, la barre d'une image, un envoi raté : des boutons de 44 px au doigt. */
+.appli-note .ed-uploading button {
+  min-height: 44px;
+}
+
+.appli-note .ed-image-bar .ed-tool,
 .appli-note .ed-link-card .ed-tool {
   min-width: 44px;
   height: 44px;

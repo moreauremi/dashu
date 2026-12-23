@@ -34,7 +34,7 @@ export function setSprite(url) {
   sprite = url || "";
 }
 
-function icon(name) {
+export function icon(name) {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "i");
   svg.setAttribute("aria-hidden", "true");
@@ -44,7 +44,7 @@ function icon(name) {
   return svg;
 }
 
-function el(tag, attrs = {}, ...children) {
+export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
     if (value === false || value == null) continue;
@@ -92,7 +92,7 @@ function setRule(id, css) {
 }
 
 /** Élément flottant, placé près d'un rectangle de l'écran. */
-class Floater {
+export class Floater {
   constructor(host, className, label) {
     this.el = el("div", {
       id: `ed-pop-${++floaters}`,
@@ -137,7 +137,7 @@ class Floater {
 }
 
 /** Les clics dans un menu ne doivent pas faire perdre le curseur au texte. */
-function keepFocus(node) {
+export function keepFocus(node) {
   node.addEventListener("mousedown", (event) => {
     if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
   });
@@ -468,7 +468,7 @@ export function floatingTools(host) {
 }
 
 /** Ouvre un lien : dans dashu, sur place ; ailleurs, dans un nouvel onglet. */
-function openHref(href) {
+export function openHref(href) {
   const safe = safeHref(href);
   if (!safe) return;
   // App iPhone (data-pont) : la page ne quitte jamais sa note, l'app ouvre le lien.

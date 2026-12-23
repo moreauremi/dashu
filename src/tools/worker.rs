@@ -26,6 +26,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, Rgb, RgbImage};
@@ -39,6 +41,12 @@ const VIDEO_MAX_SIDE: u32 = 1920;
 /// Côté le plus long d'une photo compressée.
 const IMAGE_MAX_SIDE: u32 = 2560;
 const JPEG_QUALITY: u8 = 82;
+/// Photos d'une note dans son PDF ou son Word : nettes sur la largeur d'une
+/// page A4. Typst garde toutes les images décodées à la fois : à cette taille,
+/// les 20 permises tiennent en 240 Mo.
+const PHOTO_MAX_SIDE: u32 = 2000;
+/// Une photo plus grande une fois décodée garde son texte (48 Mpx : 146 Mo).
+const PHOTO_MAX_DECODEE: u64 = 200 * 1024 * 1024;
 /// Vignette de la liste : 256 px au plus (affichée en 40 px, nette sur un
 /// écran de téléphone).
 const THUMB_SIDE: u32 = 256;
@@ -317,6 +325,7 @@ impl Tools {
                 let reference = dir.join(super::REFERENCE_DOCX);
                 let reference =
                     (to == Conversion::Docx && reference.is_file()).then_some(reference);
+                let input = poser_photos(dir, input)?;
                 let cmd = pandoc_command(to, dir, &input, &output, reference.as_deref())
                     .ok_or_else(impossible)?;
                 run_tool(cmd, Duration::from_secs(300), |_| {})
@@ -551,7 +560,12 @@ pub fn pandoc_args(to: Conversion, dir: &Path, input: &Path, output: &Path) -> O
         }
         // Une page complète (en-tête, styles), lisible seule dans un navigateur.
         Conversion::Html => args.extend(["--to", "html5", "--standalone"].map(String::from)),
-        Conversion::Docx => args.extend(["--to", "docx"].map(String::from)),
+        Conversion::Docx => {
+            // Une image seule dans son paragraphe n'est pas une figure, dont la
+            // légende serait le nom du fichier (le filtre du PDF fait de même).
+            args[2].push_str("-implicit_figures");
+            args.extend(["--to", "docx"].map(String::from));
+        }
         _ => return None,
     }
     args.push("--output".into());
@@ -790,8 +804,52 @@ pub fn compress_image(input: &Path, output: &Path) -> Result<(), String> {
     )
 }
 
+/// Place dans le Markdown les photos que dashu a posées à côté de lui
+/// ([`super::PHOTO`]), écrites en `data:` : pandoc, dans son bac à sable, ne lit
+/// aucun autre fichier. Réduites et réécrites, elles sont droites, et sans la
+/// position ni la date que l'appareil y avait mises. Une image illisible ou
+/// trop grande garde son texte. Rend le Markdown à convertir.
+fn poser_photos(dir: &Path, input: PathBuf) -> Result<PathBuf, String> {
+    let echec = |_| "La conversion a échoué.".to_string();
+    let noms: Vec<String> = fs::read_dir(dir)
+        .map_err(echec)?
+        .flatten()
+        .filter_map(|entree| entree.file_name().into_string().ok())
+        .filter(|nom| nom.starts_with(super::PHOTO))
+        .collect();
+    if noms.is_empty() {
+        return Ok(input);
+    }
+    let mut markdown = fs::read_to_string(&input).map_err(echec)?;
+    for nom in noms {
+        // Une à la fois : une seule photo décodée en mémoire.
+        if let Ok(jpeg) = photo_reduite(&dir.join(&nom), PHOTO_MAX_DECODEE) {
+            let data = format!("](data:image/jpeg;base64,{}", BASE64.encode(jpeg));
+            markdown = markdown.replace(&format!("]({nom}"), &data);
+        }
+    }
+    // À côté : l'entrée appartient à dashu, le service ne peut que la lire.
+    let avec = dir.join("avec-photos.md");
+    fs::write(&avec, markdown).map_err(echec)?;
+    Ok(avec)
+}
+
+fn photo_reduite(path: &Path, max_decodee: u64) -> Result<Vec<u8>, String> {
+    let image = fit(load_image_max(path, max_decodee)?, PHOTO_MAX_SIDE);
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+        .encode_image(&flatten_on_white(&image))
+        .map_err(|_| "Photo impossible à réduire.".to_string())?;
+    Ok(jpeg)
+}
+
 /// Lit une image, avec l'orientation enregistrée par l'appareil appliquée.
 fn load_image(path: &Path) -> Result<DynamicImage, String> {
+    load_image_max(path, 512 * 1024 * 1024)
+}
+
+/// Comme [`load_image`], `max` octets au plus une fois décodée.
+fn load_image_max(path: &Path, max: u64) -> Result<DynamicImage, String> {
     let unreadable = |_| "Image illisible.".to_string();
     let mut reader = ImageReader::open(path)
         .map_err(unreadable)?
@@ -801,12 +859,16 @@ fn load_image(path: &Path) -> Result<DynamicImage, String> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(20_000);
     limits.max_image_height = Some(20_000);
-    limits.max_alloc = Some(512 * 1024 * 1024);
+    limits.max_alloc = Some(max);
     reader.limits(limits);
 
     let mut decoder = reader
         .into_decoder()
         .map_err(|_| "Image illisible.".to_string())?;
+    // Lue dans l'en-tête, avant de décoder quoi que ce soit.
+    if decoder.total_bytes() > max {
+        return Err("Image trop grande.".into());
+    }
     let orientation = decoder.orientation().ok();
     let mut image = DynamicImage::from_decoder(decoder)
         .map_err(|_| "Image illisible ou trop grande.".to_string())?;
@@ -986,6 +1048,7 @@ mod tests {
         assert!(html.contains(&"--standalone".to_string()) && html.contains(&"html5".to_string()));
         let docx = pandoc_args(Conversion::Docx, dir, input, Path::new("/j/output.docx")).unwrap();
         assert!(docx.windows(2).any(|w| w == ["--to", "docx"]));
+        assert_eq!(docx[2], "markdown+autolink_bare_uris-implicit_figures");
         // Le gabarit et le filtre des images ne servent qu'au PDF.
         assert!(
             !html
@@ -1147,6 +1210,184 @@ mod tests {
             let note = Path::new(&keep).with_file_name("note.pdf");
             fs::copy(dir.join("note.pdf"), note).unwrap();
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Les photos d'une note, dans le même bac à sable que
+    /// `documents_dans_le_bac_a_sable`. Deux voies possibles : l'image écrite
+    /// dans le Markdown (`data:`, celle de `poser_photos`), ou un fichier
+    /// posé à côté et nommé dans un bloc Typst (pour le PDF seulement ; pas
+    /// codée). Le message dit laquelle marche.
+    #[test]
+    #[ignore = "pandoc, Typst et le bac à sable systemd : étape de la CI"]
+    fn photos_dans_le_bac_a_sable() {
+        let photo = include_bytes!("../../tests/fixtures/photo.jpg");
+        let convertir = |nom: &str,
+                         markdown: &str,
+                         to: Conversion,
+                         photos: &[(String, &[u8])]|
+         -> Result<Vec<u8>, String> {
+            let dir = Path::new("/srv/dashu/tmp/jobs").join(nom);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("voie-2.jpg"), photo).unwrap();
+            for (nom, contenu) in photos {
+                fs::write(dir.join(nom), contenu).unwrap();
+            }
+            fs::write(dir.join("input.md"), markdown).unwrap();
+            let spec = JobSpec {
+                task: Task::Convert,
+                media: Media::Document,
+                input: "input.md".into(),
+                output: format!("output.{}", to.key()),
+                preview: None,
+                to: Some(to),
+                pages: None,
+            };
+            let fini = Tools { zscale: false }
+                .convert(&spec, &dir, &|_| {})
+                .map(|()| fs::read(dir.join(&spec.output)).unwrap());
+            fs::remove_dir_all(&dir).unwrap();
+            fini
+        };
+        let montre = |document: &Result<Vec<u8>, String>| -> Result<(), String> {
+            let contenu = document.as_ref().map_err(String::clone)?;
+            let a = |marque: &[u8]| contenu.windows(marque.len()).any(|w| w == marque);
+            // PDF : un objet image. Word : le fichier image, nommé en clair dans le zip.
+            if a(b"/Subtype /Image") || a(b"/Subtype/Image") || a(b"word/media/") {
+                Ok(())
+            } else {
+                Err("converti, mais sans l'image".into())
+            }
+        };
+
+        let une = [("photo-a-01".to_string(), &photo[..])];
+        let note = "---\nphotos: true\n---\n\nAvant ![Photo](photo-a-01) après.\n\n\
+                    ![Photo](photo-a-01)\\\n*Le tableau*\n\n| a |\n| --- |\n| ![Photo](photo-a-01) |\n";
+        let pdf = montre(&convertir("photos-1", note, Conversion::Pdf, &une));
+        let word = montre(&convertir("photos-1", note, Conversion::Docx, &une));
+        let voie_2 = "Avant.\n\n```{=typst}\n#image(\"voie-2.jpg\", width: 4cm)\n```\n";
+        let fichier = montre(&convertir("photos-2", voie_2, Conversion::Pdf, &[]));
+        let dire = |r: &Result<(), String>| match r {
+            Ok(()) => "MARCHE".to_string(),
+            Err(e) => format!("NE MARCHE PAS ({e})"),
+        };
+        let verdict = format!(
+            "\nvoie 1, image dans le Markdown (data:) : PDF {}, Word {}\
+             \nvoie 2, fichier dans le dossier de la tâche : PDF {}",
+            dire(&pdf),
+            dire(&word),
+            dire(&fichier)
+        );
+        println!("{verdict}");
+        assert!(pdf.is_ok() && word.is_ok(), "{verdict}");
+
+        // Une image que seul l'auteur a écrite en `data:` est écartée du PDF,
+        // et une photo illisible n'empêche rien : la note sort avec son texte.
+        let sans = "![x](data:image/png;base64,AAAA)";
+        assert!(convertir("photos-3", sans, Conversion::Pdf, &[]).is_ok());
+        let abimee = [("photo-a-01".to_string(), &b"<svg onload=x>"[..])];
+        for to in [Conversion::Pdf, Conversion::Docx] {
+            let fini = convertir("photos-3", note, to, &abimee);
+            assert!(fini.is_ok(), "{to:?} : {:?}", fini.err());
+            assert!(montre(&fini).is_err(), "{to:?}");
+        }
+
+        // Le plus lourd qu'une note puisse donner : 20 photos de 12 Mpx.
+        let grande = std::env::temp_dir().join("grande.jpg");
+        let motif = RgbImage::from_fn(4000, 3000, |x, y| {
+            Rgb([(x ^ y) as u8, (x / 7) as u8, (y / 5) as u8])
+        });
+        save_jpeg(&DynamicImage::ImageRgb8(motif), &grande, JPEG_QUALITY).unwrap();
+        let grande = fs::read(grande).unwrap();
+        let photos: Vec<(String, &[u8])> = (1..=20)
+            .map(|n| (format!("photo-a-{n:02}"), &grande[..]))
+            .collect();
+        let mut note = "---\nphotos: true\n---\n\n".to_string();
+        for (nom, _) in &photos {
+            note.push_str(&format!("![Photo]({nom})\n\n"));
+        }
+        for to in [Conversion::Pdf, Conversion::Docx] {
+            let debut = Instant::now();
+            let fini = montre(&convertir("photos-4", &note, to, &photos));
+            let duree = debut.elapsed();
+            println!("20 photos de 12 Mpx, {to:?} : {fini:?} en {duree:?} (sans optimisation)");
+            assert!(
+                fini.is_ok() && duree < Duration::from_secs(90),
+                "{to:?} : {fini:?}, {duree:?}"
+            );
+        }
+    }
+
+    /// Le lieu où la photo a été prise ne part ni dans le Word ni dans le PDF :
+    /// l'image réécrite n'a plus de métadonnées, et elle est droite.
+    #[test]
+    fn photo_sans_position_et_droite() {
+        let photo = include_bytes!("../../tests/fixtures/photo.jpg");
+        // Exif petit-boutiste : orientation 6, puis un IFD GPS et sa latitude.
+        let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x02\0".to_vec();
+        exif.extend(b"\x12\x01\x03\0\x01\0\0\0\x06\0\0\0");
+        exif.extend(b"\x25\x88\x04\0\x01\0\0\0\x26\0\0\0\0\0\0\0");
+        exif.extend(b"LATITUDE-SECRETE");
+        let mut avec = photo[..2].to_vec();
+        avec.extend([0xff, 0xe1, 0, exif.len() as u8 + 2]);
+        avec.extend(&exif);
+        avec.extend(&photo[2..]);
+        let path = std::env::temp_dir().join(format!("dashu-gps-{}.jpg", std::process::id()));
+        fs::write(&path, &avec).unwrap();
+        let propre = photo_reduite(&path, PHOTO_MAX_DECODEE).unwrap();
+        fs::remove_file(path).unwrap();
+        let contient = |mot: &[u8]| propre.windows(mot.len()).any(|w| w == mot);
+        assert!(!contient(b"Exif") && !contient(b"SECRETE"));
+        // 64 × 48, tournée d'un quart de tour.
+        let image = image::load_from_memory(&propre).unwrap();
+        assert_eq!((image.width(), image.height()), (48, 64));
+    }
+
+    #[test]
+    fn photos_reduites_et_posees() {
+        let dir = std::env::temp_dir().join(format!("dashu-photos-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("input.md");
+        fs::write(
+            &input,
+            "![a](photo-a-01 \"t\") ![b](photo-a-02) ![c](photo-a-03) ![d](x)",
+        )
+        .unwrap();
+        // Sans photo, l'entrée passe telle quelle.
+        assert_eq!(poser_photos(&dir, input.clone()).unwrap(), input);
+
+        let large = DynamicImage::ImageRgba8(image::RgbaImage::new(2400, 300));
+        save_as(&large, &dir.join("large.webp"), Conversion::Webp).unwrap();
+        fs::rename(dir.join("large.webp"), dir.join("photo-a-01")).unwrap();
+        fs::write(
+            dir.join("photo-a-02"),
+            include_bytes!("../../tests/fixtures/photo.jpg"),
+        )
+        .unwrap();
+        fs::write(dir.join("photo-a-03"), b"<svg onload=x>").unwrap();
+        let avec = poser_photos(&dir, input.clone()).unwrap();
+        assert_ne!(avec, input);
+        let markdown = fs::read_to_string(avec).unwrap();
+        // Le WebP est devenu un JPEG de 2 000 px ; l'illisible garde son adresse, donc son texte.
+        assert_eq!(markdown.matches("](data:image/jpeg;base64,").count(), 2);
+        assert!(
+            markdown.contains(" \"t\") ![b](data:")
+                && markdown.ends_with(" ![c](photo-a-03) ![d](x)")
+        );
+        let base64 = markdown
+            .split(',')
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap();
+        let image = image::load_from_memory(&BASE64.decode(base64).unwrap()).unwrap();
+        assert_eq!((image.width(), image.height()), (2000, 250));
+
+        // La taille décodée (64 × 48 × 3) est bornée avant le décodage.
+        let photo = dir.join("photo-a-02");
+        assert!(photo_reduite(&photo, 9216).is_ok());
+        assert!(photo_reduite(&photo, 9215).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

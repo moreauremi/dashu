@@ -5671,6 +5671,75 @@ input.note-title::placeholder {
   font-size: 13px;
 }
 
+.ed-uploading.is-echec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--danger);
+}
+
+.ed-uploading button {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+/* Une image et sa légende (frontend/editor/images.js). */
+.ed-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.ed-image img {
+  display: block;
+}
+
+.ed-image.en-attente img {
+  background: var(--surface-2);
+}
+
+.ed-image.is-absente img {
+  display: none;
+}
+
+.ed-image.is-absente::before {
+  content: "Image indisponible";
+  display: block;
+  padding: 12px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Choisie, l'image a son contour : sa légende reste lisible. */
+.ed-image *::selection {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.ed-image-bar .ed-link-input {
+  width: min(320px, calc(100vw - 32px));
+}
+
+/* La légende passe à la ligne à la largeur de l'image. */
+.ed-legende {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  padding-top: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
 /* Menus flottants de l'éditeur (popover) : placés par editor.js, via une
    feuille construite (pas de style en ligne). */
 .ed-pop {
@@ -5776,6 +5845,7 @@ input.note-title::placeholder {
 
 .ed-bubble:popover-open,
 .ed-table-bar:popover-open,
+.ed-image-bar:popover-open,
 .ed-link-card:popover-open {
   display: flex;
   align-items: center;

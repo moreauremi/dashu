@@ -14,6 +14,10 @@
 //     menu        { genre: "blocs", ouvert: true, requete, choix: [{ id, titre, detail, icone, raccourci, groupe }] }
 //                 { genre: "blocs", ouvert: false }
 //                                          seulement après menusNatifs()
+//     photo       { action: "choisir" }    « Image » choisie dans le menu « / »
+//                 { action: "reessayer" | "retirer", cle }   sur un envoi raté
+//     image       { fichier, legende }     à montrer en grand
+//                                          ces deux-là seulement après photosNatives()
 //   app → page : window.survolEditeur (plus bas). Aucune commande ne lit un
 //   jeton, un fichier ou autre chose que cette note.
 //
@@ -25,6 +29,15 @@
 // `raccourci` peuvent être vides. choisir(id) efface « /requête » et applique le
 // bloc, fermerMenu() ferme et laisse le texte : vrai s'ils ont agi, faux si
 // l'id est inconnu ou le menu fermé. Entrée au clavier prend le premier choix.
+//
+// Les photos : l'app les envoie elle-même, avec son jeton, dans l'espace de la
+// note ; la page ne reçoit que le numéro du fichier et n'envoie jamais rien.
+// photosNatives() au plus tard en recevant « pret », puis photo(cle, nom) pose
+// un repère au curseur (à la fin si personne n'a touché le texte), ou remet en
+// envoi celui de `cle` ; photoEnvoyee(cle, fichier, largeur, hauteur) le
+// remplace par l'image, une seule fois par fichier ; photoEchouee(cle) montre
+// l'échec. Faux : la note n'accepte pas l'écriture (coupure longue, lecture
+// seule), ou la clé est inconnue. Un rechargement perd les repères : l'app les repose.
 
 import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
@@ -32,6 +45,8 @@ import { TextSelection } from "prosemirror-state";
 import { schema } from "./format.js";
 import { listItem, runFormat } from "./mobile.js";
 import { insets } from "./ui.js";
+import { aRepere, finirRepere, poserRepere } from "./plugins.js";
+import { lireAdresse, noeudImage } from "./images.js";
 
 const VERSION = 1; // des messages
 const SCHEMA = 1; // du document : à augmenter avec frontend/editor/format.js
@@ -54,7 +69,7 @@ export function actifs(state) {
 }
 
 /** `view()`, `live()` et `slash()` : l'éditeur, sa session et son menu « / », dès qu'ils existent. */
-export function creerPont({ title, textarea, revisionField, view, live, slash, canEdit }) {
+export function creerPont({ host, title, textarea, revisionField, view, live, slash, avecPhotos, canEdit }) {
   const post = (message) => window.webkit?.messageHandlers?.survol?.postMessage(message);
   let ready = false;
   let editing = false;
@@ -63,6 +78,10 @@ export function creerPont({ title, textarea, revisionField, view, live, slash, c
   let lastSelection = "";
   let nativeMenus = false; // l'app dessine le menu « / »
   let lastMenu = "null";
+  let nativePhotos = false; // l'app envoie les photos et les montre en grand
+  const photos = new Map(); // clé de l'app -> { nom, ratee, pos }
+  let touched = false; // la personne a placé son curseur ou écrit
+  for (const type of ["pointerdown", "keydown"]) host.addEventListener(type, () => (touched ||= editing));
   let draftTimer = 0;
   let drafted = false; // l'app garde un brouillon de cette page
   let freezeTimer = 0;
@@ -176,6 +195,33 @@ export function creerPont({ title, textarea, revisionField, view, live, slash, c
     return true;
   };
 
+  // Une photo peut arriver après « OK » : il suffit que la note accepte l'écriture.
+  const accepte = () => Boolean(view()) && canEdit() && !frozen;
+
+  function montrerRepere(cle) {
+    const { nom, ratee, pos } = photos.get(cle);
+    const dire = (action) => post({ type: "photo", action, cle });
+    const refaire = () => {
+      photos.get(cle).ratee = false;
+      montrerRepere(cle);
+      dire("reessayer");
+    };
+    const retirer = () => {
+      photos.delete(cle);
+      finirRepere(view(), cle);
+      dire("retirer");
+    };
+    poserRepere(view(), { id: cle, name: nom, pos, ...(ratee && { refaire, retirer }) });
+  }
+
+  function contient(fichier) {
+    let oui = false;
+    view().state.doc.descendants((node) => {
+      oui ||= lireAdresse(node.attrs.src)?.fichier === fichier;
+    });
+    return oui;
+  }
+
   async function enregistrer() {
     sendDraft();
     live()?.leaving();
@@ -194,6 +240,31 @@ export function creerPont({ title, textarea, revisionField, view, live, slash, c
     },
     choisir: (id) => editable() && slash().choose(id),
     fermerMenu: () => slash().close(),
+    /** L'app envoie les photos et les montre en grand. */
+    photosNatives() {
+      if (!nativePhotos) avecPhotos();
+      nativePhotos = true;
+      return true;
+    },
+    photo(cle, nom) {
+      if (!nativePhotos || !accepte() || typeof cle !== "string" || !cle) return false;
+      photos.set(cle, { nom: String(nom || "la photo").slice(0, 200), pos: touched ? view().state.selection.to : undefined });
+      montrerRepere(cle);
+      return true;
+    },
+    photoEnvoyee(cle, fichier, largeur, hauteur) {
+      if (!photos.has(cle) || !accepte() || !Number.isSafeInteger(fichier) || fichier <= 0) return false;
+      photos.delete(cle);
+      // L'app a pu être tuée juste après une première pose : jamais deux fois la même.
+      finirRepere(view(), cle, contient(fichier) ? null : noeudImage(fichier, "Photo", largeur, hauteur));
+      return true;
+    },
+    photoEchouee(cle) {
+      if (!photos.has(cle) || !view()) return false;
+      photos.get(cle).ratee = true;
+      montrerRepere(cle);
+      return true;
+    },
     /** Passe en écriture, le curseur dans le titre s'il est vide, sinon où il était. */
     ecrire() {
       const v = view();
@@ -220,6 +291,9 @@ export function creerPont({ title, textarea, revisionField, view, live, slash, c
   return {
     etat,
     menu,
+    photos: () => nativePhotos,
+    choisirPhoto: () => post({ type: "photo", action: "choisir" }),
+    agrandir: (fichier, legende) => post({ type: "image", fichier, legende }),
     mode: { editing: () => editing, refresh, destroy() {} },
     direct: {
       direct: true,
@@ -235,6 +309,12 @@ export function creerPont({ title, textarea, revisionField, view, live, slash, c
     /** La note est affichée : l'app peut montrer la page. */
     pret() {
       refresh();
+      // Une nouvelle session du direct a refait l'état de l'éditeur : les repères reviennent, à la fin.
+      for (const [cle, photo] of photos) {
+        if (aRepere(view().state, cle)) continue;
+        photo.pos = undefined;
+        montrerRepere(cle);
+      }
       if (ready) return;
       ready = true;
       post({ type: "pret", version: VERSION, schema: SCHEMA });
