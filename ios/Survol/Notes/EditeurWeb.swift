@@ -16,6 +16,8 @@ final class EditeurWeb: PageWeb {
     private(set) var pairs: [MessagePont.Pair] = []
     /// Le menu « / », quand la page l'ouvre.
     private(set) var menu: MenuBlocs?
+    /// La page sait ouvrir le menu des blocs sur demande (le bouton « + » de la barre) ; un serveur d'avant non.
+    private(set) var peutOuvrirLeMenu = false
 
     /// Les messages qui portent du texte, et les fins de session : l'affaire du modèle de la note.
     @ObservationIgnored var recevoir: (MessagePont) -> Void = { _ in }
@@ -38,6 +40,7 @@ final class EditeurWeb: PageWeb {
     override func recharger() async {
         pairs = []
         menu = nil
+        peutOuvrirLeMenu = false
         await super.recharger()
     }
 
@@ -45,6 +48,7 @@ final class EditeurWeb: PageWeb {
         super.fermer()
         pairs = []
         menu = nil
+        peutOuvrirLeMenu = false
         prise = nil
     }
 
@@ -98,6 +102,8 @@ final class EditeurWeb: PageWeb {
     /// La page efface « /mot », applique le bloc et referme le menu.
     func choisir(_ bloc: String) { lancer("return survolEditeur.choisir(id)", ["id": bloc]) }
     func fermerLeMenu() { lancer("return survolEditeur.fermerMenu()") }
+    /// La page écrit « / » au curseur et ouvre le menu : le même qu'en tapant « / ».
+    func ouvrirLeMenu() { lancer("return survolEditeur.ouvrirMenu()") }
 
     /// La page se dit prête avant que WebKit l'ait dessinée : montrée aussitôt, elle apparaît toute petite, puis grandit.
     /// La deuxième image demandée ne vient qu'une fois la première à l'écran. Une seconde au plus ; ensuite, sans attendre.
@@ -153,6 +159,7 @@ final class EditeurWeb: PageWeb {
             }
             // Un serveur d'avant ne connaît pas cette commande : sa page garde son menu.
             lancer("return survolEditeur.menusNatifs?.() ?? false")
+            Task { peutOuvrirLeMenu = await appeler("return typeof survolEditeur.ouvrirMenu === 'function'") }
         case .etat(let nouveau, let fige):
             etat = nouveau
             self.fige = fige

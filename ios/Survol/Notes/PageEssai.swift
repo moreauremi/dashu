@@ -31,6 +31,13 @@ enum PageEssai {
       dire({ type: "menu", genre: "blocs", ouvert: true, requete: m.requete, choix: trouves(m.requete).map(([id, titre, detail, icone, groupe]) =>
         ({ id, titre, detail, icone, raccourci: "", groupe: groupe || "Blocs" })) });
     }
+    function ouvrirMenu() {
+      const s = getSelection(), n = s.anchorNode;
+      if (!natif || ouvert || document.activeElement !== texte || !s.rangeCount) return false;
+      const avant = n?.nodeType === 3 ? n.data.slice(0, s.anchorOffset).slice(-1) : "";
+      document.execCommand("insertText", false, avant && !/\\s/.test(avant) ? " /" : "/");
+      return true;
+    }
     function choisir(id) {
       const m = mot(), b = BLOCS.find((b) => b[0] === id);
       if (!ouvert || !m || !b) return false;
@@ -45,8 +52,8 @@ enum PageEssai {
         let etat = CommandLine.arguments.contains("-essai-coupure") ? "hors_ligne" : "enregistre"
         // La page du serveur ajoute elle-même la marge du haut depuis décembre 2026 ; avant, non. Le titre tombe au même endroit.
         let marge = CommandLine.arguments.contains("-essai-ancienne-page") ? "0px" : "env(safe-area-inset-top)"
-        // Une page d'avant n'a pas ces trois commandes.
-        let menu = CommandLine.arguments.contains("-essai-ancienne-page") ? "" : "menusNatifs() { natif = true; return true; }, choisir, fermerMenu,"
+        // Une page d'avant n'a pas ces quatre commandes.
+        let menu = CommandLine.arguments.contains("-essai-ancienne-page") ? "" : "menusNatifs() { natif = true; return true; }, choisir, fermerMenu, ouvrirMenu,"
         let suite = (1...40).map { "<p>Paragraphe \($0). Un port access appartient à un seul VLAN ; un trunk en transporte plusieurs.</p>" }.joined()
         return """
         <!doctype html><html lang="fr"><head><meta charset="utf-8">

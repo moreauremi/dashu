@@ -109,6 +109,7 @@ final class NotesUITests: XCTestCase {
         ouvrirLEditeur(app)
         XCTAssertTrue(app.buttons["Gras"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Ajouter une photo"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Ajouter un bloc"].exists, "la page ne sait pas ouvrir le menu : pas de « + »")
     }
 
     /// Le texte s'efface au-dessus de la barre, mais pas la ligne où l'on écrit, même tout en bas de l'écran.
@@ -152,6 +153,22 @@ final class NotesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Aucun bloc ne correspond"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS '[Citation] suite'")).firstMatch.exists, "on n'écrit plus à la suite")
         garder("\(theme)-Blocs-Vide", fond: false)
+    }
+
+    /// Le « + » au début de la barre ouvre le même menu sans taper « / », clavier ouvert ; le retoucher le referme.
+    func testLeBoutonPlusOuvreLeMenuDesBlocs() {
+        let app = notes()
+        ouvrirLEditeur(app)
+        let plus = app.buttons["Ajouter un bloc"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 10), "pas de « + » dans la barre")
+        plus.tap()
+        let tableau = app.buttons["Tableau"].firstMatch
+        XCTAssertTrue(tableau.waitForExistence(timeout: 5), "le menu ne s'ouvre pas")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "le clavier s'est fermé")
+        garder("\(theme)-Blocs-Plus", fond: false)
+        plus.tap()
+        XCTAssertTrue(tableau.waitForNonExistence(timeout: 3), "le menu reste ouvert")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "refermer a fermé le clavier")
     }
 
     /// Une page d'avant n'envoie rien : l'app n'invente pas de menu.
