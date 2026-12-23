@@ -53,7 +53,7 @@ final class CapturesUITests: XCTestCase {
         journeeAvecFormation(app, grille: arguments.isEmpty)
         garder("\(mode)-Agenda-Formation")
         // Sur un écran large, le Mois est déjà à côté du Jour.
-        let retour = app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '.* [0-9]{4}'")).firstMatch
+        let retour = app.buttons["BackButton"].firstMatch
         if retour.exists {
             retour.tap()
             garder("\(mode)-Agenda-Mois")

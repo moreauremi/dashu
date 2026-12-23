@@ -56,7 +56,7 @@ final class GestesUITests: XCTestCase {
         let titre = Date().formatted(jour)
         XCTAssertTrue(app.navigationBars.staticTexts[titre].waitForExistence(timeout: 5), "l'agenda ne s'ouvre pas sur le \(titre)")
 
-        let retour = app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '.* [0-9]{4}'")).firstMatch
+        let retour = app.buttons["BackButton"].firstMatch
         try XCTSkipUnless(retour.exists, "écran large : le Mois est à côté du Jour")
         retour.tap()
         // Le 15 existe tous les mois ; le 16 si nous sommes le 15.
