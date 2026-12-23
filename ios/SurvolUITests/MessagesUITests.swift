@@ -47,7 +47,9 @@ final class MessagesUITests: XCTestCase {
         garder("\(theme)-Message-Glisse", fond: false)
         app.buttons["Annuler"].firstMatch.tap()
         XCTAssertTrue(citation.waitForNonExistence(timeout: 3))
-        message.press(forDuration: 1)
+        // Le clavier a poussé le premier message hors de l'écran.
+        let visible = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo Lambert,'")).allElementsBoundByIndex.last { $0.isHittable }
+        visible?.press(forDuration: 1)
         XCTAssertTrue(app.buttons["Répondre"].waitForExistence(timeout: 5), "le menu de l'appui long a disparu")
     }
 

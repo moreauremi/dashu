@@ -54,7 +54,6 @@ struct LigneMessage: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .modifier(GlisserPourRepondre(possible: peutRepondre) { faire(.repondre, message) })
     }
 
     /// Comme dans le menu de l'appui long : ni un message supprimé, ni un envoi pas confirmé, ni une ligne d'événement.
@@ -108,6 +107,7 @@ struct LigneMessage: View {
         .overlay { Bulle.forme(mien: mien).stroke(.tint, lineWidth: 2).opacity(vise ? 1 : 0) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(lu(texte))
+        .modifier(GlisserPourRepondre(possible: peutRepondre) { faire(.repondre, message) })
         .contextMenu { menu(texte) }
         .accessibilityActions { boutons(texte) }
     }
