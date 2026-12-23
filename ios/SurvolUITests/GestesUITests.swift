@@ -69,11 +69,15 @@ final class GestesUITests: XCTestCase {
     }
 
     /// Toucher une heure libre ouvre le formulaire à cette heure ; annuler revient au même jour.
-    func testToucherUneHeureLibre() {
+    func testToucherUneHeureLibre() throws {
         let app = XCUIApplication.essai()
         app.ouvrir("Agenda", "ecran-agenda")
         Thread.sleep(forTimeInterval: 1)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)).tap()
+        // Le jour d'essai change avec la date : on cherche une hauteur sans cours.
+        let pris = app.buttons.allElementsBoundByIndex.map(\.frame).filter { $0.minX < app.frame.midX && $0.maxX > app.frame.midX }
+        let hauteur = app.frame.height
+        let libre = stride(from: hauteur * 0.27, to: hauteur * 0.76, by: 10).first { y in !pris.contains { $0.minY - 12 < y && y < $0.maxY + 12 } }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: try XCTUnwrap(libre, "aucune heure libre") / hauteur)).tap()
         XCTAssertTrue(app.navigationBars["Nouvel événement"].waitForExistence(timeout: 5), "le formulaire ne s'ouvre pas")
         garder("\(theme)-Heure-Touchée", fond: false)
         app.boutonDuHaut("Nouvel événement").tap()
@@ -82,12 +86,13 @@ final class GestesUITests: XCTestCase {
     }
 
     /// Depuis la fiche d'un cours : la page s'ouvre avec son titre et le clavier, puis on retrouve l'agenda.
-    func testPrendreUneNoteDepuisUnCours() {
+    func testPrendreUneNoteDepuisUnCours() throws {
         let app = XCUIApplication.essai()
         app.ouvrir("Agenda", "ecran-agenda")
-        let cours = app.buttons.matching(NSPredicate(format: "label MATCHES '.*[0-9]{2}:[0-9]{2}.*'")).firstMatch
-        XCTAssertTrue(cours.waitForExistence(timeout: 5))
-        cours.tap()
+        let cours = app.buttons.matching(NSPredicate(format: "label MATCHES '.*[0-9]{2}:[0-9]{2}.*'"))
+        XCTAssertTrue(cours.firstMatch.waitForExistence(timeout: 5))
+        // Les jours voisins sont prêts à côté : on prend un cours du jour affiché.
+        try XCTUnwrap(cours.allElementsBoundByIndex.first { app.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.minY)) }).tap()
         XCTAssertTrue(app.buttons["Prendre une note"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Prendre une note"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "le clavier n'est pas prêt")
@@ -96,7 +101,7 @@ final class GestesUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         garder("\(theme)-Note-De-Cours", fond: false)
         app.boutonDuHaut().tap()
-        XCTAssertTrue(cours.waitForExistence(timeout: 5), "l'agenda n'est pas revenu")
+        XCTAssertTrue(cours.firstMatch.waitForExistence(timeout: 5), "l'agenda n'est pas revenu")
         garder("\(theme)-Agenda-Revenu", fond: false)
     }
 

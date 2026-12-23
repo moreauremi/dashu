@@ -143,6 +143,22 @@ final class PlancheUITests: XCTestCase {
         garder("Agenda-Mois", fond: false)
     }
 
+    /// Le mois au nom le plus long à côté de l'espace au nom le plus long : ils partagent une ligne.
+    func testAgendaSeptembre() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        app.boutonDuHaut().tap()
+        toucher(app.buttons["Espace : Perso"])
+        toucher(app.buttons["Projet GSB"])
+        attendre(app.buttons["Espace : Projet GSB"])
+        for _ in 0..<12 where !app.navigationBars["Septembre"].exists {
+            app.swipeRight()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        attendre(app.navigationBars["Septembre"])
+        garder("Agenda-Septembre", fond: false)
+    }
+
     func testRevisions() {
         let app = depuisPlus("Révisions")
         attendre(app.buttons["Commencer"].firstMatch)
