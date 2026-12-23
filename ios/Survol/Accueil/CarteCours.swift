@@ -30,11 +30,13 @@ struct CarteCours: View {
                         .fixedSize()
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.fill.tertiary, in: .capsule)
+                        .background(.tint.opacity(0.18), in: .capsule)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.borderless)
+                // Dessous, il commence où commence le texte du cours.
+                .padding(.leading, tailleDuTexte.isAccessibilitySize ? 16 : 0)
                 .accessibilityLabel("Prendre une note sur \(evenement.nomCourt)")
             }
         } else {
