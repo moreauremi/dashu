@@ -82,7 +82,7 @@ pub async fn download(ctx: Ctx, State(state): State<AppState>) -> AppResult<Resp
         }
     });
 
-    let filename = format!("dashu-{}.zip", time::paris_date(now).format("%Y-%m-%d"));
+    let filename = format!("survol-{}.zip", time::paris_date(now).format("%Y-%m-%d"));
     let mut response = Body::from_stream(tokio_util::io::ReaderStream::new(reader)).into_response();
     let headers = response.headers_mut();
     headers.insert(
