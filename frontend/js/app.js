@@ -1391,6 +1391,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const input = field();
     // Plus de « / » : on revient à la page.
     if (!input.value.startsWith("/")) return closeBar();
+    // La barre s'ouvre déjà sur « / » : qui tape « /add » en entier n'a pas « //add ».
+    if (input.value.startsWith("//")) input.value = input.value.slice(1);
     cmd.cycle = null;
     cmd.history = null;
     cmd.help = false;
