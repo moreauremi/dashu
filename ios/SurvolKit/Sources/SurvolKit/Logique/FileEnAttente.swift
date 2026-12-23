@@ -31,10 +31,13 @@ public struct FileEnAttente<Element: EnAttente>: Sendable {
 
     public func existe(_ e: Element) -> Bool { FileManager.default.fileExists(atPath: fichier(e).path) }
 
+    /// Lui, au contenu près : une nouvelle réponse à la même fiche porte le même nom de fichier.
+    public func contient(_ e: Element) -> Bool { Self.lire(fichier(e)) == e }
+
     public func oublier(_ e: Element) { try? FileManager.default.removeItem(at: fichier(e)) }
 
     /// Oublie seulement ce qui vient de partir : un élément plus récent a pu prendre sa place pendant l'envoi.
-    public func oublierSiPareil(_ e: Element) { if Self.lire(fichier(e)) == e { oublier(e) } }
+    public func oublierSiPareil(_ e: Element) { if contient(e) { oublier(e) } }
 
     public func toutes(compte: Int) -> [Element] {
         let fichiers = (try? FileManager.default.contentsOfDirectory(at: dossier, includingPropertiesForKeys: nil)) ?? []

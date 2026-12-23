@@ -21,7 +21,8 @@ extension FileEnAttente where Element == SeanceGardee {
 /// Ce qu'il faut pour reprendre la dernière réponse.
 struct DerniereReponse {
     let fiche: FicheSeance
-    let sait: Bool
+    let reponse: ReponseFiche
+    var sait: Bool { reponse.known }
 }
 
 /// Les paquets et la séance du jour. Les paquets et les fiches se modifient en ligne ; les réponses d'une séance se
@@ -195,7 +196,7 @@ final class ModeleRevisions {
             envoyer()
             return
         }
-        annulable = DerniereReponse(fiche: fiche, sait: sait)
+        annulable = DerniereReponse(fiche: fiche, reponse: reponse)
         aFaire.removeAll { $0.id == fiche.id }
         envoyer()
     }
@@ -204,8 +205,10 @@ final class ModeleRevisions {
     func annulerLaDerniere() -> DerniereReponse? {
         guard let derniere = annulable else { return nil }
         annulable = nil
-        guard let reponse = ReponseRetenue.partagee.reprendre(), reponse.fiche == derniere.fiche.id else { return nil }
-        ReponsesEnAttente.deLApp.oublier(reponse)
+        guard ReponseRetenue.partagee.retient(derniere.reponse) else { return nil }
+        // Le fichier d'abord : libérée avant, un envoi en route pourrait la prendre.
+        ReponsesEnAttente.deLApp.oublier(derniere.reponse)
+        _ = ReponseRetenue.partagee.reprendre()
         if !aFaire.contains(where: { $0.id == derniere.fiche.id }) { aFaire.insert(derniere.fiche, at: 0) }
         return derniere
     }

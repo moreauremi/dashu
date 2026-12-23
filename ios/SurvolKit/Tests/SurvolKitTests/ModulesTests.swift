@@ -237,8 +237,8 @@ import Testing
         #expect(envois(serveur, 1) == 0)
 
         // « Annuler », puis l'autre réponse à la même fiche.
-        let reprise = try #require(retenue.reprendre())
-        attente.oublier(reprise)
+        attente.oublier(sue)
+        #expect(retenue.reprendre() == sue)
         #expect(attente.toutes(compte: 1).isEmpty)
         let revue = ReponseFiche(compte: 1, fiche: 1, seen_at: 5, known: false)
         retenue.retenir(revue)
@@ -250,6 +250,40 @@ import Testing
         try await attente.envoyer(client: api, compte: 1, retenue: retenue)
         try await attente.envoyer(client: api, compte: 1, retenue: retenue)
         #expect(envois(serveur, 1) == 1)
+        #expect(attente.toutes(compte: 1).isEmpty)
+    }
+
+    /// L'envoi a déjà lu la liste [1, 2] et attend le serveur pour la 1 : la 2, annulée, ne part pas. Redonnée autrement
+    /// pendant ce temps, seule la nouvelle réponse part, au tour suivant.
+    @Test(arguments: [false, true]) func annulerPendantUnEnvoi(redonnee: Bool) async throws {
+        let serveur = FauxServeur()
+        let dossier = dossierTemporaire()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: Cache(dossier: dossier.appendingPathComponent("cache")))
+        let attente = ReponsesEnAttente(dossier: dossier.appendingPathComponent("reponses"))
+        let retenue = ReponseRetenue()
+        let sue = ReponseFiche(compte: 1, fiche: 2, seen_at: 5, known: true)
+        let revue = ReponseFiche(compte: 1, fiche: 2, seen_at: 5, known: false)
+        try attente.garder(ReponseFiche(compte: 1, fiche: 1, seen_at: 0, known: true))
+        retenue.retenir(sue)
+        try attente.garder(sue)
+
+        let premiere = "/api/app/v1/revisions/cards/1/answer"
+        serveur.retenir(premiere)
+        let envoi = Task { try await attente.envoyer(client: api, compte: 1, retenue: retenue) }
+        try await serveur.attendre(premiere)
+        attente.oublier(sue)
+        #expect(retenue.reprendre() == sue)
+        // Écrite et déjà libérée : seul le contenu du fichier dit que ce n'est plus la même.
+        if redonnee { try attente.garder(revue) }
+        serveur.liberer(premiere)
+        try await envoi.value
+        #expect(envois(serveur, 1) == 1)
+        #expect(envois(serveur, 2) == 0, "la réponse annulée est partie")
+        #expect(attente.toutes(compte: 1) == (redonnee ? [revue] : []))
+
+        try await attente.envoyer(client: api, compte: 1, retenue: retenue)
+        #expect(envois(serveur, 2) == (redonnee ? 1 : 0))
         #expect(attente.toutes(compte: 1).isEmpty)
     }
 

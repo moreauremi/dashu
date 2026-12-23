@@ -125,7 +125,7 @@ public final class ReponseRetenue: @unchecked Sendable {
         reponse = r
     }
 
-    /// Annuler : rend la réponse retenue, qui n'est alors partie nulle part, et ne la retient plus. `nil` si elle a été libérée.
+    /// Annuler, après avoir effacé son fichier : rend la réponse retenue, partie nulle part, et ne la retient plus. `nil` si elle a été libérée.
     public func reprendre() -> ReponseFiche? {
         verrou.lock(); defer { verrou.unlock() }
         defer { reponse = nil }
@@ -155,7 +155,8 @@ extension FileEnAttente where Element == ReponseFiche {
     /// `retenue` : celle qu'une séance garde pour l'annuler ; elle reste sur le disque, et part quand elle est libérée.
     public func envoyer(client: ClientAPI, compte: Int, retenue: ReponseRetenue? = nil) async throws {
         for reponse in toutes(compte: compte) {
-            if retenue?.retient(reponse) == true { continue }
+            // Relue avant chaque envoi : elle a pu être annulée pendant que la précédente attendait le serveur.
+            if retenue?.retient(reponse) == true || !contient(reponse) { continue }
             do {
                 let _: Vide = try await client.ecrire(
                     .post, "/revisions/cards/\(reponse.fiche)/answer", CorpsReponse(known: reponse.known, seen_at: reponse.seen_at)
