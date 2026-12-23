@@ -258,25 +258,41 @@ final class ModeleFichiers {
         return await modifier(fichier, change, ModifFichier(space: ailleurs ? espace : nil, folder: dossier.map { .valeur($0) } ?? .nul))
     }
 
-    /// Glissés ensemble sur un dossier de leur espace ; « Annuler » les remet où ils étaient. Au premier refus, on s'arrête : il se dit.
+    /// Glissés ensemble sur un dossier de leur espace ; « Annuler » les remet où ils étaient. Au premier refus, on s'arrête : il se dit,
+    /// et « Annuler » remet ceux d'avant lui.
     func ranger(_ glisses: [Fichier], dans dossier: Dossier) async {
-        for fichier in glisses {
+        for (rang, fichier) in glisses.enumerated() {
             guard await deplacer(fichier, vers: dossier.id, dans: dossier.space) else {
+                if rang > 0, let refus = avis, refus.sorte == .echec {
+                    avis = Avis(
+                        texte: "\(rang) \(rang > 1 ? "fichiers rangés" : "fichier rangé") sur \(glisses.count). \(refus.texte)",
+                        sorte: .echec, action: remettre("Annuler", Array(glisses.prefix(rang)), depuis: dossier)
+                    )
+                }
                 // Le dossier n'existe peut-être plus : la liste se remet à jour.
                 await chargerDossiers()
                 return
             }
         }
         let quoi = glisses.count == 1 ? "Rangé" : "\(glisses.count) fichiers rangés"
-        avis = Avis(texte: "\(quoi) dans « \(dossier.name) »", action: Avis.Action(titre: "Annuler") { [weak self] in
+        avis = Avis(texte: "\(quoi) dans « \(dossier.name) »", action: remettre("Annuler", glisses, depuis: dossier))
+    }
+
+    /// Un refus en route garde l'offre pour ceux qui restent : la coupure qui a arrêté le rangement dure peut-être encore.
+    private func remettre(_ titre: String, _ ranges: [Fichier], depuis dossier: Dossier) -> Avis.Action {
+        Avis.Action(titre: titre) { [weak self] in
             Task {
-                for fichier in glisses {
+                for (rang, fichier) in ranges.enumerated() {
                     var range = fichier
                     range.folder = dossier.id
-                    guard await self?.deplacer(range, vers: fichier.folder, dans: fichier.space) == true else { return }
+                    guard let self else { return }
+                    guard await self.deplacer(range, vers: fichier.folder, dans: fichier.space) else {
+                        self.avis?.action = self.remettre("Réessayer", Array(ranges.dropFirst(rang)), depuis: dossier)
+                        return
+                    }
                 }
             }
-        })
+        }
     }
 
     /// `change` se voit tout de suite ; un refus remet le fichier d'avant.
