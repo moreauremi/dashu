@@ -1663,6 +1663,11 @@ select:focus-visible,
   font-size: 13px;
 }
 
+.hint.status-warn > .i {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
 /* Liens dans le texte : soulignement pointillé, plein et accent au survol. */
 .empty-state a:not(.btn),
 .widget-notice a {
