@@ -20,6 +20,8 @@ hote=$(plutil -extract SurvolHote raw -o - "$plist")
 [[ "$hote" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || refuser "SurvolHote doit être un nom d'hôte seul, pas « $hote »"
 minimum=$(plutil -extract MinimumOSVersion raw -o - "$plist")
 [ "$minimum" = "26.0" ] || refuser "MinimumOSVersion vaut « $minimum », attendu 26.0"
+# Deux Info.plist à tenir : sans cette clé, le Minuteur disparaît de l'écran verrouillé sans rien dire.
+[ "$(plutil -extract NSSupportsLiveActivities raw -o - "$plist" 2>/dev/null)" = true ] || refuser "NSSupportsLiveActivities absent"
 
 if [ "$sorte" = livree ]; then
   # TransportReseau doit s'y trouver : sinon, c'est la recherche elle-même qui ne marche plus.

@@ -104,10 +104,11 @@ final class ModeleMinuteur {
         envoyer(geste.rawValue, Vide())
     }
 
-    /// La notification suit le geste sans attendre le serveur : l'iPhone peut se verrouiller aussitôt.
+    /// La notification et l'écran verrouillé suivent le geste sans attendre le serveur : l'iPhone peut se verrouiller aussitôt.
     private func montrer(_ nouveau: Compteur?) {
         withAnimation(.smooth) { compteur = nouveau }
-        Systeme.poserLaFin(Rappels.finDeSeance(nouveau, discret: ReglagesRappels.actuels.discret, maintenant: Date()))
+        // Un refus arrivé après « Se déconnecter » ne repose rien.
+        if session.etat == .connectee { Systeme.suivre(nouveau, lancer: true) }
     }
 
     private func envoyer(_ action: String, _ corps: some Encodable & Sendable) {

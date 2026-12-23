@@ -1,9 +1,11 @@
+import ActivityKit
 import SurvolKit
 import SwiftUI
 import UserNotifications
 import WidgetKit
 
-/// Ce que l'app pose dans l'iPhone, hors de ses écrans : les rappels et l'extrait du widget. Posé d'un bloc, effacé d'un bloc.
+/// Ce que l'app pose dans l'iPhone, hors de ses écrans : les rappels, le compteur de l'écran verrouillé et l'extrait du
+/// widget. Posé d'un bloc, effacé d'un bloc.
 @MainActor
 enum Systeme {
     /// Relit l'agenda et les tâches, puis remplace tout. Sans réseau ni copie, ce qui est déjà posé reste.
@@ -14,7 +16,7 @@ enum Systeme {
             let lues: Lu<[Tache]> = try await session.client.derniere("/tasks", ["status": "all"])
             let espaces = try await session.client.espacesVisibles()
             let apercus = await Autorisation.apercus()
-            let fin = await finDeSeance(session)
+            let seance = await seanceEnCours(session)
             // Déconnecté pendant la lecture : on ne repose rien. Aucune attente entre ce contrôle et la pose.
             guard !Task.isCancelled, session.etat == .connectee else { return }
             let visibles = Set(espaces.map(\.slug))
@@ -23,7 +25,7 @@ enum Systeme {
             var reglages = ReglagesRappels.actuels
             reglages.discret = Self.neutre(discret: reglages.discret, apercus: apercus)
             poser(Rappels.programme(evenements: evenements, taches: taches, reglages: reglages, maintenant: maintenant))
-            poserLaFin(fin)
+            suivre(seance)
             laisserAuWidget(ExtraitWidget(
                 evenements: evenements,
                 taches: taches,
@@ -66,7 +68,7 @@ enum Systeme {
         Demandes.partagees.action = nil
         // Une note ou une tâche pas encore ouverte ne s'ouvre pas chez le compte suivant.
         Demandes.partagees.destination = nil
-        fin = nil
+        suivre(nil)
         let centre = UNUserNotificationCenter.current()
         centre.removeAllPendingNotificationRequests()
         centre.removeAllDeliveredNotifications()
@@ -81,32 +83,56 @@ enum Systeme {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    // MARK: La fin de la séance du minuteur
+    // MARK: La séance du minuteur
 
     /// La dernière posée : sans réseau, elle vaut mieux qu'une copie d'avant le geste.
-    private static var fin: Rappel?
+    private static var seance: Compteur?
+    /// Les changements de l'écran verrouillé partent un par un, dans l'ordre des gestes.
+    private static var activite: Task<Void, Never>?
 
-    /// Dès le geste, sans attendre `actualiser` : l'iPhone peut se verrouiller aussitôt. iOS la garde même app fermée.
-    static func poserLaFin(_ rappel: Rappel?) {
-        fin = rappel
+    /// Dès le geste, sans attendre `actualiser` : l'iPhone peut se verrouiller aussitôt. iOS garde la notification de fin et le
+    /// compteur même app fermée. `lancer` : un geste montre le compteur ; une relecture ne ranime pas celui qu'on a balayé.
+    static func suivre(_ compteur: Compteur?, lancer: Bool = false) {
+        seance = compteur
+        let maintenant = Date()
+        let discret = ReglagesRappels.actuels.discret
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Rappels.idMinuteur])
-        if let rappel { ajouter([rappel]) }
+        if let fin = Rappels.finDeSeance(compteur, discret: discret, maintenant: maintenant) { ajouter([fin]) }
+        let affichee = compteur?.affichee(a: maintenant, discret: discret)
+        let precedente = activite
+        activite = Task {
+            await precedente?.value
+            await montrer(affichee, lancer: lancer)
+        }
+    }
+
+    /// iOS peut refuser (réglage coupé, app en arrière-plan, compte Apple) : le minuteur et sa notification n'en dépendent pas,
+    /// rien ne se dit. Hors du fil principal : une `Activity` ne passe pas d'un fil à l'autre.
+    private nonisolated static func montrer(_ seance: SeanceAffichee?, lancer: Bool) async {
+        let connues = Activity<SeanceEnDirect>.activities
+        guard let seance else {
+            for activite in connues { await activite.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        let contenu = ActivityContent(state: seance, staleDate: seance.pause == nil ? seance.fin : nil)
+        let visibles = connues.filter { $0.activityState == .active || $0.activityState == .stale }
+        for activite in visibles { await activite.update(contenu) }
+        if visibles.isEmpty, lancer, ActivityAuthorizationInfo().areActivitiesEnabled {
+            _ = try? Activity.request(attributes: SeanceEnDirect(), content: contenu, pushType: nil)
+        }
     }
 
     /// Une séance démarrée sur l'ordinateur sonne donc ici aussi, si l'app s'est ouverte depuis.
-    private static func finDeSeance(_ session: Session) async -> Rappel? {
+    private static func seanceEnCours(_ session: Session) async -> Compteur? {
         do {
             let lu: Lu<EtatMinuteur> = try await session.client.derniere("/minuteur")
-            if lu.horsLigne, let fin { return fin }
-            return Rappels.finDeSeance(
-                lu.valeur.session.map { Compteur(seance: $0, recue: lu.date) },
-                discret: ReglagesRappels.actuels.discret, maintenant: Date()
-            )
+            if lu.horsLigne, let seance { return seance }
+            return lu.valeur.session.map { Compteur(seance: $0, recue: lu.date) }
         } catch ErreurSurvol.refus {
             // Le module est éteint.
             return nil
         } catch {
-            return fin
+            return seance
         }
     }
 

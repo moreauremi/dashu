@@ -77,6 +77,28 @@ extension Compteur {
     }
 }
 
+/// Ce que montre l'écran verrouillé pendant le travail (activité en direct) : iOS décompte seul jusqu'à `fin`.
+public struct SeanceAffichee: Codable, Sendable, Hashable {
+    /// Vide : une séance sans tâche, ou « Masquer le contenu ».
+    public let titre: String
+    public let debut: Date
+    public let fin: Date
+    /// L'instant où le compteur s'arrête, si la séance est suspendue.
+    public let pause: Date?
+}
+
+extension Compteur {
+    /// Rien pendant la pause qui suit, ni après : comme la notification de fin.
+    public func affichee(a date: Date, discret: Bool) -> SeanceAffichee? {
+        guard let vue = vue(a: date), vue.phase != .pause else { return nil }
+        let fin = finDePhase ?? date.addingTimeInterval(TimeInterval(vue.reste))
+        // Jamais après la fin, même si le serveur donnait une durée plus courte que le reste.
+        return SeanceAffichee(titre: discret ? "" : seance.title,
+                              debut: fin.addingTimeInterval(-TimeInterval(max(vue.total, vue.reste))), fin: fin,
+                              pause: vue.phase == .paused ? date : nil)
+    }
+}
+
 extension Rappels {
     public static let idMinuteur = "minuteur"
 

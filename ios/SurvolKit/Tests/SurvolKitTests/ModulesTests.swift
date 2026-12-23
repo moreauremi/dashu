@@ -69,6 +69,21 @@ import Testing
         #expect(Rappels.finDeSeance(nil, discret: false, maintenant: depart) == nil)
     }
 
+    @Test func lEcranVerrouilleMontreLeTravailSeulement() throws {
+        let marche = try #require(compteur(.work, reste: 900).affichee(a: apres(10), discret: false))
+        #expect(marche == SeanceAffichee(titre: "Rendre le TP", debut: apres(-600), fin: apres(900), pause: nil))
+        #expect(compteur(.work, reste: 900).affichee(a: depart, discret: true)?.titre == "", "le titre ne sort pas de l'app")
+        let suspendue = try #require(compteur(.paused, reste: 900).affichee(a: apres(5000), discret: false))
+        #expect(suspendue.pause == apres(5000))
+        #expect(suspendue.fin == apres(5900), "il reste toujours 15 minutes")
+        #expect(compteur(.work, reste: 2000).affichee(a: depart, discret: false)?.debut == depart)
+        #expect(compteur(.work, reste: 900).affichee(a: apres(900), discret: false) == nil, "la pause qui suit")
+        #expect(compteur(.pause, reste: 60).affichee(a: depart, discret: false) == nil)
+        #expect(compteur(.work, reste: 900).affichee(a: apres(5000), discret: false) == nil)
+        // Ce que l'app envoie à iOS revient tel quel dans le widget.
+        #expect(try JSONDecoder().decode(SeanceAffichee.self, from: JSONEncoder().encode(suspendue)) == suspendue)
+    }
+
     @Test func laReponseDuServeurSeLit() throws {
         let brut = #"{"now":"2027-01-13T09:41:00+01:00","session":{"id":1,"phase":"break","task_id":null,"title":"","space_id":2,"duration_s":1500,"break_s":300,"remaining_s":200,"elapsed_s":100,"phase_s":300,"ends_at":"2027-01-13T09:44:20+01:00"}}"#
         #expect(try JSONDecoder().decode(EtatMinuteur.self, from: Data(brut.utf8)).session?.phase == .pause)

@@ -12,7 +12,7 @@ struct SymbolesTests {
         for nom in Array(PastilleEspace.symboles.values) + Onglet.allCases.map(\.symbole) + EcranModules.facultatifs.map(\.symbole)
             + Array(MenuBlocs.Choix.symboles.values) + EtapeCandidature.allCases.map(\.symbole) + ["briefcase", "paperclip", "square.stack", "circle.lefthalf.filled", "dock.rectangle", "puzzlepiece.extension",
                 "icloud.and.arrow.up", "exclamationmark.arrow.circlepath", "arrow.uturn.backward", "paperplane", "ellipsis", "megaphone", "textformat", "calendar.badge.plus", "note.text.badge.plus", "checklist", "person.2",
-                "photo.badge.plus", "photo.on.rectangle", "arrow.down.circle", "text.magnifyingglass"] {
+                "photo.badge.plus", "photo.on.rectangle", "arrow.down.circle", "text.magnifyingglass", "checkmark"] {
             #expect(UIImage(systemName: nom) != nil, "symbole inconnu : \(nom)")
         }
     }

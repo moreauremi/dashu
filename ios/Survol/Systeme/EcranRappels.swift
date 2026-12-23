@@ -38,7 +38,7 @@ struct EcranRappels: View {
             Section {
                 Toggle("Masquer le contenu", isOn: $discret)
             } footer: {
-                Text("Sur l’écran verrouillé, un rappel dit qu’il y a quelque chose, pas quoi ; le titre s’affiche une fois l’iPhone déverrouillé. Si ton iPhone montre toujours les aperçus, le titre reste masqué partout. Les widgets de l’écran verrouillé se masquent aussi.").foregroundStyle(Jeton.texte2)
+                Text("Sur l’écran verrouillé, un rappel dit qu’il y a quelque chose, pas quoi ; le titre s’affiche une fois l’iPhone déverrouillé. Si ton iPhone montre toujours les aperçus, le titre reste masqué partout. Sur l’écran verrouillé, les widgets et le Minuteur se masquent aussi.").foregroundStyle(Jeton.texte2)
             }
         }
         .listStyle(.insetGrouped)

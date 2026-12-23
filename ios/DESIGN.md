@@ -75,7 +75,9 @@ Classé par **effet** (★★★ fort) puis **coût** (S = ½ jour, M = 1–2 jo
 | 9 | **Saisie rapide d'une tâche** : champ en haut de la feuille d'ajout, clavier ouvert, micro du clavier | ★ | S | gratuit | Une ligne : titre ; le reste est facultatif. |
 | 10 | **Bouton Action / Centre de contrôle** (« Nouvelle note ») | ★ | M | gratuit (○) | `ControlWidget` non relu. À faire en dernier. |
 
-**Ne pas faire** (gadgets ou hors périmètre) : Live Activity (mises à jour distantes = compte payant), Dynamic Island personnalisée, Apple Watch, iPad, widget interactif de glisser-déposer, animations de logo au lancement.
+**Fait** (décision de Rémi, 23 décembre 2026) : Live Activity du Minuteur, lancée et mise à jour par l'app seule, sans notification distante ; la Dynamic Island n'a que l'icône et le temps.
+
+**Ne pas faire** (gadgets ou hors périmètre) : autre Live Activity (mises à jour distantes = compte payant), Dynamic Island personnalisée, Apple Watch, iPad, widget interactif de glisser-déposer, animations de logo au lancement.
 
 **Ordre conseillé pour la démonstration** : 1 → 2 → 3 → 4 → 6, soit environ 4 jours après la coque. Les n° 5, 7 et 8 s'ajoutent sans toucher aux écrans.
 

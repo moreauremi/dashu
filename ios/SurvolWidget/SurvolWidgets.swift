@@ -7,6 +7,7 @@ struct SurvolWidgets: WidgetBundle {
     var body: some Widget {
         WidgetProchainCours()
         WidgetAujourdhui()
+        WidgetSeance()
     }
 }
 
