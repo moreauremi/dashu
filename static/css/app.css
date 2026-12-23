@@ -5218,6 +5218,12 @@ input.note-title::placeholder {
   white-space: nowrap;
 }
 
+/* Texte masqué dans une boîte à line-height 1 : sans cette hauteur, l'overflow
+   rogne l'accent des capitales (« École » se lisait « Ecole »). */
+:is(.folder-chip span, .task-space span:last-child, .note-space span:last-child, .isl-label) {
+  line-height: 1.4;
+}
+
 /* Liste des notes : une section par dossier du premier niveau. */
 .note-group + .note-group {
   margin-top: 24px;
