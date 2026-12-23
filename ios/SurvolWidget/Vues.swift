@@ -278,6 +278,7 @@ private struct LigneTache: View {
     /// Autour de chaque ligne : le rond se touche sur 24 points de haut.
     static let marge: CGFloat = 3
     let tache: Tache
+    @Environment(\.redactionReasons) private var masques
 
     var body: some View {
         if #available(iOS 27.0, *) {
@@ -286,7 +287,7 @@ private struct LigneTache: View {
                     Image(systemName: "circle").padding(.vertical, Self.marge).padding(.trailing, 8).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: "Cocher « \(tache.title) »"))
+                .accessibilityLabel(Text(verbatim: masques.contains(.privacy) ? "Cocher la tâche" : "Cocher « \(tache.title) »"))
                 VersTaches { Text(tache.title) }
             }
             .invalidatableContent()

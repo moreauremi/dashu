@@ -106,6 +106,11 @@ enum Systeme {
         }
     }
 
+    /// « Masquer le contenu » vient de changer. Sans séance connue, rien : juste après un lancement, on effacerait le compteur.
+    static func reposerLaSeance() {
+        if let seance { suivre(seance) }
+    }
+
     /// iOS peut refuser (réglage coupé, app en arrière-plan, compte Apple) : le minuteur et sa notification n'en dépendent pas,
     /// rien ne se dit. Hors du fil principal : une `Activity` ne passe pas d'un fil à l'autre.
     private nonisolated static func montrer(_ seance: SeanceAffichee?, lancer: Bool) async {
@@ -208,6 +213,8 @@ private struct SuiviDuSysteme: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: TransportTemoin.ecriture)) { _ in ecritures += 1 }
+            // Tout de suite : l'iPhone peut se verrouiller avant la relecture.
+            .onChange(of: discret) { Systeme.reposerLaSeance() }
             .task(id: Demande(
                 reveils: session.reveils,
                 ecritures: ecritures,
