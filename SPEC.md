@@ -208,6 +208,7 @@ Règles :
 
 - Ajout d'une source iCal par URL (celle de Pronote Campus) rattachée à un espace.
 - Synchro automatique toutes les heures en tâche de fond, plus un bouton « Rafraîchir ».
+- Un cours qui se répète (`RRULE`) apparaît à chacune de ses dates, d'un an avant à un an après aujourd'hui : chaque jour, chaque semaine, chaque mois (jour du mois ou « le 2e mardi »), chaque année, sans les dates retirées (`EXDATE`), avec les occurrences déplacées ou annulées (`RECURRENCE-ID`). L'heure locale est gardée au changement d'heure. Une règle non comprise n'affiche que la première fois, jamais une date inventée. Le nombre d'occurrences est borné, et leur identifiant reste le même d'une synchro à l'autre (rappels).
 - Vues jour et semaine, navigation semaine précédente / suivante, ligne « maintenant ».
 - Événements colorés selon la matière (couleur dérivée du titre du cours).
 - En cas d'échec de synchro : dernière version en cache affichée avec la date de dernière synchro réussie.
