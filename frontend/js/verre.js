@@ -90,7 +90,8 @@ function aAnimer() {
 
 /** Pastille de la barre : de sa place d'avant à l'onglet actif, en ressort (compositeur seulement). */
 function deplacerPastille(onglet, avant, apres) {
-  if (avant.centre === apres.centre || calme()) return;
+  // Largeur nulle : la barre est cachée (une conversation ouverte), rien à animer.
+  if (avant.centre === apres.centre || !apres.largeur || calme()) return;
   const { images, duree } = ressort(avant.centre - apres.centre, avant.largeur, apres.largeur);
   onglet.animate(images, { duration: duree, easing: "linear", pseudoElement: "::before" });
   $(".ico", onglet)?.animate(
