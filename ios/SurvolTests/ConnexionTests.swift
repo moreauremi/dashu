@@ -135,7 +135,7 @@ struct DeconnexionTests {
     }
 }
 
-private final class TransportCoupable: Transport, @unchecked Sendable {
+final class TransportCoupable: Transport, @unchecked Sendable {
     private let dedans = TransportEssai()
     var coupe = false
     func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {

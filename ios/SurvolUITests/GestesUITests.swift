@@ -113,6 +113,31 @@ final class GestesUITests: XCTestCase {
         garder("\(theme)-Heure-Annulée", fond: false)
     }
 
+    /// Un événement à soi, glissé plus bas : il se pose, puis « Annuler » le ramène.
+    func testDeplacerUnEvenementPuisAnnuler() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        app.buttons["Nouvel événement"].tap()
+        let titre = app.textFields["Titre"]
+        XCTAssertTrue(titre.waitForExistence(timeout: 5))
+        titre.tap()
+        titre.typeText("Oral blanc")
+        app.buttons["Ajouter"].tap()
+        let bloc = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Oral blanc'")).firstMatch
+        XCTAssertTrue(bloc.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        if !bloc.isHittable { app.swipeUp() }
+        let avant = bloc.label
+        let prise = bloc.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        prise.press(forDuration: 0.8, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: -64)), withVelocity: .slow, thenHoldForDuration: 1)
+        XCTAssertTrue(app.buttons["Annuler"].waitForExistence(timeout: 5), "l'événement ne s'est pas déplacé")
+        garder("\(theme)-Evenement-Déplacé", fond: false)
+        XCTAssertNotEqual(bloc.label, avant)
+        app.buttons["Annuler"].tap()
+        let revenu = app.buttons[avant]
+        XCTAssertTrue(revenu.waitForExistence(timeout: 5), "« Annuler » ne ramène pas l'événement")
+    }
+
     /// Depuis la fiche d'un cours : la page s'ouvre avec son titre et le clavier, puis on retrouve l'agenda.
     func testPrendreUneNoteDepuisUnCours() throws {
         let app = XCUIApplication.essai()

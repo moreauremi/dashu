@@ -147,7 +147,7 @@ private struct PageDuJour: View {
                     entete(journee)
                     GrilleDesHeures(
                         journee: journee, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche, creer: creer,
-                        ouvrir: ouvrir, supprimer: { aSupprimer = $0 }
+                        ouvrir: ouvrir, supprimer: { aSupprimer = $0 }, deplacer: { modele.deplacer($0, a: $1) }
                     )
                     .refreshable { await modele.actualiser() }
                 }

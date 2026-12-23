@@ -1,5 +1,6 @@
 import SurvolKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Les heures utiles d'un jour (`JourneeAgenda.plage`), les événements à leur place, et la ligne de l'heure.
 struct GrilleDesHeures: View {
@@ -10,10 +11,34 @@ struct GrilleDesHeures: View {
     let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
     let supprimer: (Evenement) -> Void
+    let deplacer: (Evenement, Creneau) -> Void
 
     @ScaledMetric(relativeTo: .caption) private var heure: CGFloat = 64
     @ScaledMetric(relativeTo: .caption) private var gouttiere: CGFloat = 52
     @State private var position = ScrollPosition(edge: .top)
+    @State private var gestes = Gestes()
+    /// L'événement sous le doigt, et la place où il se poserait.
+    @State private var glisse: Glisse?
+    /// Un glisser a montré toute la journée : elle reste entière, rien ne saute au dépôt.
+    @State private var entiere = false
+    @Environment(\.accessibilityReduceMotion) private var calme
+    @Environment(\.scenePhase) private var phase
+
+    private struct Glisse: Equatable {
+        let evenement: Evenement
+        var vise: Creneau
+    }
+
+    /// Ce que les gestes retiennent sans redessiner la grille.
+    private final class Gestes {
+        var defilement: CGFloat = 0
+        /// Pris au début de l'appui long ; le glisser suit, ou le menu reste seul.
+        var saisi: Evenement?
+        /// Du début de l'événement au doigt, en minutes ; connu quand le glisser commence vraiment.
+        var prise: Int?
+    }
+
+    private var plage: ClosedRange<Int> { entiere ? 0...24 : journee.plage }
 
     var body: some View {
         ScrollView {
@@ -25,17 +50,23 @@ struct GrilleDesHeures: View {
                     if let ebauche { traceDe(ebauche) }
                     blocs
                     if let maintenant { ligne(de: maintenant) }
+                    if let glisse { repere(glisse.vise) }
                 }
-                .frame(height: y(journee.plage.upperBound * 60), alignment: .top)
+                .frame(height: y(plage.upperBound * 60), alignment: .top)
+                .onDrop(of: [.utf8PlainText], delegate: DepotDansLaGrille(viser: viser, quitter: { glisse = nil }, deposer: deposer))
             }
             .padding(.vertical, 12)
         }
         .animation(.snappy, value: ebauche)
         .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in gestes.defilement = y }
+        .sensoryFeedback(trigger: glisse?.vise) { avant, vise in avant != nil && vise != nil ? .selection : nil }
+        // Un appel ou le verrouillage arrête le glisser sans le dire.
+        .onChange(of: phase) { if phase != .active { glisse = nil } }
         // Un peu avant maintenant, sinon en haut. De nouveau quand les événements arrivent : la plage change.
         .onChange(of: journee.plage, initial: true) {
             // La personne a déjà fait défiler : la place est la sienne.
-            guard !position.isPositionedByUser else { return }
+            guard !position.isPositionedByUser, !entiere else { return }
             position.scrollTo(y: heureVisible(Date()).map { max(y($0.minutes - 90), 0) } ?? 0)
         }
     }
@@ -43,16 +74,60 @@ struct GrilleDesHeures: View {
     /// L'heure qu'il est, si ce jour est aujourd'hui et que la grille la montre.
     private func heureVisible(_ date: Date) -> Heure? {
         let present = Horodatage(date: date)
-        let montrees = journee.plage.lowerBound * 60...journee.plage.upperBound * 60
+        let montrees = plage.lowerBound * 60...plage.upperBound * 60
         return present.jour == journee.jour && montrees.contains(present.heure.minutes) ? present.heure : nil
     }
 
     /// La place, dans la grille, d'une minute comptée depuis minuit.
-    private func y(_ minutes: Int) -> CGFloat { CGFloat(minutes - journee.plage.lowerBound * 60) / 60 * heure }
+    private func y(_ minutes: Int) -> CGFloat { CGFloat(minutes - plage.lowerBound * 60) / 60 * heure }
+
+    /// L'inverse : la minute à cette hauteur.
+    private func minute(a y: CGFloat) -> Int { plage.lowerBound * 60 + Int((y / heure * 60).rounded(.down)) }
+
+    // MARK: Déplacer
+
+    private func deplacable(_ evenement: Evenement) -> Bool { !espaces.lectureSeule && evenement.creneauDeplacable != nil }
+
+    /// Le repère suit le doigt. `false` : ce qui passe ici ne vient pas de cette journée.
+    private func viser(_ lieu: CGPoint) -> Bool {
+        guard let saisi = gestes.saisi, deplacable(saisi), let creneau = saisi.creneauDeplacable else { return false }
+        let doigt = minute(a: lieu.y)
+        let prise = gestes.prise ?? doigt - creneau.debut.minutes
+        gestes.prise = prise
+        let vise = creneau.pose(a: doigt - prise)
+        if glisse?.vise != vise { glisse = Glisse(evenement: saisi, vise: vise) }
+        montrerTouteLaJournee()
+        return true
+    }
+
+    /// Les heures utiles s'arrêtent près des événements : on doit pouvoir poser plus loin. Ce qui est à l'écran n'y bouge pas.
+    private func montrerTouteLaJournee() {
+        guard !entiere else { return }
+        let ajoute = CGFloat(plage.lowerBound) * heure
+        entiere = true
+        if ajoute > 0 { position.scrollTo(y: gestes.defilement + ajoute) }
+    }
+
+    private func deposer(_ info: DropInfo) -> Bool {
+        let fournis = info.itemProviders(for: [.utf8PlainText])
+        guard viser(info.location), let pose = glisse, fournis.count == 1 else {
+            glisse = nil
+            return false
+        }
+        let finir: @MainActor @Sendable (String?) -> Void = { texte in
+            glisse = nil
+            // Un texte venu d'ailleurs ne déplace rien.
+            if texte == pose.evenement.id { deplacer(pose.evenement, pose.vise) }
+        }
+        _ = fournis[0].loadObject(ofClass: String.self) { @Sendable texte, _ in
+            Task { await finir(texte) }
+        }
+        return true
+    }
 
     /// L'heure qu'il est prend la place du repère qu'elle toucherait.
     private func lignes(_ maintenant: Heure?) -> some View {
-        ForEach(journee.plage, id: \.self) { h in
+        ForEach(plage, id: \.self) { h in
             HStack(spacing: 8) {
                 Text(String(format: "%02d:00", h % 24))
                     .font(.caption)
@@ -73,8 +148,7 @@ struct GrilleDesHeures: View {
         Color.clear
             .contentShape(.rect)
             .onTapGesture { lieu in
-                let minutes = journee.plage.lowerBound * 60 + Int(lieu.y / heure * 60)
-                let ronde = min(max(minutes, 0) / 30 * 30, 23 * 60)
+                let ronde = min(max(minute(a: lieu.y), 0) / 30 * 30, 23 * 60)
                 if let debut = Heure(heure: ronde / 60, minute: ronde % 60) { creer(debut) }
             }
             .accessibilityHidden(true)
@@ -94,19 +168,53 @@ struct GrilleDesHeures: View {
             .accessibilityHidden(true)
     }
 
+    /// Où l'événement se poserait, avec ses heures. Il saute d'un quart d'heure à l'autre si les animations sont réduites.
+    private func repere(_ vise: Creneau) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(.tint.opacity(0.18))
+            .strokeBorder(.tint, lineWidth: 1)
+            .overlay(alignment: .topLeading) {
+                Text("\(vise.debut) – \(vise.fin)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Jeton.fond, in: .capsule)
+                    .padding(2)
+            }
+            .foregroundStyle(.tint)
+            .frame(height: hauteur(vise.debut.minutes, vise.fin.minutes))
+            .padding(.leading, gouttiere + 12)
+            .padding(.trailing, 12)
+            .offset(y: y(vise.debut.minutes))
+            .animation(calme ? nil : .snappy, value: vise)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func hauteur(_ debut: Int, _ fin: Int) -> CGFloat { max(y(min(fin, 1440)) - y(debut) - 1, 22) }
+
     private var blocs: some View {
         GeometryReader { cadre in
             let gauche = gouttiere + 12
             let largeur = max(cadre.size.width - gauche - 12, 0)
             ForEach(journee.horaires, id: \.evenement.id) { place in
                 let colonne = largeur / CGFloat(place.colonnes)
-                let haut = max(y(min(place.fin, 1440)) - y(place.debut) - 1, 22)
-                BlocEvenement(evenement: place.evenement, espaces: espaces, compact: haut < 40) {
+                let haut = hauteur(place.debut, place.fin)
+                let mobile = deplacable(place.evenement)
+                BlocEvenement(
+                    evenement: place.evenement, espaces: espaces, compact: haut < 40,
+                    saisir: mobile ? { gestes.saisi = place.evenement; gestes.prise = nil } : nil,
+                    deplacer: mobile ? { deplacer(place.evenement, $0) } : nil
+                ) {
                     ouvrir(place.evenement)
                 } supprimer: {
                     supprimer(place.evenement)
                 }
                     .frame(width: max(colonne * CGFloat(place.largeur) - 3, 0), height: haut)
+                    // Le fantôme : il marque la place d'où l'événement part.
+                    .opacity(glisse?.evenement.id == place.evenement.id ? 0.4 : 1)
                     .matchedTransitionSource(id: place.evenement.id, in: espaceDeNoms)
                     .offset(x: gauche + colonne * CGFloat(place.colonne), y: y(place.debut))
             }
@@ -141,6 +249,10 @@ struct BlocEvenement: View {
     let compact: Bool
     /// À droite du titre, dans l'en-tête du jour.
     var heures: String?
+    /// Le début d'un glisser ; absent si l'événement ne se déplace pas ici.
+    var saisir: (() -> Void)?
+    /// Le même déplacement sans glisser, pour VoiceOver.
+    var deplacer: ((Creneau) -> Void)?
     let ouvrir: () -> Void
     let supprimer: () -> Void
 
@@ -193,12 +305,47 @@ struct BlocEvenement: View {
         } preview: {
             ApercuEvenement(evenement: evenement, espaces: espaces)
         }
+        .contentShape(.dragPreview, forme)
+        .glissable(evenement.id, saisir)
         .accessibilityLabel(evenement.lecture(espaces))
+        .accessibilityActions {
+            if let deplacer, let creneau = evenement.creneauDeplacable {
+                if let tot = creneau.decale(de: -15) { Button("Un quart d’heure plus tôt") { deplacer(tot) } }
+                if let tard = creneau.decale(de: 15) { Button("Un quart d’heure plus tard") { deplacer(tard) } }
+            }
+        }
     }
 
     private var precisions: String {
         evenement.location.isEmpty ? evenement.horaire : "\(evenement.location) · \(evenement.horaire)"
     }
+}
+
+private extension View {
+    /// Le glisser du système vit avec l'appui long et le défilement, comme dans Tâches.
+    @ViewBuilder
+    func glissable(_ texte: String, _ saisir: (() -> Void)?) -> some View {
+        if let saisir {
+            onDrag {
+                saisir()
+                return NSItemProvider(object: texte as NSString)
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// Suit le doigt au-dessus des heures : `dropDestination` ne donne sa place en route qu'à partir d'iOS 27.
+private struct DepotDansLaGrille: DropDelegate {
+    let viser: @MainActor (CGPoint) -> Bool
+    let quitter: @MainActor () -> Void
+    let deposer: @MainActor (DropInfo) -> Bool
+
+    func dropEntered(info: DropInfo) { _ = viser(info.location) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: viser(info.location) ? .move : .forbidden) }
+    func dropExited(info: DropInfo) { quitter() }
+    func performDrop(info: DropInfo) -> Bool { deposer(info) }
 }
 
 extension Evenement {

@@ -23,6 +23,11 @@ final class ModeleAgenda {
     /// Supprimés à l'écran, en attente de la réponse du serveur.
     private var retires: Set<Int> = []
 
+    /// Les déplacements pas encore confirmés : ce que le serveur a de sûr, et le numéro du dernier geste.
+    @ObservationIgnored private var enRoute: [Int: (sur: Evenement, geste: Int)] = [:]
+    @ObservationIgnored private var gestes = 0
+    @ObservationIgnored private(set) var dernierDeplacement: Task<Void, Never>?
+
     /// Change à chaque écriture : une lecture demandée avant elle est périmée.
     @ObservationIgnored private var version = 0
     @ObservationIgnored private let session: Session
@@ -156,6 +161,94 @@ final class ModeleAgenda {
         } catch {
             session.noter(error)
             return (error as? ErreurSurvol) ?? .illisible
+        }
+    }
+
+    /// Dans sa journée, durée gardée. L'écran suit tout de suite ; un refus remet l'événement où le serveur l'a.
+    func deplacer(_ evenement: Evenement, a creneau: Creneau, annulation: Bool = false) {
+        guard !espaces.lectureSeule, let id = evenement.event, let ancien = evenement.creneauDeplacable, creneau != ancien else { return }
+        let jour = evenement.start.jour
+        guard creneau.existe(le: jour) else {
+            avis = Avis(texte: "Cette heure n’existe pas ce jour-là : on passe à l’heure d’été.", sorte: .echec)
+            return
+        }
+        var deplace = evenement
+        deplace.start = Horodatage(date: Paris.debut(jour, heure: creneau.debut))
+        deplace.end = Horodatage(date: Paris.debut(jour, heure: creneau.fin))
+        gestes += 1
+        let geste = gestes
+        enRoute[id] = (enRoute[id]?.sur ?? evenement, geste)
+        if avis?.sorte == .fait { avis = nil }
+        withAnimation(Self.mouvement) { remplacer(id, par: deplace) }
+        // L'un après l'autre : deux gestes rapides arrivent dans l'ordre.
+        let precedent = dernierDeplacement
+        dernierDeplacement = Task { [self] in
+            await precedent?.value
+            await envoyer(deplace, id, creneau, geste, annulation: annulation)
+        }
+    }
+
+    private static var mouvement: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .snappy }
+
+    private func envoyer(_ deplace: Evenement, _ id: Int, _ creneau: Creneau, _ geste: Int, annulation: Bool) async {
+        guard let sur = enRoute[id]?.sur else { return }
+        /// Ce que l'écran montrera si le serveur refuse.
+        var vrai: Evenement? = sur
+        do {
+            // L'API n'a pas de révision : on relit l'événement avant d'écrire, pour ne pas écraser un changement fait ailleurs.
+            var actuel: EvenementPerso?
+            let flux: AsyncThrowingStream<Lu<EvenementPerso>, Error> = session.client.lire("/events/\(id)", [:])
+            // La copie de l'iPhone passe d'abord : seule la dernière réponse, celle du serveur, compte.
+            for try await lu in flux { actuel = lu.horsLigne ? nil : lu.valeur }
+            guard let actuel else { throw ErreurSurvol.horsLigne }
+            // Déjà à la nouvelle heure : la réponse d'un premier essai s'était perdue.
+            guard [sur, deplace].contains(where: { $0.start == actuel.start && $0.end == actuel.end }) else {
+                vrai = Evenement(actuel)
+                throw ErreurSurvol.conflit
+            }
+            let corps = CorpsEvenement(date: deplace.start.jour, start: creneau.debut, end: creneau.fin)
+            let recu: EvenementPerso = try await session.client.ecrire(.patch, "/events/\(id)", corps)
+            let nouveau = Evenement(recu)
+            enregistres += 1
+            // Un geste plus récent attend : l'écran le montre déjà.
+            guard enRoute[id]?.geste == geste else {
+                enRoute[id]?.sur = nouveau
+                return
+            }
+            enRoute[id] = nil
+            withAnimation(Self.mouvement) { remplacer(id, par: nouveau) }
+            let retour = sur.creneauDeplacable
+            avis = Avis(
+                texte: "\(annulation ? "Remis" : "Déplacé") à \(creneau.debut)",
+                action: annulation ? nil : retour.map { retour in
+                    Avis.Action(titre: "Annuler") { [weak self] in self?.deplacer(nouveau, a: retour, annulation: true) }
+                }
+            )
+        } catch {
+            session.noter(error)
+            let erreur = (error as? ErreurSurvol) ?? .illisible
+            if case .refus(code: 404, message: _) = erreur { vrai = nil }
+            guard enRoute[id]?.geste == geste else { return }
+            enRoute[id] = nil
+            withAnimation(Self.mouvement) { remplacer(id, par: vrai) }
+            if erreur != .deconnecte {
+                let passager = switch erreur {
+                case .conflit, .refus, .lectureSeule: false
+                default: true
+                }
+                avis = Avis(
+                    texte: erreur.phrase,
+                    sorte: .echec,
+                    action: passager ? Avis.Action(titre: "Réessayer") { [weak self] in
+                        self?.deplacer(sur, a: creneau, annulation: annulation)
+                    } : nil
+                )
+            }
+        }
+        // Une relecture pendant un autre déplacement le ferait revenir un instant.
+        if enRoute.isEmpty {
+            let affiche = mois
+            Task { await charger(affiche) }
         }
     }
 
