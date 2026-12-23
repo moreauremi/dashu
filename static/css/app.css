@@ -58,13 +58,13 @@
   --field-border: light-dark(#888278, #6f6a62);
   --text: light-dark(#141413, #f2efe9);
   --text-2: light-dark(#5f5b55, #a39d94);
-  --text-3: light-dark(#6f6a62, #8a847b);
+  --text-3: light-dark(#6c675f, #8a847b);
 
   /* Un accent par espace, à utiliser rarement : sélection, action principale
      au survol, élément actif. */
   --orange: light-dark(#b83c0a, #f0894a);
   --blue: light-dark(#2f5fd0, #7aa2ff);
-  --green: light-dark(#1f7a36, #4fd16b);
+  --green: light-dark(#1d7634, #4fd16b);
   /* Accents de plus, pour les espaces créés (src/spaces/mod.rs, COLORS). */
   --violet: light-dark(#8a3fd6, #c48bff);
   --rose: light-dark(#b0245e, #f28cb6);
@@ -75,7 +75,7 @@
 
   --danger: light-dark(#b3261e, #ff8a80);
   --warn: light-dark(#8a5600, #e0a43a);
-  --ok: light-dark(#1f7a36, #4fd16b);
+  --ok: light-dark(#1d7634, #4fd16b);
 
   /* Coloration du code dans les notes. */
   --syn-keyword: light-dark(#7a3eb8, #c4a2f5);
@@ -11939,8 +11939,8 @@ ol.month-grid {
   margin-bottom: 32px;
 }
 
-.journal-weekend {
-  opacity: 0.7;
+.journal-weekend h2 {
+  color: var(--text-2);
 }
 
 .journal-texte {
@@ -15444,6 +15444,11 @@ li > .msg-boutons {
 .msg-lien {
   color: var(--accent-text);
   font-weight: 600;
+}
+
+/* Sur le fond teinté de mes bulles, l'accent passe sous 4,5:1. */
+.mien .msg-lien {
+  color: var(--text);
 }
 
 .msg-citation {
