@@ -28,9 +28,12 @@ use crate::time::{self, PARIS, local_to_ts};
 /// Ce que les répétitions d'un flux peuvent coûter, au plus : périodes
 /// parcourues (une règle peut commencer il y a des siècles), et octets de
 /// texte ajoutés (environ 12 000 cours). Au-delà, les occurrences en trop
-/// manquent.
+/// manquent. Un événement dont les dates exclues ne tiennent plus dans
+/// `MAX_EXCLUSIONS` ne montre que sa première occurrence : mieux vaut cela
+/// qu'un cours retiré qui réapparaît.
 const MAX_PERIODES: usize = 200_000;
 const MAX_OCTETS: usize = 2 * 1024 * 1024;
+const MAX_EXCLUSIONS: usize = 20_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedEvent {
@@ -75,7 +78,10 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
 
     let mut events = Vec::new();
     let (mut periodes, mut octets) = (MAX_PERIODES, MAX_OCTETS);
-    let (mut incomprises, mut en_trop) = (0_usize, 0_usize);
+    let mut a_exclure = MAX_EXCLUSIONS;
+    // Répétitions réduites à leur première occurrence, et répétitions coupées
+    // par `MAX_OCTETS`.
+    let (mut incomprises, mut coupees) = (0_usize, 0_usize);
     for component in &calendar.components {
         let CalendarComponent::Event(event) = component else {
             continue;
@@ -133,29 +139,30 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
         }
 
         let (debut, tz, _) = local(&start);
-        let exclues = exclusions(event);
+        let exclues = exclusions(event, &mut a_exclure);
         let ecartee = |le: NaiveDateTime| {
             let instant = (local_to_ts(le, tz), false);
             let jour = (time::day_start(le.date()), true);
-            [Some(&exclues), remplacees.get(uid)]
+            [exclues.as_ref(), remplacees.get(uid)]
                 .into_iter()
                 .flatten()
                 .any(|dates| dates.contains(&instant) || dates.contains(&jour))
         };
 
         if let Some(brut) = event.property_value("RRULE") {
-            if let Some(regle) = Regle::lire(brut, debut, tz, all_day) {
+            let regle = Regle::lire(brut, debut, tz, all_day).filter(|_| exclues.is_some());
+            if let Some(regle) = regle {
                 let (de, a) = rrule::fenetre(now, tz);
                 let duree = ends_at - starts_at;
                 let jours = (time::paris_date(ends_at) - time::paris_date(starts_at))
                     .max(Duration::days(1));
                 let poids = 64 + uid.len() + premiere.title.len() + premiere.location.len();
                 for le in regle.suivantes(debut, de, a, &mut periodes) {
-                    if ecartee(le) {
-                        continue;
-                    }
                     if octets < poids {
-                        en_trop += 1;
+                        coupees += 1;
+                        break;
+                    }
+                    if ecartee(le) {
                         continue;
                     }
                     octets -= poids;
@@ -182,10 +189,10 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
         }
     }
     let calcul_arrete = periodes == 0;
-    if incomprises > 0 || en_trop > 0 || calcul_arrete {
+    if incomprises > 0 || coupees > 0 || calcul_arrete {
         tracing::warn!(
             incomprises,
-            en_trop,
+            coupees,
             calcul_arrete,
             "agenda : des répétitions ne sont pas affichées"
         );
@@ -218,19 +225,29 @@ fn to_instant(value: &DatePerhapsTime) -> (i64, bool) {
 }
 
 /// Les dates retirées d'une répétition (`EXDATE`) : plusieurs lignes, et
-/// plusieurs dates par ligne.
-fn exclusions(event: &Event) -> HashSet<(i64, bool)> {
+/// plusieurs dates par ligne. Chaque date diminue `restantes` ; `None` s'il
+/// n'en reste plus assez pour les lire toutes.
+fn exclusions(event: &Event, restantes: &mut usize) -> Option<HashSet<(i64, bool)>> {
     let mut dates = HashSet::new();
     for ligne in event.multi_properties().get("EXDATE").into_iter().flatten() {
+        // Les seuls paramètres utiles à une date ; un fuseau au nom plus long
+        // n'existe pas, il vaudrait Paris de toute façon.
+        let parametres: Vec<_> = ligne
+            .params()
+            .values()
+            .filter(|p| matches!(p.key(), "TZID" | "VALUE") && p.value().len() <= 64)
+            .cloned()
+            .collect();
         for valeur in ligne.value().split(',') {
+            *restantes = restantes.checked_sub(1)?;
             let mut une = Property::new(ligne.key(), valeur.trim());
-            for parametre in ligne.params().values() {
+            for parametre in &parametres {
                 une.append_parameter(parametre.clone());
             }
             dates.extend(DatePerhapsTime::from_property(&une).map(|date| to_instant(&date)));
         }
     }
-    dates
+    Some(dates)
 }
 
 /// Retire l'échappement du format iCal (`\,` `\;` `\n` `\\`).
@@ -671,6 +688,32 @@ END:VCALENDAR\r\n",
         // Un titre énorme n'est pas recopié des centaines de fois.
         let titre = format!("RRULE:FREQ=DAILY\nLOCATION:{}", "x".repeat(MAX_OCTETS / 10));
         assert_eq!(jours(&cours("20270601", &titre, "")).len(), 10);
+    }
+
+    #[test]
+    fn repetition_avec_beaucoup_de_dates_exclues() {
+        // Les lundis 4, 11 et 18 janvier 2027 ; le 11 est retiré, au bout
+        // d'une ligne très longue.
+        let texte = |dates: usize| {
+            cours(
+                "20270104",
+                &format!(
+                    "RRULE:FREQ=WEEKLY;COUNT=3\n\
+                     EXDATE;X-NOTE={};TZID=Europe/Paris:{}20270111T083000",
+                    "x".repeat(1_000_000),
+                    "20250101T083000,".repeat(dates)
+                ),
+                "",
+            )
+        };
+        let depart = std::time::Instant::now();
+        assert_eq!(
+            jours(&texte(MAX_EXCLUSIONS - 1)),
+            ["2027-01-04", "2027-01-18"]
+        );
+        assert!(depart.elapsed() < std::time::Duration::from_secs(5));
+        // Une date de trop : la première occurrence seule, sans le cours retiré.
+        assert_eq!(jours(&texte(MAX_EXCLUSIONS)), ["2027-01-04"]);
     }
 
     #[test]
