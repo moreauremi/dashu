@@ -2249,14 +2249,15 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   const toolTarget = (id, route) => () => {
     const side = $(`[data-tool="${id}"]`);
     if (onScreen(side)) return { el: side };
-    const tab = $(`.tabbar a.tab[href$="${route}"]`);
+    // L'Agenda du téléphone s'ouvre sur « ?view=day ».
+    const tab = $(`.tabbar a.tab[href$="${route}"], .tabbar a.tab[href*="${route}?"]`);
     if (onScreen(tab)) return { el: tab };
     if (!side) return null;
     const plus = $(".tabbar .tab-plus");
     return { el: onScreen(plus) ? plus : null, menu: true };
   };
 
-  const inMenu = (touch) => (touch ? " Il est dans l'onglet « Plus », en bas à droite." : "");
+  const inMenu = (touch) => (touch ? " Il est dans l'onglet «\u00a0Plus\u00a0», en bas à droite." : "");
 
   const TOUR_STEPS = [
     {
@@ -2266,7 +2267,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "Tes espaces",
-      text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche le nom de l'espace, en haut à droite," : "Clique sur un nom"} pour en changer.`,
+      text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche la pastille de couleur, en haut à droite," : "Clique sur un nom"} pour en changer.`,
       find: () => {
         const pill = $$("[data-sheet-open='sheet-espaces']").find(onScreen);
         if (pill) return { el: pill };
@@ -2295,7 +2296,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "Les réglages",
-      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} l'onglet « Plus », en bas à droite : les réglages y sont, avec ton compte.` : "Apparence, espaces, outils de chaque espace, notifications et compte : tout se règle ici."),
+      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} l'onglet «\u00a0Plus\u00a0», en bas à droite\u00a0: les réglages y sont, avec ton compte.` : "Apparence, espaces, outils de chaque espace, notifications et compte : tout se règle ici."),
       find: () => {
         const link = $('.sidebar-foot a[href="/settings"]');
         if (onScreen(link)) return { el: link };
@@ -2307,7 +2308,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "À toi de jouer",
-      text: (t) => `${t ? "Le bouton Commandes, en haut, lance" : "La touche / ouvre la barre de commandes, qui lance"} n'importe quelle action sans chercher. Bonne découverte !`,
+      text: (t) => `${t ? "Le bouton Commandes, en bas, lance" : "La touche / ouvre la barre de commandes, qui lance"} n'importe quelle action sans chercher. Bonne découverte !`,
       find: () => ({ el: null }),
     },
   ];
