@@ -8,20 +8,34 @@
 //!   * `DTSTART:20261110T080000` : heure « flottante », prise comme heure de Paris ;
 //!   * `DTSTART;VALUE=DATE:20261110` : événement sur la journée entière.
 //!
-//! Limite connue : les récurrences (`RRULE`) ne sont pas développées. Pronote
-//! n'en produit pas, il exporte chaque cours comme un événement distinct.
+//! Un événement qui se répète (`RRULE`, voir `rrule.rs`) donne une ligne par
+//! occurrence, sauf celles qu'écarte `EXDATE` ou que remplace un événement à
+//! part (`RECURRENCE-ID` : cours déplacé ou annulé). Pronote n'en produit pas,
+//! il exporte chaque cours comme un événement distinct.
 
-use chrono::{Duration, NaiveTime};
+use std::collections::{HashMap, HashSet};
+
+use chrono::{Duration, NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
 use icalendar::{
-    Calendar, CalendarComponent, CalendarDateTime, Component, DatePerhapsTime, EventLike,
-    EventStatus,
+    Calendar, CalendarComponent, CalendarDateTime, Component, DatePerhapsTime, Event, EventLike,
+    EventStatus, Property,
 };
 
+use super::rrule::{self, Regle};
 use crate::time::{self, PARIS, local_to_ts};
+
+/// Ce que les répétitions d'un flux peuvent coûter, au plus : périodes
+/// parcourues (une règle peut commencer il y a des siècles), et octets de
+/// texte ajoutés (environ 12 000 cours). Au-delà, les occurrences en trop
+/// manquent.
+const MAX_PERIODES: usize = 200_000;
+const MAX_OCTETS: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedEvent {
+    /// L'UID du flux ; suivi de `#` et de l'instant prévu à l'origine pour une
+    /// occurrence après la première : le même à chaque synchro.
     pub uid: String,
     pub title: String,
     pub location: String,
@@ -33,6 +47,11 @@ pub struct ParsedEvent {
 
 /// Analyse le texte d'un fichier .ics.
 pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
+    parse_at(text, time::now())
+}
+
+/// Comme [`parse`], les répétitions étant développées autour de `now`.
+fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
     if !text.contains("BEGIN:VCALENDAR") {
         return Err("ce lien n'est pas un calendrier iCal (BEGIN:VCALENDAR absent)".into());
     }
@@ -40,7 +59,23 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
         .parse()
         .map_err(|e| format!("fichier iCal illisible : {e}"))?;
 
+    // Occurrences décrites à part, déplacées ou annulées : par UID, l'instant
+    // prévu à l'origine.
+    let mut remplacees: HashMap<&str, HashSet<(i64, bool)>> = HashMap::new();
+    for component in &calendar.components {
+        if let CalendarComponent::Event(event) = component
+            && let (Some(uid), Some(prevue)) = (event.get_uid(), event.get_recurrence_id())
+        {
+            remplacees
+                .entry(uid)
+                .or_default()
+                .insert(to_instant(&prevue));
+        }
+    }
+
     let mut events = Vec::new();
+    let (mut periodes, mut octets) = (MAX_PERIODES, MAX_OCTETS);
+    let (mut incomprises, mut en_trop) = (0_usize, 0_usize);
     for component in &calendar.components {
         let CalendarComponent::Event(event) = component else {
             continue;
@@ -74,8 +109,9 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
         let title = unescape(event.get_summary().unwrap_or(""))
             .trim()
             .to_string();
-        events.push(ParsedEvent {
-            uid: event.get_uid().unwrap_or("").to_string(),
+        let uid = event.get_uid().unwrap_or("");
+        let premiere = ParsedEvent {
+            uid: uid.to_string(),
             title: if title.is_empty() {
                 "(sans titre)".into()
             } else {
@@ -87,27 +123,114 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
             starts_at,
             ends_at,
             all_day,
-        });
+        };
+        if let Some(prevue) = event.get_recurrence_id() {
+            events.push(ParsedEvent {
+                uid: format!("{uid}#{}", to_instant(&prevue).0),
+                ..premiere
+            });
+            continue;
+        }
+
+        let (debut, tz, _) = local(&start);
+        let exclues = exclusions(event);
+        let ecartee = |le: NaiveDateTime| {
+            let instant = (local_to_ts(le, tz), false);
+            let jour = (time::day_start(le.date()), true);
+            [Some(&exclues), remplacees.get(uid)]
+                .into_iter()
+                .flatten()
+                .any(|dates| dates.contains(&instant) || dates.contains(&jour))
+        };
+
+        if let Some(brut) = event.property_value("RRULE") {
+            if let Some(regle) = Regle::lire(brut, debut, tz, all_day) {
+                let (de, a) = rrule::fenetre(now, tz);
+                let duree = ends_at - starts_at;
+                let jours = (time::paris_date(ends_at) - time::paris_date(starts_at))
+                    .max(Duration::days(1));
+                let poids = 64 + uid.len() + premiere.title.len() + premiere.location.len();
+                for le in regle.suivantes(debut, de, a, &mut periodes) {
+                    if ecartee(le) {
+                        continue;
+                    }
+                    if octets < poids {
+                        en_trop += 1;
+                        continue;
+                    }
+                    octets -= poids;
+                    let starts_at = local_to_ts(le, tz);
+                    events.push(ParsedEvent {
+                        uid: format!("{uid}#{starts_at}"),
+                        starts_at,
+                        // Une journée entière finit à minuit, même un jour de
+                        // 23 ou 25 heures.
+                        ends_at: if all_day {
+                            time::day_start(le.date() + jours)
+                        } else {
+                            starts_at + duree
+                        },
+                        ..premiere.clone()
+                    });
+                }
+            } else {
+                incomprises += 1;
+            }
+        }
+        if !ecartee(debut) {
+            events.push(premiere);
+        }
+    }
+    let calcul_arrete = periodes == 0;
+    if incomprises > 0 || en_trop > 0 || calcul_arrete {
+        tracing::warn!(
+            incomprises,
+            en_trop,
+            calcul_arrete,
+            "agenda : des répétitions ne sont pas affichées"
+        );
     }
     events.sort_by_key(|e| (e.starts_at, e.ends_at));
     Ok(events)
 }
 
+/// Une date iCal : son heure locale, son fuseau, et vrai pour une date sans
+/// heure (journée entière, qui commence à minuit à Paris).
+fn local(value: &DatePerhapsTime) -> (NaiveDateTime, Tz, bool) {
+    match value {
+        DatePerhapsTime::DateTime(CalendarDateTime::Utc(dt)) => (dt.naive_utc(), Tz::UTC, false),
+        DatePerhapsTime::DateTime(CalendarDateTime::WithTimezone { date_time, tzid }) => {
+            // Fuseau inconnu de la base IANA : on retombe sur Paris.
+            (*date_time, tzid.parse::<Tz>().unwrap_or(PARIS), false)
+        }
+        DatePerhapsTime::DateTime(CalendarDateTime::Floating(date_time)) => {
+            (*date_time, PARIS, false)
+        }
+        DatePerhapsTime::Date(date) => (date.and_time(NaiveTime::MIN), PARIS, true),
+    }
+}
+
 /// Convertit une date iCal en instant Unix. Le booléen vaut vrai pour une
 /// date sans heure (journée entière).
 fn to_instant(value: &DatePerhapsTime) -> (i64, bool) {
-    match value {
-        DatePerhapsTime::DateTime(CalendarDateTime::Utc(dt)) => (dt.timestamp(), false),
-        DatePerhapsTime::DateTime(CalendarDateTime::WithTimezone { date_time, tzid }) => {
-            // Fuseau inconnu de la base IANA : on retombe sur Paris.
-            let tz = tzid.parse::<Tz>().unwrap_or(PARIS);
-            (local_to_ts(*date_time, tz), false)
+    let (heure, tz, journee) = local(value);
+    (local_to_ts(heure, tz), journee)
+}
+
+/// Les dates retirées d'une répétition (`EXDATE`) : plusieurs lignes, et
+/// plusieurs dates par ligne.
+fn exclusions(event: &Event) -> HashSet<(i64, bool)> {
+    let mut dates = HashSet::new();
+    for ligne in event.multi_properties().get("EXDATE").into_iter().flatten() {
+        for valeur in ligne.value().split(',') {
+            let mut une = Property::new(ligne.key(), valeur.trim());
+            for parametre in ligne.params().values() {
+                une.append_parameter(parametre.clone());
+            }
+            dates.extend(DatePerhapsTime::from_property(&une).map(|date| to_instant(&date)));
         }
-        DatePerhapsTime::DateTime(CalendarDateTime::Floating(date_time)) => {
-            (local_to_ts(*date_time, PARIS), false)
-        }
-        DatePerhapsTime::Date(date) => (local_to_ts(date.and_time(NaiveTime::MIN), PARIS), true),
     }
+    dates
 }
 
 /// Retire l'échappement du format iCal (`\,` `\;` `\n` `\\`).
@@ -299,6 +422,255 @@ END:VCALENDAR\r\n",
         assert_eq!(events[2].ends_at, time::day_start(day(29)));
         assert_eq!(events[3].starts_at, time::day_start(day(29)));
         assert_eq!(events[3].ends_at, time::day_start(day(30)));
+    }
+
+    /// Un flux d'essai : l'événement « c » de 8 h 30 à 10 h, heure de Paris,
+    /// puis `lignes` (sa règle, ses exclusions) et d'autres événements.
+    fn cours(debut: &str, lignes: &str, autres: &str) -> String {
+        flux(&format!(
+            "BEGIN:VEVENT\nUID:c\nSUMMARY:Maths\n\
+             DTSTART;TZID=Europe/Paris:{debut}T083000\n\
+             DTEND;TZID=Europe/Paris:{debut}T100000\n{lignes}\nEND:VEVENT\n{autres}"
+        ))
+    }
+
+    fn flux(evenements: &str) -> String {
+        format!("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Essai//FR\n{evenements}END:VCALENDAR\n")
+            .replace('\n', "\r\n")
+    }
+
+    fn utc(annee: i32, mois: u32, jour: u32, heure: u32, minute: u32) -> i64 {
+        chrono::NaiveDate::from_ymd_opt(annee, mois, jour)
+            .and_then(|d| d.and_hms_opt(heure, minute, 0))
+            .unwrap()
+            .and_utc()
+            .timestamp()
+    }
+
+    /// Les débuts, à l'heure de Paris, vus le 1er juin 2027.
+    fn debuts(texte: &str) -> Vec<String> {
+        parse_at(texte, utc(2027, 6, 1, 0, 0))
+            .unwrap()
+            .iter()
+            .map(|e| {
+                time::paris(e.starts_at)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
+            .collect()
+    }
+
+    fn jours(texte: &str) -> Vec<String> {
+        debuts(texte)
+            .iter()
+            .map(|debut| debut[..10].to_string())
+            .collect()
+    }
+
+    #[test]
+    fn repetition_heure_gardee_aux_changements_d_heure() {
+        // Paris passe à l'heure d'été le 28 mars 2027, à l'heure d'hiver le 31 octobre.
+        let mars = cours("20270315", "RRULE:FREQ=WEEKLY;COUNT=3", "");
+        let events = parse_at(&mars, utc(2027, 6, 1, 0, 0)).unwrap();
+        let debuts: Vec<i64> = events.iter().map(|e| e.starts_at).collect();
+        assert_eq!(
+            debuts,
+            [
+                utc(2027, 3, 15, 7, 30),
+                utc(2027, 3, 22, 7, 30),
+                utc(2027, 3, 29, 6, 30)
+            ]
+        );
+        assert!(events.iter().all(|e| e.ends_at - e.starts_at == 5400));
+
+        // `UNTIL` en UTC, compris : le 1er novembre, 8 h 30 à Paris = 7 h 30 UTC.
+        let octobre = |fin: &str| {
+            let regle = format!("RRULE:FREQ=WEEKLY;UNTIL={fin}");
+            parse_at(&cours("20271025", &regle, ""), utc(2027, 6, 1, 0, 0))
+                .unwrap()
+                .iter()
+                .map(|e| e.starts_at)
+                .collect::<Vec<i64>>()
+        };
+        let deux = [utc(2027, 10, 25, 6, 30), utc(2027, 11, 1, 7, 30)];
+        assert_eq!(octobre("20271101T073000Z"), deux);
+        assert_eq!(octobre("20271101"), deux);
+        assert_eq!(octobre("20271101T072959Z"), deux[..1]);
+    }
+
+    #[test]
+    fn repetition_dans_un_autre_fuseau() {
+        // New York change d'heure deux semaines avant Paris, le 14 mars 2027.
+        let events = parse_at(
+            &flux(
+                "BEGIN:VEVENT\nUID:ny\nSUMMARY:Visio\n\
+                 DTSTART;TZID=America/New_York:20270310T090000\n\
+                 DTEND;TZID=America/New_York:20270310T100000\n\
+                 RRULE:FREQ=WEEKLY;COUNT=2\nEND:VEVENT\n",
+            ),
+            utc(2027, 6, 1, 0, 0),
+        )
+        .unwrap();
+        let debuts: Vec<i64> = events.iter().map(|e| e.starts_at).collect();
+        assert_eq!(debuts, [utc(2027, 3, 10, 14, 0), utc(2027, 3, 17, 13, 0)]);
+    }
+
+    #[test]
+    fn repetition_de_journees_entieres() {
+        let events = parse_at(
+            &flux(
+                "BEGIN:VEVENT\nUID:stage\nSUMMARY:Stage\nDTSTART;VALUE=DATE:20270327\n\
+                 DTEND;VALUE=DATE:20270328\nRRULE:FREQ=DAILY;UNTIL=20270329\n\
+                 EXDATE;VALUE=DATE:20270329\nEND:VEVENT\n",
+            ),
+            utc(2027, 6, 1, 0, 0),
+        )
+        .unwrap();
+        let minuit = |d| time::day_start(chrono::NaiveDate::from_ymd_opt(2027, 3, d).unwrap());
+        assert_eq!(events.len(), 2);
+        assert!(events[1].all_day);
+        // Le 28 mars dure 23 heures : la journée finit bien à minuit.
+        assert_eq!(events[1].starts_at, minuit(28));
+        assert_eq!(events[1].ends_at, minuit(29));
+    }
+
+    #[test]
+    fn repetition_exemples_de_la_rfc() {
+        // RFC 5545, 3.8.5.3 : `WKST` change les semaines retenues.
+        let dates = |semaine: &str| {
+            let regle = format!("RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=TU,SU;WKST={semaine}");
+            parse_at(&cours("19970805", &regle, ""), utc(1997, 8, 1, 0, 0))
+                .unwrap()
+                .iter()
+                .map(|e| time::paris(e.starts_at).format("%d").to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(dates("MO"), ["05", "10", "19", "24"]);
+        assert_eq!(dates("SU"), ["05", "17", "19", "31"]);
+    }
+
+    #[test]
+    fn repetition_exclusions_et_occurrences_a_part() {
+        // Les lundis 4, 11, 18, 25 janvier et 1er février 2027 : une date
+        // exclue compte quand même dans `COUNT`.
+        let regle = "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=5";
+        assert_eq!(
+            jours(&cours(
+                "20270104",
+                &format!(
+                    "{regle}\nEXDATE;TZID=Europe/Paris:20270111T083000,20270201T083000\n\
+                     EXDATE:20270118T073000Z"
+                ),
+                ""
+            )),
+            ["2027-01-04", "2027-01-25"]
+        );
+
+        // Le 11 est déplacé au mardi 12 à 14 h, le 18 est annulé.
+        let texte = cours(
+            "20270104",
+            regle,
+            "BEGIN:VEVENT\nUID:c\nSUMMARY:Maths (salle 3)\n\
+             RECURRENCE-ID;TZID=Europe/Paris:20270111T083000\n\
+             DTSTART;TZID=Europe/Paris:20270112T140000\n\
+             DTEND;TZID=Europe/Paris:20270112T153000\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:c\nSUMMARY:Maths\nSTATUS:CANCELLED\n\
+             RECURRENCE-ID:20270118T073000Z\n\
+             DTSTART;TZID=Europe/Paris:20270118T083000\n\
+             DTEND;TZID=Europe/Paris:20270118T100000\nEND:VEVENT\n",
+        );
+        assert_eq!(
+            debuts(&texte),
+            [
+                "2027-01-04 08:30",
+                "2027-01-12 14:00",
+                "2027-01-25 08:30",
+                "2027-02-01 08:30"
+            ]
+        );
+
+        // Les identifiants : tous différents, et les mêmes à la synchro suivante.
+        let events = parse_at(&texte, utc(2027, 6, 1, 0, 0)).unwrap();
+        assert_eq!(events, parse_at(&texte, utc(2027, 6, 8, 0, 0)).unwrap());
+        assert_eq!(events[0].uid, "c");
+        assert_eq!(events[1].uid, format!("c#{}", utc(2027, 1, 11, 7, 30)));
+        assert_eq!(events[1].title, "Maths (salle 3)");
+        assert_eq!(events[2].uid, format!("c#{}", utc(2027, 1, 25, 7, 30)));
+    }
+
+    #[test]
+    fn repetition_par_mois_et_par_an() {
+        let mois = |debut: &str, regle: &str| jours(&cours(debut, &format!("RRULE:{regle}"), ""));
+        // Le 31 : les mois courts sont sautés.
+        assert_eq!(
+            mois("20270131", "FREQ=MONTHLY;COUNT=4"),
+            ["2027-01-31", "2027-03-31", "2027-05-31", "2027-07-31"]
+        );
+        assert_eq!(
+            mois("20270131", "FREQ=MONTHLY;BYMONTHDAY=-1;COUNT=3"),
+            ["2027-01-31", "2027-02-28", "2027-03-31"]
+        );
+        // Le 2e mardi, puis le dernier vendredi.
+        assert_eq!(
+            mois("20270112", "FREQ=MONTHLY;BYDAY=2TU;COUNT=3"),
+            ["2027-01-12", "2027-02-09", "2027-03-09"]
+        );
+        assert_eq!(
+            mois("20270129", "FREQ=MONTHLY;BYDAY=-1FR;COUNT=3"),
+            ["2027-01-29", "2027-02-26", "2027-03-26"]
+        );
+        // Le 29 février ne revient qu'aux années bissextiles ; la première
+        // occurrence reste, même hors de la période développée.
+        assert_eq!(
+            mois("20240229", "FREQ=YEARLY"),
+            ["2024-02-29", "2028-02-29"]
+        );
+        assert_eq!(
+            mois("20270514", "FREQ=YEARLY;BYMONTH=5;BYMONTHDAY=14"),
+            ["2027-05-14", "2028-05-14"]
+        );
+    }
+
+    #[test]
+    fn repetition_non_comprise_premiere_occurrence_seule() {
+        for regle in [
+            "FREQ=HOURLY",
+            "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2",
+            "FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13",
+            "FREQ=YEARLY;BYDAY=20MO",
+            "FREQ=YEARLY;BYMONTH=9",
+            "FREQ=WEEKLY;BYDAY=2MO",
+            "FREQ=WEEKLY;BYDAY=é",
+            "FREQ=WEEKLY;INTERVAL=0",
+            "FREQ=WEEKLY;COUNT=0",
+            "FREQ=WEEKLY;UNTIL=bientôt",
+            "INTERVAL=2",
+            "chaque lundi",
+        ] {
+            let texte = cours("20270104", &format!("RRULE:{regle}"), "");
+            assert_eq!(jours(&texte), ["2027-01-04"], "{regle}");
+        }
+    }
+
+    #[test]
+    fn repetition_sans_fin_bornee() {
+        // Un an avant, un an après : du 1er juin 2026 au 31 mai 2028, soit
+        // 365 + 366 jours, et la première.
+        let sans_fin = cours("20000103", "RRULE:FREQ=DAILY", "");
+        let dates = jours(&sans_fin);
+        assert_eq!(dates.len(), 732);
+        assert_eq!(dates[1], "2026-06-01");
+        assert_eq!(dates[731], "2028-05-31");
+
+        // Beaucoup de règles sans fin : le calcul s'arrête, chaque événement
+        // garde au moins sa première occurrence.
+        let une = "BEGIN:VEVENT\nUID:x\nSUMMARY:X\nDTSTART:20000103T080000Z\n\
+                   RRULE:FREQ=DAILY\nEND:VEVENT\n";
+        let nombre = jours(&flux(&une.repeat(60))).len();
+        assert!((60..60 * 732).contains(&nombre), "{nombre}");
+        // Un titre énorme n'est pas recopié des centaines de fois.
+        let titre = format!("RRULE:FREQ=DAILY\nLOCATION:{}", "x".repeat(MAX_OCTETS / 10));
+        assert_eq!(jours(&cours("20270601", &titre, "")).len(), 10);
     }
 
     #[test]

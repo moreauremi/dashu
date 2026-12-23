@@ -3,6 +3,7 @@
 pub mod events;
 pub mod google;
 pub mod ical;
+pub mod rrule;
 pub mod sync;
 pub mod view;
 
