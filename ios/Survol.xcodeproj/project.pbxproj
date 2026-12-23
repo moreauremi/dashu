@@ -67,6 +67,7 @@
 			membershipExceptions = (
 				Commun/CouleurEspace.swift,
 				Minuteur/SeanceEnDirect.swift,
+				Systeme/CocherUneTache.swift,
 				Systeme/GroupeApps.swift,
 			);
 			target = A0A0A0A0A0A0A0A0A0A00045 /* SurvolWidget */;

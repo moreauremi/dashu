@@ -1,3 +1,4 @@
+import AppIntents
 import SurvolKit
 import SwiftUI
 import WidgetKit
@@ -103,11 +104,10 @@ struct VueProchainCours: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Text(verbatim: "Puis à \(suivant.start.heure), \(suivant.title)\(suivant.location.isEmpty ? "" : ", \(suivant.location)")"))
             case .taches(let taches):
-                Link(destination: URL(string: "survol-widget://taches")!) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(taches) { Label($0.title, systemImage: "circle") }
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(taches) { LigneTache(tache: $0) }
                 }
+                .padding(.vertical, -LigneTache.marge)
             case .rien:
                 Text("Rien d’autre aujourd’hui").foregroundStyle(.secondary)
             }
@@ -130,7 +130,6 @@ struct VueAujourdhui: View {
                 Entete(titre: "Aujourd’hui") {
                     HStack(alignment: .top, spacing: 16) {
                         cours(agenda, extrait)
-                        // Cette moitié ouvre les tâches ; le reste, l'agenda.
                         aFaire(taches, maximum: 3)
                     }
                     .privacySensitive()
@@ -200,22 +199,20 @@ struct VueAujourdhui: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Cette partie ouvre les tâches ; le reste, l'agenda.
+    /// Ces lignes ouvrent les tâches ; le reste, l'agenda.
     private func aFaire(_ taches: [Tache], maximum: Int) -> some View {
         // La dernière ligne dit combien il en manque.
         let montrees = taches.count > maximum ? maximum - 1 : taches.count
-        return Link(destination: URL(string: "survol-widget://taches")!) {
-            VStack(alignment: .leading, spacing: 6) {
-                if taches.isEmpty { Text("Aucune tâche").foregroundStyle(.secondary) }
-                ForEach(taches.prefix(montrees)) { tache in
-                    Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon)
-                }
-                if taches.count > montrees { Text(Self.suite(taches.count - montrees)).foregroundStyle(.secondary) }
+        return VStack(alignment: .leading, spacing: 0) {
+            if taches.isEmpty { VersTaches { Text("Aucune tâche").foregroundStyle(.secondary) } }
+            ForEach(taches.prefix(montrees)) { LigneTache(tache: $0) }
+            if taches.count > montrees {
+                VersTaches { Text(Self.suite(taches.count - montrees)).foregroundStyle(.secondary) }
             }
-            .font(.subheadline)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, -LigneTache.marge)
+        .font(.subheadline)
+        .lineLimit(1)
     }
 
     private static func suite(_ nombre: Int) -> String { nombre == 1 ? "et 1 autre" : "et \(nombre) autres" }
@@ -271,6 +268,43 @@ private struct Invitation: View {
             Entete(titre: "Survol") {
                 Text("Ouvre l’app pour voir ta journée ici.").font(.headline)
             }
+        }
+    }
+}
+
+/// Le rond coche, le titre ouvre les tâches. Avant iOS 27, rien n'impose que la coche se fasse dans
+/// l'app : le rond reste un dessin.
+private struct LigneTache: View {
+    /// Autour de chaque ligne : le rond se touche sur 24 points de haut.
+    static let marge: CGFloat = 3
+    let tache: Tache
+
+    var body: some View {
+        if #available(iOS 27.0, *) {
+            HStack(spacing: 0) {
+                Button(intent: CocherUneTache(tache.id)) {
+                    Image(systemName: "circle").padding(.vertical, Self.marge).padding(.trailing, 8).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: "Cocher « \(tache.title) »"))
+                VersTaches { Text(tache.title) }
+            }
+            .invalidatableContent()
+        } else {
+            VersTaches { Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon) }
+        }
+    }
+}
+
+private struct VersTaches<Contenu: View>: View {
+    @ViewBuilder let contenu: Contenu
+
+    var body: some View {
+        Link(destination: URL(string: "survol-widget://taches")!) {
+            contenu
+                .padding(.vertical, LigneTache.marge)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
         }
     }
 }

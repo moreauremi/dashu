@@ -37,6 +37,12 @@ struct WidgetAujourdhui: Widget {
     }
 }
 
+/// Le vrai travail est dans l'app (`Survol/Systeme/Coche.swift`) : ici, ni jeton ni réseau. iOS ne passe jamais par là ; s'il le
+/// faisait, la tâche resterait à cocher.
+enum Coche {
+    static func envoyer(_: Int) async {}
+}
+
 /// L'extrait, vu à un instant.
 struct Moment: TimelineEntry {
     let date: Date

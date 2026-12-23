@@ -125,6 +125,18 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         return true
     }
 
+    /// Une tâche touchée dans le widget : `envoyer`, puis elle sort de l'extrait. Rien ne part si l'extrait ne l'a pas : déjà
+    /// cochée, ou un widget pas encore redessiné après une déconnexion. Relu après l'envoi : effacé entre-temps, il ne revient pas.
+    /// Sur le fil principal, comme la pose et l'effacement.
+    @MainActor
+    public static func cocher(_ tache: Int, dossier: URL, envoyer: @MainActor () async throws -> Void) async throws {
+        guard lire(dossier: dossier)?.taches.contains(where: { $0.id == tache }) == true else { return }
+        try await envoyer()
+        guard var extrait = lire(dossier: dossier) else { return }
+        extrait.taches.removeAll { $0.id == tache }
+        _ = try extrait.ecrire(dossier: dossier)
+    }
+
     public static func effacer(dossier: URL) {
         try? FileManager.default.removeItem(at: fichier(dossier))
     }

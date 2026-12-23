@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import Testing
 import UIKit
@@ -27,6 +28,14 @@ struct SystemeTests {
         #expect(try !change("GET", "/api/app/v1/minuteur"))
         #expect(try !change("POST", "/api/app/v1/notes"))
         #expect(try !change("POST", "/app/jeton"))
+    }
+
+    /// Le widget n'a pas le jeton : une coche se fait dans l'app, iPhone déverrouillé.
+    @available(iOS 27.0, *)
+    @Test func uneCocheDuWidgetSeFaitDansLApp() {
+        #expect(CocherUneTache.allowedExecutionTargets == .main)
+        #expect(CocherUneTache.authenticationPolicy == .requiresLocalDeviceAuthentication)
+        #expect(!CocherUneTache.isDiscoverable)
     }
 
     /// Lire une image avant la fin du lancement rendait tous les boutons au bleu d'iOS.

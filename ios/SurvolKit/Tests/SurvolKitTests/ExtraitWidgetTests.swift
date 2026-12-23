@@ -91,6 +91,28 @@ import Testing
         #expect(extrait.instants(depuis: apres) == [apres])
     }
 
+    @Test @MainActor func uneCocheDuWidgetNiPerdueNiDoublee() async throws {
+        let dossier = dossierTemporaire()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        func ouvertes() -> [Int]? { ExtraitWidget.lire(dossier: dossier)?.taches.map(\.id) }
+        let envois = Journal()
+        try await ExtraitWidget.cocher(1, dossier: dossier) { envois.noter("1") }
+        #expect(envois.tout.isEmpty, "déconnecté : rien ne part")
+
+        _ = try extrait.ecrire(dossier: dossier)
+        await #expect(throws: ErreurSurvol.horsLigne) {
+            try await ExtraitWidget.cocher(1, dossier: dossier) { throw ErreurSurvol.horsLigne }
+        }
+        #expect(ouvertes() == [1, 2], "sans réseau, elle reste à cocher")
+        try await ExtraitWidget.cocher(1, dossier: dossier) { envois.noter("1") }
+        #expect(ouvertes() == [2])
+        try await ExtraitWidget.cocher(1, dossier: dossier) { envois.noter("1") }
+        #expect(envois.tout == ["1"], "touchée deux fois, envoyée une fois")
+
+        try await ExtraitWidget.cocher(2, dossier: dossier) { ExtraitWidget.effacer(dossier: dossier) }
+        #expect(ouvertes() == nil, "déconnecté pendant l'envoi : l'extrait ne revient pas")
+    }
+
     @Test func leFichierSEcritUneFoisPuisSEfface() throws {
         let dossier = dossierTemporaire()
         defer { try? FileManager.default.removeItem(at: dossier) }
