@@ -31,6 +31,8 @@ final class EditeurWeb: PageWeb {
         super.init(chemin: "/app/notes/\(note)", billet: "/notes/\(note)/editeur", client: client, serveur: serveur)
         // Sans titre dans la barre, le système laisse le texte net derrière les boutons.
         web.scrollView.topEdgeEffect.style = .soft
+        // Le clavier descend avec le doigt, en tirant la note vers le bas ; « OK » reste le geste sûr.
+        web.scrollView.keyboardDismissMode = .interactive
     }
 
     #if DEBUG
