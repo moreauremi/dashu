@@ -257,6 +257,31 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Tache-Ajoutee", fond: false)
     }
 
+    /// Le jour, la priorité et l'espace se choisissent au-dessus du clavier, qui reste ouvert ; on continue d'écrire.
+    func testLesPucesGardentLeClavier() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Tâches", "ecran-taches")
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("Ranger ")
+        for (puce, choix, valeur) in [("Échéance", "Demain", "demain"), ("Priorité", "Haute", "haute"), ("Espace", "École", "École")] {
+            let bouton = app.buttons["puce-\(puce)"].firstMatch
+            XCTAssertTrue(bouton.waitForExistence(timeout: 5), "pas de puce « \(puce) »")
+            bouton.tap()
+            // Le formulaire a aussi un bouton « Demain », sous le menu : le dernier est celui du menu.
+            let element = app.buttons.matching(NSPredicate(format: "label == %@", choix)).allElementsBoundByIndex.last { $0.isHittable }
+            garder("\(theme)-Puce-\(puce)", fond: false)
+            element?.tap()
+            XCTAssertNotNil(element, "« \(choix) » n'est pas dans le menu")
+            let choisie = expectation(for: NSPredicate(format: "value == %@", valeur), evaluatedWith: bouton)
+            wait(for: [choisie], timeout: 5)
+            XCTAssertTrue(app.keyboards.firstMatch.isHittable, "choisir « \(choix) » a fermé le clavier")
+        }
+        app.typeText("le bureau")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Ranger le bureau'")).firstMatch.waitForExistence(timeout: 5), "on n'écrit plus à la suite")
+        garder("\(theme)-Puces", fond: false)
+    }
+
     /// Tout ce qui est en retard part à demain, et « Annuler » le rend.
     func testReporterLeRetard() {
         let app = XCUIApplication.essai()

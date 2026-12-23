@@ -70,6 +70,27 @@ private struct JoursProposes: View {
     }
 }
 
+/// Les mêmes jours dans un menu, avec « Sans jour » et, s'il est ailleurs, le jour déjà choisi.
+struct ChoixDuJour: View {
+    @Binding var echeance: Echeance
+    let aujourdhui: Jour
+
+    var body: some View {
+        let proposes = JourPropose.liste(aujourdhui)
+        Picker("Échéance", selection: Binding(
+            get: { echeance.jour },
+            // L'heure déjà mise reste, sauf sans jour.
+            set: { echeance = Echeance(jour: $0, heure: $0 == nil ? nil : echeance.heure) }
+        )) {
+            ForEach(proposes) { Text($0.nom).tag(Optional($0.jour)) }
+            if let jour = echeance.jour, !proposes.contains(where: { $0.jour == jour }) {
+                Text(jour.relatif(a: aujourdhui)).tag(Optional(jour))
+            }
+            Text("Sans jour").tag(Jour?.none)
+        }
+    }
+}
+
 struct JourPropose: Identifiable {
     let nom: String
     let jour: Jour

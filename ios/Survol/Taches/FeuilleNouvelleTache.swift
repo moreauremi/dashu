@@ -20,6 +20,7 @@ struct FeuilleNouvelleTache: View {
     @State private var ajoutees = 0
     @State private var refusee = false
     @FocusState private var saisie: Bool
+    @Environment(\.dynamicTypeSize) private var tailleDuTexte
     @Environment(\.dismiss) private var fermer
 
     /// `TASK_MAX_CHARS` du serveur.
@@ -56,6 +57,12 @@ struct FeuilleNouvelleTache: View {
             }
             .animation(.snappy, value: proposee)
             .fondDeFeuille()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // En très grand texte, elle prendrait la place du titre : le formulaire suffit.
+                if saisie, !tailleDuTexte.isAccessibilitySize {
+                    PucesDuClavier(echeance: $echeance, priorite: $priorite, espace: $espace, espaces: espaces)
+                }
+            }
             .navigationTitle("Nouvelle tâche")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -137,5 +144,64 @@ struct FeuilleNouvelleTache: View {
         titre = ""
         withAnimation { ajoutees += 1 }
         return true
+    }
+}
+
+/// Le jour, la priorité et l'espace, au-dessus du clavier qui cache le formulaire : un menu les change sans le fermer.
+private struct PucesDuClavier: View {
+    @Binding var echeance: Echeance
+    @Binding var priorite: PrioriteTache
+    @Binding var espace: String
+    let espaces: EspaceActif
+
+    var body: some View {
+        let aujourdhui = Paris.jour(Date())
+        let quand = [echeance.jour?.relatif(a: aujourdhui) ?? "sans jour", echeance.heure.map { "\($0)" }].compactMap { $0 }.joined(separator: " à ")
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                puce("Échéance", quand) {
+                    ChoixDuJour(echeance: $echeance, aujourdhui: aujourdhui)
+                } marque: {
+                    Image(systemName: "calendar")
+                }
+                puce("Priorité", priorite.titre.lowercased()) {
+                    ChoixPriorite(priorite: $priorite)
+                } marque: {
+                    Text("Priorité")
+                }
+                puce("Espace", espaces.espace(espace)?.name ?? "") {
+                    ChoixDeLEspace(espaces: espaces, slug: $espace)
+                } marque: {
+                    PointEspace(couleur: espaces.espace(espace)?.color ?? "")
+                }
+            }
+            .padding(.horizontal)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .padding(.vertical, 8)
+    }
+
+    private func puce(_ nom: String, _ valeur: String, @ViewBuilder choix: () -> some View, @ViewBuilder marque: () -> some View) -> some View {
+        Menu {
+            choix().pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                marque()
+                Text(valeur).monospacedDigit()
+            }
+            .font(.subheadline)
+            .foregroundStyle(Jeton.texte)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(.capsule)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel(nom)
+        .accessibilityValue(valeur)
+        .accessibilityIdentifier("puce-\(nom)")
     }
 }
