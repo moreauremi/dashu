@@ -6,7 +6,7 @@ import Foundation
 public struct ExtraitWidget: Codable, Sendable, Hashable {
     /// Les écrans verrouillés ne disent que l'heure (Réglages › Rappels › Masquer le contenu).
     public var discret: Bool
-    /// Dernier jour connu. Après lui, le widget demande d'ouvrir l'app plutôt que d'annoncer une journée libre.
+    /// Dernier jour connu en entier. Après lui, le widget demande d'ouvrir l'app plutôt que d'annoncer une journée libre.
     public var fin: Jour
     public var evenements: [Evenement]
     public var taches: [Tache]
@@ -18,8 +18,11 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         self.discret = discret
         self.fin = fin
         self.couleurs = couleurs
+        // Après `fin`, le premier seulement (« Lundi 04/01 », pendant les vacances), et le premier à heure fixe pour « Ensuite ».
+        let apres = evenements.filter { $0.start.jour > fin }
+        let suivants = [Self.premier(apres), Self.premier(apres.filter { !$0.occupeLaJournee })]
         self.evenements = evenements
-            .filter { $0.end.jour >= debut && $0.start.jour <= fin }
+            .filter { $0.end.jour >= debut && ($0.start.jour <= fin || suivants.contains($0)) }
             .map { evenement in
                 var e = evenement
                 e.title = evenement.nomCourt
@@ -69,12 +72,16 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
     }
 
     /// Quand il ne reste rien aujourd'hui : le premier événement des jours suivants. Le même jour, une heure fixe passe avant une
-    /// journée entière. `nil` : il reste quelque chose, ou rien n'est connu jusqu'à `fin`.
+    /// journée entière. `nil` : il reste quelque chose, ou rien n'est connu.
     public func apresAujourdhui(a date: Date) -> Evenement? {
         guard agendaDuJour(a: date).isEmpty else { return nil }
         let jour = Paris.jour(date)
-        func rang(_ e: Evenement) -> (Jour, Int, Horodatage) { (e.start.jour, e.all_day ? 1 : 0, e.start) }
-        return evenements.filter { $0.start.jour > jour }.min { rang($0) < rang($1) }
+        return Self.premier(evenements.filter { $0.start.jour > jour })
+    }
+
+    private static func premier(_ evenements: [Evenement]) -> Evenement? {
+        func rang(_ e: Evenement) -> (Jour, Int, Horodatage) { (e.start.jour, e.occupeLaJournee ? 1 : 0, e.start) }
+        return evenements.min { rang($0) < rang($1) }
     }
 
     /// Toute la journée, ce qui est fini compris. Trop longue pour `maximum`, elle perd d'abord ce qui est fini.
@@ -106,7 +113,7 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
     /// Les instants où l'affichage change : maintenant, chaque début, chaque fin, chaque minuit, et la fin de l'extrait.
     public func instants(depuis date: Date, maximum: Int = 60) -> [Date] {
         let jour = Paris.jour(date)
-        var instants = Set(evenements.filter { !$0.all_day }.flatMap { [$0.start.date, $0.end.date] })
+        var instants = Set(evenements.filter { !$0.all_day && $0.start.jour <= fin }.flatMap { [$0.start.date, $0.end.date] })
         if jour <= fin {
             for n in 1...(jour.jours(jusqua: fin) + 1) { instants.insert(Paris.debut(jour.ajouter(jours: n))) }
         }

@@ -12,10 +12,10 @@ struct VueProchainCours: View {
             if let prochain = extrait.prochainCours(a: moment.date) {
                 contenu(prochain, extrait)
             } else if famille.surEcranVerrouille {
-                Text("Rien à venir")
+                Text("Rien à heure fixe")
             } else {
                 Entete(titre: "Ensuite") {
-                    Text("Rien à heure fixe cette semaine").font(.headline)
+                    Text("Rien à heure fixe pour l’instant").font(.headline)
                 }
             }
         } else {
@@ -163,7 +163,7 @@ struct VueAujourdhui: View {
             if let suivant = extrait.apresAujourdhui(a: moment.date) {
                 aVenir(suivant, extrait)
             } else if agenda.isEmpty {
-                Text("Plus rien à l’agenda").foregroundStyle(.secondary)
+                Text("Rien de prévu pour l’instant").foregroundStyle(.secondary).lineLimit(2)
             }
             ForEach(agenda.prefix(2)) { ligne($0, extrait) }
         }
@@ -193,11 +193,10 @@ struct VueAujourdhui: View {
         HStack(spacing: 6) {
             BarreEspace(couleur: extrait.couleurs[evenement.space])
             VStack(alignment: .leading) {
-                Text(evenement.title).fontWeight(.semibold)
-                Text(quand(evenement)).foregroundStyle(.secondary)
+                Text(evenement.title).fontWeight(.semibold).lineLimit(2)
+                Text(quand(evenement)).foregroundStyle(.secondary).minimumScaleFactor(0.8)
                 if !evenement.location.isEmpty { Text(evenement.location).foregroundStyle(.secondary) }
             }
-            .minimumScaleFactor(0.8)
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
@@ -206,7 +205,7 @@ struct VueAujourdhui: View {
     /// « Demain à 08:00 ».
     private func quand(_ evenement: Evenement) -> String {
         let jour = evenement.start.jour.quand(depuis: Paris.jour(moment.date)).majuscule
-        return evenement.all_day ? "\(jour), toute la journée" : "\(jour) à \(evenement.start.heure)"
+        return evenement.occupeLaJournee ? "\(jour), toute la journée" : "\(jour) à \(evenement.start.heure)"
     }
 
     /// Le grand widget : les cours, puis les tâches, qui prennent aussi les places que les cours laissent.
@@ -215,7 +214,7 @@ struct VueAujourdhui: View {
         // Ce qui vient prend la place d'un cours fini.
         let (montres, autres) = extrait.journee(a: moment.date, maximum: suivant == nil ? cours : cours - 1)
         return VStack(alignment: .leading, spacing: 6) {
-            if montres.isEmpty, suivant == nil { Text("Rien à l’agenda").foregroundStyle(.secondary) }
+            if montres.isEmpty, suivant == nil { Text("Rien de prévu pour l’instant").foregroundStyle(.secondary) }
             ForEach(montres) { ligne($0, extrait, lieu: true) }
             if autres > 0 { Text(Self.suite(autres)).foregroundStyle(.secondary) }
             if let suivant { aVenir(suivant, extrait) }
@@ -253,7 +252,8 @@ struct VueAujourdhui: View {
             } else if let suivant = extrait.apresAujourdhui(a: moment.date) {
                 Text(verbatim: extrait.discret ? quand(suivant) : "\(quand(suivant)) · \(suivant.title)")
             } else {
-                Text("Plus rien à l’agenda")
+                // Reste peut-être une journée entière : ici, seule l'heure compte.
+                Text(agenda.isEmpty ? "Rien de prévu pour l’instant" : "Rien à heure fixe").minimumScaleFactor(0.8)
             }
             Text(nombre(taches)).foregroundStyle(.secondary)
         }

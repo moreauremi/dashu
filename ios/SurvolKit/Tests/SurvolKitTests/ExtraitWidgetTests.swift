@@ -13,6 +13,7 @@ import Testing
                 evenement("Club", "2027-01-11T18:00:00+01:00", "2027-01-11T19:00:00+01:00", perso: 4),
                 evenement("Anglais", "2027-01-12T08:00:00+01:00", "2027-01-12T09:00:00+01:00"),
                 evenement("Trop loin", "2027-01-18T08:00:00+01:00", "2027-01-18T09:00:00+01:00"),
+                evenement("Encore plus loin", "2027-01-19T08:00:00+01:00", "2027-01-19T09:00:00+01:00"),
             ],
             taches: [
                 tache(1, "Retard", jour: "2027-01-09"), tache(2, "Demain", jour: "2027-01-12"), tache(3, "Faite", jour: "2027-01-11", statut: .done),
@@ -23,7 +24,7 @@ import Testing
     }
 
     @Test func neGardeQueLeNecessaire() throws {
-        #expect(extrait.evenements.map(\.title) == ["Maths", "Club", "Anglais"])
+        #expect(extrait.evenements.map(\.title) == ["Maths", "Club", "Anglais", "Trop loin"], "après sept jours, le premier seulement")
         #expect(extrait.taches.map(\.id) == [1, 2])
         let texte = String(decoding: try JSONEncoder().encode(extrait), as: UTF8.self)
         #expect(!texte.contains("Prof"))
@@ -82,6 +83,23 @@ import Testing
         #expect(suite("2027-01-19T00:00:00+01:00") == nil, "rien de connu ensuite")
         semaine.evenements.removeLast()
         #expect(suite("2027-01-15T12:00:00+01:00") == "Salon lundi", "une journée entière compte aussi")
+    }
+
+    @Test func pendantLesVacancesLaRentreeSeVoit() {
+        let vacances = ExtraitWidget(
+            evenements: [
+                evenement("Férié", "2027-01-01T00:00:00+01:00", "2027-01-02T00:00:00+01:00", journee: true),
+                evenement("Maths", "2027-01-04T08:00:00+01:00", "2027-01-04T09:00:00+01:00"),
+                evenement("Anglais", "2027-01-04T09:00:00+01:00", "2027-01-04T10:00:00+01:00"),
+            ],
+            taches: [], couleurs: [:], discret: false, debut: Jour("2026-12-23")!
+        )
+        let mercredi = instant("2026-12-23T17:00:00+01:00")
+        #expect(vacances.apresAujourdhui(a: mercredi)?.title == "Férié")
+        #expect(vacances.prochainCours(a: mercredi)?.evenement.title == "Maths", "« Ensuite » saute la journée entière")
+        #expect(vacances.prochainCours(a: mercredi)?.evenement.start.jour.quand(depuis: Paris.jour(mercredi)) == "lundi 04/01")
+        #expect(vacances.evenements.count == 2)
+        #expect(vacances.perime(a: instant("2026-12-30T00:00:00+01:00")), "l'extrait ne vaut toujours que sept jours")
     }
 
     @Test func sousLEvenementMontre() {
