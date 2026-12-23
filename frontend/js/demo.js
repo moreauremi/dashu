@@ -302,7 +302,8 @@
     const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
     if (url.origin !== location.origin) return Promise.reject(new TypeError("hors de la démo"));
     if (method !== "GET" && method !== "HEAD") {
-      refused();
+      // `keepalive` : l'enregistrement en quittant l'onglet, que personne n'a demandé.
+      if (!init.keepalive) refused();
       return json({ error: MESSAGE }, 403);
     }
     const p = url.pathname;
