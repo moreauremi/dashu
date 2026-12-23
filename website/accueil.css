@@ -1,0 +1,157 @@
+/* Page d'accueil « courbe » : une seule courbe (le bord supérieur de l'aile du logo), une matière dessous, un ciel uni dessus.
+   Les tracés sont dans index.html (#bord, #sol, #aile), en largeur 1080 ; 1 vw = 10,8 unités. Jetons et polices : site.css. */
+.accueil{--bg:light-dark(#fff,#0b0b0a);--encre:#0b0b0f;--papier:#fbfaf7;--marge:max(5vw,20px);font-size:17px;line-height:1.5;overflow-x:clip}
+.defs{position:absolute}
+.accueil h2{font-weight:600;font-size:clamp(34px,4.4vw,68px);line-height:1.02;letter-spacing:-.045em;max-width:none}
+.gros{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;background:var(--bouton,var(--encre));color:var(--sur-bouton,#fff);font-weight:600;font-size:18px;letter-spacing:-.02em;text-decoration:none;transition:scale 160ms var(--ease)}
+.gros:hover{scale:1.03}
+
+/* La courbe : prend toute la largeur, son sommet est à 60 unités du haut. */
+.courbe{display:block;width:100%;overflow:visible}
+.courbe text{fill:var(--mots);font:650 72px/1 var(--font);letter-spacing:-.045em}
+.l1{transform:translateY(-1.32em)}
+.l2{transform:translateY(-.34em)}
+.sol{fill:var(--bg)}
+.vol{--pose:62%;--place:translate(714.1px,942.2px) rotate(-3.6deg);fill:var(--mots);transform:var(--place)}
+.vol use{transform:translate(0,-42px) scale(.62)}
+.matiere h1,.matiere h2{margin:0;max-width:none;font-size:inherit;line-height:0}
+/* L'aile avance le long de la courbe pendant qu'on défile. Sans cette fonction, ou si on préfère moins d'animations, elle reste posée. */
+@keyframes vole{from{offset-distance:var(--pose)}to{offset-distance:96%}}
+@media (prefers-reduced-motion:no-preference){
+  @supports (animation-timeline:view()){
+    .fin-page{view-timeline:--vue}
+    .vol{transform:none;offset-path:path("M-60 1134.7C485.4 941 892.2 870.8 1057.3 1021.6C1089 1050.5 1111.2 1086.8 1125 1129.4");animation:vole linear both;animation-timeline:--vue;animation-range:contain 0% exit 80%}
+    .ciel .vol{animation-timeline:scroll(root);animation-range:0 80svh}
+  }
+}
+
+/* Premier écran */
+.ciel{--mots:var(--encre);--haut:#fff;--ciel:#42598c,#596c9c 18%,#a293b2 34%,#b39aae 47%,#caa09b 78%;
+  position:relative;display:flex;flex-direction:column;min-height:max(100svh,calc(36vw + 195px));overflow:hidden;background:linear-gradient(var(--ciel));color:var(--haut)}
+.haut{display:flex;align-items:center;justify-content:space-between;padding:20px var(--marge) 0}
+.marque{display:block;margin-left:-8px;padding:6px 0}
+.marque span{display:block;width:116px;height:40px;background:currentColor;-webkit-mask:url(logo-noir.svg) center/contain no-repeat;mask:url(logo-noir.svg) center/contain no-repeat}
+.haut nav{display:flex;align-items:center;gap:28px;font-size:16px;font-weight:500}
+.haut nav a{text-decoration:none;padding:10px 0}
+.haut nav a:hover{text-decoration:underline;text-underline-offset:5px}
+.haut .ouvrir{padding:9px 18px;border:1.5px solid;border-radius:999px}
+.ciel :focus-visible{outline-color:currentColor}
+.qui{padding:20px var(--marge) 0;font-size:clamp(18px,1.6vw,24px);font-weight:500;letter-spacing:-.02em;line-height:1.3;text-wrap:balance}
+.ciel .matiere{margin-top:auto;aspect-ratio:1080/390;background:var(--large) 50% 0/100% auto no-repeat}
+.essai{position:absolute;left:var(--marge);bottom:clamp(28px,5vh,56px)}
+.ciel{--large:url(courbe/couette-large.webp);--tel:url(courbe/couette-tel.webp)}
+/* Une matière par heure : quinze photos ; la nuit et le soir, neuf heures en reprennent une sous un autre ciel. Sans règle (6 h) ou sans JavaScript : la couette à l'aube. */
+:is([data-heure="1"],[data-heure="3"],[data-heure="5"],[data-heure="23"]) .ciel{--large:url(courbe/ville-large.webp);--tel:url(courbe/ville-tel.webp)}
+:is([data-heure="2"],[data-heure="10"]) .ciel{--large:url(courbe/tranche-large.webp);--tel:url(courbe/tranche-tel.webp)}
+[data-heure="7"] .ciel{--large:url(courbe/tasse-large.webp);--tel:url(courbe/tasse-tel.webp)}
+[data-heure="8"] .ciel{--large:url(courbe/sac-large.webp);--tel:url(courbe/sac-tel.webp)}
+[data-heure="9"] .ciel{--large:url(courbe/ardoise-large.webp);--tel:url(courbe/ardoise-tel.webp)}
+:is([data-heure="11"],[data-heure="20"]) .ciel{--large:url(courbe/encre-large.webp);--tel:url(courbe/encre-tel.webp)}
+[data-heure="12"] .ciel{--large:url(courbe/rapporteur-large.webp);--tel:url(courbe/rapporteur-tel.webp)}
+[data-heure="13"] .ciel{--large:url(courbe/crayons-large.webp);--tel:url(courbe/crayons-tel.webp)}
+[data-heure="14"] .ciel{--large:url(courbe/postit-large.webp);--tel:url(courbe/postit-tel.webp)}
+[data-heure="15"] .ciel{--large:url(courbe/gomme-large.webp);--tel:url(courbe/gomme-tel.webp)}
+:is([data-heure="16"],[data-heure="21"]) .ciel{--large:url(courbe/liege-large.webp);--tel:url(courbe/liege-tel.webp)}
+[data-heure="17"] .ciel{--large:url(courbe/feuilles-large.webp);--tel:url(courbe/feuilles-tel.webp)}
+[data-heure="18"] .ciel{--large:url(courbe/basket-large.webp);--tel:url(courbe/basket-tel.webp)}
+:is([data-heure="19"],[data-heure="22"]) .ciel{--large:url(courbe/casque-large.webp);--tel:url(courbe/casque-tel.webp)}
+[data-heure="0"] .ciel{--ciel:#080b1f,#1d2350;--mots:#fff}
+[data-heure="1"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="2"] .ciel{--ciel:#01081c,#032350;--mots:#fff}
+[data-heure="3"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="4"] .ciel{--ciel:#0e1330,#343a70;--mots:#fff}
+[data-heure="5"] .ciel{--ciel:#010615,#0f1c38;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="7"] .ciel{--ciel:#cf8f68,#c98058;--haut:var(--encre)}
+[data-heure="8"] .ciel{--ciel:#b3d2f0,#c3ddf4;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="9"] .ciel{--ciel:#cfccc7,#dad7d2;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="10"] .ciel{--ciel:#003272,#003372;--mots:#fff}
+[data-heure="11"] .ciel{--ciel:#f5efe1,#f3ede0;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="12"] .ciel{--ciel:#f3eeeb,#f1edea;--haut:var(--encre)}
+[data-heure="13"] .ciel{--ciel:#f2ecd8,#f4efdb;--haut:var(--encre)}
+[data-heure="14"] .ciel{--ciel:#2c6aa2,#3273ac 20%,#5aa3db 37%,#66aee1}
+[data-heure="15"] .ciel{--ciel:#9bcdab,#a0d1ac;--haut:var(--encre)}
+[data-heure="16"] .ciel{--ciel:#e3cedf,#e3d1dd;--haut:var(--encre)}
+[data-heure="17"] .ciel{--ciel:#f07400,#fc7f08;--haut:var(--encre)}
+[data-heure="18"] .ciel{--ciel:#fad169,#fbcd5f;--haut:var(--encre)}
+[data-heure="19"] .ciel{--ciel:#005fe0,#0063e6;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="20"] .ciel{--ciel:#f0a48c,#f6bfa0;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="21"] .ciel{--ciel:#22183f,#3a2a5e;--mots:#fff}
+[data-heure="22"] .ciel{--ciel:#050a1c,#0c1a44;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="23"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+
+/* La visite : cinq phrases, une capture. Sans JavaScript, sur un écran très bas ou avec moins d'animations : une simple suite. */
+.tour{padding:clamp(72px,9vw,140px) var(--marge)}
+.tour ol{display:grid;gap:64px;max-width:920px;margin:auto}
+.tour h3{font-size:clamp(24px,2.15vw,40px);font-weight:600;line-height:1.2;letter-spacing:-.04em}
+.tour li h3{margin-bottom:20px}
+.tour img{display:block;width:100%;height:auto;border-radius:clamp(12px,1.1vw,18px);border:1px solid var(--border)}
+@media (min-height:540px) and (prefers-reduced-motion:no-preference){
+  [data-heure] .tour{height:calc(100svh + 4*22svh);padding-block:0}
+  [data-heure] .tour ol{--rang:clamp(46px,4.2vw,76px);position:sticky;top:0;display:block;height:100svh;max-width:none;margin:0;padding-top:calc(50svh - 2.5*var(--rang))}
+  /* L'aile montre la phrase du moment et glisse d'une ligne à l'autre. */
+  [data-heure] .tour ol::before{content:"";position:absolute;left:0;top:calc(50svh - 2.5*var(--rang));width:clamp(22px,1.9vw,34px);height:var(--rang);background:var(--text);-webkit-mask:url(symbole-noir.svg) center/contain no-repeat;mask:url(symbole-noir.svg) center/contain no-repeat;transform:translateY(calc(var(--n,0)*var(--rang)));transition:transform 420ms var(--ease)}
+  [data-heure] .tour h3{display:flex;align-items:center;height:var(--rang);margin:0;padding-left:clamp(36px,3.1vw,56px);color:light-dark(#8f8f8f,#7a7a78);white-space:nowrap;transition:color 260ms}
+  [data-heure] .tour .vu h3{color:var(--text)}
+  [data-heure] .tour picture{position:absolute;right:0;top:50%;width:min(62%,calc(80svh*1.6));transform:translateY(-50%);opacity:0;transition:opacity 0s 260ms}
+  /* La nouvelle capture se pose sur l'ancienne, qui ne s'efface qu'ensuite : jamais de blanc entre deux. */
+  [data-heure] .tour .vu picture{opacity:1;z-index:1;transition:opacity 260ms}
+}
+
+/* Le reste : une ligne chacun, toutes pareilles. */
+.plis{padding:0 var(--marge) clamp(56px,6vw,96px)}
+.ligne{display:grid;grid-template-columns:30% 1fr;gap:4px 24px;align-items:baseline;border-top:1px solid var(--border);padding:20px 0}
+.ligne p{color:var(--text-2)}
+.ligne a{color:var(--text);text-underline-offset:4px}
+.accueil .ligne h2{font-size:22px;letter-spacing:-.03em;line-height:1.2}
+.plis details{border-top:1px solid var(--border)}
+.plis>details:last-child{border-bottom:1px solid var(--border)}
+.plis summary{display:flex;align-items:center;justify-content:space-between;min-height:68px;cursor:pointer;list-style:none}
+.plis summary::-webkit-details-marker{display:none}
+.plis summary h2{font-size:22px;letter-spacing:-.03em;line-height:1.2}
+.plis summary::after{content:"+";font-size:28px;font-weight:400;color:var(--text-2)}
+.plis details[open]>summary::after{content:"−"}
+.plis details>div{max-width:760px;padding-bottom:36px}
+.plis details details{border:0}
+.plis details details summary{min-height:44px;color:var(--text-2)}
+.plis h3{font-size:17px;font-weight:600}
+.plis div>p{color:var(--text-2);margin-bottom:14px}
+.plis pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.fin-page{--mots:var(--text);padding-top:clamp(88px,6vw,120px)}
+.fin-page .sol{fill:var(--text)}
+.fin-page .vol{--pose:74%;--place:translate(868.7px,945.3px) rotate(7.2deg)}
+.pied{border:0;margin-top:-1px;padding:0 var(--marge) max(40px,env(safe-area-inset-bottom));background:var(--text);color:var(--bg);--bouton:var(--bg);--sur-bouton:var(--text);font-size:16px}
+.pied nav{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:40px}
+.pied nav a{color:inherit;text-decoration:none;padding:8px 0}
+.pied nav a:hover{text-decoration:underline;text-underline-offset:4px}
+.pied .petit{margin-top:20px;font-size:14px;opacity:.75}
+.pied :focus-visible{outline-color:currentColor}
+
+/* Écran debout : mots plus grands, photo plus haute. */
+@media (max-aspect-ratio:1/1){
+  .ciel .matiere{aspect-ratio:1080/1000;background-image:var(--tel)}
+  .ciel{min-height:max(100svh,150vw)}
+}
+@media (max-aspect-ratio:1/1){
+  .courbe text{font-size:106px}
+  .vol{--pose:79%;--place:translate(932px,957.4px) rotate(14.8deg)}
+  .fin-page .vol{--pose:80%;--place:translate(944.4px,960.8px) rotate(16.6deg)}
+  .fin-page .courbe text{font-size:88px}
+  .vol use{transform:translate(0,-58px) scale(.95)}
+}
+@media (max-width:999px){
+  .haut .lien{display:none}
+  .ligne{grid-template-columns:1fr}
+  .tour ol{max-width:420px}
+  [data-heure] .tour ol{--rang:clamp(36px,5.2svh,44px)}
+}
+/* Téléphone et tablette : les phrases en haut, la capture dessous. */
+@media (max-width:999px) and (min-height:540px) and (prefers-reduced-motion:no-preference){
+  [data-heure] .tour ol,[data-heure] .tour ol::before{padding-top:0;top:0}
+  [data-heure] .tour ol{padding-top:32px}
+  [data-heure] .tour ol::before{top:32px;width:22px}
+  [data-heure] .tour h3{padding-left:36px;font-size:min(24px,6.3vw)}
+  [data-heure] .tour picture{top:calc(56px + 5*var(--rang));right:auto;left:50%;transform:translateX(-50%);width:auto;height:calc(100svh - 88px - 5*var(--rang))}
+  [data-heure] .tour img{width:auto;height:100%;max-width:none}
+}
+/* Sous 24 px, un gris plus soutenu : 4,5 pour 1. */
+@media (max-width:381px){[data-heure] .tour li:not(.vu) h3{color:light-dark(#737373,#8a8a88)}}

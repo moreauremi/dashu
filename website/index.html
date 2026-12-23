@@ -11,14 +11,14 @@
 <meta property="og:description" content="Survol réunit l'emploi du temps (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers des étudiants et alternants. Démo sans compte.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://survol.dev/">
-<meta property="og:image" content="https://survol.dev/og.jpg?v=survol">
+<meta property="og:image" content="https://survol.dev/og.jpg?v=courbe">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Survol : « Un tableau de bord pour chaque partie de sa vie. », sur une aurore vue depuis l'orbite">
+<meta property="og:image:alt" content="Survol : « Toute ta semaine, au même endroit. », posé sur la courbe d'une couette à l'aube">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Survol · l'appli étudiante : emploi du temps, notes de cours">
 <meta name="twitter:description" content="Survol réunit l'emploi du temps (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers des étudiants et alternants. Démo sans compte.">
-<meta name="twitter:image" content="https://survol.dev/og.jpg?v=survol">
+<meta name="twitter:image" content="https://survol.dev/og.jpg?v=courbe">
 <link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon-48.png" sizes="48x48" type="image/png">
@@ -26,124 +26,63 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="accueil.css">
+<script src="accueil.js"></script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Survol", "applicationCategory": "EducationalApplication", "operatingSystem": "Web", "url": "https://survol.dev/", "inLanguage": "fr"}, {"@type": "Organization", "name": "Survol", "url": "https://survol.dev/", "logo": "https://survol.dev/apple-touch-icon.png"}]}</script>
 </head>
-<body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
-  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
-  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
-  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
-  <symbol id="note" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
-  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
-  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
-  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
-  <symbol id="bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01M2 13v3M22 13v3"/></symbol>
-  <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
-  <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
-  <symbol id="sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
-  <symbol id="cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
-  <symbol id="pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/></symbol>
-  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-  <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
-  <symbol id="todo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
-  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></symbol>
-  <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
-</svg>
-
-<header class="bar">
-  <div class="wrap bar-in">
-    <a class="wordmark" href="#" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
-    <nav class="nav" aria-label="Navigation principale">
-      <a class="link" href="#fonctions">Fonctionnalités</a>
-      <a class="link" href="ecoles">Écoles</a>
-      <a class="link" href="tarifs">Tarifs</a>
-      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
-      <a class="link" href="#developpeurs">Développeurs</a>
-      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
-      <a class="btn nav-demo" href="/demo/e/perso/">Essayer la démo</a>
-      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
-    </nav>
-  </div>
-</header>
+<body class="accueil">
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs>
+  <!-- Le bord supérieur de l'aile du logo, tourné : la seule courbe de la page. Largeur 1080. -->
+  <path id="bord" d="M-60 1134.7C485.4 941 892.2 870.8 1057.3 1021.6C1089 1050.5 1111.2 1086.8 1125 1129.4"/>
+  <path id="sol" d="M-60 1134.7C485.4 941 892.2 870.8 1057.3 1021.6C1089 1050.5 1111.2 1086.8 1125 1129.4V1121H-60Z"/>
+  <path id="aile" d="M-49.6-54.8C3.4-31.1 41.6-9.2 41.6 9.3C41.6 30.2-6.1 43.1-57.5 46C-42.1 33.7 5.9 11.7 5.9-4.4C5.9-18.6-21.5-39.2-49.6-54.8Z"/>
+</defs></svg>
 
 <main>
-  <section class="hero-ciel">
-    <div class="wrap ciel-texte">
-      <h1>Ton emploi du temps, tes notes et tes fichiers au même endroit.</h1>
-      <p class="lead">Survol est l'appli des étudiants et des alternants. Tu importes ton emploi du temps, tu prends tes notes de cours, tu ranges tes fichiers et tes tâches, école et entreprise séparées.</p>
-      <div class="cta">
-        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a>
-        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
-      </div>
-      <p class="micro"><span>La démo utilise des données fictives, sans compte.</span><span>Une école ? <a href="#ecoles">Voir la section Écoles</a> · Alternant ? <a href="#acces">Le journal d'alternance</a></span></p>
+  <div class="ciel">
+    <header class="haut">
+      <a class="marque" href="./" aria-label="Survol, accueil"><span></span></a>
+      <nav aria-label="Navigation principale">
+        <a class="lien" href="ecoles">Écoles</a>
+        <a class="lien" href="tarifs">Tarifs</a>
+        <a class="lien" href="captures.html">Captures</a>
+        <a class="ouvrir" href="https://app.survol.dev">Ouvrir l'app</a>
+      </nav>
+    </header>
+    <p class="qui">L'appli des étudiants et des alternants.</p>
+    <div class="matiere">
+      <h1><span class="sr-only">Toute ta semaine, au même endroit.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><text class="l1"><textPath href="#bord" startOffset="134">Toute ta semaine,</textPath></text><text class="l2"><textPath href="#bord" startOffset="134">au même endroit.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h1>
     </div>
-    <figure class="horizon">
-      <video muted loop playsinline preload="none" poster="horizon/attente.webp" width="1920" height="960" aria-label="La Terre filmée depuis la Station spatiale internationale : aurores, désert, océan, nuit, ouragan. Les plans changent toutes les 2 secondes ; le bord de la planète reste toujours sur la même courbe.">
-        <source src="horizon/horizon.webm" type="video/webm">
-        <source src="horizon/horizon.mp4" type="video/mp4">
-      </video>
-      <button class="pause" type="button" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#pause"/></svg><span>Pause</span></button>
-    </figure>
-  </section>
-  <div class="wrap"><p class="credit">Images : NASA, filmées depuis la Station spatiale internationale (domaine public, <a href="https://images.nasa.gov">images.nasa.gov</a>).</p></div>
-
-  <section class="block compact" id="fonctions" aria-labelledby="titre-fonctions">
-    <div class="wrap">
-      <h2 id="titre-fonctions">Ce que tu fais dans Survol, au quotidien</h2>
-      <ul class="cartes cartes-3">
-<li class="carte"><img src="cartes/agenda.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'emploi du temps en vue semaine"><h3>Ton emploi du temps</h3><p>Colle le lien iCal de Pronote ou d'Hyperplanning : tes cours se mettent à jour toutes les heures.</p></li>
-<li class="carte tel"><img src="cartes/iphone-note.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Une note de cours sur iPhone"><h3>Tes notes de cours</h3><p>Un éditeur qui se met en forme pendant que tu écris, des modèles (Cours, Réunion, Fiche E5), l'export en PDF. À deux, vous voyez le curseur de l'autre.</p></li>
-<li class="carte"><img src="cartes/fichiers.webp" width="960" height="600" loading="lazy" decoding="async" alt="Un dossier de cours avec ses notes et ses fichiers"><h3>Tes fichiers et tes tâches</h3><p>Des dossiers par matière, des aperçus, un lien de partage qui expire. Un tableau de tâches en trois colonnes.</p></li>
-<li class="carte"><img src="captures/membres.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Les membres d'un espace partagé"><h3>Un espace par activité</h3><p>École, entreprise, perso. Invite un camarade avec son @nom, sans connaître son adresse.</p></li>
-<li class="carte tel"><img src="cartes/iphone-dashboard.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Le tableau de bord sur iPhone"><h3>Sur ton téléphone</h3><p>À l'écran d'accueil de ton iPhone ou de ton Android, avec des rappels pour tes tâches et tes cours.</p></li>
-<li class="carte"><img src="captures/barre-de-commandes.webp" width="1440" height="900" loading="lazy" decoding="async" alt="La barre de commandes ouverte sur le tableau de bord"><h3>Tout au clavier</h3><p>Tape « / », puis /go, /add : un début de mot suffit.</p></li>
-      </ul>
-      <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a><a class="btn btn-lg" href="captures.html"><svg class="i" aria-hidden="true"><use href="#image"/></svg>Voir les captures</a></div>
-    </div>
+    <p class="essai"><a class="gros" href="/demo/e/perso/">Essayer la démo</a></p>
+  </div>
+  <section class="tour" id="fonctions" aria-labelledby="titre-tour">
+    <h2 class="sr-only" id="titre-tour">Ce que tu fais dans Survol</h2>
+    <ol>
+      <li><h3>Tes cours, toujours à jour.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-agenda-tel.webp" width="804" height="1648"><img src="courbe/ecran-agenda.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="L'emploi du temps dans Survol, un cours par case, avec l'heure et la salle"></picture></li>
+      <li><h3>Tes notes, au propre.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-note-tel.webp" width="804" height="1648"><img src="courbe/ecran-note.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="Une note de cours dans Survol : un titre, une définition et la photo d'un graphique"></picture></li>
+      <li><h3>Tes tâches, une par une.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-taches-tel.webp" width="804" height="1648"><img src="courbe/ecran-taches.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="La liste des tâches dans Survol, chacune avec sa date"></picture></li>
+      <li><h3>La même note, à deux.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-duo-tel.webp" width="804" height="1648"><img src="courbe/ecran-duo.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="La même note, partagée : le curseur vert d'Alexis écrit une ligne"></picture></li>
+      <li><h3>École, entreprise, perso.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-espaces-tel.webp" width="804" height="1648"><img src="courbe/ecran-espaces.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="L'accueil d'un espace dans Survol"></picture></li>
+    </ol>
   </section>
 
-  <section class="block compact" id="acces" aria-labelledby="titre-acces">
-    <div class="wrap">
-      <h2 id="titre-acces">Se connecter, et suivre son alternance</h2>
-      <div class="grid grid-4">
-        <div class="feat"><h3>Google</h3><p>Un clic, avec le même compte que par mot de passe.</p></div>
-        <div class="feat"><h3>Compte Microsoft de l'école</h3><p>Pilote en préparation : disponible quand ton école l'aura activé.</p></div>
-        <div class="feat"><h3>Lien de ton école</h3><p>Tu confirmes ton adresse école, puis tu choisis ton mot de passe.</p></div>
-        <div class="feat" id="alternants"><h3>Journal d'alternance</h3><p>Une minute par jour : fait, appris, coincé. Export en Markdown ou en PDF. Tu l'allumes dans les Réglages.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block compact ecoles filigrane" id="ecoles" aria-labelledby="titre-ecoles">
-    <div class="wrap">
-      <span class="pilote">Pilote en préparation</span>
-      <h2 id="titre-ecoles">Pour les écoles</h2>
-      <p class="intro">Une école peut proposer Survol à ses étudiants.</p>
-      <div class="grid grid-4">
-        <div class="feat"><h3>Un lien d'inscription</h3><p>Limité au domaine de l'école.</p></div>
-        <div class="feat"><h3>La connexion Microsoft</h3><p>Avec le compte de l'école.</p></div>
-        <div class="feat"><h3>2 Go de fichiers par étudiant</h3><p>Les notes ne comptent pas dans ces 2 Go.</p></div>
-        <div class="feat"><h3>Confidentialité</h3><p>Pas de publicité, pas de profilage, un seul cookie. Les adresses ne sont pas montrées aux autres membres.</p></div>
-      </div>
-      <div class="cta"><a class="btn btn-primary btn-lg" href="mailto:support@survol.dev">Écrire à support@survol.dev</a></div>
-      <p class="liens-ecole">Pour en savoir plus : <a href="ecoles">Page Écoles</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="https://app.survol.dev/aide">Aide</a></p>
-    </div>
-  </section>
-
-  <section class="block compact nouveautes" id="nouveautes" aria-labelledby="titre-nouveautes">
-    <div class="wrap duo">
-      <div>
-        <h2 id="titre-donnees">Tes données t'appartiennent</h2>
-        <ul class="puces">
+  <section class="plis">
+    <div class="ligne" id="ecoles"><h2>Pour les écoles</h2><p>Pilote en préparation. Ni publicité, ni profilage. <a href="ecoles">Voir le pilote</a> ou <a href="mailto:support@survol.dev">écrire à support@survol.dev</a></p></div>
+    <div class="ligne"><h2>Et aussi</h2><p>Lien Pronote ou Hyperplanning, fichiers par matière, rappels sur ton téléphone, <a href="alternance.html" id="alternants">journal d'alternance</a>.</p></div>
+    <details><summary><h2>Se connecter</h2></summary><div id="acces">
+      <h3>Google</h3><p>Un clic, avec le même compte que par mot de passe.</p>
+      <h3>Compte Microsoft de l'école</h3><p>Pilote en préparation : disponible quand ton école l'aura activé.</p>
+      <h3>Lien de ton école</h3><p>Tu confirmes ton adresse école, puis tu choisis ton mot de passe.</p>
+    </div></details>
+    <details><summary><h2>Tes données t'appartiennent</h2></summary><div>
+      <ul class="puces">
           <li>Un export ZIP de tout : notes en Markdown, fichiers, tâches, agenda.</li>
           <li>Une corbeille de 7 à 90 jours ; tu supprimes ton compte quand tu veux.</li>
           <li>Tes appareils connectés, déconnectables d'un geste.</li>
         </ul>
-      </div>
-      <div>
-        <h2 id="titre-nouveautes">Nouveautés</h2>
-        <ol class="fil-court">
+    </div></details>
+    <details><summary><h2>Nouveautés</h2></summary><div id="nouveautes">
+      <ol class="fil-court">
           <li><span class="date">22-23 décembre 2026</span><h3>Messages, Tableaux et photos dans les notes</h3><p>Messages : tu écris à une personne avec qui tu partages un espace, ou tu demandes à écrire à quelqu'un par son @nom exact, et cette personne doit accepter. Tu lis les conditions et tu ouvres Messages toi-même ; recevoir des demandes par @nom est éteint tant que tu ne l'as pas permis. Avec un compte d'école, tu écris seulement aux personnes de ton école, si elle a ouvert Messages. Les messages ne sont pas chiffrés comme tes notes et s'effacent après 12 mois.</p><p>Tableaux : des tableaux blancs que les membres d'un espace dessinent ensemble, en direct. Tu les allumes dans Réglages › Modules.</p><p>Photos : tu mets une photo dans une note, et elle se retrouve dans son PDF et son Word.</p></li>
           <li><span class="date">20-21 décembre 2026</span><h3>Inviter un camarade, notes partagées, journaux épurés</h3><p>Tu peux inviter quelqu'un par son adresse : il a 30 jours d'essai gratuit, puis son compte passe en lecture seule (il peut tout exporter ; rien n'est supprimé). Sur une note partagée, on voit qui l'a écrite (prénom et initiales, jamais l'adresse). Les journaux techniques ne contiennent ni nom, ni adresse, ni contenu, ni numéro de compte. La page <a href="tarifs">Tarifs</a> présente Basic, Premium et Ultra : l'abonnement n'est pas encore ouvert. L'annuaire « Mon école » est prêt, mais fermé : une école ne l'ouvre qu'après avoir prévenu ses étudiants.</p></li>
           <li><span class="date">19-20 décembre 2026</span><h3>Connexion Microsoft et noms d'utilisateur</h3><p>Compte Microsoft de l'école (pilote), lien d'inscription de l'école, invitation par @nom, pages Aide et Confidentialité.</p></li>
@@ -157,40 +96,43 @@
             <li><span class="date">4 décembre 2026</span><h3>Des rappels sur l'iPhone</h3><p>Les tâches du jour à l'heure choisie, un cours quelques minutes avant, même app fermée.</p></li>
           </ol>
         </details>
-      </div>
-    </div>
-  </section>
-
-  <section class="block compact bloc-dev" id="developpeurs" aria-labelledby="titre-dev">
-    <div class="wrap duo">
-      <div>
-        <h2 id="titre-dev">Pour les développeurs</h2>
-        <p class="intro">Une API et un connecteur Claude, avec un jeton révocable par compte. Code source public sous Business Source License 1.1 : usage et auto-hébergement autorisés, revente interdite, AGPL après 4 ans. Tu peux l'installer chez toi, sur un vieux PC ou un mini-serveur.</p>
+    </div></details>
+    <details><summary><h2>Pour les développeurs</h2></summary><div id="developpeurs">
+      <p class="intro">Une API et un connecteur Claude, avec un jeton révocable par compte. Code source public sous Business Source License 1.1 : usage et auto-hébergement autorisés, revente interdite, AGPL après 4 ans. Tu peux l'installer chez toi, sur un vieux PC ou un mini-serveur.</p>
         <p class="dev-note">Ce que ça pèse, mesuré le 21 décembre 2026 sur le PC de build (base de démonstration : 600 notes, 800 tâches, 300 fichiers) : 25 Mio de mémoire au repos, démarrage en 0,1 s, binaire de 27 Mo, 1 à 4 ms pour les pages courantes (25 ms pour la liste de 300 notes). Mesuré avec glibc ; le serveur de production tourne avec musl, non mesuré.</p>
         <p class="dev-note"><a href="https://github.com/moreauremi/dashu/blob/v1/README.md">README</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <code>dashu</code> est le nom du dépôt et du service.</p>
-      </div>
-<pre><span class="c"># Linux : une commande, puis les questions</span>
+      <pre><span class="c"># Linux : une commande, puis les questions</span>
 curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/lxc/install.sh | sudo bash
 
 <span class="c"># Ou Docker, puis http://localhost:3000</span>
 docker run -d --name dashu -p 3000:3000 -v dashu:/data ghcr.io/moreauremi/dashu</pre>
-    </div>
+    </div></details>
   </section>
 
-  <section class="final compact">
-    <div class="wrap">
-      <h2>Prêt à essayer ?</h2>
-      <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a><a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a></div>
+  <section class="fin-page" aria-labelledby="titre-fin">
+    <div class="matiere">
+      <h2 id="titre-fin"><span class="sr-only">Prends de la hauteur.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><use class="sol" href="#sol"/><text class="l2"><textPath href="#bord" startOffset="134">Prends de la hauteur.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h2>
     </div>
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <span>Survol · en développement</span>
-    <span><a href="emploi-du-temps.html">Emploi du temps</a> · <a href="alternance.html">Alternance</a> · <a href="notes-de-cours.html">Notes de cours</a> · <a href="ecoles">Écoles</a> · <a href="tarifs">Tarifs</a> · <a href="captures.html">Captures</a> · <a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
-  </div>
+<footer class="pied">
+  <p><a class="gros" href="/demo/e/perso/">Essayer la démo</a></p>
+  <nav aria-label="Pied de page">
+    <a href="emploi-du-temps.html">Emploi du temps</a>
+    <a href="notes-de-cours.html">Notes de cours</a>
+    <a href="alternance.html">Alternance</a>
+    <a href="ecoles">Écoles</a>
+    <a href="tarifs">Tarifs</a>
+    <a href="captures.html">Captures</a>
+    <a href="https://app.survol.dev/aide">Aide</a>
+    <a href="https://app.survol.dev/confidentialite">Confidentialité</a>
+    <a href="https://app.survol.dev/mentions-legales">Mentions légales</a>
+    <a href="https://github.com/moreauremi/dashu">Code source</a>
+    <a href="mailto:support@survol.dev">support@survol.dev</a>
+    <a href="https://app.survol.dev">app.survol.dev</a>
+  </nav>
+  <p class="petit">Survol, en développement. Données des écrans fictives. Photos créées par IA.</p>
 </footer>
-<script src="horizon.js"></script>
 </body>
 </html>
