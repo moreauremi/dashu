@@ -592,6 +592,36 @@ try {
   assert.match(await doc(), /\/zz .*\/ta/, "fermer laisse le texte");
   console.log("ok : menu de l'app");
 
+  // ---- Le « + » de l'app : le menu s'ouvre au curseur, sans rien taper ; fermé seul, il n'a rien laissé
+  id = await note("Bouton plus", "Un\n\nDeux");
+  const plus = await iphone(id);
+  const texte = () => plus.page.evaluate(() => document.querySelector("#editor").pmView.state.doc.toString().replaceAll("\u00a0", " "));
+  assert.equal(await plus.page.evaluate(() => typeof window.survolEditeur.ouvrirMenu), "function", "l'app y cherche la commande");
+  assert.equal(await plus.commande("ouvrirMenu"), false, "en lecture, rien ne s'écrit");
+  await plus.commande("ecrire");
+  await plus.commande("menusNatifs");
+  await plus.ecrire(0, "");
+  assert.equal(await plus.commande("ouvrirMenu"), true);
+  assert.equal(await texte(), 'doc(paragraph("Un /"), paragraph("Deux"))', "précédé d'une espace : « / » ne s'ouvre qu'en début de mot");
+  const ouvert = await plus.dernier("menu");
+  assert.deepEqual([ouvert.ouvert, ouvert.requete, ouvert.choix.length], [true, "", 13]);
+  assert.equal(await plus.commande("ouvrirMenu"), false, "déjà ouvert");
+  assert.equal(await plus.commande("fermerMenu"), true);
+  assert.equal(await texte(), 'doc(paragraph("Un"), paragraph("Deux"))', "la barre oblique ne reste pas seule");
+  await plus.attendre("menu", { ouvert: false });
+  await plus.page.keyboard.type(" ");
+  assert.equal(await plus.commande("ouvrirMenu"), true);
+  assert.equal(await texte(), 'doc(paragraph("Un /"), paragraph("Deux"))', "après une espace : « / » seul");
+  assert.equal(await plus.commande("choisir", "titre-2"), true);
+  assert.equal(await texte(), 'doc(heading("Un "), paragraph("Deux"))');
+  await plus.ecrire(1, "");
+  assert.equal(await plus.commande("ouvrirMenu"), true);
+  await plus.page.keyboard.type("zz");
+  assert.equal(await plus.commande("fermerMenu"), true);
+  assert.match(await texte(), /Deux \/zz/, "ce qui a été tapé reste");
+  await plus.fermer();
+  console.log("ok : bouton + de l'app");
+
   // ---- La ligne en cours ne passe jamais sous les barres de l'app ni sous le clavier
   const cdp = await g.ctx.newCDPSession(g.page);
   const barres = { top: 100, bottom: 60 };

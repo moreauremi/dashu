@@ -170,9 +170,11 @@ function filter(items, query) {
 /** Menu « / ». `items` : { id, label, desc, icon, hint, keys, group, run(view) }.
  *  `native(ouvert)` (app iPhone) : reçoit { query, matches }, ou null à la
  *  fermeture, et répond vrai si l'app dessine le menu à la place de la page.
- *  Renvoie le plugin, `choose(id)` et `close()` : vrai s'ils ont agi. */
+ *  Renvoie le plugin, `open()`, `choose(id)` et `close()` : vrai s'ils ont agi. */
 export function slashMenu(items, host, native) {
   let menu = null;
+  // Le texte écrit par `open()` (le bouton « + » de l'app), tant que rien n'a été tapé après lui.
+  let written = null;
   const plugin = new Plugin({
     key: slashKey,
     state: {
@@ -224,12 +226,43 @@ export function slashMenu(items, host, native) {
   const open = () => Boolean(menu && slashKey.getState(menu.view.state)?.active);
   return {
     plugin,
+    /** Le bouton « + » : écrit « / » au curseur, comme la frappe, et ouvre le menu. Faux si le bloc ne s'y prête pas. */
+    open() {
+      const view = menu?.view;
+      if (!view || open()) return false;
+      const { $to } = view.state.selection;
+      const type = $to.parent.type;
+      if (type !== schema.nodes.paragraph && type !== schema.nodes.heading) return false;
+      // Comme la frappe : « / » ne s'ouvre qu'en début de mot.
+      const before = $to.parent.textBetween(Math.max(0, $to.parentOffset - 1), $to.parentOffset);
+      const text = before && !/\s/.test(before) ? " /" : "/";
+      const at = $to.pos;
+      const tr = view.state.tr.insertText(text, at);
+      tr.setSelection(TextSelection.create(tr.doc, at + text.length)).setMeta(slashKey, { open: at + text.length - 1 });
+      view.dispatch(tr);
+      written = { from: at, to: at + text.length };
+      view.focus();
+      return true;
+    },
     choose(id) {
       // Parmi tous les blocs : la liste a pu changer pendant que le doigt se posait.
       const item = items.find((entry) => entry.id === id);
-      return Boolean(item) && open() && (menu.apply(item), true);
+      if (!item || !open()) return false;
+      written = null;
+      menu.apply(item);
+      return true;
     },
-    close: () => open() && (menu.close(), true),
+    close() {
+      if (!open()) return false;
+      const { state } = menu.view;
+      const { from, query } = slashKey.getState(state);
+      // Ouvert par « + » et rien tapé depuis : la barre oblique ne reste pas seule.
+      const alone = written && !query && written.to === from + 1 && state.doc.textBetween(written.from, written.to).endsWith("/");
+      if (alone) menu.view.dispatch(state.tr.delete(written.from, written.to).setMeta(slashKey, { close: true }));
+      else menu.close();
+      written = null;
+      return true;
+    },
   };
 }
 

@@ -29,6 +29,11 @@
 // `raccourci` peuvent être vides. choisir(id) efface « /requête » et applique le
 // bloc, fermerMenu() ferme et laisse le texte : vrai s'ils ont agi, faux si
 // l'id est inconnu ou le menu fermé. Entrée au clavier prend le premier choix.
+// ouvrirMenu() est le bouton « + » de l'app : il écrit « / » au curseur (« / » seul en
+// début de mot, sinon précédé d'une espace) et ouvre le menu ; vrai s'il s'est ouvert,
+// faux s'il l'était déjà, si le bloc n'est pas un paragraphe ou un titre, ou si la note
+// n'est pas en écriture. fermerMenu() l'efface s'il est encore seul. Une app qui ne
+// trouve pas cette commande ne montre pas le bouton.
 //
 // Les photos : l'app les envoie elle-même, avec son jeton, dans l'espace de la
 // note ; la page ne reçoit que le numéro du fichier et n'envoie jamais rien.
@@ -249,6 +254,8 @@ export function creerPont({ host, title, textarea, revisionField, view, live, sl
     },
     choisir: (id) => editable() && slash().choose(id),
     fermerMenu: () => slash().close(),
+    /** Le bouton « + » de l'app : le menu s'ouvre au curseur, avec « / » écrit comme à la frappe. Faux : déjà ouvert, ou pas ici. */
+    ouvrirMenu: () => editable() && Boolean(view()) && slash().open(),
     /** L'app envoie les photos et les montre en grand. */
     photosNatives() {
       if (!nativePhotos) avecPhotos();
