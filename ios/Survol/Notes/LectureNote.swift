@@ -11,16 +11,25 @@ struct LectureNote: View {
     @Binding var defilement: CGFloat
     /// Absent (aperçus) : le texte de remplacement seulement.
     var images: ImagesDeNote?
+    /// Absente (aperçus) : on n'y cherche pas.
+    var recherche: RechercheNote?
 
     var body: some View {
+        ScrollViewReader { defileur in
+            page.onChange(of: recherche?.pas) { montrer(recherche?.trouves?.visee, defileur) }
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(titre.isEmpty ? "Sans titre" : titre)
+                Text(titre.isEmpty ? "Sans titre" : recherche?.trouves?.titre ?? AttributedString(titre))
                     .font(.title.bold())
                     .foregroundStyle(titre.isEmpty ? Jeton.texte2 : Jeton.texte)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
+                    .id(Self.idDuTitre)
                 ForEach(morceaux) { morceau in
                     if morceau.lignes.isEmpty { VueBloc(bloc: morceau.bloc, images: images) } else { Tableau(lignes: morceau.lignes) }
                 }
@@ -42,6 +51,20 @@ struct LectureNote: View {
 }
 
 private extension LectureNote {
+    /// Les blocs commencent à 0.
+    static let idDuTitre = -1
+
+    /// Le mot trouvé vient à l'écran, même au milieu d'un bloc plus haut que lui.
+    func montrer(_ place: MotsTrouves.Place?, _ defileur: ScrollViewProxy) {
+        guard let place else { return }
+        guard let bloc = place.bloc, let morceau = morceaux.last(where: { $0.id <= bloc }) else {
+            return defileur.scrollTo(Self.idDuTitre, anchor: .center)
+        }
+        // Dans un tableau, la hauteur est celle de la ligne.
+        let hauteur = morceau.lignes.isEmpty ? place.hauteur : Double(bloc - morceau.id) / Double(morceau.lignes.count)
+        defileur.scrollTo(morceau.id, anchor: UnitPoint(x: 0.5, y: hauteur))
+    }
+
     /// Un bloc, ou un tableau entier : ses lignes se suivent et partagent leurs colonnes.
     struct Morceau: Identifiable {
         let bloc: BlocNote
@@ -50,7 +73,7 @@ private extension LectureNote {
     }
 
     var morceaux: [Morceau] {
-        blocs.reduce(into: []) { suite, bloc in
+        (recherche?.trouves?.blocs ?? blocs).reduce(into: []) { suite, bloc in
             guard case .ligne(let cellules, let entete) = bloc.genre else { return suite.append(Morceau(bloc: bloc)) }
             let ligne = Tableau.Ligne(id: bloc.id, cellules: cellules, entete: entete)
             // Un nom de colonnes ouvre un nouveau tableau.

@@ -47,6 +47,7 @@ final class EditeurWeb: PageWeb {
     }
 
     override func fermer() {
+        finirLaRecherche()
         super.fermer()
         pairs = []
         menu = nil
@@ -113,9 +114,21 @@ final class EditeurWeb: PageWeb {
 
     /// Passe en écriture. WebKit n'ouvre le clavier seul que dans certains cas : sinon, un toucher dans le texte l'ouvre.
     func ecrire() {
+        finirLaRecherche()
         tenirLaPlace()
         web.becomeFirstResponder()
         lancer("return survolEditeur.ecrire()")
+    }
+
+    /// La recherche d'iOS dans la page, qui se lit seulement : rien ne s'y remplace. Éteinte dès qu'on écrit.
+    func chercher() {
+        web.isFindInteractionEnabled = true
+        web.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+
+    private func finirLaRecherche() {
+        web.findInteraction?.dismissFindNavigator()
+        web.isFindInteractionEnabled = false
     }
 
     /// Ferme le clavier et enregistre. Faux : tout n'est pas au serveur, le brouillon reste.

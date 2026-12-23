@@ -67,7 +67,8 @@ struct EcranNote: View {
                 Button("Réessayer") { Task { await note.charger() } }.buttonStyle(.plein)
             }
         } else {
-            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement, images: note.images)
+            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement, images: note.images, recherche: note.recherche)
+                .background { AncreDeRecherche(recherche: note.recherche) }
                 .redacted(reason: note.note == nil ? .placeholder : [])
         }
     }
@@ -108,6 +109,10 @@ struct EcranNote: View {
 
     private var menu: some View {
         Menu("Actions de la note", systemImage: "ellipsis") {
+            if !note.ecriture {
+                Button("Rechercher dans la note", systemImage: "text.magnifyingglass") { note.chercher() }
+                    .disabled(note.note == nil)
+            }
             Group {
                 Button(note.epinglee ? "Désépingler" : "Épingler", systemImage: note.epinglee ? "pin.slash" : "pin") {
                     Task { await note.epingler() }

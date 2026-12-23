@@ -43,6 +43,7 @@ final class ModeleNote: Identifiable {
     let editeur: EditeurWeb
     let photos: PhotosDeNote
     let images: ImagesDeNote
+    let recherche = RechercheNote()
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
     @ObservationIgnored private let brouillons: Brouillons
@@ -116,6 +117,12 @@ final class ModeleNote: Identifiable {
         titre = lue.title
         espace = lue.space
         epinglee = lue.pinned
+        recherche.lire(titre: titre, blocs: blocs)
+    }
+
+    /// « Rechercher dans la note », sans passer en écriture : la barre d'iOS, sur ce qui est affiché.
+    func chercher() {
+        if enDirect { editeur.chercher() } else { recherche.ouvrir() }
     }
 
     /// Une longue note se découpe hors du fil principal.
@@ -151,6 +158,7 @@ final class ModeleNote: Identifiable {
     /// La page prend la place de la lecture, au même endroit du texte.
     private func passerEnDirect() {
         guard !enDirect else { return }
+        recherche.fermer()
         let vue = editeur.web.scrollView
         let haut = -vue.adjustedContentInset.top
         let bas = max(haut, vue.contentSize.height - vue.bounds.height + vue.adjustedContentInset.bottom)
@@ -167,6 +175,7 @@ final class ModeleNote: Identifiable {
 
     /// On quitte la note : ce qui manque au serveur est dans le brouillon, `ModeleNotes` l'enverra.
     func fermer() async {
+        recherche.fermer()
         if editeur.phase == .prete { await terminer() }
         editeur.fermer()
         enDirect = false

@@ -199,6 +199,37 @@ final class NotesUITests: XCTestCase {
         app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", debut)).firstMatch
     }
 
+    /// La barre d'iOS compte et surligne sans ouvrir l'éditeur ; la page, après « OK », se cherche aussi, sans remplacer.
+    func testRechercherDansLaNote() {
+        let app = notes()
+        lire(app, "Cours réseau")
+        rechercher(app, "vlan")
+        // « vlan » : 2 dans le titre, 9 dans le texte, le code et le tableau.
+        let compte = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '11' OR value CONTAINS '11'")).firstMatch
+        XCTAssertTrue(compte.waitForExistence(timeout: 5), "la barre ne dit pas les 11 résultats")
+        XCTAssertFalse(app.buttons["Gras"].exists, "la recherche a ouvert l'éditeur")
+        garder("\(theme)-Note-Recherche", fond: false)
+
+        app.terminate()
+        let page = notes()
+        ouvrirLEditeur(page)
+        page.buttons["OK"].tap()
+        XCTAssertTrue(page.buttons["Modifier"].waitForExistence(timeout: 10))
+        rechercher(page, "ligne")
+        garder("\(theme)-Page-Recherche", fond: false)
+        XCTAssertFalse(page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'remplacer'")).firstMatch.exists, "la recherche propose de remplacer")
+    }
+
+    private func rechercher(_ app: XCUIApplication, _ mot: String) {
+        app.buttons["Actions de la note"].firstMatch.tap()
+        let bouton = app.buttons["Rechercher dans la note"].firstMatch
+        XCTAssertTrue(bouton.waitForExistence(timeout: 5))
+        bouton.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "la barre de recherche ne s'ouvre pas")
+        app.typeText(mot)
+        Thread.sleep(forTimeInterval: 1)
+    }
+
     func testMenuEtRecherche() {
         let app = notes()
         lire(app, "Cours réseau")

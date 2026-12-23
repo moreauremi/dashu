@@ -182,7 +182,7 @@ Cadre principal et origine vérifiés ; types et tailles bornés (1 Mio) ; messa
 **Clavier** : une sous-classe de `WKWebView` rend `inputAccessoryView` nul ; la barre de format est une vue SwiftUI en `safeAreaInset(edge: .bottom)`, donc en vrai Liquid Glass. À prouver en premier, sur iOS 26 **et** 27.3 : des défauts du clavier avec `WKWebView` sont signalés sur iOS 26 (forum Apple 802159), leur sort dans iOS 27 n'est pas connu. Repli : la barre `.fmt-bar` du site.
 
 ### 3.5 Lecture, réseau, perte
-- Lecture **native** depuis `body_md` en cache : immédiate, hors ligne, sans HTML brut ni image distante (exigence 12) ; les images du compte (`/files/<n>/raw`) passent par `/files/<n>/download`, avec le jeton de l'app. « Modifier » ouvre la zone web et demande le réseau.
+- Lecture **native** depuis `body_md` en cache : immédiate, hors ligne, sans HTML brut ni image distante (exigence 12) ; les images du compte (`/files/<n>/raw`) passent par `/files/<n>/download`, avec le jeton de l'app. « Modifier » ouvre la zone web et demande le réseau. « Rechercher dans la note » (`RechercheNote`) : la barre d'iOS (`UIFindInteraction`) sur ces blocs, sans réseau ; si la page est affichée, celle de la zone web, éteinte pendant l'écriture.
 - Coupure : `live.js` garde les étapes et reconnecte (1 à 15 s). L'app affiche « hors ligne » et range chaque `brouillon` dans un fichier.
 - Arrière-plan : `terminer()` sous `beginBackgroundTask`. Processus web tué ou 401 : § 3.2, point 8.
 - Au retour, un brouillon non confirmé part par `PATCH` avec sa `revision`. Sur 409, l'app crée une note « Titre (copie de l'iPhone) ». **Rien n'est écrasé ni perdu en silence.**
