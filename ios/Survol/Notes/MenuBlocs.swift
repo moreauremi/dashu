@@ -40,6 +40,7 @@ struct PanneauBlocs: View {
     let fermer: () -> Void
     @Environment(\.verticalSizeClass) private var hauteur
     @ScaledMetric(relativeTo: .body) private var ligne: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var icone: CGFloat = 28
     @State private var contenu: CGFloat = 0
 
     var body: some View {
@@ -97,7 +98,7 @@ struct PanneauBlocs: View {
             HStack(spacing: 12) {
                 Image(systemName: choix.symbole)
                     .foregroundStyle(premier ? AnyShapeStyle(.tint) : AnyShapeStyle(Jeton.texte2))
-                    .frame(width: 28)
+                    .frame(width: icone)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(choix.titre).foregroundStyle(Jeton.texte)
                     if !choix.detail.isEmpty { Text(choix.detail).font(.footnote).foregroundStyle(Jeton.texte2) }
