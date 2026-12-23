@@ -637,7 +637,8 @@ async fn une_session_coupee_ferme_le_canal() {
 }
 
 /// Ce que lit `frontend/editor/session.js` : le compte et le jeton dans la page
-/// de la note, 401 si la session est finie. Et la connexion qui suit n'ouvre pas
+/// de la note, 401 si la session est finie ; l'envoi du formulaire, lui, est
+/// refusé en 403 (le jeton est vérifié avant la session). Et la connexion qui suit n'ouvre pas
 /// l'adresse du canal, que l'éditeur a essayée entre-temps.
 #[tokio::test]
 async fn une_session_finie_se_lit_sur_la_page_de_la_note() {
@@ -665,6 +666,8 @@ async fn une_session_finie_se_lit_sur_la_page_de_la_note() {
     assert_eq!(canal.location(), "/login");
     let page = alice.get_fragment(&adresse).await;
     assert_eq!(page.status, StatusCode::UNAUTHORIZED);
+    let envoi = alice.post(&adresse, &[("body_md", "Suite")]).await;
+    assert_eq!(envoi.status, StatusCode::FORBIDDEN);
     assert_eq!(alice.login(ALICE, PASSWORD).await.location(), "/");
 }
 

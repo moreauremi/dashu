@@ -470,6 +470,8 @@ function initEditor() {
       if (e.detail.xhr?.status !== 409) {
         status.textContent = "Échec de l'enregistrement";
       }
+      // 403 : la session a disparu ou changé, le jeton de la page ne vaut plus rien (src/web/csrf.rs).
+      if (e.detail.xhr?.status === 403) session.refusee(form.dataset.csrf).then((neuf) => neuf && flush());
     }
   });
 

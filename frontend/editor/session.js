@@ -37,6 +37,17 @@ export function suivreSession({ lire, poser, dire, horsLigne }) {
     perdue,
     /** À faire avant un envoi par le formulaire : son jeton est peut-être celui d'une session passée. */
     reprendre,
+    /** Envoi du formulaire refusé (403) : son jeton `actuel` n'est plus celui de la session. Vrai si un jeton
+     *  neuf est posé : l'envoi est à refaire. Le même jeton rend faux, sinon on recommencerait sans fin. */
+    async refusee(actuel) {
+      const { finie: partie, jeton } = await lire();
+      if (partie) perdue();
+      else if (jeton && jeton !== actuel) {
+        poser(jeton);
+        return true;
+      }
+      return false;
+    },
     /** Le canal en direct est tombé : la session y est-elle pour quelque chose ? */
     async sonder() {
       if ((await lire()).finie && horsLigne()) perdue();

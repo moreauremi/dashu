@@ -53,3 +53,29 @@ assert.equal(dits, 2);
 reponse = { status: 200, page: page(12, "def456") };
 await s.reprendre();
 assert.equal(pose, "def456");
+
+// Sans direct, une session disparue refuse l'envoi en 403 (le jeton est vérifié avant tout le reste). Un faux
+// serveur qui suit cette règle, et l'éditeur qui envoie, puis recommence si `refusee` a posé un jeton neuf.
+let enCours = null; // le jeton de la session ouverte, ou null
+let duForm = "aaa111";
+let envois = 0;
+const envoyer = async () => {
+  envois += 1;
+  assert.ok(envois < 10, "pas de boucle");
+  reponse = enCours ? { status: 200, page: page(12, enCours) } : { status: 401 };
+  const statut = duForm === enCours && !bloque ? 200 : 403;
+  if (statut === 403 && (await f.refusee(duForm))) return envoyer();
+  return statut;
+};
+let bloque = false;
+let consignes = 0;
+const f = suivreSession({ lire, poser: (jeton) => (duForm = jeton), dire: () => consignes++, horsLigne: () => false });
+assert.equal(await envoyer(), 403);
+assert.deepEqual([consignes, envois, duForm], [1, 1, "aaa111"], "session disparue : la consigne, un seul envoi");
+enCours = "bbb222";
+assert.equal(await envoyer(), 200, "reconnecté : l'envoi est refait avec le jeton neuf");
+assert.deepEqual([consignes, envois, duForm], [1, 3, "bbb222"]);
+// Refusé pour une autre raison, jeton déjà bon : on n'insiste pas.
+bloque = true;
+assert.equal(await envoyer(), 403);
+assert.equal(envois, 4);

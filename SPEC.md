@@ -1020,7 +1020,7 @@ Demandé par Rémi le 16 novembre 2026, juste après les espaces partagés : voi
 **Coupures.**
 
 - Si la connexion tombe, on continue d'écrire ; l'indicateur affiche « Reconnexion… ». Au retour, les modifications faites entre-temps partent et se fusionnent avec celles des autres.
-- Si c'est la session qui est finie (expirée, coupée d'un autre appareil), l'indicateur le dit et propose de se reconnecter dans un nouvel onglet ; le texte reste, et l'enregistrement reprend au retour du même compte (`frontend/editor/session.js`). Dans l'app de l'écran d'accueil de l'iPhone, sans autre onglet, il propose de copier le texte d'abord.
+- Si c'est la session qui est finie (expirée, coupée d'un autre appareil), l'indicateur le dit et propose de se reconnecter dans un nouvel onglet ; le texte reste, et l'enregistrement reprend au retour. Par le canal en direct, il reprend avec tout compte connecté qui a accès à la note ; l'envoi par formulaire ne reprend qu'avec le même compte (`frontend/editor/session.js`). Dans l'app de l'écran d'accueil de l'iPhone, sans autre onglet, il propose de copier le texte d'abord.
 - Le serveur garde la session d'une note une minute après le départ de la dernière personne. Une coupure plus longue, ou un redémarrage de dashu, oblige à repartir de la version enregistrée. Ce qui n'était pas encore parti est alors enregistré comme avant, avec le garde-fou de version : ça passe si personne d'autre n'a modifié la note, sinon le message habituel le dit.
 - Sans connexion en direct (navigateur trop ancien, réseau qui bloque), l'éditeur marche comme avant : enregistrement toutes les deux secondes et garde-fou de version.
 - Une note modifiée hors de l'éditeur pendant qu'on l'édite à plusieurs (par Hermès ou l'API) : rien n'est écrasé. Les personnes présentes voient « Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note ».
@@ -2496,7 +2496,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 ### Sécurité
 
 - **Pas de requête vers n'importe où** : l'adresse d'abonnement donnée par le navigateur n'est acceptée que chez les services de notification connus (Apple, Google, Mozilla, Microsoft), en `https`, sinon refusée. Sans cette liste, un abonnement truqué ferait faire à dashu des requêtes vers le réseau de la maison.
-- Un abonnement s'efface avec la session qui l'a créé (déconnexion, session coupée, mot de passe changé, expiration ; migration 0080) : un navigateur partagé n'affiche plus les rappels d'un compte parti. Le même compte qui se reconnecte dans ce navigateur les retrouve.
+- Un abonnement s'efface avec la session qui l'a créé (déconnexion, session coupée, mot de passe changé, expiration ; migration 0080) : un navigateur partagé n'affiche plus les rappels d'un compte parti. Le même compte qui se reconnecte dans ce navigateur les retrouve. Un abonnement d'avant cette mise à jour n'est relié à sa session qu'à l'ouverture de Réglages › Notifications ; d'ici là, une déconnexion ne l'efface pas.
 - Un abonnement qui répond « disparu » (404, 410) est effacé. Le texte d'une notification ne contient que le titre de la tâche ou de l'événement et l'heure.
 - Seul le compte voit et coupe ses appareils. Ni l'API, ni le connecteur, ni Hermès ne déclenchent de notification.
 
