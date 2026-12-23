@@ -190,9 +190,12 @@ jobs:
         run: node tests/js/total.mjs
       # Tableaux : ce que la page doit encore au serveur, après une coupure aussi.
       - name: Test JS de la synchronisation des tableaux
-        run: node tests/js/tableau-synchro.mjs && node tests/js/tableau-pont.mjs
+        run: node tests/js/tableau-synchro.mjs && node tests/js/tableau-pont.mjs && node tests/js/tableau-postit.mjs
       - name: Test JS de tirer pour rafraîchir
         run: node tests/js/tirer.mjs
+      # Messages : quand la demande par @nom est la seule suite de la feuille.
+      - name: Test JS des demandes de message
+        run: node tests/js/demandes.mjs
       # Les tests dans un vrai navigateur (menu des notes, préchargement, tableau de
       # l'éditeur, feuille des espaces) : chaque test lance son propre petit serveur sur static/. Chromium
       # vient de Debian (la machine du PC, ci-base, est une Debian 13 ; Ubuntu n'a pas

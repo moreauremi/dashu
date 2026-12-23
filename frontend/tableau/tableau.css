@@ -36,6 +36,11 @@
 .tab-titre:hover:not(:read-only) {
   border-color: var(--field-border);
 }
+/* La règle commune des champs (app.css) encadre tout : au repos, le titre est nu. */
+.tab-tete .tab-titre:is(:read-only, :not(:hover, :focus-visible)) {
+  border-color: transparent;
+  background: transparent;
+}
 .tab-etat {
   flex: 1;
   min-width: 0;
@@ -45,9 +50,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tab-alerte {
+  color: var(--danger);
+  font-weight: 600;
+}
 .tab-presents {
   display: flex;
   flex: none;
+}
+/* La couleur de leur curseur dans le dessin (--teinte : main.jsx, couleurs.js). */
+.tab-presents .avatar {
+  background: hsl(var(--teinte), 100%, 83%);
+  color: #1e1e1e;
 }
 .tab-presents .avatar + .avatar {
   margin-left: -8px;

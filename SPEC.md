@@ -433,6 +433,7 @@ Un fichier envoyé est une donnée, jamais une page. Toute réponse qui sert un 
 - Le lien contient 32 octets aléatoires ; seule leur empreinte SHA-256 est en base.
 - La page publique `/s/<jeton>` ne montre que le nom et la taille, et télécharge le fichier. Elle est limitée en nombre de requêtes, comme le login.
 - Lien expiré, révoqué ou inconnu : même page « lien invalide », sans dire lequel des trois.
+- Pour une image (SVG excepté) ou une vidéo, l'aperçu dit, au-dessus du bloc, que le fichier peut contenir le lieu de la prise de vue (« Une photo peut contenir le lieu où elle a été prise. »). L'original n'est jamais modifié.
 
 ### Quota de stockage
 

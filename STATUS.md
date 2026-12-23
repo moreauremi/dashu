@@ -1295,6 +1295,7 @@ SPEC : « Tableaux ». Migration 0074, `src/tableaux/`, `frontend/tableau/`. Mod
 - [x] Sur le PC, avec `tableau.js` du site : 12 textes tapés dès l'ouverture sur 12 en entier ; un objet de plus de 20 000 px refusé avec son message ; une demi-seconde de gel au pire aux bornes.
 - [x] Page de l'app iPhone, sur le PC : aucun refus de CSP, polices et accents justes, pont correct, lecture seule sans canal ouvert.
 - [ ] `tableau.js` et `tableau.css` à reconstruire (menu sans « Tout effacer », texte choisi moins souvent envoyé).
+- [x] Finitions du 23 décembre (critique de Paul) : création par une feuille, tableau entier à l'ouverture, titre nu au repos, erreurs en rouge, post-it décalés, pastille de la couleur du curseur, menu à 44 px sur téléphone ; messages : @nom (Entrée, Continuer, demande reçue, confirmation). Essayé dans Chromium avec des réponses inventées. Règles testées : `tests/js/tableau-postit.mjs`, `tests/js/demandes.mjs`. **`static/js/tableau.js` et `static/css/tableau.css` sont à reconstruire** (`npm ci && npm run build` ; Excalidraw absent de l'atelier) ; `messages.js` l'est.
 - [x] Licences : `LICENCES-TIERS.txt`, 1.5 et 2.
 - [x] `npm audit` : reste `nanoid` 3.3.3, embarqué par Excalidraw (208 octets). L'avis porte sur une taille non entière donnée par l'appelant ; Excalidraw l'appelle sans taille ou avec 40 (`random.ts`, `App.tsx`, `data/blob.ts`). À revoir à la prochaine version d'Excalidraw.
 - [ ] À voir dans un navigateur : deux personnes, coupure du réseau, lecture seule, thème sombre.

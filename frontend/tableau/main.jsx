@@ -17,7 +17,9 @@ import {
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { teinteCurseur } from "./couleurs.js";
 import { creerPont } from "./pont.js";
+import { decalage } from "./postit.js";
 import { creerSynchro, tropGrand } from "./synchro.js";
 
 const zone = document.getElementById("tableau");
@@ -49,11 +51,14 @@ const ETATS = {
 };
 const LIRE = 8000;
 let garde = 0;
+/** Ces phrases sont calmes ; toute autre (une erreur, une coupure) s'écrit en rouge. */
+const CALMES = new Set(["", ETATS.enregistre, ETATS.en_cours, ETATS.lecture_seule, "Tâche créée"]);
 /** `garder` : le temps, en ms, où un état ordinaire ne remplace pas ce texte. */
 function ecrire(texte, garder) {
   if (!garder && Date.now() < garde) return;
   garde = Date.now() + (garder ?? 0);
   if (etat.textContent !== texte) etat.textContent = texte;
+  etat.classList.toggle("tab-alerte", !CALMES.has(texte));
 }
 let gele = true;
 let poserGel = () => {};
@@ -231,7 +236,7 @@ function connecter() {
       differes.clear();
       const premier = !tous().length;
       fusionner(m.objets, synchro.accueillir(m.objets, tous()));
-      if (premier) api.scrollToContent(undefined, { fitToViewport: false });
+      if (premier) api.scrollToContent(undefined, { fitToContent: true });
       montrerPresents(m.presents, m.moi);
       montrerTitre(m.titre);
       figer(false);
@@ -301,6 +306,8 @@ function montrerPresents(liste, page) {
       rond.setAttribute("role", "img");
       rond.setAttribute("aria-label", p.nom);
       rond.textContent = p.initiales;
+      // La couleur du curseur de cette personne dans le dessin.
+      rond.style.setProperty("--teinte", teinteCurseur(p.id));
       return rond;
     }),
   );
@@ -330,6 +337,8 @@ function montrerTitre(texte) {
   document.title = document.title.replace(/^.*(?= · )/, () => titre.value);
 }
 titre?.addEventListener("keydown", (e) => e.key === "Enter" && titre.blur());
+// « Sans titre » n'est pas un vrai titre : on écrit par-dessus.
+titre?.addEventListener("focus", () => titre.value === "Sans titre" && titre.select());
 titre?.addEventListener("change", async () => {
   const r = await formulaire(adresse, { titre: titre.value }).catch(() => null);
   if (!r?.ok) annoncer("Le titre n'est pas enregistré : réessaie");
@@ -340,11 +349,13 @@ document.querySelector("[data-postit]")?.addEventListener("click", postit);
 function postit() {
   if (gele) return false;
   const milieu = viewportCoordsToSceneCoords({ clientX: innerWidth / 2, clientY: innerHeight / 2 }, api.getAppState());
+  // Un deuxième toucher ne pose pas le post-it pile sur le premier.
+  const d = decalage(tous(), milieu.x - 90, milieu.y - 90);
   const nouveaux = convertToExcalidrawElements([
     {
       type: "rectangle",
-      x: milieu.x - 90,
-      y: milieu.y - 90,
+      x: milieu.x - 90 + d,
+      y: milieu.y - 90 + d,
       width: 180,
       height: 180,
       backgroundColor: "#ffec99",
@@ -443,7 +454,7 @@ async function ouvrir(prete) {
     return annoncer("Le tableau ne s'est pas chargé : rouvre-le");
   }
   afficher(restoreElements((await r.json()).elements, null));
-  api.scrollToContent(undefined, { fitToViewport: false });
+  api.scrollToContent(undefined, { fitToContent: true });
   dire("lecture_seule");
   pont?.pret();
 }

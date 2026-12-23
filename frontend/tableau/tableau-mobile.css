@@ -9,6 +9,10 @@
     width: 20px;
     height: 20px;
   }
+  /* Les lignes du menu (Exporter, Enregistrer, Aide) : 44 px au toucher, Excalidraw les fait à 32. */
+  .excalidraw .dropdown-menu .dropdown-menu-item {
+    height: 44px;
+  }
   /* À 44 px, sept outils tiennent dans 375 px : losange, ligne, image et « plus d'outils » sortent. */
   .excalidraw .App-toolbar--mobile .ToolIcon:has([data-testid="toolbar-diamond"]),
   .excalidraw .App-toolbar--mobile .ToolIcon:has([data-testid="toolbar-line"]),
