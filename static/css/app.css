@@ -13856,6 +13856,11 @@ html {
     gap: 12px;
   }
 
+  /* Sans titre de section (onglet « Fait ») : la première carte ne touche pas les onglets. */
+  .board-cards > .board-card:first-child {
+    margin-top: 10px;
+  }
+
   /* Les titres et les cartes d'une section se suivent : order = 2 × rang pour le titre, 2 × rang + 1 pour les cartes. */
   .board-sec {
     display: block;
