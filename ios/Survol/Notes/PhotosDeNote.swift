@@ -140,6 +140,7 @@ struct MenuPhoto: View {
                 .contentShape(.rect)
         }
         .accessibilityLabel("Ajouter une photo")
+        .accessibilityShowsLargeContentViewer { Label("Ajouter une photo", systemImage: "photo.badge.plus") }
     }
 }
 

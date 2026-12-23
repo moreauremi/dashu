@@ -48,6 +48,8 @@ struct BarreFormat: View {
             bouton("Rétablir", "arrow.uturn.forward") { editeur.retablir() }.disabled(!editeur.retablissable)
         }
         .buttonStyle(.plain)
+        // Comme les barres du système : au-delà, un appui long montre le bouton en grand.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .disabled(editeur.phase != .prete || editeur.fige)
         .padding(.horizontal, 12)
         .glassEffect(.regular, in: .capsule)
@@ -65,5 +67,6 @@ struct BarreFormat: View {
                 .contentShape(.rect)
         }
         .accessibilityLabel(nom)
+        .accessibilityShowsLargeContentViewer { Label(nom, systemImage: symbole) }
     }
 }
