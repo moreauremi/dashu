@@ -377,7 +377,6 @@ async fn les_photos_vont_dans_le_pdf_et_le_word() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2);
     for (_, source) in seen.iter() {
-        assert!(source.contains("\n---\nphotos: true\n---\n"), "{source}");
         assert!(source.contains("![a](photo-"), "{source}");
         assert!(source.contains("\\\n*Le \\*tableau\\**\n\n"), "{source}");
         assert_eq!(source.matches("](photo-").count(), 2, "{source}");

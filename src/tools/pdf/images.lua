@@ -1,14 +1,38 @@
--- Filtre Lua des documents convertis en PDF (src/tools/worker.rs).
+-- Filtre Lua des documents convertis en PDF, et en Word pour les seules photos
+-- (src/tools/worker.rs).
 
--- Images. Pour un PDF, pandoc les laisse à Typst, qui ne lit que des fichiers
--- présents (et pandoc, en bac à sable, ne va rien chercher) : une image du
--- Markdown ferait échouer toute la conversion. Elle devient son texte de
--- remplacement, en italique. Sauf celles que dashu a écrites dans le document
--- lui-même (métadonnée « photos », src/notes/export.rs) : elles restent.
-local photos = false
+-- Images. pandoc, en bac à sable, ne va rien chercher, et Typst ne lit que des
+-- fichiers présents : une image du Markdown ferait échouer un PDF. Elle devient
+-- son texte de remplacement, en italique (Word : pandoc le fait lui-même).
+-- Sauf les photos de la note, que le service a réduites à côté du document
+-- (`poser_photos`, src/tools/worker.rs). Le nom est comparé en entier, sans
+-- barre oblique : une note ne peut désigner aucun autre fichier.
+local function photo(src)
+  if not src:match("^photo%-%x+%-%d%d$") then
+    return nil
+  end
+  local nom = src .. ".jpg"
+  local fichier = io.open(nom, "rb")
+  if not fichier then
+    return nil
+  end
+  local contenu = fichier:read("a")
+  fichier:close()
+  return nom, contenu
+end
 
 function Image(img)
-  if photos and img.src:match("^data:image/%a+;base64,") then
+  local nom, contenu = photo(img.src)
+  if nom then
+    if FORMAT == "docx" then
+      pandoc.mediabag.insert(nom, "image/jpeg", contenu)
+    end
+    img.src = nom
+    -- La taille vient du JPEG, jamais de la note.
+    img.attr = pandoc.Attr()
+    return img
+  end
+  if FORMAT == "docx" then
     return nil
   end
   if #img.caption == 0 then
@@ -118,7 +142,9 @@ end
 local ZOOMS = { ["0.80"] = true, ["0.90"] = true, ["1.10"] = true, ["1.25"] = true, ["1.50"] = true }
 
 local function note_options(doc)
-  photos = doc.meta.photos == true
+  -- Toujours celles du gabarit.
+  doc.meta.lang = nil
+  doc.meta.region = nil
   if doc.meta.zoom ~= nil and not ZOOMS[pandoc.utils.stringify(doc.meta.zoom)] then
     doc.meta.zoom = nil
   end
@@ -126,6 +152,10 @@ local function note_options(doc)
     doc.blocks = keep_headings(doc.blocks)
   end
   return doc
+end
+
+if FORMAT == "docx" then
+  return { { Image = Image } }
 end
 
 -- Les options d'abord, puis le reste, dans cet ordre : une liste de cases à

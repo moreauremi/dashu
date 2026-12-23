@@ -12,9 +12,9 @@
 //!   passe en haut de la suivante, voir `src/tools/pdf/gabarit.typst`).
 //!
 //! Dans le PDF et le Word, les images de la note sont copiées à côté du
-//! Markdown ; le service de conversion les réduit et les écrit dedans
-//! (`data:`). pandoc garde son bac à sable, et ne lit rien d'autre. Voir
-//! [`avec_photos`].
+//! Markdown ; le service de conversion les réduit, et le filtre
+//! `src/tools/pdf/images.lua` les place dans le document. pandoc garde son bac
+//! à sable, et ne lit rien d'autre. Voir [`avec_photos`].
 //!
 //! On télécharge la version enregistrée : la page envoie d'abord les
 //! modifications en attente (`frontend/js/app.js`, « Télécharger une note »).
@@ -337,8 +337,7 @@ async fn avec_photos(state: &AppState, user: i64, markdown: &str) -> AppResult<O
     let Some(files) = state.config.files.as_ref() else {
         return Ok(None);
     };
-    // Lu par le filtre du PDF (`images.lua`) : sans lui, il écarte les images.
-    let mut out = String::from("---\nphotos: true\n---\n\n");
+    let mut out = String::new();
     // Au hasard : une note ne peut pas nommer d'avance un de ces fichiers.
     let marque = format!("{}{:08x}", tools::PHOTO, rand::random::<u32>());
     let mut photos = Vec::new();

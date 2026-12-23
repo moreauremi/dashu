@@ -614,7 +614,7 @@ pub fn document_refuse(to: Conversion, raison: NoResult) -> AppError {
 }
 
 /// Début du nom d'une photo dans le dossier d'une tâche : le service la réduit
-/// et la place dans le document (`worker::poser_photos`).
+/// (`worker::poser_photos`) et le filtre `images.lua` la place dans le document.
 pub const PHOTO: &str = "photo-";
 
 /// Comme [`export_document`], avec des `photos` : le nom écrit dans le
