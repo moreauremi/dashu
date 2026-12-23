@@ -640,20 +640,19 @@ pub async fn export_avec_photos(
         to: Some(to),
         pages: None,
     };
-    let prepared = prepare_export(&dir, &spec, markdown, reference, photos).await;
-    if let Err(error) = prepared {
+    // Préparation comprise : si la personne quitte la page, la requête s'arrête,
+    // pas cette tâche, et le dossier est effacé.
+    let fini = tokio::spawn(async move {
+        let fini = match prepare_export(&dir, &spec, markdown, reference, photos).await {
+            Ok(()) => Ok(wait_for_output(&dir, &spec.output, EXPORT_START, total).await),
+            Err(error) => Err(error),
+        };
         let _ = tokio::fs::remove_dir_all(&dir).await;
-        return Err(error.into());
-    }
-
-    let waited = tokio::spawn(async move {
-        let result = wait_for_output(&dir, &spec.output, EXPORT_START, total).await;
-        let _ = tokio::fs::remove_dir_all(&dir).await;
-        result
+        fini
     })
     .await
     .context("attente du document")?;
-    Ok(waited)
+    Ok(fini?)
 }
 
 /// Dépose un document et ses photos dans le dossier neuf de sa tâche, puis la
