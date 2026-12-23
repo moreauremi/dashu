@@ -4066,13 +4066,16 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 .space-archived-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 0;
 }
 
+/* Le nom reste entier : ce qui ne tient pas à côté passe dessous. */
 .space-archived-row .space-name {
-  flex: 1;
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 .moment-form {
@@ -12979,6 +12982,33 @@ html {
 
   :is(.settings, :where(.main:has(> .ios-head))) .space-row > summary {
     min-height: 50px;
+  }
+
+  /* « actif », « Partagé avec… » sous le nom de l'espace, qui reste entier. */
+  .space-row > summary:has(.space-tag) {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 0 8px;
+    padding: 6px 0;
+  }
+
+  .space-row > summary:has(.space-tag) :is(.space-badge, .space-more) {
+    grid-row: 1 / span 2;
+  }
+
+  .space-row > summary:has(.space-tag) .space-more {
+    grid-column: 4;
+  }
+
+  .space-row > summary:has(.space-tag) .space-name {
+    grid-column: 2 / span 2;
+  }
+
+  .space-row > summary .space-tag {
+    grid-row: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* Niveaux d'abonnement : des tuiles pleines, le niveau actuel cerné de l'accent. */
