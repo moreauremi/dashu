@@ -1675,7 +1675,9 @@ pub(crate) async fn accept_for(
         )));
     }
 
-    let mut tx = db.begin().await?;
+    // Verrou d'écriture dès l'ouverture : la transaction lit avant d'écrire, une
+    // écriture arrivée entre-temps la ferait échouer (« database is locked »).
+    let mut tx = crate::files::quota::begin(db).await?;
     // Les slugs de ses espaces, archivés compris, et de ceux déjà rejoints.
     let taken: Vec<String> = sqlx::query_scalar!(
         r#"SELECT slug AS "slug!" FROM spaces WHERE user_id = ?1

@@ -163,7 +163,9 @@ pub fn from_input(kind: &str, days: &[u32], anchor: NaiveDate) -> Result<Option<
 /// et n'en a pas déjà une. La suivante reprend titre, espace, note,
 /// priorité, heure et règle, et les sous-tâches décochées.
 pub(crate) async fn spawn_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    // Verrou d'écriture dès l'ouverture : la transaction lit avant d'écrire, une
+    // écriture arrivée entre-temps la ferait échouer (« database is locked »).
+    let mut tx = crate::files::quota::begin(db).await?;
     let Some(task) = sqlx::query!(
         r#"SELECT user_id, space_id, title, note, priority, due_date, due_time, repeat, next_id
            FROM tasks WHERE id = ? AND done = 1"#,
@@ -221,7 +223,7 @@ pub(crate) async fn spawn_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
 /// touché (ni cochée, ni commencée, ni modifiée, sous-tâches comprises).
 /// Une suivante modifiée reste, et le lien avec : recocher ne la double pas.
 pub(crate) async fn drop_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = crate::files::quota::begin(db).await?;
     let Some(pair) = sqlx::query!(
         r#"SELECT o.repeat, o.due_date, n.id AS "next!: i64", n.created_at AS next_created,
                   n.due_date AS next_due,
