@@ -51,12 +51,14 @@
   function addRow(file) {
     const row = document.createElement("li");
     row.className = "upload-item";
+    row.setAttribute("aria-atomic", "true"); // annoncé en entier : le nom, puis l'état
     const name = document.createElement("span");
     name.className = "upload-name";
     name.textContent = file.name;
     const bar = document.createElement("progress");
     bar.max = 100;
     bar.value = 0;
+    bar.setAttribute("aria-label", `Envoi de ${file.name}`);
     const status = document.createElement("span");
     status.className = "upload-status";
     status.textContent = "En attente";
@@ -83,6 +85,7 @@
   function fail(job, text) {
     job.row.classList.add("is-error");
     job.bar.remove();
+    job.status.removeAttribute("aria-live");
     job.status.textContent = text;
   }
 
@@ -144,6 +147,7 @@
     running += 1;
     try {
       const id = await upload(job);
+      job.status.removeAttribute("aria-live");
       job.bar.value = 100;
       job.row.classList.add("is-done");
       // Hors des pages Fichiers et Outils : un lien vers le fichier arrivé.
@@ -181,10 +185,12 @@
     if (folder) where += `&folder=${encodeURIComponent(folder)}`;
     if (zone?.hasAttribute("data-tools")) where += "&tools=1";
     const opened = await request("POST", `/files/uploads?name=${name}&size=${file.size}${where}`);
-    if (!opened) throw new Error("Connexion perdue pendant l'envoi");
+    if (!opened) throw new Error("Connexion perdue pendant l'envoi : réessaie");
     if (opened.status !== 201) throw new Error(errorText(opened));
     const id = opened.responseText.trim();
 
+    // La file est annoncée aux lecteurs d'écran : pas chaque pour cent, seulement la fin.
+    job.status.setAttribute("aria-live", "off");
     const show = (sent) => {
       const percent = file.size ? Math.floor((sent / file.size) * 100) : 100;
       job.bar.value = percent;
@@ -218,7 +224,7 @@
         await new Promise((resolve) => setTimeout(resolve, 2000 * tries));
         continue;
       }
-      throw new Error(xhr ? errorText(xhr) : "Connexion perdue pendant l'envoi");
+      throw new Error(xhr ? errorText(xhr) : "Connexion perdue pendant l'envoi : réessaie");
     }
   }
 
@@ -235,7 +241,7 @@
     const message = doc.querySelector(".frag-error")?.textContent;
     if (message) return message;
     if (xhr.status === 403) return "Page expirée : recharge-la et réessaie";
-    return `Échec de l'envoi (erreur ${xhr.status})`;
+    return `Échec de l'envoi (erreur ${xhr.status}) : réessaie`;
   }
 
   /** Recharge la liste de la page (Fichiers ou Outils). */
