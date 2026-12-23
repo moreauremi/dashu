@@ -421,9 +421,11 @@ async fn taches_du_jour() {
         .unwrap();
     let checked = alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
     assert!(checked.body.contains("aria-checked=\"true\""));
-    assert!(checked.body.contains("1 sur 1"));
+    // La dernière cochée : la phrase de fin de journée remplace le compteur.
+    assert!(checked.body.contains("C'est tout pour aujourd'hui."));
     let unchecked = alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
     assert!(unchecked.body.contains("aria-checked=\"false\""));
+    assert!(unchecked.body.contains("0 sur 1"));
 
     let removed = alice.delete(&format!("/tasks/{id}")).await;
     assert!(removed.body.contains("Rien de prévu"));

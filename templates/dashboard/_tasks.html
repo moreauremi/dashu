@@ -2,7 +2,7 @@
     renvoie ce même fragment, qui remplace l'ancien. -#}
 <div id="w-tasks" class="widget-body">
   {% if tasks.is_empty() %}
-  <p class="empty-state">{{ crate::assets::icon("check")|safe }}<span>Rien de prévu aujourd'hui.</span></p>
+  <p class="empty-state"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg><span>Rien de prévu aujourd'hui.</span></p>
   {% else %}
   <ul class="tasks" data-fit role="list">
     {% for task in tasks %}
@@ -30,7 +30,13 @@
     </li>
     {% endfor %}
   </ul>
+  {#- Tout est coché : l'aile du logo, qui se dessine quand on vient de cocher
+      la dernière tâche (atelier.js, `data-envol`). -#}
+  {% if done_count == tasks.len() %}
+  <p class="widget-count day-done"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>C'est tout pour aujourd'hui.</p>
+  {% else %}
   <p class="widget-count">{{ done_count }} sur {{ tasks.len() }} terminée{% if done_count > 1 %}s{% endif %}</p>
+  {% endif %}
   {% endif %}
   {% if let Some(notice) = notice %}<p class="widget-notice" role="status">{{ notice }}</p>{% endif %}
 

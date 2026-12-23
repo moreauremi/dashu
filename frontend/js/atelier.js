@@ -11,7 +11,9 @@
 //    Kanban, quota). Seul le chiffre qui change monte ou descend.
 // 4. Ajout rapide (`form.task-add` : widget, Kanban, sous-tâches) : le texte
 //    se dissout, la nouvelle ligne apparaît en fondu, le + devient ✓.
-// 5. Entrée de page : une seule par page. Une action qui recharge la même
+// 5. Journée finie : la dernière tâche du widget vient d'être cochée, l'aile
+//    du logo se dessine (app.css, aile-trace).
+// 6. Entrée de page : une seule par page. Une action qui recharge la même
 //    page (case cochée, ajout) pose `data-still` sur #app : rien ne rejoue.
 //
 // Tout passe par des écouteurs sur `document` : ils survivent aux changements
@@ -57,6 +59,8 @@
   let counts = null;
   // Ajout en cours : moment de l'envoi, lignes déjà là, rang du formulaire.
   let adding = null;
+  // Une case vient d'être cochée (pas décochée).
+  let checked = false;
   // La page qui arrive est celle qu'on quitte (action, pas navigation).
   let still = false;
 
@@ -218,6 +222,7 @@
         const next = new URL(event.detail.xhr.responseURL);
         still = next.pathname + next.search === location.pathname + location.search;
       }
+      checked = checkOf(elt)?.dataset.pending === "true";
       // Réponse à une case cochée : on laisse l'animation finir avant de remplacer.
       if (!calm && checkOf(elt)?.dataset.pending !== undefined) later(CHECK_MS);
       // Ajout : le remplacement attend la fin de la dissolution.
@@ -282,6 +287,10 @@
       }
     }
     rollCounts();
+
+    // Présente seulement quand il ne reste rien à cocher (_tasks.html).
+    if (checked && !reducedMotion()) document.querySelector("#w-tasks .aile-fin")?.setAttribute("data-envol", "");
+    checked = false;
 
     // Une ligne ajoutée apparaît, le bouton + devient ✓ un instant. Rien de
     // nouveau (titre refusé) : pas de ✓.

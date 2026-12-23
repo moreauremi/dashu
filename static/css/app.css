@@ -2512,6 +2512,52 @@ ul.dash-options {
   font-variant-numeric: tabular-nums;
 }
 
+/* Journée finie : l'aile du logo et une phrase, à la place du compteur. Quand
+   la dernière tâche vient d'être cochée, l'aile se trace puis se remplit, en
+   une seconde (797 : la longueur du tracé « symbole » de logo.svg). */
+.widget-count.day-done {
+  color: var(--text-2);
+  font: 400 14px/20px var(--font-ui);
+  letter-spacing: 0;
+}
+
+.aile-fin {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--accent-text);
+  fill: currentColor;
+}
+
+.day-done .aile-fin {
+  margin-right: 8px;
+  vertical-align: -5px;
+}
+
+.aile-fin[data-envol] {
+  stroke-dasharray: 797;
+  stroke-width: 14px;
+  animation: aile-trace 1s var(--ease) backwards;
+}
+
+@keyframes aile-trace {
+  from {
+    stroke: currentColor;
+    stroke-dashoffset: 797;
+    fill-opacity: 0;
+    transform: translateX(-10px);
+  }
+  55% {
+    fill-opacity: 0;
+  }
+  to {
+    stroke: currentColor;
+    stroke-dashoffset: 0;
+    fill-opacity: 1;
+    transform: none;
+  }
+}
+
 /* Listes : 4 px de marge, des rangées de 8 px de rayon. Le sélecteur ul.…
    passe devant ul[role="list"] { padding: 0 }. */
 ul.courses,

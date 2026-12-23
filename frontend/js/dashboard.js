@@ -320,7 +320,9 @@
     if (!overflows()) return;
     const items = [...body.querySelectorAll("[data-fit] > li")];
     const count = body.querySelector(".widget-count");
-    const counted = count?.textContent ?? "";
+    // Ajouté à la fin du pied, qui garde le reste (l'aile de la journée finie).
+    const suite = document.createTextNode("");
+    count?.append(suite);
     let hidden = 0;
     let more = null;
     while (overflows() && items.length > 1) {
@@ -335,7 +337,7 @@
       if (!list.children.length) list.remove();
       hidden += 1;
       const text = `+ ${hidden} de plus`;
-      if (count) count.textContent = `${counted} · ${text}`;
+      if (count) suite.data = ` · ${text}`;
       else more.textContent = text;
     }
     // Toujours trop haut avec un seul élément : la ligne de pied part. Ce qui
