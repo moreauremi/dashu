@@ -87,7 +87,13 @@ pub fn see_other(location: &str) -> Response {
 /// de redirection ouverte vers un autre domaine.
 pub fn local_path(path: Option<&str>) -> &str {
     match path {
-        Some(p) if p.starts_with('/') && !p.starts_with("//") && !p.contains('\\') => p,
+        Some(p)
+            if p.starts_with('/')
+                && !p.starts_with("//")
+                && !p.contains(|c: char| c == '\\' || c.is_control()) =>
+        {
+            p
+        }
         _ => "/",
     }
 }
@@ -119,6 +125,8 @@ mod tests {
         assert_eq!(local_path(Some("//evil.example")), "/");
         assert_eq!(local_path(Some("https://evil.example")), "/");
         assert_eq!(local_path(Some("/\\evil.example")), "/");
+        assert_eq!(local_path(Some("/\tnotes")), "/");
+        assert_eq!(local_path(Some("/notes\n")), "/");
         assert_eq!(local_path(None), "/");
     }
 
