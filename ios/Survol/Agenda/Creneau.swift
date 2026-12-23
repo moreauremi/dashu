@@ -13,6 +13,11 @@ struct Creneau: Equatable {
     /// En minutes d'horloge.
     var duree: Int { fin.minutes - debut.minutes }
 
+    /// Le même début, une autre durée ; rien si la fin passait minuit.
+    func durant(_ minutes: Int) -> Creneau? {
+        debut.minutes + minutes < 24 * 60 ? Creneau(debut: debut, fin: Self.heure(debut.minutes + minutes)) : nil
+    }
+
     /// Le même, posé au quart d'heure le plus proche de `minute`. Sa place d'origine reste un cran, même à 10:10.
     func pose(a minute: Int) -> Creneau {
         guard abs(minute - debut.minutes) > 7 else { return self }

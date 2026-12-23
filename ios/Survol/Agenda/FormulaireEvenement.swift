@@ -55,6 +55,7 @@ struct FormulaireEvenement: View {
                     if !journeeEntiere {
                         ChampHeure(titre: "Début", heure: $creneau.debut)
                         ChampHeure(titre: "Fin", heure: $creneau.fin)
+                        DureesProposees(creneau: $creneau)
                     }
                 } footer: {
                     if !journeeEntiere, !creneau.valable {
@@ -108,5 +109,34 @@ struct FormulaireEvenement: View {
                 termine()
             }
         }
+    }
+}
+
+/// Les durées les plus courantes, en un toucher. Le début reste.
+private struct DureesProposees: View {
+    @Binding var creneau: Creneau
+    @Environment(\.teinte) private var teinte
+
+    private static let durees = [(30, "30 min"), (60, "1 h"), (90, "1 h 30"), (120, "2 h")]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Self.durees, id: \.0) { minutes, nom in
+                    let choisie = creneau.duree == minutes
+                    let voulu = creneau.durant(minutes)
+                    Button(nom) { if let voulu { withAnimation { creneau = voulu } } }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .tint(choisie ? teinte : Jeton.texte2)
+                        .frame(minHeight: 44)
+                        .disabled(voulu == nil)
+                        .accessibilityLabel("Durée : \(nom)")
+                        .accessibilityAddTraits(choisie ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
     }
 }

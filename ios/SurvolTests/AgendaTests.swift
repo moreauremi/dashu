@@ -48,6 +48,12 @@ struct AgendaTests {
         #expect(Creneau(debut: try h("00:10"), fin: try h("01:00")).decale(de: -15) == nil)
     }
 
+    @Test func uneDureeEnUnToucher() throws {
+        let creneau = Creneau(debut: try h("14:00"), fin: try h("15:00"))
+        #expect(creneau.durant(90) == Creneau(debut: try h("14:00"), fin: try h("15:30")))
+        #expect(Creneau(debut: try h("23:00"), fin: try h("23:59")).durant(60) == nil, "la fin passerait minuit")
+    }
+
     @Test func lHeureQuiNExistePasEnMars() throws {
         let passage = try #require(Jour("2027-03-28"))
         let creneau = Creneau(debut: try h("02:15"), fin: try h("03:15"))
