@@ -6,12 +6,12 @@
     le « + » rond en bas (plus bas). L'en-tête du bureau est caché. Style :
     « Interface du téléphone » (app.css). -#}
 <div class="ios-head">
-  <header class="mnav" data-mini>
+  <header class="mnav" data-mini{% if folder.is_some() %} data-rond{% endif %}>
     <div class="mnav-l">
       {% if dossiers || folder.is_some() %}<a class="gbtn glass" href="/notes" data-retour aria-label="Retour aux notes">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
     </div>
     <div class="mnav-t" data-fixe>
-      <h1>{% if dossiers %}Dossiers{% else if let Some((label, _)) = folder %}{{ label }}{% else %}Notes{% endif %}</h1>
+      <h1>{% if dossiers %}Dossiers{% else if let Some((label, _)) = folder %}{{ label.rsplit(" / ").next().unwrap_or_default() }}{% else %}Notes{% endif %}</h1>
       {% if !dossiers && ios_count > 0 %}<span>{{ ios_count }}{% if ios_cut %}+{% endif %} note{% if ios_count > 1 %}s{% endif %}</span>{% endif %}
     </div>
     <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
