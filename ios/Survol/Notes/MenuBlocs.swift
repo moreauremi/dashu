@@ -90,7 +90,7 @@ struct PanneauBlocs: View {
     }
 
     /// Quatre lignes et le début de la suivante : on voit que la liste continue. Couché, le clavier ne laisse la place que d'une.
-    private var plafond: CGFloat { hauteur == .compact ? 72 : min(ligne * 4.4, 260) }
+    private var plafond: CGFloat { hauteur == .compact ? 72 : min(ligne * 4.9, 260) }
 
     private func bouton(_ choix: MenuBlocs.Choix, premier: Bool) -> some View {
         Button { choisir(choix.id) } label: {
