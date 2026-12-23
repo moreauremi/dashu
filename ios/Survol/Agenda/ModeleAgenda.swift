@@ -289,6 +289,17 @@ final class ModeleAgenda {
 extension Jour {
     var premierDuMois: Jour { ajouter(jours: 1 - jour) }
 
+    /// Du lundi au dimanche.
+    var saSemaine: [Jour] { (0..<7).map { lundi.ajouter(jours: $0) } }
+
+    /// « 11 – 17 janvier », « 28 déc. – 3 janv. »
+    var bornesDeLaSemaine: String {
+        let fin = lundi.ajouter(jours: 6)
+        return lundi.mois == fin.mois
+            ? "\(lundi.jour) – \(fin.jourEtMois)"
+            : "\(lundi.jour) \(lundi.moisCourt) – \(fin.jour) \(fin.moisCourt)"
+    }
+
     /// Le premier jour du mois, `n` mois plus loin.
     func decale(mois n: Int) -> Jour {
         let rang = annee * 12 + mois - 1 + n

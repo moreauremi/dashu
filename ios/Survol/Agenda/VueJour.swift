@@ -13,7 +13,7 @@ struct VueJour: View {
     let ouvrir: (Evenement) -> Void
 
     /// Deux ans de part et d'autre d'aujourd'hui.
-    private static let etendue = 760
+    static let etendue = 760
     @State private var repere = Paris.jour(Date())
     @State private var pincement = false
 
@@ -57,7 +57,7 @@ struct VueJour: View {
 }
 
 /// Sept jours à la fois. Glisser garde le jour de la semaine, comme la page d'en dessous.
-private struct FriseDesSemaines: View {
+struct FriseDesSemaines: View {
     let modele: ModeleAgenda
     let repere: Jour
     let semaines: Int
@@ -183,39 +183,20 @@ private struct PageDuJour: View {
 
     /// En très grand texte, une grille d'heures ne se lit plus : la journée devient une liste.
     private func liste(_ journee: JourneeAgenda) -> some View {
-        List(journee.enTete + journee.horaires.map(\.evenement)) { evenement in
-            Button { ouvrir(evenement) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(evenement.subject).font(.headline).foregroundStyle(Jeton.texte)
-                    Text(evenement.heures(le: jour) ?? "Journée entière").monospacedDigit()
-                    if !evenement.location.isEmpty { Text(evenement.location) }
-                    if let espace = espaces.espace(evenement.space) {
-                        HStack {
-                            PointEspace(couleur: espace.color)
-                            Text(espace.name)
-                        }
+        List(journee.tous) { LigneEvenement(evenement: $0, jour: jour, espaces: espaces, ouvrir: ouvrir) }
+            .listStyle(.insetGrouped)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if journee.enTete.isEmpty, journee.horaires.isEmpty {
+                    if modele.chargement(du: jour) == .pret {
+                        ContentUnavailableView("Journée libre", systemImage: "calendar", description: Text("Aucun événement ce jour-là."))
+                    } else {
+                        ProgressView().accessibilityLabel("Chargement")
                     }
                 }
-                .foregroundStyle(Jeton.texte2)
             }
-            .listRowBackground(Jeton.carte)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(evenement.lecture(espaces))
-            .accessibilityAddTraits(.isButton)
-        }
-        .listStyle(.insetGrouped)
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .overlay {
-            if journee.enTete.isEmpty, journee.horaires.isEmpty {
-                if modele.chargement(du: jour) == .pret {
-                    ContentUnavailableView("Journée libre", systemImage: "calendar", description: Text("Aucun événement ce jour-là."))
-                } else {
-                    ProgressView().accessibilityLabel("Chargement")
-                }
-            }
-        }
-        .refreshable { await modele.actualiser() }
+            .refreshable { await modele.actualiser() }
     }
 }
 

@@ -104,7 +104,7 @@ final class GestesUITests: XCTestCase {
         // Le jour d'essai change avec la date : on cherche une hauteur sans cours.
         let pris = app.buttons.allElementsBoundByIndex.map(\.frame).filter { $0.minX < app.frame.midX && $0.maxX > app.frame.midX }
         let hauteur = app.frame.height
-        let libre = stride(from: hauteur * 0.27, to: hauteur * 0.76, by: 10).first { y in !pris.contains { $0.minY - 12 < y && y < $0.maxY + 12 } }
+        let libre = stride(from: hauteur * 0.34, to: hauteur * 0.76, by: 10).first { y in !pris.contains { $0.minY - 12 < y && y < $0.maxY + 12 } }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: try XCTUnwrap(libre, "aucune heure libre") / hauteur)).tap()
         XCTAssertTrue(app.navigationBars["Nouvel événement"].waitForExistence(timeout: 5), "le formulaire ne s'ouvre pas")
         garder("\(theme)-Heure-Touchée", fond: false)
@@ -113,7 +113,23 @@ final class GestesUITests: XCTestCase {
         garder("\(theme)-Heure-Annulée", fond: false)
     }
 
-    /// Un événement à soi, glissé plus bas : il se pose, puis « Annuler » le ramène.
+    /// La semaine en liste, puis la suivante. On finit sur Jour : le dernier choix est gardé pour les autres essais.
+    func testSemaineEnListe() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        app.segmentedControls.buttons["Semaine"].tap()
+        let titre = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Semaine '")).firstMatch
+        XCTAssertTrue(titre.waitForExistence(timeout: 5))
+        garder("\(theme)-Agenda-Semaine", fond: false)
+        let avant = titre.label
+        app.swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertNotEqual(titre.label, avant, "la semaine suivante ne vient pas")
+        app.segmentedControls.buttons["Jour"].tap()
+        XCTAssertTrue(titre.waitForNonExistence(timeout: 5))
+    }
+
+    /// Un événement à soi, glissé plus haut : il se pose, puis « Annuler » le ramène.
     func testDeplacerUnEvenementPuisAnnuler() {
         let app = XCUIApplication.essai()
         app.ouvrir("Agenda", "ecran-agenda")

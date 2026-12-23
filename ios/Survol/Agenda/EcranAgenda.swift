@@ -16,8 +16,11 @@ struct EcranAgenda: View {
     @State private var ebauche: Heure?
     /// Sa fiche se ferme d'abord : le clavier de la page ne s'ouvre pas sous une feuille.
     @State private var aNoter: Evenement?
+    /// Le jour heure par heure, ou la semaine en liste : le dernier choix reste.
+    @AppStorage("agenda-semaine") private var semaine = false
     @Namespace private var espaceDeNoms
     @Environment(\.horizontalSizeClass) private var largeur
+    @Environment(\.dynamicTypeSize) private var tailleDuTexte
     @Environment(\.teinte) private var teinte
 
     enum Feuille: Identifiable {
@@ -44,6 +47,8 @@ struct EcranAgenda: View {
             VStack(spacing: 0) {
                 VueMois(modele: modele, espaces: espaces) { jour in
                     modele.allerA(jour)
+                    // À côté du Mois, la vue choisie reste ; derrière lui, toucher un jour l'ouvre.
+                    if largeur == .compact { semaine = false }
                     colonne = .detail
                 }
                 if largeur == .compact { rangeeDuBas }
@@ -57,14 +62,22 @@ struct EcranAgenda: View {
         } detail: {
             NavigationStack(path: $chemin) {
                 VStack(spacing: 0) {
-                    VueJour(
-                        modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche,
-                        creer: espaces.lectureSeule ? nil : { creer(a: $0) }
-                    ) { feuille = .detail($0) }
+                    choixDeVue
+                    if semaine {
+                        VueSemaine(modele: modele, espaces: espaces) { feuille = .detail($0) } ouvrirLeJour: { jour in
+                            modele.allerA(jour)
+                            semaine = false
+                        }
+                    } else {
+                        VueJour(
+                            modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche,
+                            creer: espaces.lectureSeule ? nil : { creer(a: $0) }
+                        ) { feuille = .detail($0) }
+                    }
                     rangeeDuBas.fonduAuDessus()
                 }
-                .navigationTitle(modele.jour.jourEtMois)
-                .navigationSubtitle("\(modele.jour.nomDuJour) · semaine \(modele.jour.semaine)")
+                .navigationTitle(semaine ? "Semaine \(modele.jour.semaine)" : modele.jour.jourEtMois)
+                .navigationSubtitle(semaine ? modele.jour.bornesDeLaSemaine : "\(modele.jour.nomDuJour) · semaine \(modele.jour.semaine)")
                 .navigationBarTitleDisplayMode(.inline)
                 .choixEspace(espaces)
                 .navigationDestination(for: Destination.self) { destination in
@@ -138,6 +151,25 @@ struct EcranAgenda: View {
                 noter: espaces.lectureSeule ? nil : { aNoter = evenement; self.feuille = nil }
             ) { self.feuille = nil }
         }
+    }
+
+    /// En très grand texte, un menu, comme les colonnes de Tâches.
+    @ViewBuilder
+    private var choixDeVue: some View {
+        let choix = Picker("Vue", selection: $semaine) {
+            Text("Jour").tag(false)
+            Text("Semaine").tag(true)
+        }
+        Group {
+            if tailleDuTexte.isAccessibilitySize {
+                choix.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                choix.pickerStyle(.segmented)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .background(Jeton.fond)
     }
 
     /// Sous la journée, jamais dessus : aucun horaire ne passe derrière.

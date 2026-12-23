@@ -196,6 +196,23 @@ struct AgendaTests {
 
     @MainActor private func debut(_ modele: ModeleAgenda) -> Heure? { trouver(modele)?.start.heure }
 
+    /// Une semaine : sept jours qui se suivent, lundi d'abord, même quand elle change d'année ou d'heure.
+    @Test(arguments: [
+        ("2027-01-01", "2026-12-28", "2027-01-03", "28 déc. – 3 janv."),
+        ("2027-03-28", "2027-03-22", "2027-03-28", "22 – 28 mars"),
+        ("2027-10-31", "2027-10-25", "2027-10-31", "25 – 31 octobre"),
+        ("2028-02-29", "2028-02-28", "2028-03-05", "28 févr. – 5 mars"),
+    ])
+    func bornesDeLaSemaine(jour: String, lundi: String, dimanche: String, ecrites: String) throws {
+        let jour = try #require(Jour(jour))
+        let semaine = jour.saSemaine
+        #expect(semaine.count == 7)
+        #expect(semaine.first == Jour(lundi))
+        #expect(semaine.last == Jour(dimanche))
+        #expect(semaine.contains(jour))
+        #expect(jour.bornesDeLaSemaine == ecrites)
+    }
+
     @Test func moisSuivantEtPrecedent() throws {
         let janvier = try #require(Jour("2027-01-31"))
         #expect(janvier.premierDuMois == Jour("2027-01-01"))

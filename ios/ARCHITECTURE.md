@@ -43,7 +43,7 @@ Thomas Lefèvre, 22 décembre 2026. Lignes citées à `8766afc` (branche `v1`). 
 
 ### 1.3 Ce que l'on croyait manquer, et ce qui manque
 - **Accueil** : pas de route à faire. Disposition par `/dashboard`, contenu par `/calendar`, `/tasks`, `/notes`, `/files`. L'app montre `calendar`, `courses`, `month`, `tasks`, `notes`, `files` et ignore les autres widgets (`src/dashboard/layout.rs:31`).
-- **Mois de l'agenda** : couvert, une grille fait 42 jours. Le téléphone a Jour et Mois, pas Semaine (décision de Rémi, 21 déc.).
+- **Mois de l'agenda** : couvert, une grille fait 42 jours. Le téléphone a Jour, Mois et la semaine en liste (décision de Rémi, 23 déc.), pas la grille de la semaine.
 - **Recherche globale** : `/notes?q` et `/files?q` ; tâches et événements filtrés dans le cache.
 - **Barre du bas** : `mobile_tabs` (`src/tabbar.rs:24`), 4 au plus, plus « Plus ». `new-note` et `search` sont des actions : l'app les range dans « Plus ».
 - **À ajouter (lot S2)** : sous-tâches, `due_date: null`, `done_at`, `revision` et `folder` d'une note, garde de `revision`, vignettes, `GET /moi`.
