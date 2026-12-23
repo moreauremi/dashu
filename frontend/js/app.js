@@ -1808,6 +1808,17 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // Les scripts d'une page (tasks.js) passent par cet événement pour dire une erreur.
   document.addEventListener("dashu:erreur", (event) => showToast(event.detail, "error"));
 
+  // Formulaire refusé (« Un paquet porte déjà ce nom… ») : le serveur répond par
+  // la page d'erreur. On n'en garde que le message : la page et la saisie restent.
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const { xhr, requestConfig } = event.detail;
+    if (requestConfig?.verb !== "post" || ![400, 413].includes(xhr.status)) return;
+    const refus = new DOMParser().parseFromString(xhr.responseText, "text/html").querySelector(".error-card > .muted");
+    if (!refus) return;
+    event.detail.shouldSwap = false;
+    showToast(refus.textContent, "error");
+  });
+
   // ------------------------------------------------ Retour à la bonne place
   //
   // La page d'un fichier revient là où on l'a ouverte (un dossier, une
