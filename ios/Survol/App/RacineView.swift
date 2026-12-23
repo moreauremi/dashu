@@ -75,9 +75,8 @@ struct RacineView: View {
             get: { barre.selection },
             set: { onglet in
                 guard onglet == barre.selection else { return barre.selection = onglet }
+                // Le système remonte la liste. L'agenda, lui, revient à aujourd'hui (`surRetouche`).
                 retouches[onglet, default: 0] += 1
-                // L'agenda n'a pas de haut : il revient à aujourd'hui (`surRetouche`).
-                if onglet != .agenda { Remontee.faire() }
             }
         )
     }
