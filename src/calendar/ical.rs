@@ -59,8 +59,10 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
             end if all_day && end.is_none_or(|end| end == starts_at) => {
                 time::day_start(time::paris_date(starts_at) + Duration::days(1))
             }
-            // Un devoir à rendre (Moodle) finit à l'instant où il commence.
-            Some(end) if end == starts_at => starts_at + time::INSTANT_SECONDS,
+            // Un devoir à rendre (Moodle) finit à l'instant où il commence ; à
+            // 23:59:59, il ne déborde pas sur le lendemain.
+            Some(end) if end == starts_at => (starts_at + time::INSTANT_SECONDS)
+                .min(time::day_start(time::paris_date(starts_at) + Duration::days(1))),
             Some(end) => end,
             None => starts_at + 3600,
         };
@@ -274,18 +276,28 @@ UID:heure-d-ete@example\r\n\
 SUMMARY:Pâques\r\n\
 DTSTART;VALUE=DATE:20270328\r\n\
 END:VEVENT\r\n\
+BEGIN:VEVENT\r\n\
+UID:minuit@moodle.example\r\n\
+SUMMARY:Dossier à rendre\r\n\
+DTSTART:20270115T225959Z\r\n\
+DTEND:20270115T225959Z\r\n\
+END:VEVENT\r\n\
 END:VCALENDAR\r\n",
         )
         .unwrap();
         let day = |d| chrono::NaiveDate::from_ymd_opt(2027, 3, d).unwrap();
-        assert_eq!(events.len(), 3);
+        assert_eq!(events.len(), 4);
         assert_eq!(events[0].title, "Rapport de TP à rendre");
         assert_eq!(time::span(events[0].starts_at, events[0].ends_at), "23:59");
+        // À 23:59:59, l'échéance s'arrête à minuit.
+        let janvier_16 = chrono::NaiveDate::from_ymd_opt(2027, 1, 16).unwrap();
+        assert_eq!(events[1].ends_at, time::day_start(janvier_16));
+        assert_eq!(events[1].ends_at - events[1].starts_at, 1);
         // Le jour du passage à l'heure d'été dure 23 heures.
-        assert!(events[1].all_day && events[2].all_day);
-        assert_eq!(events[1].ends_at, time::day_start(day(29)));
-        assert_eq!(events[2].starts_at, time::day_start(day(29)));
-        assert_eq!(events[2].ends_at, time::day_start(day(30)));
+        assert!(events[2].all_day && events[3].all_day);
+        assert_eq!(events[2].ends_at, time::day_start(day(29)));
+        assert_eq!(events[3].starts_at, time::day_start(day(29)));
+        assert_eq!(events[3].ends_at, time::day_start(day(30)));
     }
 
     #[test]
