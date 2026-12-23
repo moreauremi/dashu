@@ -38,8 +38,8 @@ struct GrilleDesHeures: View {
         var defilement: CGFloat = 0
         /// Pris au début de l'appui long ; le glisser suit, ou le menu reste seul.
         var saisi: Evenement?
-        /// Du début de l'événement au doigt, en minutes ; connu quand le glisser commence vraiment.
-        var prise: Int?
+        /// Du haut du bloc au doigt, quand il s'est posé : le glisser, lui, ne dit sa place qu'une fois en route.
+        var prise: CGFloat = 0
         var pinceeA: Date?
     }
 
@@ -127,10 +127,7 @@ struct GrilleDesHeures: View {
     /// Le repère suit le doigt. `false` : ce qui passe ici ne vient pas de cette journée.
     private func viser(_ lieu: CGPoint) -> Bool {
         guard let saisi = gestes.saisi, deplacable(saisi), let creneau = saisi.creneauDeplacable else { return false }
-        let doigt = minute(a: lieu.y)
-        let prise = gestes.prise ?? doigt - creneau.debut.minutes
-        gestes.prise = prise
-        let vise = creneau.pose(a: doigt - prise)
+        let vise = creneau.pose(a: minute(a: lieu.y - gestes.prise))
         if glisse?.vise != vise { glisse = Glisse(evenement: saisi, vise: vise) }
         montrerTouteLaJournee()
         return true
@@ -210,7 +207,7 @@ struct GrilleDesHeures: View {
             .fill(.tint.opacity(0.18))
             .strokeBorder(.tint, lineWidth: 1)
             .overlay(alignment: .topLeading) {
-                Text("\(vise.debut) – \(vise.fin)")
+                Text(verbatim: "\(vise.debut) – \(vise.fin)")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
                     .fixedSize()
@@ -241,7 +238,7 @@ struct GrilleDesHeures: View {
                 let mobile = deplacable(place.evenement)
                 BlocEvenement(
                     evenement: place.evenement, espaces: espaces, compact: haut < 40,
-                    saisir: mobile ? { gestes.saisi = place.evenement; gestes.prise = nil } : nil,
+                    saisir: mobile ? { gestes.saisi = place.evenement } : nil,
                     deplacer: mobile ? { deplacer(place.evenement, $0) } : nil
                 ) {
                     toucher { ouvrir(place.evenement) }
@@ -249,6 +246,7 @@ struct GrilleDesHeures: View {
                     supprimer(place.evenement)
                 }
                     .frame(width: max(colonne * CGFloat(place.largeur) - 3, 0), height: haut)
+                    .gesture(DoigtPose { gestes.prise = $0 })
                     // Le fantôme : il marque la place d'où l'événement part.
                     .opacity(glisse?.evenement.id == place.evenement.id ? 0.4 : 1)
                     .matchedTransitionSource(id: place.evenement.id, in: espaceDeNoms)
@@ -368,6 +366,27 @@ private extension View {
             }
         } else {
             self
+        }
+    }
+}
+
+/// Dit à quelle hauteur le doigt se pose, puis renonce aussitôt : le toucher, l'appui long et le défilement n'en savent rien.
+private struct DoigtPose: UIGestureRecognizerRepresentable {
+    let noter: (CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> Reconnaisseur { Reconnaisseur() }
+
+    func updateUIGestureRecognizer(_ geste: Reconnaisseur, context: Context) {
+        let lieu = context.converter
+        geste.noter = { noter(lieu.localLocation.y) }
+    }
+
+    final class Reconnaisseur: UIGestureRecognizer {
+        var noter: () -> Void = {}
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            noter()
+            state = .failed
         }
     }
 }
