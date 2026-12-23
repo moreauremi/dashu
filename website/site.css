@@ -256,6 +256,7 @@ section.block.compact{padding-block:48px}
 .fil-court .date{font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
 .fil-court h3{font-size:16px;font-weight:500}
 .fil-court p{font-size:14px;color:var(--text-2)}
+.fil-court p+p{margin-top:8px}
 .plus{margin-top:16px}
 .plus summary{cursor:pointer;color:var(--text-2);font-size:14px;padding:8px 0;text-underline-offset:3px}
 .plus summary:hover{color:var(--text)}
