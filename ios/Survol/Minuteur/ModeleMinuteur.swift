@@ -26,7 +26,9 @@ final class ModeleMinuteur {
     @ObservationIgnored private var confirme: Compteur?
     @ObservationIgnored private var recue = Date.distantPast
     /// Les gestes partent un par un, dans l'ordre.
-    @ObservationIgnored private var file: Task<Void, Never>?
+    @ObservationIgnored private(set) var file: Task<Void, Never>?
+    /// Le compte de ces gestes s'est déconnecté : ni eux ni leur refus ne touchent le suivant.
+    @ObservationIgnored private var abandonne = false
     @ObservationIgnored private var gestes = 0
     /// Change au départ et à la fin de chaque geste : une lecture qui en a croisé un est périmée.
     @ObservationIgnored private var version = 0
@@ -118,6 +120,7 @@ final class ModeleMinuteur {
         let precedent = file
         file = Task {
             await precedent?.value
+            guard !abandonne else { return }
             do {
                 let etat: EtatMinuteur = try await client.ecrire(.post, "/minuteur/\(action)", corps)
                 gestes -= 1
@@ -126,6 +129,8 @@ final class ModeleMinuteur {
                 // Un autre geste attend : sa réponse dira l'état final.
                 guard gestes == 0 else { return }
                 ranger(etat, recue: Date())
+            } catch is CancellationError {
+                abandonne = true
             } catch {
                 gestes -= 1
                 version += 1

@@ -335,7 +335,14 @@ public actor ClientAPI {
         for tentative in 0..<2 {
             // Jamais la demande d'un compte avec le jeton d'un autre.
             guard depart == generation else { throw CancellationError() }
-            let (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, type, jeton, delai))
+            let octets: Data, rep: HTTPURLResponse
+            do {
+                (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, type, jeton, delai))
+            } catch {
+                // Une panne qui croise la déconnexion n'est pas une panne du compte suivant.
+                guard depart == generation else { throw CancellationError() }
+                throw error
+            }
             guard depart == generation else { throw CancellationError() }
             if rep.statusCode == 401, tentative == 0 {
                 jeton = try await renouveler(echoue: jeton)

@@ -383,6 +383,21 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: cache.dossier.path), "même le dossier ne revient pas")
     }
 
+    /// Un geste du premier compte échoue quand le second est déjà là : abandonné, pas « hors ligne ».
+    @Test func unePanneApresLaDeconnexionEstUnAbandon() async throws {
+        let serveur = FauxServeur()
+        let chemin = "/api/app/v1/minuteur/pause"
+        serveur.retenir(chemin)
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0", journal: serveur.journal), cache: cache)
+        let geste = Task { let _: Echo = try await api.ecrire(.post, "/minuteur/pause", Vide()) }
+        try await serveur.attendre(chemin)
+        await api.deconnecter()
+        try await api.connecter(code: "bon-code", verificateur: "v")
+        serveur.coupe = true
+        serveur.liberer(chemin)
+        await #expect(throws: CancellationError.self) { try await geste.value }
+    }
+
     @Test(arguments: ["/app/jeton", "/api/app/v1/tasks"]) func leCompteSuivantGardeSonJeton(retenu: String) async throws {
         let serveur = FauxServeur()
         serveur.retenir(retenu)

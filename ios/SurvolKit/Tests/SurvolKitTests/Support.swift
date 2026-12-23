@@ -114,7 +114,11 @@ final class FauxServeur: Transport, @unchecked Sendable {
             _arrives.insert(chemin)
             return true
         }
-        if retenue { while avecVerrou({ _retenus.contains(chemin) }) { try? await Task.sleep(nanoseconds: 1_000_000) } }
+        if retenue {
+            while avecVerrou({ _retenus.contains(chemin) }) { try? await Task.sleep(nanoseconds: 1_000_000) }
+            // Le réseau est tombé entre-temps : la réponse se perd.
+            if coupe { throw URLError(.networkConnectionLost) }
+        }
         return (Data(corps.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
     }
 
