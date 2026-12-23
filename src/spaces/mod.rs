@@ -900,6 +900,32 @@ async fn transfer_content(db: &SqlitePool, user_id: i64, id: i64, target: i64) -
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query("UPDATE tableaux SET space_id = ? WHERE space_id = ?")
+        .bind(target)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    // Deux paquets de fiches d'un espace n'ont jamais le même nom (0065).
+    let mut taken: Vec<String> =
+        sqlx::query_scalar("SELECT nom FROM rev_paquets WHERE space_id = ?")
+            .bind(target)
+            .fetch_all(&mut *tx)
+            .await?;
+    let decks: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, nom FROM rev_paquets WHERE space_id = ? ORDER BY id")
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for (deck, name) in decks {
+        let name = crate::folders::free_name(&taken, &name);
+        sqlx::query("UPDATE rev_paquets SET space_id = ?, nom = ? WHERE id = ?")
+            .bind(target)
+            .bind(&name)
+            .bind(deck)
+            .execute(&mut *tx)
+            .await?;
+        taken.push(name);
+    }
     tx.commit().await?;
     Ok(())
 }

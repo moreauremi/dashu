@@ -1045,6 +1045,56 @@ async fn supprimer_un_espace_emmene_ses_dossiers() {
 }
 
 #[tokio::test]
+async fn supprimer_un_espace_transfere_ses_tableaux_et_ses_paquets() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (ecole, entreprise) = (
+        app.space_id(ALICE, "ecole").await,
+        app.space_id(ALICE, "entreprise").await,
+    );
+    for (espace, nom) in [
+        (ecole, "Anglais"),
+        (entreprise, "ANGLAIS"),
+        (entreprise, "Droit"),
+    ] {
+        sqlx::query("INSERT INTO rev_paquets (space_id, nom, created_at) VALUES (?, ?, 0)")
+            .bind(espace)
+            .bind(nom)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    let user: i64 = sqlx::query_scalar("SELECT user_id FROM spaces WHERE id = ?")
+        .bind(entreprise)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let tableau = dashu::tableaux::creer(&app.state.db, user, entreprise, "Plan")
+        .await
+        .unwrap();
+
+    let deleted = alice
+        .post(
+            &format!("/settings/spaces/{entreprise}/delete"),
+            &[("content", "move"), ("target", &ecole.to_string())],
+        )
+        .await;
+    assert_eq!(deleted.status, StatusCode::SEE_OTHER);
+    // Tout est dans École ; un nom de paquet déjà pris change.
+    let paquets: Vec<String> =
+        sqlx::query_scalar("SELECT nom FROM rev_paquets WHERE space_id = ? ORDER BY id")
+            .bind(ecole)
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(paquets, ["Anglais", "ANGLAIS (2)", "Droit"]);
+    let trouve = dashu::tableaux::trouver(&app.state.db, user, tableau)
+        .await
+        .unwrap();
+    assert_eq!((trouve.space_id, trouve.titre.as_str()), (ecole, "Plan"));
+}
+
+#[tokio::test]
 async fn l_api_range_a_la_racine_du_nouvel_espace() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
