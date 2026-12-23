@@ -43,6 +43,8 @@ struct VueDossier: View {
     @State private var aRenommer: Cible?
     @State private var aDeplacer: Cible?
     @State private var saisie = ""
+    /// Le dossier sous le fichier qu'on glisse.
+    @State private var vise: Int?
 
     private var tri: TriFichiers { TriFichiers(rawValue: triBrut) ?? .nom }
     private var espace: Espace? { espaces.espace(lieu.espace) }
@@ -120,6 +122,7 @@ struct VueDossier: View {
         .animation(.snappy, value: modele.telechargement?.id)
         .animation(.default, value: triBrut)
         .sensoryFeedback(.success, trigger: modele.envois.finis)
+        .sensoryFeedback(.alignment, trigger: vise) { _, dossier in dossier != nil }
     }
 
     // MARK: Les listes
@@ -132,7 +135,13 @@ struct VueDossier: View {
                     NavigationLink(value: Lieu(espace: lieu.espace, dossier: dossier.id)) {
                         LigneDossier(dossier: dossier, couleur: espace?.color ?? "")
                     }
+                    .dropDestination(for: String.self) { textes, _ in
+                        deposer(textes, dans: dossier)
+                    } isTargeted: { dessus in
+                        if dessus, ecriture { vise = dossier.id } else if vise == dossier.id { vise = nil }
+                    }
                     .listRowInsets(.vertical, 0)
+                    .listRowBackground(vise == dossier.id ? teinte.opacity(0.15) : nil)
                     .contextMenu {
                         if ecriture { menu(.dossier(dossier)) }
                     } preview: {
@@ -194,6 +203,7 @@ struct VueDossier: View {
             } preview: {
                 ApercuFichier { LigneFichier(fichier: fichier, chemin: chemin, vignettes: modele.vignettes) }
             }
+            .glissable(fichier, si: ecriture)
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button("Partager", systemImage: "square.and.arrow.up") { modele.partager(fichier) }.tint(teinte)
             }
@@ -230,6 +240,15 @@ struct VueDossier: View {
         Button("Renommer") { demanderRenommage(cible) }
         Button("Déplacer") { aDeplacer = cible }
         Button("Supprimer") { supprimer(cible) }
+    }
+
+    /// Seulement des fichiers de cette liste, et pas dans le dossier où ils sont déjà.
+    private func deposer(_ textes: [String], dans dossier: Dossier) -> Bool {
+        let ids = Set(textes.compactMap(FichierGlisse.id))
+        let glisses = modele.fichiers(de: lieu, tri: tri).filter { ids.contains($0.id) && $0.folder != dossier.id }
+        guard ecriture, !glisses.isEmpty else { return false }
+        Task { await modele.ranger(glisses, dans: dossier) }
+        return true
     }
 
     private func demanderRenommage(_ cible: Cible) {
