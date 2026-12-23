@@ -64,7 +64,7 @@ async fn un_envoi_qui_depasse_le_plafond_est_refuse_tout_de_suite() {
     assert!(
         refused
             .body
-            .contains("Espace plein : 58,5 Ko utilisés sur 100 Ko. Supprime des fichiers ou demande à l&#39;administrateur d&#39;augmenter ton plafond."),
+            .contains("Espace plein : 58,5 Ko utilisés sur 100 Ko. Supprime des fichiers et vide la corbeille, ou demande à l&#39;administrateur d&#39;augmenter ton plafond."),
         "{}",
         refused.body
     );

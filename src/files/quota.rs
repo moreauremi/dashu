@@ -71,7 +71,7 @@ impl Usage {
     /// Message du refus d'un envoi (HTTP 413).
     pub fn full_message(&self) -> String {
         format!(
-            "Espace plein : {} utilisés sur {}. Supprime des fichiers ou demande à l'administrateur d'augmenter ton plafond.",
+            "Espace plein : {} utilisés sur {}. Supprime des fichiers et vide la corbeille, ou demande à l'administrateur d'augmenter ton plafond.",
             size_label(self.used),
             size_label(self.cap)
         )
@@ -730,7 +730,7 @@ mod tests {
         assert_eq!(usage.percent(), 98);
         assert_eq!(
             usage.full_message(),
-            "Espace plein : 29,6 Go utilisés sur 30 Go. Supprime des fichiers ou demande à l'administrateur d'augmenter ton plafond."
+            "Espace plein : 29,6 Go utilisés sur 30 Go. Supprime des fichiers et vide la corbeille, ou demande à l'administrateur d'augmenter ton plafond."
         );
         let calm = Usage {
             used: (12 * G + G * 4 / 10) as i64 + 1_000,
