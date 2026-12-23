@@ -8308,17 +8308,88 @@ ol.setup-hint {
   gap: 8px;
 }
 
-/* Page d'erreur : pas de cadre, le code en surtitre (trait de 28 px), le titre en grand. */
+/* Page d'erreur : le ciel de l'heure en haut, la courbe de l'aile (celle du
+   site), puis, sans cadre, le code en surtitre (trait de 28 px), le titre en
+   grand et l'étape d'après. */
+.erreur {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+}
+
+.erreur-ciel {
+  --ciel: #080b1f, #1d2350;
+  display: flex;
+  align-items: flex-end;
+  min-height: 46dvh;
+  padding-top: 6vw;
+  overflow: hidden;
+  background:
+    linear-gradient(light-dark(transparent, rgb(0 0 0 / 0.35)) 0 0),
+    linear-gradient(var(--ciel));
+  color: #fff;
+}
+
+.erreur-ciel[data-ciel="aube"] {
+  --ciel: #42598c, #a293b2 55%, #caa09b;
+}
+
+.erreur-ciel[data-ciel="jour"] {
+  --ciel: #3273ac, #66aee1;
+}
+
+.erreur-ciel[data-ciel="soir"] {
+  --ciel: #f0a48c, #f6bfa0;
+}
+
+.erreur-ciel:not([data-ciel="nuit"]) {
+  color: light-dark(#0b0b0f, #fff);
+}
+
+/* Un pixel de plus vers le bas : aucun filet de ciel sous la courbe. */
+.erreur-ciel svg {
+  flex: none;
+  width: 100%;
+  margin-bottom: -1px;
+  overflow: visible;
+  fill: currentColor;
+}
+
+.erreur-ciel .erreur-sol {
+  fill: var(--bg);
+}
+
+/* L'aile, au-dessus du sommet de la courbe ; plus grande sur téléphone. */
+.erreur-ciel use {
+  transform: translate(714px, 876px) rotate(-3.6deg) scale(0.36) translate(-116px, -110px);
+}
+
+@media (max-width: 600px) {
+  .erreur-ciel use {
+    transform: translate(714px, 846px) rotate(-3.6deg) scale(0.54) translate(-116px, -110px);
+  }}
+
 .error-card {
+  display: flex;
+  flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  max-width: 480px;
-  padding: 0;
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
+  padding: 24px max(5vw, 20px) calc(40px + env(safe-area-inset-bottom));
   border: 0;
   background: none;
 }
 
-.error-card > .btn {
+.error-card .muted {
+  max-width: 48ch;
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
 }
 

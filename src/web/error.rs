@@ -8,9 +8,10 @@
 
 use askama::Template;
 use axum::extract::Request;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
+use chrono::Timelike;
 
 #[derive(Debug)]
 pub enum AppError {
@@ -52,7 +53,7 @@ impl IntoResponse for AppError {
             ),
             Self::Forbidden => (
                 StatusCode::FORBIDDEN,
-                "Action refusée : la page a expiré. Recharge-la et réessaie.".to_string(),
+                "La page a expiré. Recharge-la et réessaie.".to_string(),
             ),
             Self::LectureSeule => (StatusCode::FORBIDDEN, crate::essai::MESSAGE.to_string()),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
@@ -81,12 +82,37 @@ struct ErrorPage<'a> {
     code: u16,
     title: &'a str,
     message: &'a str,
+    /// Le ciel de l'heure ([`ciel`]).
+    ciel: &'static str,
+    /// L'étape d'après, en plus de l'accueil : adresse et libellé.
+    suite: Option<(String, &'static str)>,
+}
+
+/// Le ciel de la page d'erreur selon l'heure de Paris (app.css, `data-ciel`).
+/// La page hors ligne (`src/push/sw.js`) suit les mêmes heures.
+fn ciel(heure: u32) -> &'static str {
+    match heure {
+        6..=8 => "aube",
+        9..=16 => "jour",
+        17..=20 => "soir",
+        _ => "nuit",
+    }
+}
+
+/// La page d'où vient un formulaire refusé (en-tête `Referer`) : seulement son
+/// chemin, donc toujours une adresse de ce site.
+fn page_d_avant(headers: &HeaderMap) -> Option<String> {
+    let uri: Uri = headers.get(header::REFERER)?.to_str().ok()?.parse().ok()?;
+    let chemin = uri.path_and_query()?.as_str();
+    (chemin.starts_with('/') && !chemin.starts_with("//") && !chemin.contains('\\'))
+        .then(|| chemin.to_string())
 }
 
 /// Middleware : met en forme les réponses d'erreur selon le type de requête.
 pub async fn error_pages(request: Request, next: Next) -> Response {
     let fragment = super::is_fragment_request(request.headers());
     let is_get = request.method() == axum::http::Method::GET;
+    let avant = page_d_avant(request.headers());
     let response = next.run(request).await;
 
     let info = match response.extensions().get::<ErrorInfo>().cloned() {
@@ -130,12 +156,24 @@ pub async fn error_pages(request: Request, next: Next) -> Response {
         StatusCode::TOO_MANY_REQUESTS => "Trop de tentatives",
         StatusCode::PAYLOAD_TOO_LARGE => "Trop volumineux",
         StatusCode::SERVICE_UNAVAILABLE => "Indisponible pour l'instant",
+        StatusCode::INTERNAL_SERVER_ERROR => "Ça vient de nous",
         _ => "Erreur",
+    };
+    // Une page qui n'a pas pu s'ouvrir se recharge (`href` vide : la même
+    // adresse) ; un envoi refusé ramène au formulaire.
+    let suite = if !is_get {
+        avant.map(|page| (page, "Revenir à la page"))
+    } else if info.status.is_server_error() || info.status == StatusCode::TOO_MANY_REQUESTS {
+        Some((String::new(), "Réessayer"))
+    } else {
+        None
     };
     let page = ErrorPage {
         code: info.status.as_u16(),
         title,
         message: &info.message,
+        ciel: ciel(crate::time::paris(crate::time::now()).hour()),
+        suite,
     };
     match page.render() {
         Ok(html) => (info.status, Html(html)).into_response(),
@@ -154,4 +192,37 @@ fn is_plain_text(response: &Response) -> bool {
 /// Route de repli : toute URL inconnue.
 pub async fn not_found() -> AppError {
     AppError::NotFound
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn le_retour_reste_sur_ce_site() {
+        let avant = |referer: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::REFERER, HeaderValue::from_static(referer));
+            page_d_avant(&headers)
+        };
+        assert_eq!(page_d_avant(&HeaderMap::new()), None);
+        assert_eq!(
+            avant("https://app.exemple.fr/e/ecole/tasks?colonne=todo").as_deref(),
+            Some("/e/ecole/tasks?colonne=todo")
+        );
+        assert_eq!(avant("https://autre.exemple/x").as_deref(), Some("/x"));
+        assert_eq!(avant("https://autre.exemple//evil.exemple"), None);
+    }
+
+    #[test]
+    fn un_ciel_par_moment_de_la_journee() {
+        let jour: Vec<_> = [0, 5, 6, 8, 9, 16, 17, 20, 21, 23].map(ciel).into();
+        assert_eq!(
+            jour,
+            [
+                "nuit", "nuit", "aube", "aube", "jour", "jour", "soir", "soir", "nuit", "nuit"
+            ]
+        );
+    }
 }

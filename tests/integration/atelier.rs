@@ -240,6 +240,9 @@ async fn la_page_d_erreur_suit_le_langage_atelier() {
     let code = page.body.find("class=\"error-code\"").expect("code");
     let title = page.body.find("<h1>Page introuvable</h1>").expect("titre");
     assert!(code < title);
+    assert!(page.body.contains(r#"class="erreur-ciel" data-ciel=""#));
+    // Rien à réessayer sur une adresse qui n'existe pas.
+    assert!(!page.body.contains("Réessayer"));
 
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let error = between(&css, "\n.error-card {", "}").expect("carte d'erreur");
