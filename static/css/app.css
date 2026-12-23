@@ -12123,6 +12123,7 @@ ol.month-grid {
    lignes sur téléphone. */
 .annuaire-recherche { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .annuaire-recherche .field { flex: 1 1 220px; }
+.annuaire-recherche .hint { flex-basis: 100%; }
 .annuaire-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; }
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }

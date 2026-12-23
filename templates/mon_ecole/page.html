@@ -26,9 +26,9 @@
           <span class="field-label">Chercher dans l'annuaire</span>
           <input type="search" name="q" value="{{ liste.q }}" autocomplete="off" spellcheck="false" placeholder="Prénom, nom ou @nom" aria-describedby="a-aide"
                  hx-get="/mon-ecole/liste" hx-trigger="input changed delay:300ms, search" hx-target="#annuaire-liste" hx-swap="innerHTML">
-          <span id="a-aide" class="hint">2 signes au moins. Les personnes qui se sont retirées n'apparaissent pas.</span>
         </label>
         <button class="btn" type="submit">Chercher</button>
+        <span id="a-aide" class="hint">2 signes au moins. Les personnes qui se sont retirées n'apparaissent pas.</span>
       </form>
       <div id="annuaire-liste" aria-live="polite">
         {% include "mon_ecole/_liste.html" %}
