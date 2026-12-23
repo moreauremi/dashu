@@ -1003,7 +1003,7 @@ pub(crate) async fn delete_space(
             crate::trash::space(db, who, id).await?;
             Removed {
                 message: format!(
-                    "Espace « {} » mis dans la corbeille avec son contenu (Réglages › Corbeille)",
+                    "Espace « {} » mis dans la corbeille avec son contenu (Fichiers › Corbeille)",
                     space.name
                 ),
                 next_active: None,
