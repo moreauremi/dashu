@@ -6976,6 +6976,7 @@ input.note-title::placeholder {
 
 .cmd-line input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .cmd-ghost {
