@@ -20,6 +20,9 @@ final class SystemeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Rappels"].waitForExistence(timeout: 5))
         XCTAssertFalse(accueil.alerts.firstMatch.exists, "la permission se demande trop tôt")
         garder("\(theme)-Rappels", fond: false)
+        // Allumé sur une installation neuve : on repart d'éteint.
+        let echeance = app.switches["À l’échéance d’une tâche"]
+        if echeance.value as? String == "1" { echeance.switches.firstMatch.tap() }
         app.switches["À l’échéance d’une tâche"].switches.firstMatch.tap()
         // Déjà répondu sur ce simulateur : iOS ne repose pas la question.
         if accueil.alerts.firstMatch.waitForExistence(timeout: 5) {
