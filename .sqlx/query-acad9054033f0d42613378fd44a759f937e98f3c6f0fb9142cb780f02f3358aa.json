@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT (SELECT count(*) FROM notes WHERE trash_op = ?1) AS \"notes!: i64\",\n                  (SELECT count(*) FROM files WHERE trash_op = ?1) AS \"files!: i64\",\n                  (SELECT count(*) FROM folders WHERE trash_op = ?1 AND trash_root = 0) AS \"subs!: i64\"",
+  "query": "SELECT (SELECT count(*) FROM notes WHERE trash_op = ?1 AND deleted_at IS NOT NULL) AS \"notes!: i64\",\n                  (SELECT count(*) FROM files WHERE trash_op = ?1 AND deleted_at IS NOT NULL) AS \"files!: i64\",\n                  (SELECT count(*) FROM folders WHERE trash_op = ?1 AND trash_root = 0\n                     AND deleted_at IS NOT NULL) AS \"subs!: i64\"",
   "describe": {
     "columns": [
       {
@@ -28,5 +28,5 @@
       false
     ]
   },
-  "hash": "698823108165dbe17269f9e55919fa21203047ba270c6f7f74c4442b3fdb2ea8"
+  "hash": "acad9054033f0d42613378fd44a759f937e98f3c6f0fb9142cb780f02f3358aa"
 }

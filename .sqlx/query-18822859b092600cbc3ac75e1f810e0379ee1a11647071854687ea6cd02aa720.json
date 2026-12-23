@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE share_links SET revoked_at = ?1\n         WHERE revoked_at IS NULL AND file_id IN (\n           SELECT id FROM files WHERE trash_op = ?2 AND deleted_at IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "18822859b092600cbc3ac75e1f810e0379ee1a11647071854687ea6cd02aa720"
+}

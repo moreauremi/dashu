@@ -610,3 +610,33 @@ async fn apres_trente_jours_tout_s_efface() {
         0
     );
 }
+
+/// Une classe écrit pendant qu'un étudiant jette une note : il attend son tour
+/// au lieu de recevoir une erreur (« database is locked »).
+#[tokio::test]
+async fn jeter_une_note_attend_l_ecriture_en_cours() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let id = note(&mut alice, "Brouillon", "à jeter").await;
+    let user = app.user_id(ALICE).await;
+
+    let mut autre = app.state.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    sqlx::query("UPDATE notes SET updated_at = updated_at + 1")
+        .execute(&mut *autre)
+        .await
+        .unwrap();
+    let db = app.state.db.clone();
+    let jeter = tokio::spawn(async move {
+        dashu::trash::note(&db, dashu::trash::Who::site(user), id)
+            .await
+            .is_ok()
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    autre.commit().await.unwrap();
+
+    assert!(jeter.await.unwrap());
+    assert_eq!(
+        scalar(&app, "SELECT count(*) FROM notes WHERE trash_root = 1").await,
+        1
+    );
+}

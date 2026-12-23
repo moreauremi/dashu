@@ -192,9 +192,10 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
 /// « 3 notes, 2 fichiers, 1 sous-dossier » : ce qu'un dossier a emporté.
 async fn folder_contents(db: &SqlitePool, op: i64) -> AppResult<String> {
     let counts = sqlx::query!(
-        r#"SELECT (SELECT count(*) FROM notes WHERE trash_op = ?1) AS "notes!: i64",
-                  (SELECT count(*) FROM files WHERE trash_op = ?1) AS "files!: i64",
-                  (SELECT count(*) FROM folders WHERE trash_op = ?1 AND trash_root = 0) AS "subs!: i64""#,
+        r#"SELECT (SELECT count(*) FROM notes WHERE trash_op = ?1 AND deleted_at IS NOT NULL) AS "notes!: i64",
+                  (SELECT count(*) FROM files WHERE trash_op = ?1 AND deleted_at IS NOT NULL) AS "files!: i64",
+                  (SELECT count(*) FROM folders WHERE trash_op = ?1 AND trash_root = 0
+                     AND deleted_at IS NOT NULL) AS "subs!: i64""#,
         op
     )
     .fetch_one(db)

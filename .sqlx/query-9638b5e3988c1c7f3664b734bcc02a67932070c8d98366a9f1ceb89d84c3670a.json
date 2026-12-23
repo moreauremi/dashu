@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 + max(coalesce((SELECT max(trash_op) FROM notes WHERE deleted_at IS NOT NULL), 0),\n                          coalesce((SELECT max(trash_op) FROM files WHERE deleted_at IS NOT NULL), 0),\n                          coalesce((SELECT max(trash_op) FROM folders WHERE deleted_at IS NOT NULL), 0)) AS \"n!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9638b5e3988c1c7f3664b734bcc02a67932070c8d98366a9f1ceb89d84c3670a"
+}

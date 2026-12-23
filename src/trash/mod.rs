@@ -117,12 +117,14 @@ pub(crate) async fn bin_of(tx: &mut Transaction<'_, Sqlite>, space_id: i64) -> s
     .last_insert_rowid())
 }
 
-/// Nouveau numéro d'opération.
+/// Nouveau numéro d'opération. `deleted_at IS NOT NULL` (toujours vrai avec un
+/// `trash_op`), ici et plus bas : sans lui, SQLite lit toutes les notes et tous
+/// les fichiers de tous les comptes au lieu de l'index de la corbeille.
 async fn next_op(tx: &mut Transaction<'_, Sqlite>) -> sqlx::Result<i64> {
     sqlx::query_scalar!(
-        r#"SELECT 1 + max(coalesce((SELECT max(trash_op) FROM notes), 0),
-                          coalesce((SELECT max(trash_op) FROM files), 0),
-                          coalesce((SELECT max(trash_op) FROM folders), 0)) AS "n!: i64""#
+        r#"SELECT 1 + max(coalesce((SELECT max(trash_op) FROM notes WHERE deleted_at IS NOT NULL), 0),
+                          coalesce((SELECT max(trash_op) FROM files WHERE deleted_at IS NOT NULL), 0),
+                          coalesce((SELECT max(trash_op) FROM folders WHERE deleted_at IS NOT NULL), 0)) AS "n!: i64""#
     )
     .fetch_one(&mut **tx)
     .await
@@ -143,7 +145,9 @@ pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .await?
     .ok_or(AppError::NotFound)?;
     let now = time::now();
-    let mut tx = db.begin().await?;
+    // Le verrou d'écriture dès l'ouverture : la transaction lit d'abord, et un
+    // enregistrement arrivé entre-temps la ferait échouer (« database is locked »).
+    let mut tx = crate::files::quota::begin(db).await?;
     let bin = bin_of(&mut tx, space).await?;
     let op = next_op(&mut tx).await?;
     sqlx::query!(
@@ -177,7 +181,7 @@ pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .fetch_optional(db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let mut tx = db.begin().await?;
+    let mut tx = crate::files::quota::begin(db).await?;
     file_in(&mut tx, who, id, space).await?;
     tx.commit().await?;
     tracing::info!("fichier mis dans la corbeille");
@@ -222,7 +226,7 @@ pub(crate) async fn file_in(
 /// accessible. Rend son espace d'origine.
 pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
     let space = crate::tableaux::trouver(db, who.user, id).await?.space_id;
-    let mut tx = db.begin().await?;
+    let mut tx = crate::files::quota::begin(db).await?;
     let bin = bin_of(&mut tx, space).await?;
     crate::tableaux::jeter(&mut tx, who, id, bin).await?;
     tx.commit().await?;
@@ -234,7 +238,7 @@ pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
 /// sous-dossiers, notes, fichiers. Ses liens de partage sont révoqués.
 pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult<()> {
     let now = time::now();
-    let mut tx = db.begin().await?;
+    let mut tx = crate::files::quota::begin(db).await?;
     let bin = bin_of(&mut tx, folder.space_id).await?;
     let op = next_op(&mut tx).await?;
     // Le dossier lui-même : à la racine de la corbeille, son parent noté, son
@@ -303,7 +307,8 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
     .await?;
     sqlx::query!(
         "UPDATE share_links SET revoked_at = ?1
-         WHERE revoked_at IS NULL AND file_id IN (SELECT id FROM files WHERE trash_op = ?2)",
+         WHERE revoked_at IS NULL AND file_id IN (
+           SELECT id FROM files WHERE trash_op = ?2 AND deleted_at IS NOT NULL)",
         now,
         op
     )
@@ -626,11 +631,14 @@ async fn restore_folder(db: &SqlitePool, user: i64, id: i64) -> AppResult<Restor
     .await?;
     for statement in [
         "UPDATE folders SET space_id = ?1, deleted_at = NULL, deleted_by = NULL, deleted_via = NULL,
-           trash_op = NULL, trash_root = 0, trash_folder_id = NULL WHERE trash_op = ?2",
+           trash_op = NULL, trash_root = 0, trash_folder_id = NULL
+         WHERE trash_op = ?2 AND deleted_at IS NOT NULL",
         "UPDATE notes SET space_id = ?1, deleted_at = NULL, deleted_by = NULL, deleted_via = NULL,
-           trash_op = NULL, trash_root = 0, trash_folder_id = NULL WHERE trash_op = ?2",
+           trash_op = NULL, trash_root = 0, trash_folder_id = NULL
+         WHERE trash_op = ?2 AND deleted_at IS NOT NULL",
         "UPDATE files SET space_id = ?1, deleted_at = NULL, deleted_by = NULL, deleted_via = NULL,
-           trash_op = NULL, trash_root = 0, trash_folder_id = NULL WHERE trash_op = ?2",
+           trash_op = NULL, trash_root = 0, trash_folder_id = NULL
+         WHERE trash_op = ?2 AND deleted_at IS NOT NULL",
     ] {
         sqlx::query(statement)
             .bind(to.space_id)
@@ -776,14 +784,18 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
 async fn erase_op(db: &SqlitePool, op: i64) -> AppResult<Vec<String>> {
     let mut tx = db.begin().await?;
     let keys = sqlx::query_scalar!(
-        r#"DELETE FROM files WHERE trash_op = ? RETURNING storage_key AS "storage_key!""#,
+        r#"DELETE FROM files WHERE trash_op = ? AND deleted_at IS NOT NULL
+           RETURNING storage_key AS "storage_key!""#,
         op
     )
     .fetch_all(&mut *tx)
     .await?;
-    sqlx::query!("DELETE FROM notes WHERE trash_op = ?", op)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM notes WHERE trash_op = ? AND deleted_at IS NOT NULL",
+        op
+    )
+    .execute(&mut *tx)
+    .await?;
     // Les sous-dossiers d'abord, puis le dossier mis dans la corbeille.
     sqlx::query!(
         "DELETE FROM folders WHERE trash_op = ? AND parent_id IS NOT NULL",
@@ -804,7 +816,7 @@ async fn erase_op(db: &SqlitePool, op: i64) -> AppResult<Vec<String>> {
 /// la recherche plein texte suivent), puis l'espace : la cascade emporte le
 /// reste (étiquettes des notes, événements, envois en cours, conversions).
 pub(crate) async fn erase_space(db: &SqlitePool, id: i64) -> AppResult<Vec<String>> {
-    let mut tx = db.begin().await?;
+    let mut tx = crate::files::quota::begin(db).await?;
     let keys = erase_space_in(&mut tx, id).await?;
     tx.commit().await?;
     crate::notes::prune_orphan_tags(db, 0).await?;

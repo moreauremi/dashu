@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM files WHERE trash_op = ? RETURNING storage_key AS \"storage_key!\"",
+  "query": "DELETE FROM files WHERE trash_op = ? AND deleted_at IS NOT NULL\n           RETURNING storage_key AS \"storage_key!\"",
   "describe": {
     "columns": [
       {
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "17f2f0bb5af7dfc28f35858855fac9b20b5f2bb6d10c863855302576c0780655"
+  "hash": "121f12ead8fa3b09d70fbbd56d1f1cff37b02177aaf4a2fce1feb081faad484f"
 }
