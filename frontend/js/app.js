@@ -1,5 +1,6 @@
 import { tirerDeclenche, tirerPas } from "./tirer.js";
 import { urlPrechargeable } from "./precharge.js";
+import { aRelier, marque } from "./notifications.js";
 import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
 // Comportements communs à toutes les pages de dashu.
@@ -145,6 +146,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // Réglages › Notifications : l'état de cet appareil.
     const push = $("[data-push]");
     if (push) pushState(push);
+    else pushRelier();
 
     bindWheel();
     $$("[data-tab-picker]").forEach(tabPicker);
@@ -2056,11 +2058,13 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   const pushSupported = () =>
     "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
+  const pushJeton = () => JSON.parse($("#app")?.getAttribute("hx-headers") || "{}")["X-CSRF-Token"];
+
   const pushPost = (path, body) =>
     fetch(path, {
       method: "POST",
       headers: {
-        "X-CSRF-Token": JSON.parse($("#app").getAttribute("hx-headers"))["X-CSRF-Token"],
+        "X-CSRF-Token": pushJeton(),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
@@ -2072,6 +2076,32 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const raw = atob(s + "=".repeat((4 - (s.length % 4)) % 4));
     return Uint8Array.from(raw, (c) => c.charCodeAt(0));
   };
+
+  // Le serveur oublie l'abonnement avec la session : à la première page d'une nouvelle connexion du même
+  // compte, il est renvoyé (frontend/js/notifications.js). Un seul essai par connexion.
+  const PUSH_MARQUE = "survol.notifications";
+  let pushEssaye;
+
+  async function pushEnvoyer(subscription) {
+    const nouvelle = marque($("#app").dataset.compte, pushJeton());
+    const response = await pushPost("/settings/notifications/abonnement", subscription.toJSON());
+    try {
+      if (response.ok) localStorage.setItem(PUSH_MARQUE, nouvelle);
+    } catch {}
+    return response;
+  }
+
+  async function pushRelier() {
+    const jeton = pushJeton();
+    if (pushEssaye === jeton || !pushSupported() || Notification.permission !== "granted") return;
+    try {
+      if (!aRelier(localStorage.getItem(PUSH_MARQUE), $("#app")?.dataset.compte, jeton)) return;
+      pushEssaye = jeton;
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      const subscription = registration && (await registration.pushManager.getSubscription());
+      if (subscription) await pushEnvoyer(subscription);
+    } catch {}
+  }
 
   async function pushState(box) {
     const status = $("[data-push-status]", box);
@@ -2101,7 +2131,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       const subscription = registration && (await registration.pushManager.getSubscription());
       if (subscription && Notification.permission === "granted") {
         // Garde le serveur à jour (adresse renouvelée par le système).
-        await pushPost("/settings/notifications/abonnement", subscription.toJSON());
+        await pushEnvoyer(subscription);
         show("Activé sur cet appareil.", false, true);
       } else {
         show("Pas encore activé sur cet appareil.", true, false);

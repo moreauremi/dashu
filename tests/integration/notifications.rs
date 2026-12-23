@@ -4,7 +4,7 @@
 //! son origine n'est acceptée que parce que le test la donne.
 
 use crate::common::{
-    ALICE, BOB, Client, Device, Got, TestApp, decrypt, device, fake_service, subscription,
+    ALICE, BOB, Client, Device, Got, PASSWORD, TestApp, decrypt, device, fake_service, subscription,
 };
 use axum::http::StatusCode;
 use base64::Engine as _;
@@ -408,6 +408,81 @@ async fn retirer_et_desabonner_seulement_les_siens() {
         count(&app, "SELECT count(*) FROM push_subscriptions").await,
         0
     );
+}
+
+/// Les adresses abonnées (le nom après la dernière barre), et si chacune est liée
+/// à une session.
+async fn abonnes(app: &TestApp) -> Vec<(String, bool)> {
+    sqlx::query_as(
+        "SELECT replace(endpoint, 'https://web.push.apple.com/', ''), session_id IS NOT NULL
+         FROM push_subscriptions ORDER BY endpoint",
+    )
+    .fetch_all(&app.state.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn l_abonnement_part_avec_la_session_qui_l_a_cree() {
+    let app = TestApp::new().await;
+    let adresse = |nom: &str| format!("https://web.push.apple.com/{nom}");
+    let lie = |nom: &str| (nom.to_string(), true);
+    let libre = |nom: &str| (nom.to_string(), false);
+
+    let mut mac = app.logged_in(ALICE).await;
+    let mut phone = app.logged_in(ALICE).await;
+    for nom in ["ancien", "mac"] {
+        subscribe(&mut mac, &adresse(nom), &device()).await;
+    }
+    subscribe(&mut phone, &adresse("phone"), &device()).await;
+    // Un abonnement d'avant la migration 0080.
+    sqlx::query("UPDATE push_subscriptions SET session_id = NULL WHERE endpoint LIKE '%/ancien'")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    // Naviguer ne perd rien ; se déconnecter retire ce navigateur, et lui seul.
+    mac.get("/").await;
+    phone.get("/settings/notifications").await;
+    assert_eq!(
+        abonnes(&app).await,
+        [libre("ancien"), lie("mac"), lie("phone")]
+    );
+    phone.post("/logout", &[]).await;
+    assert_eq!(abonnes(&app).await, [libre("ancien"), lie("mac")]);
+
+    // Le même compte se reconnecte par-dessus sa session : l'abonnement reste,
+    // et se relie quand le navigateur le renvoie.
+    let form = [("email", ALICE), ("password", PASSWORD)];
+    let response = mac.post("/login", &form).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    mac.csrf = None;
+    mac.get("/styleguide").await;
+    assert_eq!(abonnes(&app).await, [libre("ancien"), libre("mac")]);
+    subscribe(&mut mac, &adresse("mac"), &device()).await;
+    assert_eq!(abonnes(&app).await, [libre("ancien"), lie("mac")]);
+
+    // « Déconnecter tous les autres » : ce navigateur garde le sien.
+    let mut phone = app.logged_in(ALICE).await;
+    subscribe(&mut phone, &adresse("phone"), &device()).await;
+    mac.post("/settings/sessions/revoke-others", &[]).await;
+    assert_eq!(abonnes(&app).await, [libre("ancien"), lie("mac")]);
+
+    // Mot de passe remplacé sur le serveur : toutes les sessions sont coupées,
+    // plus rien ne reçoit les rappels, sauf chez Bob.
+    let mut bob = app.logged_in(BOB).await;
+    subscribe(&mut bob, &adresse("bob"), &device()).await;
+    dashu::auth::set_password(&app.state.db, ALICE, PASSWORD.into())
+        .await
+        .unwrap();
+    assert_eq!(abonnes(&app).await, [lie("bob")]);
+
+    // Session expirée, effacée par le ménage.
+    sqlx::query("DELETE FROM sessions")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert!(abonnes(&app).await.is_empty());
 }
 
 #[tokio::test]

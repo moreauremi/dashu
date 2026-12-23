@@ -1297,9 +1297,10 @@ async fn appliquer(
             if fait == 0 {
                 return Ok(Err("Ce compte ne peut pas être suspendu, ou l'est déjà."));
             }
-            // Les téléphones du compte : leur ligne disparaît, la réactivation n'en ressuscite aucun.
+            // Les téléphones et les notifications du compte : la réactivation n'en ressuscite aucun.
             if let Some(vise) = vise {
                 crate::appli::jetons::retirer_tout(&mut *db.acquire().await?, vise).await?;
+                crate::push::oublier(db, vise).await?;
             }
         }
         _ => return Err(AppError::NotFound),

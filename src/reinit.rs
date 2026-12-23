@@ -217,6 +217,7 @@ pub async fn nouveau(
         .await?;
     crate::oauth::retirer_autorisations(&mut tx, user).await?;
     crate::appli::jetons::retirer_tout(&mut tx, user).await?;
+    crate::push::oublier(&mut *tx, user).await?;
     tx.commit().await?;
 
     tracing::info!("mot de passe changé par le lien reçu par courriel");

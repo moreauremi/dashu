@@ -196,6 +196,9 @@ jobs:
       # Messages : quand la demande par @nom est la seule suite de la feuille.
       - name: Test JS des demandes de message
         run: node tests/js/demandes.mjs
+      # Notifications : un navigateur ne les relie qu'au compte qui les a activées.
+      - name: Test JS des notifications après une reconnexion
+        run: node tests/js/notifications.mjs
       # Les tests dans un vrai navigateur (menu des notes, préchargement, tableau de
       # l'éditeur, feuille des espaces) : chaque test lance son propre petit serveur sur static/. Chromium
       # vient de Debian (la machine du PC, ci-base, est une Debian 13 ; Ubuntu n'a pas

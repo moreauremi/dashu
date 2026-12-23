@@ -329,6 +329,7 @@ pub async fn set_password(
     .await?;
     crate::oauth::retirer_autorisations(&mut tx, user).await?;
     crate::appli::jetons::retirer_tout(&mut tx, user).await?;
+    crate::push::oublier(&mut *tx, user).await?;
     tx.commit().await?;
     Ok(())
 }

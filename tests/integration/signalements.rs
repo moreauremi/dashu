@@ -709,7 +709,16 @@ async fn un_compte_suspendu_se_supprime_sans_effacer_le_signalement() {
     let app = TestApp::new().await.avec_signalement();
     let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
     signaler(&mut alice, &format!("note/{id}"), &[("motif", "haine")]).await;
+    sqlx::query(
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at)
+         SELECT id, 'https://web.push.apple.com/bob', '', '', 0 FROM users WHERE email = ?",
+    )
+    .bind(BOB)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
     decider(&app, &mut alice, "suspendre", "Propos haineux").await;
+    assert_eq!(compter(&app, "push_subscriptions").await, 0);
     // Un second signalement, encore ouvert, vise Bob.
     let form = [("motif", "harcelement"), ("texte", "et par message")];
     signaler(&mut alice, &format!("note/{id}"), &form).await;

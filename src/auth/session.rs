@@ -189,6 +189,9 @@ pub struct Ctx {
 
 /// Ce que le gabarit `layout.html` affiche autour de chaque page.
 pub struct Shell {
+    /// Numéro du compte (`data-compte`) : app.js ne relie les notifications de
+    /// ce navigateur qu'au compte qui les a activées.
+    pub compte: i64,
     /// Entrée de menu active : `dashboard`, `notes`, `calendar`, `settings`.
     pub nav: &'static str,
     pub email: String,
@@ -270,6 +273,7 @@ impl Ctx {
     pub async fn shell(&self, nav: &'static str) -> AppResult<Shell> {
         let flash = self.session.remove::<Flash>(FLASH).await?;
         Ok(Shell {
+            compte: self.user.id,
             nav,
             email: self.user.email.clone(),
             name: self.user.display_name(),
@@ -414,6 +418,11 @@ pub(crate) async fn dater(session: &Session, auth_time: Option<i64>) -> AppResul
 
 /// Ouvre la session d'un utilisateur qui vient de s'authentifier.
 pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppResult<()> {
+    if let Some(ancienne) = session.id()
+        && session.get::<i64>(USER_ID).await? == Some(user_id)
+    {
+        crate::push::detacher(&state.db, &ancienne.to_string(), user_id).await?;
+    }
     // Nouvel identifiant de session et nouveau jeton CSRF : un identifiant
     // connu avant la connexion (fixation de session) ne vaut plus rien.
     session.cycle_id().await?;

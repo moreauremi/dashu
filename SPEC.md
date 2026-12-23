@@ -2495,6 +2495,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 ### Sécurité
 
 - **Pas de requête vers n'importe où** : l'adresse d'abonnement donnée par le navigateur n'est acceptée que chez les services de notification connus (Apple, Google, Mozilla, Microsoft), en `https`, sinon refusée. Sans cette liste, un abonnement truqué ferait faire à dashu des requêtes vers le réseau de la maison.
+- Un abonnement s'efface avec la session qui l'a créé (déconnexion, session coupée, mot de passe changé, expiration ; migration 0080) : un navigateur partagé n'affiche plus les rappels d'un compte parti. Le même compte qui se reconnecte dans ce navigateur les retrouve.
 - Un abonnement qui répond « disparu » (404, 410) est effacé. Le texte d'une notification ne contient que le titre de la tâche ou de l'événement et l'heure.
 - Seul le compte voit et coupe ses appareils. Ni l'API, ni le connecteur, ni Hermès ne déclenchent de notification.
 

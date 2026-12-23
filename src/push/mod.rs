@@ -800,22 +800,50 @@ pub async fn subscribe(
         .take(300)
         .collect();
     let now = time::now();
+    // L'abonnement s'effacera avec cette session (clé étrangère, 0080).
+    let session_id = crate::settings::appareils::current_id(&ctx.session);
     sqlx::query!(
-        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        "INSERT INTO push_subscriptions
+             (user_id, endpoint, p256dh, auth, user_agent, created_at, session_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (endpoint) DO UPDATE SET
              user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
-             user_agent = excluded.user_agent, last_error = NULL",
+             user_agent = excluded.user_agent, last_error = NULL,
+             session_id = excluded.session_id",
         ctx.user.id,
         body.endpoint,
         body.keys.p256dh,
         body.keys.auth,
         user_agent,
-        now
+        now,
+        session_id
     )
     .execute(&state.db)
     .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Le même compte se reconnecte sans s'être déconnecté : sa session change
+/// d'identifiant. Son abonnement s'en détache, sinon il partirait avec
+/// l'ancienne ; la page suivante le relie (`pushRelier`, app.js).
+pub(crate) async fn detacher(db: &SqlitePool, session: &str, user: i64) -> AppResult<()> {
+    sqlx::query!(
+        "UPDATE push_subscriptions SET session_id = NULL WHERE session_id = ? AND user_id = ?",
+        session,
+        user
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Toutes les sessions du compte sont coupées d'un coup : plus aucun navigateur
+/// ne reçoit ses notifications, même abonné avant la migration 0080.
+pub(crate) async fn oublier(db: impl sqlx::SqliteExecutor<'_>, user: i64) -> sqlx::Result<()> {
+    sqlx::query!("DELETE FROM push_subscriptions WHERE user_id = ?", user)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
