@@ -5,7 +5,7 @@
 //!   * dans l'en-tête `X-CSRF-Token` : c'est le cas de toutes les requêtes
 //!     htmx, grâce à l'attribut `hx-headers` posé sur le conteneur de la page ;
 //!   * à défaut, dans un champ `_csrf` du formulaire : pour les formulaires
-//!     envoyés sans htmx (connexion, déconnexion) et pour `sendBeacon`.
+//!     envoyés sans htmx (connexion, déconnexion) et la dernière chance de l'éditeur.
 //!
 //! Un site tiers peut faire envoyer le cookie de session par le navigateur,
 //! mais il ne peut pas lire ce jeton : sa requête est donc refusée.

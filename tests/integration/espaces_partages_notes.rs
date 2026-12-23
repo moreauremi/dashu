@@ -247,6 +247,17 @@ async fn numero_de_version_contre_les_ecrasements() {
         .await;
     assert_eq!(third.status, StatusCode::OK);
 
+    // Le même envoi refait (sa réponse s'était perdue) : pas un conflit.
+    let again = bob
+        .post(
+            &url,
+            &[("title", "Cours"), ("body_md", "Bob"), ("revision", &next)],
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK);
+    let current = format!("value=\"{}\"", version + 2);
+    assert!(again.body.contains(&current), "{}", again.body);
+
     // Rien de changé : pas d'incrément, la version actuelle est renvoyée.
     let now: i64 = field(&app, "SELECT revision FROM notes WHERE id = ?", id).await;
     let same = bob

@@ -12,7 +12,7 @@
 // (frontend/editor/live.js), la note s'édite à plusieurs par une WebSocket et
 // l'enregistrement passe par ce canal ; le formulaire reste le repli. Sinon,
 // ce fichier ne parle au serveur que pour la sauvegarde de dernière seconde
-// (sendBeacon) et la recherche de notes à lier (GET /cmd/suggest).
+// (beacon) et la recherche de notes à lier (GET /cmd/suggest).
 
 import { EditorState, Selection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
@@ -378,10 +378,9 @@ function initEditor() {
 
   // Sauvegarde de dernière seconde quand on quitte la page avec des
   // modifications pas encore envoyées. En direct, elles partent par le canal ;
-  // canal fermé (coupure) ou mode classique, par sendBeacon, avec le garde-fou
-  // de version : ça passe si personne d'autre n'a modifié la note. sendBeacon
-  // ne sait pas poser d'en-tête : le jeton CSRF part donc dans le corps (champ
-  // _csrf accepté par le serveur).
+  // canal fermé (coupure) ou mode classique, par un envoi qui survit à la page
+  // (`keepalive`), avec le garde-fou de version : ça passe si personne d'autre
+  // n'a modifié la note. Le jeton CSRF part dans le corps (champ _csrf).
   function beacon() {
     if (live) {
       // Dans l'app, ce qui n'est pas parti est déjà un brouillon sur l'iPhone.
@@ -391,8 +390,26 @@ function initEditor() {
     }
     const data = new URLSearchParams(new FormData(form));
     data.set("_csrf", form.dataset.csrf || "");
-    navigator.sendBeacon(form.dataset.saveUrl, data);
     dirty = false;
+    lastChance(data);
+  }
+
+  /** La page est souvent seulement cachée (autre onglet) : au retour, elle doit
+   *  avoir la nouvelle version de la note, sinon son prochain enregistrement
+   *  serait refusé comme venu d'ailleurs. */
+  async function lastChance(body) {
+    const post = (keepalive) => fetch(form.dataset.saveUrl, { method: "POST", body, keepalive });
+    // `keepalive` refuse plus de 64 Ko : une longue note part sans lui.
+    const answer = await post(true).catch(() => post(false)).catch(() => null);
+    const revision = answer?.ok && /name="revision"[^>]* value="(\d+)"/.exec(await answer.text())?.[1];
+    if (revision) form.elements.revision.value = revision;
+    else dirty = true;
+  }
+
+  // Fermer l'onglet perdrait ce qui n'a pas pu partir : le navigateur demande.
+  function onUnload(event) {
+    const stuck = live ? live.unsaved() && live.offline() : dirty && status?.dataset.state === "error";
+    if (stuck && !pont) event.preventDefault();
   }
 
   form.addEventListener("input", markDirty);
@@ -434,6 +451,7 @@ function initEditor() {
   };
   document.addEventListener("visibilitychange", onHide);
   window.addEventListener("pagehide", beacon);
+  window.addEventListener("beforeunload", onUnload);
   document.body.addEventListener("htmx:beforeRequest", onLeave);
 
   // Nettoyage quand htmx remplace la page : sans ça les écouteurs globaux
@@ -445,6 +463,7 @@ function initEditor() {
     live = null;
     document.removeEventListener("visibilitychange", onHide);
     window.removeEventListener("pagehide", beacon);
+    window.removeEventListener("beforeunload", onUnload);
     document.body.removeEventListener("htmx:beforeRequest", onLeave);
     scroller?.removeEventListener("mousedown", onScrollerDown);
     mobile.destroy();

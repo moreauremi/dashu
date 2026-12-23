@@ -1346,16 +1346,16 @@ pub async fn save(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    if form.revision.is_some_and(|r| r != current.revision) {
-        return Ok(conflict());
-    }
-
     let now = time::now();
     let mut revision = current.revision;
     // Rien n'a changé : on ne touche ni à la date de modification ni à la version.
+    // Un texte déjà enregistré qui revient (réponse perdue en route) n'est pas un conflit.
     if cle::cle().titre(id, &current.title)? != title
         || cle::cle().texte(id, &current.body_md)? != body
     {
+        if form.revision.is_some_and(|r| r != current.revision) {
+            return Ok(conflict());
+        }
         // Le test de version est refait dans l'UPDATE : deux enregistrements
         // simultanés ne passent pas tous les deux.
         let mut tx = state.db.begin().await?;
