@@ -127,7 +127,7 @@ final class GestesUITests: XCTestCase {
         if !bloc.isHittable { app.swipeUp() }
         let avant = bloc.label
         let prise = bloc.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        prise.press(forDuration: 0.8, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: -64)), withVelocity: .slow, thenHoldForDuration: 1)
+        prise.press(forDuration: 0.6, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: -64)), withVelocity: .slow, thenHoldForDuration: 1)
         XCTAssertTrue(app.buttons["Annuler"].waitForExistence(timeout: 5), "l'événement ne s'est pas déplacé")
         garder("\(theme)-Evenement-Déplacé", fond: false)
         // 64 points : une heure de la grille.
@@ -143,8 +143,9 @@ final class GestesUITests: XCTestCase {
         app.ouvrir("Agenda", "ecran-agenda")
         let cours = app.buttons.matching(NSPredicate(format: "label MATCHES '.*[0-9]{2}:[0-9]{2}.*'"))
         XCTAssertTrue(cours.firstMatch.waitForExistence(timeout: 5))
-        // Les jours voisins sont prêts à côté : on prend un cours du jour affiché.
-        try XCTUnwrap(cours.allElementsBoundByIndex.first { app.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.minY)) }).tap()
+        // Les jours voisins sont prêts à côté : on prend un cours du jour affiché, et pas celui que l'en-tête cache.
+        let grille = app.frame.insetBy(dx: 0, dy: 250)
+        try XCTUnwrap(cours.allElementsBoundByIndex.first { grille.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }).tap()
         XCTAssertTrue(app.buttons["Prendre une note"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Prendre une note"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "le clavier n'est pas prêt")

@@ -168,6 +168,8 @@ extension XCUIApplication {
             Thread.sleep(forTimeInterval: 1.5)
             guard image.exists else { return }
             let valider = buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 200 }.max { $0.frame.maxX < $1.frame.maxX }
+            // Fermée pendant la recherche du bouton : on toucherait l'écran d'en dessous.
+            guard image.exists else { return }
             if let valider, valider.frame.maxX > frame.width * 0.85 {
                 valider.tap()
             } else {
