@@ -22,6 +22,25 @@ final class NotesUITests: XCTestCase {
         garder("\(theme)-Note-Titre-Long", fond: false)
     }
 
+    /// Le texte qui passe sous les boutons s'efface, en lecture comme en écriture.
+    func testLeHautSEfface() {
+        let app = notes()
+        app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Cours réseau'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+        let glisser = {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)))
+            Thread.sleep(forTimeInterval: 1)
+        }
+        glisser()
+        garder("\(theme)-Haut-Lecture", fond: false)
+        app.buttons["Modifier"].tap()
+        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        glisser()
+        garder("\(theme)-Haut-Écriture", fond: false)
+    }
+
     func testNoteVide() {
         let app = notes()
         app.buttons["Nouvelle note"].firstMatch.tap()

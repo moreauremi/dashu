@@ -26,6 +26,8 @@ final class EditeurWeb: PageWeb {
 
     init(note: Int, client: ClientAPI, serveur: URL) {
         super.init(chemin: "/app/notes/\(note)", billet: "/notes/\(note)/editeur", client: client, serveur: serveur)
+        // Sans titre dans la barre, le système laisse le texte net derrière les boutons.
+        web.scrollView.topEdgeEffect.style = .soft
     }
 
     #if DEBUG

@@ -31,6 +31,8 @@ struct LectureNote: View {
             .padding(.horizontal)
             .padding(.bottom, 40)
         }
+        // Comme dans l'éditeur : passer de l'un à l'autre ne change pas le haut de la page.
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in defilement = y }
         .environment(\.openURL, OpenURLAction { adresse in
             ouvrirLien(adresse)
