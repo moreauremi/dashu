@@ -531,6 +531,36 @@ async fn evenement_rejoue_ou_desordonne_suit_l_etat_reel() {
 }
 
 #[tokio::test]
+async fn la_fin_d_un_ancien_abonnement_ne_coupe_pas_le_nouveau() {
+    let (app, _) = banc().await;
+    let id = app.user_id(ALICE).await;
+    demande(&app, id).await;
+    let now = dashu::time::now();
+    let mut nouveau = abonnement(id, "active", "price_pm", now);
+    nouveau["id"] = json!("sub_2");
+    assert_eq!(
+        evenement(&app, "evt_1", "customer.subscription.created", nouveau).await,
+        StatusCode::OK
+    );
+    // `sub_1`, terminé avant `sub_2`, est annoncé après lui.
+    let ancien = abonnement(id, "canceled", "price_pm", now - JOUR);
+    assert_eq!(
+        evenement(&app, "evt_2", "customer.subscription.deleted", ancien).await,
+        StatusCode::OK
+    );
+    assert_eq!(statut(&app, id).await.as_deref(), Some("active"));
+    assert_eq!(quota(&app, id).await, Some(5 * GO));
+    // La fin du nouveau, elle, compte.
+    let mut fini = abonnement(id, "canceled", "price_pm", now);
+    fini["id"] = json!("sub_2");
+    assert_eq!(
+        evenement(&app, "evt_3", "customer.subscription.deleted", fini).await,
+        StatusCode::OK
+    );
+    assert_eq!(statut(&app, id).await.as_deref(), Some("canceled"));
+}
+
+#[tokio::test]
 async fn compte_d_ecole_ignore_sans_options_premium() {
     let (app, recu) = banc().await;
     let id = app.user_id(BOB).await;

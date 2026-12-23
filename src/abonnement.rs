@@ -645,6 +645,18 @@ async fn abonnement_change(
         tracing::warn!("abonnement Stripe sans compte qui puisse payer : ignoré");
         return Ok(());
     };
+    // Un ancien abonnement terminé ne coupe pas celui qui l'a remplacé.
+    let remplacant: Option<String> = sqlx::query_scalar(
+        "SELECT statut FROM abonnements WHERE compte_id = ? AND abonnement_stripe IS NOT ?",
+    )
+    .bind(compte)
+    .bind(o["id"].as_str())
+    .fetch_optional(&mut *db)
+    .await?;
+    if termine(statut) && remplacant.as_deref().is_some_and(actif) {
+        tracing::info!("fin d'un ancien abonnement : le nouveau reste");
+        return Ok(());
+    }
     // Depuis l'API 2025-03-31, la fin de période est sur l'élément.
     let element = &o["items"]["data"][0];
     let prix = element["price"]["id"].as_str();
