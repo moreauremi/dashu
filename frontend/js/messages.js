@@ -9,6 +9,8 @@
 //
 // Chargé par la page à chaque visite : l'instance d'avant s'arrête d'abord.
 
+import { demandeSeule, personneAucune } from "./demandes.js";
+
 (() => {
   "use strict";
   window.survolMessages?.();
@@ -78,9 +80,10 @@
   }
 
   let toast;
-  function dire(texte) {
+  /** `sorte` : `error` (par défaut) ou `ok`, une confirmation. */
+  function dire(texte, sorte = "error") {
     toast?.remove();
-    toast = el("p", { class: "toast toast-error", role: "alert" }, texte);
+    toast = el("p", { class: `toast toast-${sorte}`, role: sorte === "ok" ? "status" : "alert" }, texte);
     racine.append(toast);
     const celui = toast;
     setTimeout(() => celui.remove(), 6000);
@@ -198,16 +201,25 @@
     return el(
       "li",
       {},
-      el("div", { class: "ios-row has-avatar" }, avatar(d.from.initials, d.from.color), libelle(`${d.from.name} (@${d.username})`, "voudrait t'écrire")),
+      el("div", { class: "ios-row has-avatar" }, avatar(d.from.initials, d.from.color), libelle(d.from.name, `@${d.username} voudrait t'écrire`)),
       el(
         "div",
         { class: "msg-boutons" },
         el("button", { class: "btn btn-primary", type: "button", onclick: repondre(true) }, "Accepter"),
         el("button", { class: "btn", type: "button", onclick: repondre(false) }, "Refuser"),
-        el("a", { class: "btn", href: `/bloquer/${d.from.id}` }, "Bloquer"),
-        el("a", { class: "btn", href: `/signaler/profil/${d.from.id}` }, "Signaler"),
       ),
-      el("p", { class: "hint msg-aide" }, "Si tu refuses, cette personne n'en est pas prévenue."),
+      // Bloquer et signaler pèsent moins qu'accepter ou refuser : des liens, à la suite de la phrase.
+      el(
+        "p",
+        { class: "hint msg-aide" },
+        "Si tu refuses, cette personne n'en est pas prévenue. ",
+        el(
+          "span",
+          { class: "msg-liens" },
+          el("a", { href: `/bloquer/${d.from.id}` }, "Bloquer"),
+          el("a", { href: `/signaler/profil/${d.from.id}` }, "Signaler"),
+        ),
+      ),
     );
   }
 
@@ -850,6 +862,7 @@
       if (case_.checked) coches.set(p.id, p.name);
       else coches.delete(p.id);
       $("[data-groupe]").hidden = pourLeGroupe || coches.size < 2;
+      continuerOuDemander();
     });
     return el("label", { class: "ios-row" }, avatar(initiales(p.name), p.color), libelle(p.name), case_);
   }
@@ -861,7 +874,7 @@
     if (!gens || celui !== tour) return;
     // Les personnes cochées restent en tête, même hors de la recherche.
     const lignes = [...Array.from(coches, ([id, name]) => ({ id, name })), ...gens.filter((p) => !coches.has(p.id))];
-    $("[data-gens]").replaceChildren(...(lignes.length ? lignes.map(personne) : [el("p", { class: "sheet-head" }, "Personne à ce nom.")]));
+    $("[data-gens]").replaceChildren(...(lignes.length ? lignes.map(personne) : [el("p", { class: "sheet-head" }, personneAucune(Boolean(demandes) && !pourLeGroupe))]));
     proposerDemande();
   }
 
@@ -872,7 +885,14 @@
     const q = choix.elements.q.value.trim();
     const montre = Boolean(demandes) && !pourLeGroupe && ARROBE.test(q);
     $("[data-demander]").hidden = !montre;
+    continuerOuDemander();
     if (montre) $("[data-demander-envoi] .ios-n").textContent = `Envoyer une demande à ${q}`;
+  }
+  /** Quand la demande est la seule suite : ni liste vide, ni « Continuer » qui refuserait. */
+  function continuerOuDemander() {
+    const seule = demandeSeule(coches.size, !$("[data-demander]").hidden);
+    $("[data-gens]").hidden = seule && !$("[data-gens] input");
+    choix.querySelector("[type=submit]").hidden = seule;
   }
   ecouter($("[data-demander-envoi]"), "click", async () => {
     try {
@@ -883,6 +903,7 @@
       }
       $("[data-choisir]").close();
       relireListe();
+      dire(demandes.note, "ok");
     } catch (e) {
       $("[data-choix-erreur]").textContent = e.refus ? e.message : "Pas de réseau : réessaie.";
     }
@@ -891,6 +912,7 @@
   async function valider() {
     const users = [...coches.keys()];
     const erreur = $("[data-choix-erreur]");
+    if (demandeSeule(users.length, !$("[data-demander]").hidden)) return $("[data-demander-envoi]").click();
     if (!users.length) {
       erreur.textContent = "Choisis au moins une personne.";
       return;

@@ -15243,6 +15243,11 @@ li > .msg-boutons {
   padding: 0 20px 14px 73px;
 }
 
+/* « Bloquer · Signaler » à la suite de la phrase sous une demande : des liens, pas des boutons. */
+.msg-liens a + a {
+  margin-left: 12px;
+}
+
 /* ---- La conversation */
 
 .msg-fil {
@@ -15788,6 +15793,22 @@ li > .msg-boutons {
   .msg-defile > .btn,
   .msg-bas {
     min-height: 44px;
+  }
+
+  /* Sur le téléphone, ces liens se touchent du pouce : 44 px de haut, sur leur propre ligne. */
+  .msg-liens {
+    display: flex;
+    gap: 0 24px;
+  }
+
+  .msg-liens a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .msg-liens a + a {
+    margin-left: 0;
   }
 
   .msg-reactions .chip {
