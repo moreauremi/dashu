@@ -4315,6 +4315,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .board-card-title {
