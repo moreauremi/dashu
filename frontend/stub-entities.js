@@ -2,10 +2,10 @@
 // scripts/build-assets.mjs). markdown-it n'en utilise que decodeHTML (et sa
 // variante stricte), pour lire les entités nommées comme « &eacute; ». Le
 // paquet complet en connaît plus de 2 000 (75 Ko) ; une note n'en contient
-// presque jamais, on garde les courantes. Une entité inconnue reste écrite
-// telle quelle dans l'éditeur et dans le Markdown enregistré ; le serveur la
-// décode toujours à l'affichage. Les entités numériques (« &#233; ») sont
-// lues par markdown-it lui-même.
+// presque jamais, on garde les courantes. Une entité inconnue est du texte :
+// l'éditeur l'enregistre échappée (escTexte, dans editor/format.js), et la page
+// et le PDF la montrent comme lui, telle quelle. Les entités numériques
+// (« &#233; ») sont lues par markdown-it lui-même.
 
 const NAMED = {
   amp: "&",
