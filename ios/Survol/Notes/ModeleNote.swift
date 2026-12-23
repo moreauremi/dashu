@@ -129,10 +129,13 @@ final class ModeleNote: Identifiable {
     func modifier() async {
         attend = true
         if editeur.phase == .fermee { await editeur.ouvrir() }
-        if editeur.phase == .prete { commencer() }
+        if editeur.phase == .prete { await commencer() }
     }
 
-    private func commencer() {
+    private func commencer() async {
+        await editeur.dessinee()
+        // Pendant l'attente, la page a pu se fermer ou se recharger.
+        guard attend || ecriture, editeur.phase == .prete else { return }
         attend = false
         ecriture = true
         passerEnDirect()
@@ -181,10 +184,14 @@ final class ModeleNote: Identifiable {
         switch message {
         case .pret:
             photos.pagePrete()
-            if attend || ecriture { commencer() }
+            if attend || ecriture { Task { await commencer() } }
         case .pairs(let liste):
             // Quelqu'un est là : on montre le direct plutôt qu'une copie.
-            if !liste.isEmpty, editeur.phase == .prete { passerEnDirect() }
+            guard !liste.isEmpty else { return }
+            Task {
+                await editeur.dessinee()
+                if editeur.phase == .prete, !editeur.pairs.isEmpty { passerEnDirect() }
+            }
         case .brouillon(let titre, let md, let revision):
             aEcrit = true
             if garder(titre, md, revision) { photos.ecrit(md) }

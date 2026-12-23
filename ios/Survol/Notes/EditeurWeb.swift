@@ -21,6 +21,7 @@ final class EditeurWeb: PageWeb {
     @ObservationIgnored var recevoir: (MessagePont) -> Void = { _ in }
     @ObservationIgnored private var prise: NSKeyValueObservation?
     @ObservationIgnored private var relache: Task<Void, Never>?
+    @ObservationIgnored private var image: Task<Void, Never>?
     /// Le clavier est à l'écran.
     private var clavier: Bool { web.window.map { $0.keyboardLayoutGuide.layoutFrame.height > $0.safeAreaInsets.bottom + 50 } ?? false }
 
@@ -98,6 +99,10 @@ final class EditeurWeb: PageWeb {
     func choisir(_ bloc: String) { lancer("return survolEditeur.choisir(id)", ["id": bloc]) }
     func fermerLeMenu() { lancer("return survolEditeur.fermerMenu()") }
 
+    /// La page se dit prête avant que WebKit l'ait dessinée : montrée aussitôt, elle apparaît toute petite, puis grandit.
+    /// La deuxième image demandée ne vient qu'une fois la première à l'écran. Une seconde au plus ; ensuite, sans attendre.
+    func dessinee() async { await image?.value }
+
     /// Passe en écriture. WebKit n'ouvre le clavier seul que dans certains cas : sinon, un toucher dans le texte l'ouvre.
     func ecrire() {
         tenirLaPlace()
@@ -138,6 +143,14 @@ final class EditeurWeb: PageWeb {
         case .pret(let version, _):
             guard version == 1 else { return abandonner(ErreurSurvol.illisible) }
             estPrete()
+            image = Task { [weak self] in
+                _ = await self?.appeler("""
+                await Promise.race([
+                  new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+                  new Promise((r) => setTimeout(r, 1000)),
+                ])
+                """)
+            }
             // Un serveur d'avant ne connaît pas cette commande : sa page garde son menu.
             lancer("return survolEditeur.menusNatifs?.() ?? false")
         case .etat(let nouveau, let fige):
