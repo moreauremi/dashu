@@ -44,7 +44,7 @@
 :is([data-heure="1"],[data-heure="3"],[data-heure="5"],[data-heure="23"]) .ciel{--large:url(courbe/ville-large.webp);--tel:url(courbe/ville-tel.webp)}
 :is([data-heure="2"],[data-heure="10"]) .ciel{--large:url(courbe/tranche-large.webp);--tel:url(courbe/tranche-tel.webp)}
 [data-heure="7"] .ciel{--large:url(courbe/tasse-large.webp);--tel:url(courbe/tasse-tel.webp)}
-[data-heure="8"] .ciel{--large:url(courbe/sac-large.webp);--tel:url(courbe/sac-tel.webp)}
+:is([data-heure="8"],[data-heure="18"]) .ciel{--large:url(courbe/sac-large.webp);--tel:url(courbe/sac-tel.webp)}
 [data-heure="9"] .ciel{--large:url(courbe/ardoise-large.webp);--tel:url(courbe/ardoise-tel.webp)}
 :is([data-heure="11"],[data-heure="20"]) .ciel{--large:url(courbe/encre-large.webp);--tel:url(courbe/encre-tel.webp)}
 [data-heure="12"] .ciel{--large:url(courbe/rapporteur-large.webp);--tel:url(courbe/rapporteur-tel.webp)}
@@ -53,7 +53,6 @@
 [data-heure="15"] .ciel{--large:url(courbe/gomme-large.webp);--tel:url(courbe/gomme-tel.webp)}
 :is([data-heure="16"],[data-heure="21"]) .ciel{--large:url(courbe/liege-large.webp);--tel:url(courbe/liege-tel.webp)}
 [data-heure="17"] .ciel{--large:url(courbe/feuilles-large.webp);--tel:url(courbe/feuilles-tel.webp)}
-[data-heure="18"] .ciel{--large:url(courbe/basket-large.webp);--tel:url(courbe/basket-tel.webp)}
 :is([data-heure="19"],[data-heure="22"]) .ciel{--large:url(courbe/casque-large.webp);--tel:url(courbe/casque-tel.webp)}
 [data-heure="0"] .ciel{--ciel:#080b1f,#1d2350;--mots:#fff}
 [data-heure="1"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
@@ -62,7 +61,7 @@
 [data-heure="4"] .ciel{--ciel:#0e1330,#343a70;--mots:#fff}
 [data-heure="5"] .ciel{--ciel:#010615,#0f1c38;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="7"] .ciel{--ciel:#cf8f68,#c98058;--haut:var(--encre)}
-[data-heure="8"] .ciel{--ciel:#b3d2f0,#c3ddf4;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
+:is([data-heure="8"],[data-heure="18"]) .ciel{--ciel:#b3d2f0,#c3ddf4;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="9"] .ciel{--ciel:#cfccc7,#dad7d2;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="10"] .ciel{--ciel:#003272,#003372;--mots:#fff}
 [data-heure="11"] .ciel{--ciel:#f5efe1,#f3ede0;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
@@ -72,7 +71,6 @@
 [data-heure="15"] .ciel{--ciel:#9bcdab,#a0d1ac;--haut:var(--encre)}
 [data-heure="16"] .ciel{--ciel:#e3cedf,#e3d1dd;--haut:var(--encre)}
 [data-heure="17"] .ciel{--ciel:#f07400,#fc7f08;--haut:var(--encre)}
-[data-heure="18"] .ciel{--ciel:#fad169,#fbcd5f;--haut:var(--encre)}
 [data-heure="19"] .ciel{--ciel:#005fe0,#0063e6;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="20"] .ciel{--ciel:#f0a48c,#f6bfa0;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="21"] .ciel{--ciel:#22183f,#3a2a5e;--mots:#fff}
