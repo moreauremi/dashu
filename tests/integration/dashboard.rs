@@ -289,7 +289,7 @@ async fn widget_calendrier() {
     // Sans agenda : de quoi en ajouter.
     let empty = alice.get_fragment("/widgets/calendar?w=2&h=3").await;
     assert_eq!(empty.status, StatusCode::OK);
-    assert!(empty.body.contains("Ajouter un flux iCal"));
+    assert!(empty.body.contains("Ajouter un emploi du temps"));
 
     // La grille de la page Agenda : la largeur choisit les jours montrés.
     course_today(&app, "ecole", "RESEAUX - MARTIN P.").await;

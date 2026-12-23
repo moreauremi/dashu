@@ -64,10 +64,10 @@
 {% if !has_items %}
 <div class="empty-state">
   {{ crate::assets::icon("calendar")|safe }}
-  <p>Aucun agenda dans l'espace {{ shell.active.name }}</p>
+  <p><strong>Aucun agenda dans l'espace {{ shell.active.name }}</strong>Avec le lien iCal de Pronote ou d'Hyperplanning, tes cours arrivent ici et restent à jour.</p>
   <div class="cta-row">
-    <a class="btn btn-primary" href="{{ new_href }}">Ajouter un événement</a>
-    <a class="btn" href="/settings/agenda#agendas">Ajouter un flux iCal</a>
+    <a class="btn btn-primary" href="/settings/agenda#agendas">Ajouter un emploi du temps</a>
+    <a class="btn" href="{{ new_href }}">Ajouter un événement</a>
   </div>
 </div>
 {% else if is_month %}

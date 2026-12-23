@@ -1731,6 +1731,14 @@ select:focus-visible {
   color: var(--text-3);
 }
 
+/* Le fait en une ligne, puis quoi faire. */
+.empty-state strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+
 .empty-state.is-compact {
   padding: 24px 16px;
 }
@@ -2527,6 +2535,10 @@ ul.dash-options {
   height: 20px;
   color: var(--accent-text);
   fill: currentColor;
+}
+
+.empty-state > .aile-fin {
+  color: var(--text-3);
 }
 
 .day-done .aile-fin {
@@ -16045,6 +16057,12 @@ li > .msg-boutons {
 
   .dash:not(.editing) .dw[data-kind="calendar"] .widget-body {
     height: 400px;
+  }
+
+  /* Sans agenda : la phrase seule, sans 400 px de vide avant les tâches. */
+  .dash:not(.editing) .dw[data-kind="calendar"] .widget-body:has(> .empty-state) {
+    height: auto;
+    padding-block: 24px;
   }
 
   .dash:not(.editing) .dw[data-kind="calendar"] .skeleton {

@@ -89,7 +89,7 @@
     {% if q.is_empty() && tag.is_none() && folder.is_none() %}
     <div class="empty-state">
       {{ crate::assets::icon("notes")|safe }}
-      <p>{% if overview && !only %}Aucune note, dans aucun espace{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</p>
+      <p><strong>{% if overview && !only %}Aucune note pour l'instant{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</strong>Un cours, une idée, une liste : écris, c'est enregistré au fur et à mesure.</p>
       {% if tool %}<a class="btn" href="/notes/new">Écrire la première</a>{% endif %}
     </div>
     {% else %}
@@ -140,7 +140,8 @@
     {% if q.is_empty() && tag.is_none() && folder.is_none() %}
     <div class="empty-state">
       {{ crate::assets::icon("notes")|safe }}
-      <p>{% if overview && !only %}Aucune note, dans aucun espace{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</p>
+      <p><strong>{% if overview && !only %}Aucune note pour l'instant{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</strong>Un cours, une idée, une liste : écris, c'est enregistré au fur et à mesure.</p>
+      {% if tool %}<a class="btn" href="/notes/new">Écrire la première</a>{% endif %}
     </div>
     {% else %}
     <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucune note ne correspond : change la recherche ou retire le filtre.</p></div>
