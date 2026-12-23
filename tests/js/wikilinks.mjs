@@ -4,7 +4,7 @@
 // enregistré `\[\[Ma note\]\]` et le serveur n'y voyait pas de lien. Vérifie l'aller-retour
 // Markdown -> document -> Markdown : les liens survivent, tout le reste est échappé comme avant.
 import assert from "node:assert/strict";
-import { parseMarkdown, toMarkdown } from "../../frontend/editor/format.js";
+import { parseMarkdown, schema, toMarkdown } from "../../frontend/editor/format.js";
 
 const roundTrip = (markdown) => toMarkdown(parseMarkdown(markdown));
 
@@ -38,6 +38,19 @@ for (const markdown of Object.values(same)) {
   const once = roundTrip(markdown);
   assert.equal(roundTrip(once), once, `idempotence : ${markdown}`);
 }
+
+// Un texte tapé dans un paragraphe se relit tel quel, et le serveur n'y voit ni balise ni entité.
+for (const texte of ["la balise <div> ici", "List<String> l", "x <!-- c --> y", "</p>", "a < b && c > d", "R&D", "&lt; et &#233;", "&eacute;", "<https://x.fr>", "1) a", "2026) a", "1. a", "<br>"]) {
+  const markdown = toMarkdown(schema.node("doc", null, [schema.node("paragraph", null, [schema.text(texte)])]));
+  const relu = parseMarkdown(markdown);
+  assert.equal(relu.firstChild.type.name, "paragraph", texte);
+  assert.equal(relu.textContent, texte);
+  assert.ok(texte === "<br>" || !/(^|[^\\])(<[a-z/!?]|&#?\w+;)/i.test(markdown), markdown);
+}
+// Un paragraphe en retrait ne devient pas un bloc de code.
+const retrait = parseMarkdown(toMarkdown(schema.node("doc", null, [schema.node("paragraph", null, [schema.text("    a")])])));
+assert.equal(retrait.firstChild.type.name, "paragraph");
+assert.equal(retrait.textContent.trim(), "a");
 
 // Le cas du bug : le texte tapé `[[Ma note]]` (un nœud texte) ne s'enregistre plus échappé.
 assert.ok(!toMarkdown(parseMarkdown("Voir [[Ma note]]")).includes("\\["));

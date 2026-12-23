@@ -409,7 +409,7 @@ const nodes = {
     if (state.inAutolink) return state.text(node.text, false);
     // Les `[[liens]]` entre notes gardent leurs crochets ; le reste est échappé comme avant.
     const esc = state.esc;
-    state.esc = (line, start) => escKeepingWikiLinks((s, at) => esc.call(state, s, at), line, start);
+    state.esc = (line, start) => escKeepingWikiLinks((s, at) => escTexte(esc.call(state, s, at), at), line, start);
     try {
       state.text(node.text, true);
     } finally {
@@ -417,6 +417,15 @@ const nodes = {
     }
   },
 };
+
+/** Ce que prosemirror-markdown laisse passer et qui serait relu autrement : une balise (`<div>`, `List<String>`),
+ *  que le serveur retire de la page et du PDF, une entité (`&lt;`), et en début de ligne `1)` (une liste) ou un
+ *  retrait (un bloc de code). `<br>` reste : c'est le retour à la ligne des tableaux venus d'ailleurs. */
+function escTexte(line, startOfLine) {
+  const out = line.replace(/<(?=[a-z/!?])(?!br\s*\/?>)/gi, "\\<").replace(/&(?=#?\w+;)/g, "\\&");
+  if (!startOfLine) return out;
+  return out.replace(/^(\d+)\)(?=\s|$)/, "$1\\)").replace(/^(?: {4}|\t)[ \t]*/, (vide) => "\u00a0".repeat(vide.replace(/\t/g, "    ").length));
+}
 
 /** `[[Titre]]`, `[[Titre|libellé]]`, `[[Titre#section]]` sur une ligne. Pas suivi de `(` :
  *  `[[x]](url)` serait relu comme un lien ordinaire. */
