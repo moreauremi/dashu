@@ -29,7 +29,7 @@ struct WidgetAujourdhui: Widget {
         StaticConfiguration(kind: "Aujourdhui", provider: Fournisseur()) { moment in
             VueAujourdhui(moment: moment)
                 .containerBackground(.background, for: .widget)
-                .widgetURL(URL(string: "survol-widget://agenda?jour=\(Paris.jour(moment.date))"))
+                .widgetURL(URL(string: "survol-widget://agenda?jour=\(moment.extrait?.apresAujourdhui(a: moment.date)?.start.jour ?? Paris.jour(moment.date))"))
         }
         .configurationDisplayName("Aujourd’hui")
         .description("Ta journée et tes tâches.")

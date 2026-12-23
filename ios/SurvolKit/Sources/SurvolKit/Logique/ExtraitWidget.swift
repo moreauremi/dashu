@@ -68,6 +68,15 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         duJour(date).filter { !$0.fini(a: date) }
     }
 
+    /// Quand il ne reste rien aujourd'hui : le premier événement des jours suivants. Le même jour, une heure fixe passe avant une
+    /// journée entière. `nil` : il reste quelque chose, ou rien n'est connu jusqu'à `fin`.
+    public func apresAujourdhui(a date: Date) -> Evenement? {
+        guard agendaDuJour(a: date).isEmpty else { return nil }
+        let jour = Paris.jour(date)
+        func rang(_ e: Evenement) -> (Jour, Int, Horodatage) { (e.start.jour, e.all_day ? 1 : 0, e.start) }
+        return evenements.filter { $0.start.jour > jour }.min { rang($0) < rang($1) }
+    }
+
     /// Toute la journée, ce qui est fini compris. Trop longue pour `maximum`, elle perd d'abord ce qui est fini.
     public func journee(a date: Date, maximum: Int) -> (montres: [Evenement], autres: Int) {
         let tous = duJour(date)

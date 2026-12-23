@@ -61,6 +61,29 @@ import Testing
         #expect(montres("2027-01-11T23:00:00+01:00", 6) == "Salon, Anglais, Maths, Club +0", "le soir, la journée reste")
     }
 
+    @Test func aujourdhuiFiniLeWidgetMontreLaSuite() {
+        // Le 15 janvier 2027 est un vendredi.
+        var semaine = ExtraitWidget(
+            evenements: [
+                evenement("Maths", "2027-01-15T10:00:00+01:00", "2027-01-15T12:00:00+01:00"),
+                evenement("Salon", "2027-01-18T00:00:00+01:00", "2027-01-19T00:00:00+01:00", journee: true),
+                evenement("Anglais", "2027-01-18T08:00:00+01:00", "2027-01-18T09:00:00+01:00"),
+            ],
+            taches: [], couleurs: [:], discret: false, debut: Jour("2027-01-15")!
+        )
+        func suite(_ s: String) -> String? {
+            semaine.apresAujourdhui(a: instant(s)).map { "\($0.title) \($0.start.jour.quand(depuis: Paris.jour(instant(s))))" }
+        }
+        #expect(suite("2027-01-15T11:59:00+01:00") == nil, "il reste un cours")
+        #expect(suite("2027-01-15T12:00:00+01:00") == "Anglais lundi", "demain est vide, le week-end aussi")
+        #expect(suite("2027-01-17T23:59:59+01:00") == "Anglais demain")
+        #expect(suite("2027-01-18T00:00:00+01:00") == nil, "minuit passé, c'est aujourd'hui")
+        #expect(semaine.instants(depuis: instant("2027-01-15T12:00:00+01:00")).contains(instant("2027-01-18T00:00:00+01:00")), "la frise a son minuit")
+        #expect(suite("2027-01-19T00:00:00+01:00") == nil, "rien de connu ensuite")
+        semaine.evenements.removeLast()
+        #expect(suite("2027-01-15T12:00:00+01:00") == "Salon lundi", "une journée entière compte aussi")
+    }
+
     @Test func sousLEvenementMontre() {
         func suite(_ s: String) -> [String] {
             switch extrait.suite(a: instant(s)) {
