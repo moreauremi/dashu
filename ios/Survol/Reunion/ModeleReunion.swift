@@ -33,6 +33,8 @@ final class ModeleReunion {
     /// Le micro que le système utilise, et les secondes de son que la transcription n'a pas pu prendre : pour juger l'essai.
     private(set) var nomDuMicro: String?
     private(set) var perdues = 0.0
+    /// Ce que le micro entend, de 0 à 1.
+    private(set) var niveau = 0.0
 
     private var ecoutees: TimeInterval = 0
     private var depuis: Date?
@@ -167,9 +169,12 @@ final class ModeleReunion {
         segment = Segment(analyse: analyse, file: file, resultats: resultats)
         try await analyse.prepareToAnalyze(in: format)
         try await analyse.start(inputSequence: entrees)
-        try micro.demarrer(vers: Micro.Sortie(format: format, file: file) { [weak self] secondes in
+        niveau = 0
+        try micro.demarrer(vers: Micro.Sortie(format: format, file: file, perdre: { [weak self] secondes in
             Task { @MainActor [weak self] in self?.perdues += secondes }
-        })
+        }, entendre: { [weak self] niveau in
+            Task { @MainActor [weak self] in self?.niveau = niveau }
+        }))
         nomDuMicro = micro.nom
         depuis = Date()
     }

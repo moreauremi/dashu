@@ -205,6 +205,7 @@ struct EcranReunion: View {
                     .foregroundStyle(couleur)
                     .symbolEffect(.pulse, isActive: modele.etat == .ecoute)
                     .accessibilityHidden(true)
+                if modele.etat == .ecoute { NiveauDeLaVoix(modele: modele) }
                 Text(mots).fontWeight(.semibold)
                 Text(Self.temps(modele.duree(a: instant.date))).monospacedDigit().contentTransition(.numericText())
             }
@@ -245,6 +246,18 @@ struct EcranReunion: View {
     /// Après une fermeture de l'app, d'autres personnes sont peut-être là : on prévient de nouveau.
     private func reprendre() {
         if modele.retrouve { prevenir = true } else { Task { await modele.ecouter() } }
+    }
+}
+
+/// Le micro entend : l'onde se remplit avec la voix, et reste vide dans le silence. À part : elle seule se redessine, dix fois
+/// par seconde.
+private struct NiveauDeLaVoix: View {
+    let modele: ModeleReunion
+
+    var body: some View {
+        Image(systemName: "waveform", variableValue: modele.niveau)
+            .foregroundStyle(Jeton.texte)
+            .accessibilityHidden(true)
     }
 }
 

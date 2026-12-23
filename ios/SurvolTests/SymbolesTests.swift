@@ -16,4 +16,11 @@ struct SymbolesTests {
             #expect(UIImage(systemName: nom) != nil, "symbole inconnu : \(nom)")
         }
     }
+
+    /// Un symbole qui ignore sa valeur montrerait la même onde dans le silence et sous la voix.
+    @Test func lOndeSuitLeNiveau() throws {
+        func dessin(_ valeur: Double) throws -> Data? { try #require(UIImage(systemName: "waveform", variableValue: valeur)).pngData() }
+        #expect(try dessin(0) != dessin(1))
+        #expect(try dessin(0) != dessin(0.5))
+    }
 }
