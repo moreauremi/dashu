@@ -1,4 +1,4 @@
-/* Site public de Survol : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css,
+/* Site public de Survol : toutes les pages (l'accueil y ajoute accueil.css). Mêmes jetons que l'application (static/css/app.css,
    palette « Atelier », Inter et IBM Plex Mono) : une couleur = light-dark(clair, sombre), un accent par espace.
    Aucune ressource externe. */
 @font-face{font-family:"Inter";src:url(fonts/inter-latin.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+152-153,U+2009-200A,U+202F,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+20AC,U+2122,U+2190-2193,U+2212}
@@ -64,64 +64,9 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .hero{padding-block:72px 40px}
 .eyebrow{font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
 h1{margin-top:16px;max-width:24ch;font-size:clamp(40px,7vw,72px);line-height:1.02;letter-spacing:-.035em;font-weight:500;text-wrap:balance}
-h1 .spaces{display:block;color:var(--text-3)}
+
 .lead{margin-top:24px;max-width:600px;font-size:clamp(17px,2vw,19px);color:var(--text-2)}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
-
-/* Haut de page « horizon » (horizon.js) : la Terre filmée depuis l'orbite, en pleine
-   largeur ; le bord de la planète reste sur la même courbe, au même endroit (chaque plan
-   est recadré pour ça). Le texte est posé dans le ciel, au-dessus. */
-.hero-ciel{position:relative;isolation:isolate;overflow:hidden;background:#050507;color:#f4f2ee;height:clamp(560px,calc(100svh - 61px),1100px)}
-.horizon{position:absolute;inset:0;margin:0;z-index:-1}
-/* La vidéo dépasse de 20 % vers le bas : la courbe (à 58 % de la photo) descend à 70 % du cadre,
-   et le ciel garde la place du texte. */
-.horizon video{position:absolute;left:0;top:0;width:100%;height:120%;object-fit:cover;object-position:50% 50%;background:#050507}
-/* Un voile sombre en haut, pour que le texte reste lisible quand le soleil éclate. */
-.horizon::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,5,7,.62) 0%,rgba(5,5,7,.38) 30%,rgba(5,5,7,0) 50%);pointer-events:none}
-.ciel-texte{padding-block:clamp(36px,9svh,104px) 0}
-.ciel-texte .eyebrow{color:rgba(244,242,238,.62)}
-.ciel-texte h1{margin-top:16px;max-width:16ch;font-size:clamp(36px,5.6vw,76px);line-height:1.02;letter-spacing:-.035em;font-weight:500;color:#fff;text-wrap:balance;text-shadow:0 1px 24px rgba(0,0,0,.35)}
-/* Une phrase sous le titre : ce qu'est l'app, avant de défiler. */
-.ciel-texte .lead{margin-top:16px;max-width:34ch;color:rgba(244,242,238,.82);text-shadow:0 1px 16px rgba(0,0,0,.45)}
-.ciel-texte .cta{margin-top:28px}
-.ciel-texte .btn{border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.ciel-texte .btn:hover{border-color:rgba(255,255,255,.5);background:rgba(255,255,255,.14)}
-.ciel-texte .btn-primary{background:#f4f2ee;border-color:#f4f2ee;color:#111}
-.ciel-texte .btn-primary:hover{background:#fff;border-color:#fff}
-.hero-ciel :focus-visible{outline-color:#fff}
-.pause{position:absolute;right:max(var(--gutter),env(safe-area-inset-right,0px));bottom:16px;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:0;border-radius:999px;background:rgba(10,10,10,.42);color:#fff;font:500 12px/1 var(--mono);letter-spacing:.03em;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.pause svg.i{width:14px;height:14px}
-.pause:hover{background:rgba(10,10,10,.6)}
-.pause[aria-pressed="true"] svg.i{display:none}
-.credit{margin-top:10px;font:400 12px/1.5 var(--mono);color:var(--text-3)}
-.credit a{color:inherit;text-underline-offset:3px}
-@media (max-width:719px){.ciel-texte .cta .btn{flex:1 1 auto}}
-
-/* Nouveautés : des cartes dont la vignette garde la même courbe. */
-.nouveautes .tete{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px}
-.fleche{display:inline-flex;align-items:center;gap:6px;color:var(--text-2);text-decoration:none;font-size:15px}
-.fleche:hover{color:var(--text)}
-.fleche svg.i{width:16px;height:16px;transition:transform 160ms var(--ease)}
-.fleche:hover svg.i{transform:translateX(3px)}
-.cartes{margin-top:32px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px 24px}
-@media (max-width:999px){.cartes{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:539px){.cartes{grid-template-columns:1fr}}
-.carte img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:0 0;border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface)}
-.carte .date{margin-top:16px;font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
-.carte h3{margin-top:4px;font-size:17px;font-weight:500;letter-spacing:-.01em}
-.carte p:last-child{margin-top:6px;font-size:15px;color:var(--text-2)}
-.apercu .shot{margin-top:40px}
-
-/* Fonctionnalités : trois colonnes ; une capture d'iPhone tient entière dans sa carte. */
-.cartes-3{grid-template-columns:repeat(3,minmax(0,1fr))}
-@media (max-width:899px){.cartes-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:539px){.cartes-3{grid-template-columns:1fr}}
-.carte.tel img{object-fit:contain;object-position:50% 0;padding:14px 0 0;background:var(--surface-2)}
-.carte img + h3{margin-top:16px}
-/* Feuille de route en trois lignes. */
-.road-court{padding:0;list-style:none}
-.road-court .step{padding-bottom:20px}
-.road-court .step h3 small{display:block;margin:2px 0 0}
 
 /* Sections */
 section.block{padding-block:72px;border-top:1px solid var(--border)}
@@ -132,32 +77,21 @@ h2{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.025em;font-we
 @media (max-width:899px){.grid{grid-template-columns:1fr 1fr}}
 @media (max-width:599px){.grid{grid-template-columns:1fr;gap:32px}}
 .feat{padding-top:20px;border-top:1px solid var(--border)}
-.feat .ic{display:flex;margin-bottom:12px;color:var(--text-3)}
+
 .feat h3{font-size:17px;font-weight:500;margin-bottom:8px}
 .feat p{font-size:15px;color:var(--text-2)}
-
-.facts{margin-top:40px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
-.fact{padding:20px;border-left:1px solid var(--border)}
-.fact:first-child{border-left:0}
-.fact strong{display:block;font-size:28px;font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.fact span{font-size:14px;color:var(--text-2)}
-@media (max-width:899px){.facts{grid-template-columns:1fr 1fr}.fact:nth-child(3){border-left:0}.fact:nth-child(n+3){border-top:1px solid var(--border)}}
-.stack{margin-top:16px;font-size:14px;color:var(--text-3)}
 
 .road{margin-top:40px;display:grid;gap:0;border-left:1px solid var(--border-strong);margin-left:6px}
 .step{position:relative;padding:0 0 28px 28px}
 .step:last-child{padding-bottom:0}
 .step::before{content:"";position:absolute;left:-7px;top:6px;width:13px;height:13px;border-radius:50%;background:var(--bg);border:2px solid var(--border-strong)}
-.step.done::before{background:var(--green);border-color:var(--green)}
-.step.now::before{border-color:var(--green);box-shadow:0 0 0 4px color-mix(in oklab,var(--green) 22%,transparent)}
+
 .step h3{font-size:17px;font-weight:500}
 .step h3 small{font:400 12px/1.5 var(--mono);letter-spacing:.03em;color:var(--text-3);margin-left:8px}
-.step.now h3 small{color:var(--green)}
+
 .step p{font-size:15px;color:var(--text-2);margin-top:2px}
 pre{margin:32px 0 0;padding:20px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--border);overflow-x:auto;font:400 13px/1.7 var(--mono)}
 pre .c{color:var(--text-3)}
-.after{margin-top:16px;color:var(--text-2);max-width:620px}
-.after a{text-underline-offset:3px}
 
 .final{padding-block:80px;border-top:1px solid var(--border);text-align:center}
 .final h2{margin-inline:auto}
@@ -167,7 +101,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 footer a{color:var(--text-2);text-underline-offset:3px}
 /* Page des captures (captures.html) */
 .nav a.link[aria-current="page"]{color:var(--text);background:var(--surface-2)}
-.shot-cap a{color:var(--text-2);text-underline-offset:3px}
+
 .hero-small{padding-block:56px 8px}
 .hero-small h1{font-size:clamp(36px,6vw,56px)}
 .caps{margin-top:40px;display:grid;gap:56px}
@@ -192,23 +126,12 @@ footer a{color:var(--text-2);text-underline-offset:3px}
   @supports (animation-timeline:view()){
     .cap{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
     .cap img{transform-origin:50% 100%;animation:land linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
-    .feat,.carte,.step,.fact,section.block h2,section.block .intro{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+    .feat,.step,section.block h2,section.block .intro{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
   }
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
-/* Accueil : démo, public visé, micro-texte du hero. */
-.ciel-texte .micro{margin-top:14px;display:inline-block;padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.55);font:400 12px/1.5 var(--mono);color:#fff;text-shadow:0 0 3px rgba(0,0,0,.9),0 1px 14px rgba(0,0,0,.8)}
-.demo-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center}
-.demo .ok{margin:20px 0 0;padding:0;list-style:none;color:var(--text-2);font-size:15px}
-.demo .ok li{padding:6px 0 6px 22px;position:relative}
-.demo .ok li::before{content:"";position:absolute;left:2px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--green)}
-.demo-img img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:0 0;border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface)}
-.cartes.texte .carte{padding-top:20px;border-top:1px solid var(--border)}
-@media (max-width:899px){.demo-in{grid-template-columns:1fr;gap:32px}.demo-img{order:-1}}
-
 /* Refonte de la présentation (déc. 2026) : mêmes jetons, mêmes composants ; quelques règles en plus. */
-.ciel-texte h1{max-width:18ch}
 .pilote{display:inline-block;margin-bottom:12px;padding:3px 10px;border:1px solid var(--border-strong);border-radius:999px;font:500 12px/1.5 var(--mono);letter-spacing:.03em;color:var(--text-2)}
 .liens-ecole{margin-top:20px;font-size:15px;color:var(--text-2)}
 .liens-ecole a{text-underline-offset:3px}
@@ -216,10 +139,7 @@ footer a{color:var(--text-2);text-underline-offset:3px}
 .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:999px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:599px){.grid-2,.grid-4{grid-template-columns:1fr}}
-.entete-bloc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 48px;align-items:end}
-.entete-bloc .intro{margin-top:0}
-@media (max-width:899px){.entete-bloc{grid-template-columns:1fr}}
-.bloc-dev pre{margin-top:24px}
+
 .dev-note{margin-top:16px;font-size:14px;color:var(--text-3);max-width:620px}
 /* Le symbole de Survol en très grand, en filigrane (masque du fichier symbole-noir.svg, non modifié). */
 .filigrane{position:relative;isolation:isolate;overflow:hidden}
@@ -228,26 +148,15 @@ footer a{color:var(--text-2);text-underline-offset:3px}
 .final.filigrane::before{left:50%;top:50%;width:min(900px,110vw);aspect-ratio:1;transform:translate(-50%,-50%)}
 footer a[href^="mailto"]{white-space:nowrap}
 
-/* v2 : page plus courte, un seul bloc sous les boutons du héros, animations. */
-.ciel-texte .micro{display:block;max-width:max-content;margin-top:16px;padding:8px 12px;line-height:1.6}
-.ciel-texte .micro span{display:block}
-.ciel-texte .micro a{color:#fff;text-underline-offset:3px}
-.hero-ciel{height:clamp(500px,calc(84svh - 61px),860px)}
-.ciel-texte{padding-block:clamp(28px,6svh,72px) 0}
+/* v2 : sections resserrées, animations. */
 section.block.compact{padding-block:48px}
-.compact .grid,.compact .cartes{margin-top:28px}
-.compact .cartes{gap:24px 20px}
-.compact .carte img{aspect-ratio:16/8}
-.compact .carte h3{margin-top:10px}
-.compact .carte p:last-child{font-size:14px}
-.compact .carte img + h3{margin-top:12px}
+.compact .grid{margin-top:28px}
+
 .compact .cta{margin-top:28px}
 .compact .feat{padding-top:14px}
 .compact .feat p{font-size:14px}
 .final.compact{padding-block:48px}
-.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:40px 56px;align-items:start}
-@media (max-width:899px){.duo{grid-template-columns:1fr}}
-.duo h2{font-size:clamp(24px,3vw,32px)}
+
 .puces{margin-top:20px;display:grid;gap:10px;color:var(--text-2);font-size:15px}
 .puces li{padding-left:22px;position:relative}
 .puces li::before{content:"";position:absolute;left:2px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--green)}
@@ -260,28 +169,22 @@ section.block.compact{padding-block:48px}
 .plus{margin-top:16px}
 .plus summary{cursor:pointer;color:var(--text-2);font-size:14px;padding:8px 0;text-underline-offset:3px}
 .plus summary:hover{color:var(--text)}
-.bloc-dev pre{margin-top:0}
-.bloc-dev .intro{font-size:15px}
+
 .compact.ecoles .intro{margin-top:8px}
 /* Animations (coupées si le système demande moins de mouvement) */
-@keyframes entree{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes lift{from{opacity:0;transform:translateY(32px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes derive{from{translate:0 -70px}to{translate:0 70px}}
 @media (prefers-reduced-motion:no-preference){
-  .ciel-texte>*{animation:entree .7s var(--ease) both}
-  .ciel-texte>*:nth-child(2){animation-delay:.08s}.ciel-texte>*:nth-child(3){animation-delay:.16s}.ciel-texte>*:nth-child(4){animation-delay:.24s}
-  .carte{transition:transform 200ms var(--ease)}
-  .carte:hover{transform:translateY(-4px)}
+
   @supports (animation-timeline:view()){
-    .compact .carte,.compact .feat{animation:lift linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
-    .compact .carte img{animation:land linear both;animation-timeline:view();animation-range:entry 0% entry 35%;transform-origin:50% 100%}
+    .compact .feat{animation:lift linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+
     .filigrane::before{animation:derive linear both;animation-timeline:view();animation-range:cover 0% cover 100%}
     .fil-court li,.puces li{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
-    .bloc-dev pre{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 30%}
+
   }
 }
 ol{padding:0;list-style:none}
-.bloc-dev pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Pages de niche (emploi-du-temps, alternance, notes-de-cours) */
 .page{max-width:760px;margin-inline:auto}
