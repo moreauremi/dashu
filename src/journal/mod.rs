@@ -257,6 +257,8 @@ struct JourPage {
     shell: Shell,
     entree: Jour,
     titre: String,
+    /// Le même, pour la place étroite de l'en-tête du téléphone.
+    titre_court: String,
     /// Page d'accueil du module (aujourd'hui) ou jour passé.
     aujourdhui: bool,
     existe: bool,
@@ -314,6 +316,7 @@ async fn page_jour(ctx: Ctx, state: &AppState, jour: NaiveDate) -> AppResult<Res
         shell: ctx.shell("journal").await?,
         entree: existant.unwrap_or_else(|| Jour::vide(jour)),
         titre: time::date_long(jour),
+        titre_court: jour_court(jour, today),
         aujourdhui: jour == today,
         existe,
         precedent,
@@ -396,6 +399,7 @@ struct Carte {
 struct SemainePage {
     shell: Shell,
     titre: String,
+    titre_court: String,
     remplis: usize,
     cartes: Vec<Carte>,
     precedente: String,
@@ -410,6 +414,28 @@ struct SemainePage {
 #[derive(Deserialize)]
 pub struct DateQuery {
     date: Option<String>,
+}
+
+/// « mercredi 23 décembre », ou « 23 décembre 2025 » une autre année.
+fn jour_court(jour: NaiveDate, today: NaiveDate) -> String {
+    if jour.year() == today.year() {
+        time::weekday_day_month(jour)
+    } else {
+        format!("{} {}", time::day_month(jour), jour.year())
+    }
+}
+
+/// « du 21 au 27 décembre », ou « du 28 déc. au 3 janv. » sur deux mois.
+fn semaine_courte(lundi: NaiveDate, dimanche: NaiveDate) -> String {
+    if lundi.month() == dimanche.month() {
+        titre_semaine(lundi, dimanche).replacen("Semaine ", "", 1)
+    } else {
+        format!(
+            "du {} au {}",
+            time::day_month_short(lundi),
+            time::day_month_short(dimanche)
+        )
+    }
 }
 
 /// « 15 au 21 décembre » ; « 28 décembre au 3 janvier » à cheval sur deux mois.
@@ -461,6 +487,7 @@ pub async fn week(
     Ok(web::html(SemainePage {
         shell: ctx.shell("journal").await?,
         titre: titre_semaine(lundi, dimanche),
+        titre_court: semaine_courte(lundi, dimanche),
         remplis: remplis.len(),
         cartes,
         precedente: lien(lundi - Duration::days(7)),
@@ -556,6 +583,17 @@ mod tests {
             appris: a.into(),
             difficultes: d.into(),
         }
+    }
+
+    #[test]
+    fn titres_courts_du_telephone() {
+        let j = |s: &str| lire_jour(s).unwrap();
+        let today = j("2026-12-23");
+        assert_eq!(jour_court(today, today), "mercredi 23 décembre");
+        assert_eq!(jour_court(j("2025-12-23"), today), "23 décembre 2025");
+        let semaine = |s: &str| semaine_courte(j(s), j(s) + Duration::days(6));
+        assert_eq!(semaine("2026-12-21"), "du 21 au 27 décembre");
+        assert_eq!(semaine("2026-12-28"), "du 28 déc. au 3 janv.");
     }
 
     #[test]
