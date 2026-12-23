@@ -95,6 +95,7 @@ struct Etat {
     var envois: [String: EnvoiEssai] = [:]
     /// Clé d'envoi d'une tâche, et la tâche qu'elle a créée.
     var cles: [String: Int] = [:]
+    var clesDeNotes: [String: Int] = [:]
     /// Fichiers et dossiers supprimés, par `genre-numéro` : « Annuler » les remet.
     var corbeille: [String: (fichiers: [Fichier], dossiers: [Dossier], date: Horodatage)] = [:]
     var compte = CompteEssai()
@@ -273,6 +274,10 @@ struct Etat {
             guard let n = ids.first, let note = notes[n] else { throw absent("note") }
             return try ok(note)
         case "POST /notes":
+            if let deja = (corps["key"] as? String).flatMap({ clesDeNotes[$0] }) {
+                guard let note = notes[deja] else { throw ErreurEssai(code: 410, message: "Cette note a déjà été créée, puis supprimée.") }
+                return try ok(note, 201)
+            }
             guard let espace = corps["space"] as? String else { throw ErreurEssai(code: 400, message: "space est obligatoire") }
             let id = max(resumes.map(\.id).max() ?? 0, notes.keys.max() ?? 0) + 1
             let h = Horodatage(date: maintenant)
@@ -280,6 +285,7 @@ struct Etat {
                             pinned: false, tags: corps["tags"] as? [String] ?? [], created_at: h, updated_at: h, revision: 0, folder: nil)
             notes[id] = note
             resumes.insert(Self.resume(note), at: 0)
+            if let cle = corps["key"] as? String { clesDeNotes[cle] = id }
             return try ok(note, 201)
         case "PATCH /notes/#":
             guard let n = ids.first, var note = notes[n] ?? resumes.first(where: { $0.id == n }).map(Self.corpsVide) else { throw absent("note") }

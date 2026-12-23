@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SurvolKit
 
@@ -12,10 +13,19 @@ struct Brouillon: Codable, Equatable, Sendable {
     var md: String
     /// La version de la note que ce texte remplace. `nil` : à garder comme copie, quoi qu'il arrive.
     var revision: Int?
-    /// Une note jamais créée (`PriseDeNote`) : son texte est tel que tapé, et cette clé nomme son fichier.
+    /// Une note jamais créée (`PriseDeNote`) : son texte est tel que tapé. Cette clé nomme son fichier, et sert de clé d'envoi.
     var cle: String?
     /// Un envoi est déjà parti, sa réponse a pu se perdre : avant de recommencer, on regarde si la note existe.
     var essayee: Bool?
+    var depart: Depart?
+
+    /// Ce que le serveur a peut-être reçu en premier : c'est cette version que rendra un second envoi, pas la nôtre.
+    struct Depart: Codable, Equatable, Sendable {
+        let titre: String
+        let md: String
+        /// Le serveur connaissait les clés à ce moment-là. Sinon il a ignoré la nôtre.
+        let protegee: Bool
+    }
 }
 
 /// Le dossier des brouillons. Il survit à une session expirée (« Ce que tu as écrit est gardé »), pas à « Se déconnecter ».
@@ -130,50 +140,102 @@ struct Brouillons: Sendable {
         }
     }
 
-    static func pareil(_ note: Note, _ brouillon: Brouillon) -> Bool {
+    static func pareil(_ note: Note, _ brouillon: Brouillon) -> Bool { pareil(note, brouillon.titre, brouillon.md) }
+
+    private static func pareil(_ note: Note, _ titre: String, _ md: String) -> Bool {
         func net(_ texte: String) -> String { texte.trimmingCharacters(in: .whitespacesAndNewlines) }
-        return net(note.title) == net(brouillon.titre) && net(note.body_md) == net(brouillon.md)
+        return net(note.title) == net(titre) && net(note.body_md) == net(md)
     }
 
     private func creerCopie(_ brouillon: Brouillon, _ client: ClientAPI) async throws -> String {
-        let titre = Self.titreDeCopie(brouillon.titre)
-        _ = try await poster(titre, brouillon.md, brouillon.espace, client)
-        return titre
+        // 410 : créée par un envoi précédent, puis supprimée. Elle ne revient pas.
+        do { _ = try await copier(brouillon, client) } catch ErreurSurvol.refus(code: 410, message: _) {}
+        return Self.titreDeCopie(brouillon.titre)
     }
 
-    private func poster(_ titre: String, _ md: String, _ espace: String, _ client: ClientAPI) async throws -> Note {
+    private func copier(_ brouillon: Brouillon, _ client: ClientAPI) async throws -> Note {
+        try await poster(Self.titreDeCopie(brouillon.titre), brouillon.md, brouillon.espace, cle: Self.cleDeCopie(brouillon), client)
+    }
+
+    /// La même pour le même texte de la même note : rien à garder pour qu'une copie renvoyée soit reconnue.
+    private static func cleDeCopie(_ brouillon: Brouillon) -> String {
+        let texte = "\(brouillon.compte)\n\(brouillon.note)\n\(brouillon.titre)\n\(brouillon.md)"
+        return "copie-" + SHA256.hash(data: Data(texte.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func poster(_ titre: String, _ md: String, _ espace: String, cle: String, _ client: ClientAPI) async throws -> Note {
         do {
-            return try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: md, space: espace))
-        } catch ErreurSurvol.refus {
-            // L'espace n'est plus à nous : la note va dans Perso.
-            return try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: md, space: "perso"))
+            return try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: md, space: espace, key: cle))
+        } catch ErreurSurvol.refus(code: let code, message: _) where code != 410 {
+            // L'espace n'est plus à nous : la note va dans Perso. Après un refus, la clé n'a pas servi.
+            return try await client.ecrire(.post, "/notes", NouvelleNote(title: titre, body_md: md, space: "perso", key: cle))
         }
     }
 
     // MARK: Les notes jamais créées
 
-    /// Crée la note, une fois, et oublie son fichier. `nil` : le texte était vide.
+    /// À noter avant l'envoi. Un envoi d'avant ces marques est parti sans clé : `protegee` reste faux.
+    static func depart(_ brouillon: Brouillon, _ client: ClientAPI) -> Brouillon.Depart? {
+        if let deja = brouillon.depart { return deja }
+        guard let texte = TexteLibre.note(titre: brouillon.titre, corps: brouillon.md) else { return nil }
+        return .init(titre: texte.titre, md: texte.md, protegee: brouillon.essayee != true && clesConnues(client))
+    }
+
+    /// `note_keys` de `GET /moi`, dans sa dernière copie.
+    private static func clesConnues(_ client: ClientAPI) -> Bool {
+        let moi: Lu<Moi>? = client.enCache("/moi")
+        return moi?.valeur.note_keys == true
+    }
+
+    /// Crée la note, une fois, et oublie son fichier. `nil` : le texte était vide, ou la note a été supprimée ailleurs.
     func creer(_ brouillon: Brouillon, _ client: ClientAPI) async throws -> Note? {
         guard let cle = brouillon.cle else { return nil }
-        guard let texte = TexteLibre.note(titre: brouillon.titre, corps: brouillon.md) else {
+        guard let texte = TexteLibre.note(titre: brouillon.titre, corps: brouillon.md), let depart = Self.depart(brouillon, client) else {
             oublier(nouvelle: cle)
             return nil
         }
-        if brouillon.essayee == true, let deja = try await dejaCreee(texte, client) {
+        // Partie avec une clé que le serveur a retenue : il la reconnaîtra lui-même.
+        let reconnue = depart.protegee && Self.clesConnues(client)
+        if brouillon.essayee == true, !reconnue, let deja = try await dejaCreee(texte, client) {
             oublier(nouvelle: cle)
             return deja
         }
         var essai = brouillon
         essai.essayee = true
+        essai.depart = depart
         // Sans place, l'envoi vaut mieux que l'abandon.
         try? garder(essai)
-        let note = try await poster(texte.titre, texte.md, brouillon.espace, client)
+        // Ce qu'on a tapé depuis le premier envoi, prêt à devenir une note à part.
+        let suite = Brouillon(compte: brouillon.compte, note: 0, espace: brouillon.espace, titre: texte.titre, md: texte.md, revision: nil)
+        let change = texte != (depart.titre, depart.md)
+        var note: Note
+        do {
+            note = try await poster(texte.titre, texte.md, brouillon.espace, cle: cle, client)
+            // Pas changée ici : la version du serveur gagne, même modifiée ailleurs entre-temps.
+            if change, !Self.pareil(note, suite) {
+                if Self.pareil(note, depart.titre, depart.md) {
+                    note = try await client.ecrire(
+                        .patch, "/notes/\(note.id)", ModifNote(title: texte.titre, body_md: texte.md, revision: note.revision)
+                    )
+                } else {
+                    // Changée des deux côtés : rien n'est écrasé.
+                    _ = try await creerCopie(suite, client)
+                }
+            }
+        } catch ErreurSurvol.refus(code: 410, message: _) {
+            // Créée par un envoi précédent, puis supprimée ailleurs : elle ne revient pas. Ce qu'on a tapé depuis, si.
+            guard change else {
+                oublier(nouvelle: cle)
+                return nil
+            }
+            note = try await copier(suite, client)
+        }
         await Self.retenir(note)
         oublier(nouvelle: cle)
         return note
     }
 
-    /// `POST /notes` n'a pas de clé d'envoi : après une réponse perdue, la note se reconnaît à son texte exact.
+    /// Partie sans clé d'envoi (serveur plus ancien) : après une réponse perdue, la note se reconnaît à son texte exact.
     private func dejaCreee(_ texte: (titre: String, md: String), _ client: ClientAPI) async throws -> Note? {
         var recentes: [ResumeNote] = []
         let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = client.lire("/notes", ["limit": "20"])

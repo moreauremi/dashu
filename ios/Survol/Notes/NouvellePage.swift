@@ -24,6 +24,9 @@ final class PriseDeNote {
     /// Le titre rempli d'avance (« Réseaux · 8 janvier ») : seul, il ne fait pas une note.
     @ObservationIgnored private let titreDonne: String
     @ObservationIgnored private var essayee: Bool?
+    @ObservationIgnored private var depart: Brouillon.Depart?
+    /// Créée, puis supprimée ailleurs : son fichier ne doit pas revenir non plus.
+    @ObservationIgnored private var supprimee = false
     @ObservationIgnored private var ecriture: Task<Void, Never>?
 
     /// `reprise` : un texte resté sur l'iPhone, qu'on continue.
@@ -34,6 +37,7 @@ final class PriseDeNote {
         self.titreDonne = titreDonne
         corps = reprise?.md ?? ""
         essayee = reprise?.essayee
+        depart = reprise?.depart
         self.compte = compte
         self.espace = reprise?.espace ?? espace
         self.brouillons = brouillons
@@ -45,7 +49,7 @@ final class PriseDeNote {
     }
 
     var brouillon: Brouillon {
-        Brouillon(compte: compte, note: 0, espace: espace, titre: titre, md: corps, revision: nil, cle: cle, essayee: essayee)
+        Brouillon(compte: compte, note: 0, espace: espace, titre: titre, md: corps, revision: nil, cle: cle, essayee: essayee, depart: depart)
     }
 
     /// Une écriture au plus par demi-seconde : l'app peut être tuée pendant qu'on tape.
@@ -62,7 +66,7 @@ final class PriseDeNote {
         ecriture?.cancel()
         ecriture = nil
         // Ni après la déconnexion, qui vient d'effacer les brouillons.
-        guard creee == nil, session.etat == .connectee else { return }
+        guard creee == nil, !supprimee, session.etat == .connectee else { return }
         guard !vide else { return brouillons.oublier(nouvelle: cle) }
         do {
             try brouillons.garder(brouillon)
@@ -70,7 +74,7 @@ final class PriseDeNote {
         } catch { nonGardee = true }
     }
 
-    /// Crée la note. Un échec laisse le fichier : elle repartira au réveil. `nil` : il n'y avait rien.
+    /// Crée la note. Un échec laisse le fichier : elle repartira au réveil. `nil` : il n'y avait rien, ou elle a été supprimée ailleurs.
     /// Déjà créée, la même revient : jamais une seconde.
     func creer() async throws -> Note? {
         if let creee { return creee }
@@ -82,8 +86,9 @@ final class PriseDeNote {
         defer { envoi = false }
         garder()
         let essai = brouillon
-        essayee = true
+        (essayee, depart) = (true, Brouillons.depart(essai, session.client))
         creee = try await brouillons.creer(essai, session.client)
+        supprimee = creee == nil
         return creee
     }
 }

@@ -237,6 +237,7 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         }
         #expect(try moi("") == nil)
         #expect(try moi(#","task_keys":true"#) == true)
+        #expect(try moi(#","note_keys":true"#) == nil, "l'une ne vaut pas pour l'autre")
     }
 
     @Test func modifieeEtCocheeSansReseau() async throws {

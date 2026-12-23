@@ -139,14 +139,21 @@ struct NouvellePageTests {
         private var _coupe = false
         private var _perdre = false
         private var _creations = 0
+        private var _cles = false
         private func avec<T>(_ f: () -> T) -> T { verrou.lock(); defer { verrou.unlock() }; return f() }
         var coupe: Bool { get { avec { _coupe } } set { avec { _coupe = newValue } } }
         var perdreLaReponse: Bool { get { avec { _perdre } } set { avec { _perdre = newValue } } }
         var creations: Int { avec { _creations } }
+        /// `note_keys` dans `/moi`.
+        var cles: Bool { get { avec { _cles } } set { avec { _cles = newValue } } }
 
         func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             if coupe { throw URLError(.notConnectedToInternet) }
             let reponse = try await essai.envoyer(r)
+            if r.url?.path().hasSuffix("/moi") == true, var moi = try JSONSerialization.jsonObject(with: reponse.0) as? [String: Any] {
+                moi["note_keys"] = cles
+                return (try JSONSerialization.data(withJSONObject: moi), reponse.1)
+            }
             guard r.httpMethod == "POST", r.url?.path().hasSuffix("/notes") == true else { return reponse }
             avec { _creations += 1 }
             if perdreLaReponse {
@@ -264,6 +271,107 @@ struct NouvellePageTests {
         _ = try await brouillons.envoyer(client: session.client, compte: 1)
         #expect(reseau.creations == 1)
         #expect(brouillons.tous.isEmpty)
+    }
+
+    // MARK: La clé d'envoi (`note_keys`)
+
+    private func avecCles(_ reseau: Reseau) async throws -> Session {
+        reseau.cles = true
+        let session = session(reseau)
+        let flux: AsyncThrowingStream<Lu<Moi>, Error> = session.client.lire("/moi", [:])
+        for try await _ in flux {}
+        return session
+    }
+
+    private func titres(_ session: Session, contenant mot: String) async throws -> [String] {
+        var notes: [ResumeNote] = []
+        let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = session.client.lire("/notes", [:])
+        for try await lu in flux { notes = lu.valeur }
+        return notes.map(\.title).filter { $0.contains(mot) }
+    }
+
+    /// La page d'avant est perdue, sa réponse aussi ; on a continué d'écrire : une seule note, avec tout le texte.
+    @Test func leTexteTapeApresUneReponsePerdueRejointLaMemeNote() async throws {
+        let reseau = Reseau()
+        let session = try await avecCles(reseau)
+        reseau.perdreLaReponse = true
+        do {
+            let prise = page(session)
+            (prise.titre, prise.corps) = ("Clé", "un")
+            await #expect(throws: ErreurSurvol.horsLigne) { _ = try await prise.creer() }
+            prise.corps = "un deux"
+            prise.garder()
+        }
+        await session.client.reseauRevenu()
+        try await brouillons.envoyerLesNouvelles(client: session.client, compte: 1)
+        #expect(brouillons.tous.isEmpty)
+        #expect(try await titres(session, contenant: "Clé") == ["Clé"])
+        let note = try #require(Brouillons.creees.last { $0.note.title == "Clé" }?.note.id)
+        var lue: Note?
+        let flux: AsyncThrowingStream<Lu<Note>, Error> = session.client.lire("/notes/\(note)", [:])
+        for try await lu in flux { lue = lu.valeur }
+        #expect(lue?.body_md == "un deux")
+    }
+
+    /// Créée, réponse perdue, puis supprimée ailleurs : ni elle ni son fichier ne reviennent.
+    @Test func uneNoteSupprimeeAilleursNeRevientPas() async throws {
+        let reseau = Reseau()
+        let session = try await avecCles(reseau)
+        reseau.perdreLaReponse = true
+        let prise = page(session)
+        prise.titre = "Supprimée"
+        await #expect(throws: ErreurSurvol.horsLigne) { _ = try await prise.creer() }
+        await session.client.reseauRevenu()
+        var notes: [ResumeNote] = []
+        let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = session.client.lire("/notes", [:])
+        for try await lu in flux { notes = lu.valeur }
+        try await session.client.supprimer("/notes/\(try #require(notes.first { $0.title == "Supprimée" }).id)")
+        #expect(try await prise.creer() == nil)
+        prise.garder()
+        #expect(brouillons.tous.isEmpty)
+        #expect(try await titres(session, contenant: "Supprimée").isEmpty)
+    }
+
+    /// Changée ici et ailleurs, ou supprimée ailleurs, après une réponse perdue : le texte tapé ici devient une note à part.
+    @Test(arguments: [false, true])
+    func leTexteTapeNeSePerdJamais(supprimee: Bool) async throws {
+        let reseau = Reseau()
+        let session = try await avecCles(reseau)
+        reseau.perdreLaReponse = true
+        let prise = page(session)
+        (prise.titre, prise.corps) = ("Partagée", "un")
+        await #expect(throws: ErreurSurvol.horsLigne) { _ = try await prise.creer() }
+        await session.client.reseauRevenu()
+        var notes: [ResumeNote] = []
+        let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = session.client.lire("/notes", [:])
+        for try await lu in flux { notes = lu.valeur }
+        let id = try #require(notes.first { $0.title == "Partagée" }).id
+        if supprimee {
+            try await session.client.supprimer("/notes/\(id)")
+        } else {
+            let _: Note = try await session.client.ecrire(.patch, "/notes/\(id)", ModifNote(body_md: "ailleurs"))
+        }
+        prise.corps = "un deux"
+        let rendue = try #require(try await prise.creer())
+        #expect(rendue.body_md == (supprimee ? "un deux" : "ailleurs"))
+        let copie = "Partagée (copie de l’iPhone)"
+        #expect(try await titres(session, contenant: "Partagée").sorted() == (supprimee ? [copie] : ["Partagée", copie]))
+        #expect(brouillons.tous.isEmpty)
+    }
+
+    /// Une copie, elle aussi, se crée une seule fois.
+    @Test func uneCopieRenvoyeeNeFaitPasDeuxNotes() async throws {
+        let reseau = Reseau()
+        let session = try await avecCles(reseau)
+        try brouillons.garder(Brouillon(compte: 1, note: 1, espace: "ecole", titre: "Conflit", md: "écrit ici", revision: 2))
+        reseau.perdreLaReponse = true
+        await #expect(throws: ErreurSurvol.horsLigne) { _ = try await brouillons.envoyer(client: session.client, compte: 1) }
+        // Mis de côté entre-temps, comme à l'ouverture de la note.
+        try brouillons.mettreDeCote(note: 1)
+        await session.client.reseauRevenu()
+        _ = try await brouillons.envoyer(client: session.client, compte: 1)
+        #expect(brouillons.tous.isEmpty)
+        #expect(try await titres(session, contenant: "Conflit").count == 1)
     }
 
     @Test func uneReponsePerdueNeFaitPasDeuxNotes() async throws {

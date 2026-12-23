@@ -90,6 +90,7 @@ import Testing
         #expect(try json(NouvelleTache(title: "x", space: "perso"))["due_date"] == nil, "sans jour : le serveur met aujourd'hui")
         #expect(try json(ModifNote(append: "a", revision: 3)).keys.sorted() == ["append", "revision"])
         #expect(try json(NouvelleNote(title: "t", space: "perso")).keys.sorted() == ["body_md", "space", "tags", "title"])
+        #expect(try json(NouvelleNote(title: "t", space: "perso", key: "cle-12345"))["key"] as? String == "cle-12345")
     }
 
     @Test func corpsEvenement() throws {

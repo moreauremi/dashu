@@ -70,4 +70,6 @@ public struct Moi: Codable, Sendable, Hashable {
     public var version_min: String
     /// `POST /tasks` connaît `key`. Absent d'un serveur plus ancien : à lire comme faux.
     public var task_keys: Bool?
+    /// `POST /notes` aussi.
+    public var note_keys: Bool?
 }
