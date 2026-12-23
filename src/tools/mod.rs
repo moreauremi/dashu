@@ -518,18 +518,21 @@ async fn prepare_job(
     // Une copie, pas un lien : le service de conversion n'a aucun droit sur
     // les fichiers rangés.
     let input = dir.join(&spec.input);
-    copy_file(source, &input)
+    copy_new_file(source, &input)
         .await
         .context("copie du fichier à traiter")?;
-    publish_job(&dir, &input, spec).await
+    publish_job(&dir, &[&input], spec).await
 }
 
-/// Dernière étape de la préparation d'une tâche, le fichier d'entrée déjà
-/// dans son dossier : les droits du service, puis `job.json`.
-async fn publish_job(dir: &FsPath, input: &FsPath, spec: &JobSpec) -> anyhow::Result<()> {
+/// Dernière étape de la préparation d'une tâche, tous ses `files` déjà dans son
+/// dossier : les droits du service, une seule fois, puis `job.json`. Avant, le
+/// service ne peut rien y écrire ; après, un fichier créé n'aurait plus le
+/// groupe du service (voir [`share_with_worker`]).
+async fn publish_job(dir: &FsPath, files: &[&FsPath], spec: &JobSpec) -> anyhow::Result<()> {
     let tmp = dir.join(".job.json");
     tokio::fs::write(&tmp, serde_json::to_vec_pretty(spec)?).await?;
-    share_with_worker(dir, &[input, &tmp]).context("droits du dossier de travail")?;
+    let files = [files, &[tmp.as_path()]].concat();
+    share_with_worker(dir, &files).context("droits du dossier de travail")?;
     // En dernier : le service ne prend la tâche qu'une fois `job.json` là.
     tokio::fs::rename(&tmp, dir.join("job.json")).await?;
     Ok(())
@@ -637,22 +640,7 @@ pub async fn export_avec_photos(
         to: Some(to),
         pages: None,
     };
-    let prepared = async {
-        if let Some(reference) = reference.filter(|_| to == Conversion::Docx) {
-            tokio::fs::write(dir.join(REFERENCE_DOCX), reference).await?;
-        }
-        for (nom, source) in photos {
-            let photo = dir.join(nom);
-            copy_file(&source, &photo)
-                .await
-                .context("copie d'une photo")?;
-            share_with_worker(&dir, &[&photo]).context("droits d'une photo")?;
-        }
-        let input = dir.join(&spec.input);
-        tokio::fs::write(&input, markdown).await?;
-        publish_job(&dir, &input, &spec).await
-    }
-    .await;
+    let prepared = prepare_export(&dir, &spec, markdown, reference, photos).await;
     if let Err(error) = prepared {
         let _ = tokio::fs::remove_dir_all(&dir).await;
         return Err(error.into());
@@ -666,6 +654,32 @@ pub async fn export_avec_photos(
     .await
     .context("attente du document")?;
     Ok(waited)
+}
+
+/// Dépose un document et ses photos dans le dossier neuf de sa tâche, puis la
+/// donne au service.
+async fn prepare_export(
+    dir: &FsPath,
+    spec: &JobSpec,
+    markdown: String,
+    reference: Option<Vec<u8>>,
+    photos: Vec<(String, PathBuf)>,
+) -> anyhow::Result<()> {
+    if let Some(reference) = reference.filter(|_| spec.to == Some(Conversion::Docx)) {
+        tokio::fs::write(dir.join(REFERENCE_DOCX), reference).await?;
+    }
+    let input = dir.join(&spec.input);
+    tokio::fs::write(&input, markdown).await?;
+    let mut files = vec![input];
+    for (nom, source) in photos {
+        let photo = dir.join(nom);
+        copy_new_file(&source, &photo)
+            .await
+            .context("copie d'une photo")?;
+        files.push(photo);
+    }
+    let files: Vec<&FsPath> = files.iter().map(PathBuf::as_path).collect();
+    publish_job(dir, &files, spec).await
 }
 
 /// Crée le dossier d'une tâche faite à la demande, sous un numéro libre.
@@ -895,16 +909,31 @@ const COPY_SYNC_EVERY: u64 = 32 << 20;
 /// noyau (« oom-kill »). Écrites au fur et à mesure, ces pages deviennent
 /// récupérables, et la mémoire de dashu ne dépend plus de la taille du fichier.
 pub(crate) async fn copy_file(from: &FsPath, to: &FsPath) -> std::io::Result<u64> {
+    copy_with(from, to, false).await
+}
+
+/// Comme [`copy_file`], vers un fichier créé neuf : ne suit jamais un lien
+/// posé à sa place et n'écrase rien (erreur `AlreadyExists`).
+async fn copy_new_file(from: &FsPath, to: &FsPath) -> std::io::Result<u64> {
+    copy_with(from, to, true).await
+}
+
+async fn copy_with(from: &FsPath, to: &FsPath, new: bool) -> std::io::Result<u64> {
     let (from, to) = (from.to_path_buf(), to.to_path_buf());
-    tokio::task::spawn_blocking(move || copy_file_blocking(&from, &to))
+    tokio::task::spawn_blocking(move || copy_file_blocking(&from, &to, new))
         .await
         .map_err(std::io::Error::other)?
 }
 
-fn copy_file_blocking(from: &FsPath, to: &FsPath) -> std::io::Result<u64> {
+fn copy_file_blocking(from: &FsPath, to: &FsPath, new: bool) -> std::io::Result<u64> {
     use std::io::{Read, Write};
     let mut source = std::fs::File::open(from)?;
-    let mut dest = std::fs::File::create(to)?;
+    let mut dest = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .create_new(new)
+        .open(to)?;
     let mut buffer = vec![0u8; COPY_CHUNK];
     let (mut total, mut unsynced) = (0u64, 0u64);
     loop {
@@ -1985,7 +2014,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "bac à sable systemd : lancé par la CI"]
     async fn bac_a_sable_du_serveur() {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         const EPERM: i32 = 1;
         const EXDEV: i32 = 18;
         let work = FsPath::new("/srv/dashu/tmp");
@@ -2016,8 +2045,10 @@ mod tests {
             to: None,
             pages: None,
         };
-        prepare_job(work, 1, &source, &spec).await.unwrap();
         let dir = job_dir(work, 1);
+        // Reste d'un passage précédent, sur une machine de CI gardée.
+        let _ = std::fs::remove_dir_all(&dir);
+        prepare_job(work, 1, &source, &spec).await.unwrap();
         assert!(dir.join("job.json").exists());
         assert_eq!(std::fs::read(dir.join("input.mov")).unwrap(), b"video");
 
@@ -2026,6 +2057,73 @@ mod tests {
         move_file(&dir.join("output.mp4"), &dest).await.unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"plus leger");
         assert!(!dir.join("output.mp4").exists());
+
+        // Une note et deux photos. Le service n'a que le groupe de `jobs/`
+        // (ici un autre que celui du test) : tout doit l'avoir, `job.json`
+        // compris, sinon il ne lit pas la tâche.
+        let jobs = std::fs::metadata(work.join("jobs")).unwrap();
+        let service = jobs.gid();
+        let own = std::fs::metadata("/proc/self").unwrap().gid();
+        assert_ne!(service, own, "jobs/ doit avoir un autre groupe");
+        assert_eq!(jobs.mode() & 0o2000, 0o2000, "jobs/ sans bit setgid");
+        let spec = JobSpec {
+            task: Task::Convert,
+            media: Media::Document,
+            input: "input.md".into(),
+            output: "output.pdf".into(),
+            preview: None,
+            to: Some(Conversion::Pdf),
+            pages: None,
+        };
+        let photos = ["photo-a-01", "photo-a-02"].map(|nom| (nom.to_string(), source.clone()));
+        let dir = new_export_dir(work).await.unwrap();
+        prepare_export(&dir, &spec, "Texte".into(), None, photos.to_vec())
+            .await
+            .unwrap();
+        let mut names = Vec::new();
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let file = file.unwrap();
+            let name = file.file_name().into_string().unwrap();
+            let meta = file.metadata().unwrap();
+            assert_eq!(meta.gid(), service, "groupe de {name}");
+            assert_eq!(meta.mode() & 0o777, 0o640, "droits de {name}");
+            names.push(name);
+        }
+        names.sort();
+        assert_eq!(names, ["input.md", "job.json", "photo-a-01", "photo-a-02"]);
+        let meta = std::fs::metadata(&dir).unwrap();
+        assert_eq!((meta.gid(), meta.mode() & 0o777), (service, 0o770));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Une copie dans le dossier d'une tâche ne suit pas un lien et n'écrase rien.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn copie_vers_un_fichier_neuf() {
+        let dir = std::env::temp_dir().join(format!("dashu-neuf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to, cible) = (dir.join("source"), dir.join("copie"), dir.join("cible"));
+        std::fs::write(&from, b"photo").unwrap();
+        std::fs::write(&cible, b"intact").unwrap();
+        std::os::unix::fs::symlink(&cible, &to).unwrap();
+        // Lien vers un fichier, lien vers rien, puis fichier déjà là.
+        for etape in 0..3 {
+            let refus = copy_new_file(&from, &to).await.unwrap_err();
+            assert_eq!(refus.kind(), std::io::ErrorKind::AlreadyExists, "{etape}");
+            match etape {
+                0 => {
+                    assert_eq!(std::fs::read(&cible).unwrap(), b"intact");
+                    std::fs::remove_file(&cible).unwrap();
+                }
+                1 => {
+                    assert!(!cible.exists());
+                    std::fs::remove_file(&to).unwrap();
+                    assert_eq!(copy_new_file(&from, &to).await.unwrap(), 5);
+                }
+                _ => assert_eq!(std::fs::read(&to).unwrap(), b"photo"),
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// La copie par morceaux rend le fichier à l'identique, au-delà d'un
