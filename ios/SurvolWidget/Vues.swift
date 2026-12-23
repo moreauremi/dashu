@@ -70,7 +70,7 @@ struct VueProchainCours: View {
                 HStack(alignment: .top, spacing: 8) {
                     BarreEspace(couleur: extrait.couleurs[cours.space])
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(cours.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(cours.title).font(.headline).lineLimit(3).minimumScaleFactor(0.8)
                         Text(quand).font(.subheadline).minimumScaleFactor(0.8)
                         if !cours.location.isEmpty {
                             Text(cours.location).font(.subheadline).foregroundStyle(.secondary)
@@ -92,11 +92,16 @@ struct VueProchainCours: View {
             case .evenement(let suivant):
                 HStack(spacing: 8) {
                     BarreEspace(couleur: extrait.couleurs[suivant.space])
-                    Text(verbatim: "\(suivant.start.heure) \(suivant.title)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(suivant.title)
+                        Text(verbatim: suivant.location.isEmpty ? "\(suivant.start.heure)" : "\(suivant.start.heure) · \(suivant.location)")
+                            .foregroundStyle(.secondary)
+                    }
+                    .minimumScaleFactor(0.8)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(Text(verbatim: "Puis à \(suivant.start.heure), \(suivant.title)"))
+                .accessibilityLabel(Text(verbatim: "Puis à \(suivant.start.heure), \(suivant.title)\(suivant.location.isEmpty ? "" : ", \(suivant.location)")"))
             case .taches(let taches):
                 Link(destination: URL(string: "survol-widget://taches")!) {
                     VStack(alignment: .leading, spacing: 4) {
