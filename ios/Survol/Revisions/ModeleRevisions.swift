@@ -18,6 +18,12 @@ extension FileEnAttente where Element == SeanceGardee {
     }
 }
 
+/// Ce qu'il faut pour reprendre la dernière réponse.
+struct DerniereReponse {
+    let fiche: FicheSeance
+    let sait: Bool
+}
+
 /// Les paquets et la séance du jour. Les paquets et les fiches se modifient en ligne ; les réponses d'une séance se
 /// gardent d'abord sur l'iPhone, puis partent.
 @Observable @MainActor
@@ -30,6 +36,8 @@ final class ModeleRevisions {
     private(set) var aFaire: [FicheSeance] = []
     /// La séance quittée en route, si elle se reprend ici et aujourd'hui.
     private(set) var interrompue: SeanceGardee?
+    /// La dernière réponse, tant qu'on peut encore l'annuler : elle attend sur l'iPhone et ne part pas.
+    private(set) var annulable: DerniereReponse?
     var avis: Avis?
     private var tous: [Paquet] = []
 
@@ -171,16 +179,42 @@ final class ModeleRevisions {
 
     // MARK: Répondre
 
-    /// Gardée sur l'iPhone avant tout : la séance continue sans réseau, même si l'app est tuée.
+    /// Gardée sur l'iPhone avant tout : la séance continue sans réseau, même si l'app est tuée. La précédente part ; celle-ci
+    /// attend, pour pouvoir être annulée, jusqu'à la suivante, la fin de la séance ou la sortie de l'écran.
     func repondre(_ fiche: FicheSeance, sait: Bool) {
         guard let compte = espaces.moi?.id else { return }
+        let reponse = ReponseFiche(compte: compte, fiche: fiche.id, seen_at: fiche.seen_at, known: sait)
+        // Retenue avant d'être écrite : un envoi qui passe entre les deux ne la prendrait pas.
+        ReponseRetenue.partagee.retenir(reponse)
         do {
-            try ReponsesEnAttente.deLApp.garder(ReponseFiche(compte: compte, fiche: fiche.id, seen_at: fiche.seen_at, known: sait))
+            try ReponsesEnAttente.deLApp.garder(reponse)
         } catch {
+            ReponseRetenue.partagee.liberer()
+            annulable = nil
             avis = Avis(texte: "Cette réponse n’a pas pu être gardée. Vérifie la place libre sur ton iPhone.", sorte: .echec)
+            envoyer()
             return
         }
+        annulable = DerniereReponse(fiche: fiche, sait: sait)
         aFaire.removeAll { $0.id == fiche.id }
+        envoyer()
+    }
+
+    /// Reprend la dernière réponse, qui n'est jamais partie : la fiche est de nouveau à faire. `nil` si elle est déjà partie.
+    func annulerLaDerniere() -> DerniereReponse? {
+        guard let derniere = annulable else { return nil }
+        annulable = nil
+        guard let reponse = ReponseRetenue.partagee.reprendre(), reponse.fiche == derniere.fiche.id else { return nil }
+        ReponsesEnAttente.deLApp.oublier(reponse)
+        if !aFaire.contains(where: { $0.id == derniere.fiche.id }) { aFaire.insert(derniere.fiche, at: 0) }
+        return derniere
+    }
+
+    /// Fin de la séance, écran quitté, app à l'arrière-plan : plus d'annulation, la dernière réponse part comme les autres.
+    func liberer() {
+        guard annulable != nil else { return }
+        annulable = nil
+        ReponseRetenue.partagee.liberer()
         envoyer()
     }
 
@@ -202,7 +236,9 @@ final class ModeleRevisions {
     /// Aussi au réveil de l'app (`RacineView`), sans ouvrir Révisions. Un échec garde tout pour la prochaine fois.
     static func envoyerCeQuiAttend(_ session: Session, _ espaces: EspaceActif) async {
         guard let compte = espaces.moi?.id else { return }
-        do { try await ReponsesEnAttente.deLApp.envoyer(client: session.client, compte: compte) } catch { session.noter(error) }
+        do {
+            try await ReponsesEnAttente.deLApp.envoyer(client: session.client, compte: compte, retenue: .partagee)
+        } catch { session.noter(error) }
     }
 
     // MARK: Les paquets et leurs fiches

@@ -19,6 +19,11 @@ public struct SeanceFiches: Codable, Sendable, Hashable {
         if sait { sues += 1 } else { aRevoir += 1 }
     }
 
+    /// Reprend la dernière réponse, `sait` étant ce qui avait été répondu : la fiche redevient la courante.
+    public mutating func annuler(sait: Bool) {
+        if sait, sues > 0 { sues -= 1 } else if !sait, aRevoir > 0 { aRevoir -= 1 }
+    }
+
     /// Les fiches qui restent, dans leur version du jour ; `nil` retire la fiche. Celles déjà faites ne bougent pas.
     mutating func actualiser(_ version: (FicheSeance) -> FicheSeance?) {
         fiches = Array(fiches.prefix(faites)) + fiches.dropFirst(faites).compactMap(version)
@@ -96,6 +101,44 @@ public struct ReponseFiche: EnAttente, Hashable {
     }
 }
 
+/// La dernière réponse d'une séance, gardée un instant pour qu'on puisse l'annuler : le serveur n'a pas d'annulation, et une
+/// réponse déjà arrivée ne se corrige plus (une seule par `seen_at`). Elle est écrite sur l'iPhone avant tout, comme les
+/// autres ; seule la mémoire de l'app la retient, et tant qu'elle y est, aucun envoi ne la prend. L'app tuée, la mémoire
+/// repart vide : elle part avec les autres, rien ne se perd.
+public final class ReponseRetenue: @unchecked Sendable {
+    /// Celle de l'app : tous les envois la consultent.
+    public static let partagee = ReponseRetenue()
+
+    private let verrou = NSLock()
+    private var reponse: ReponseFiche?
+
+    public init() {}
+
+    public func retient(_ r: ReponseFiche) -> Bool {
+        verrou.lock(); defer { verrou.unlock() }
+        return reponse == r
+    }
+
+    /// À faire avant d'écrire `r` sur le disque. La précédente est libérée : le prochain envoi la prend.
+    public func retenir(_ r: ReponseFiche) {
+        verrou.lock(); defer { verrou.unlock() }
+        reponse = r
+    }
+
+    /// Annuler : rend la réponse retenue, qui n'est alors partie nulle part, et ne la retient plus. `nil` si elle a été libérée.
+    public func reprendre() -> ReponseFiche? {
+        verrou.lock(); defer { verrou.unlock() }
+        defer { reponse = nil }
+        return reponse
+    }
+
+    /// Fin de la séance, app à l'arrière-plan, déconnexion : plus d'annulation, la réponse part comme les autres.
+    public func liberer() {
+        verrou.lock(); defer { verrou.unlock() }
+        reponse = nil
+    }
+}
+
 private struct CorpsReponse: Encodable, Sendable { let known: Bool; let seen_at: Int }
 
 public typealias ReponsesEnAttente = FileEnAttente<ReponseFiche>
@@ -109,8 +152,10 @@ extension FileEnAttente where Element == ReponseFiche {
 
     /// Envoie ce qui attend. Renvoyer est sans danger : le serveur ignore un `seen_at` déjà répondu. Une fiche
     /// supprimée s'oublie ; réseau coupé, serveur fermé, lecture seule ou module éteint : tout reste, et l'erreur remonte.
-    public func envoyer(client: ClientAPI, compte: Int) async throws {
+    /// `retenue` : celle qu'une séance garde pour l'annuler ; elle reste sur le disque, et part quand elle est libérée.
+    public func envoyer(client: ClientAPI, compte: Int, retenue: ReponseRetenue? = nil) async throws {
         for reponse in toutes(compte: compte) {
+            if retenue?.retient(reponse) == true { continue }
             do {
                 let _: Vide = try await client.ecrire(
                     .post, "/revisions/cards/\(reponse.fiche)/answer", CorpsReponse(known: reponse.known, seen_at: reponse.seen_at)

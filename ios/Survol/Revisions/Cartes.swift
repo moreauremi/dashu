@@ -9,6 +9,8 @@ struct PileDeCartes: View {
     let suivante: FicheSeance?
     let retournee: Bool
     let calme: Bool
+    /// Une réponse vient d'être annulée : cette carte revient du côté où elle était partie.
+    let retour: RetourDeCarte?
     let retourner: () -> Void
     /// Su ou non, et là où le doigt a lâché la carte.
     let repondre: (Bool, CGSize) -> Void
@@ -53,7 +55,7 @@ struct PileDeCartes: View {
             .allowsHitTesting(dessus)
             .zIndex(dessus ? 1 : 0)
             // Répondue, elle laisse la place à `CarteQuiPart`, au même endroit.
-            .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.linear(duration: 0.01))))
+            .transition(.asymmetric(insertion: entree(fiche), removal: .opacity.animation(.linear(duration: 0.01))))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(retournee ? "Réponse : \(fiche.answer)" : "\(fiche.deck). Question : \(fiche.question)")
             .accessibilityHint(retournee ? "Revient à la question" : "Montre la réponse")
@@ -67,6 +69,12 @@ struct PileDeCartes: View {
             }
             .accessibilityHidden(!dessus)
             .accessibilityIdentifier(dessus ? "carte" : "carte-suivante")
+    }
+
+    /// Un fondu ; une carte reprise revient d'où elle est partie, sauf mouvement réduit.
+    private func entree(_ fiche: FicheSeance) -> AnyTransition {
+        guard let retour, retour.fiche == fiche.id, !calme else { return .opacity }
+        return .move(edge: retour.sait ? .trailing : .leading).combined(with: .opacity)
     }
 
     private var geste: some Gesture {
@@ -87,6 +95,12 @@ struct PileDeCartes: View {
                 if abs(t.width) > CartePartie.seuil || abs(elan) > 3 * CartePartie.seuil { repondre(t.width > 0, t) }
             }
     }
+}
+
+/// Une réponse annulée : la fiche, et le côté où la carte était partie (à droite si elle était sue).
+struct RetourDeCarte: Equatable {
+    let fiche: Int
+    let sait: Bool
 }
 
 /// Une carte répondue, et l'endroit d'où elle part.

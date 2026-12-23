@@ -3,6 +3,7 @@ import SwiftUI
 
 /// La séance : une grande carte qu'on retourne, puis « Je savais » ou « À revoir », au bouton ou en glissant la carte
 /// à droite ou à gauche. La suivante est déjà dessous, et répond pendant que l'autre s'en va. Tout marche sans réseau.
+/// La dernière réponse peut s'annuler (la flèche en haut) : elle n'est partie nulle part tant qu'on n'a pas répondu à la suivante.
 struct EcranSeance: View {
     @Bindable var modele: ModeleRevisions
 
@@ -14,7 +15,11 @@ struct EcranSeance: View {
     @State private var recherche = false
     /// Quand reviennent les fiches vues ; `nil` tant que le serveur ne l'a pas dit.
     @State private var retours: [RetourDeFiches]?
+    /// La carte qu'on vient de reprendre, et le côté d'où elle revient.
+    @State private var retour: RetourDeCarte?
+    @State private var annulations = 0
     @Environment(\.dismiss) private var fermer
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var calme
 
     init(modele: ModeleRevisions) {
@@ -35,7 +40,7 @@ struct EcranSeance: View {
                 ZStack {
                     if let courante = seance.courante {
                         PileDeCartes(
-                            courante: courante, suivante: suivante, retournee: retournee, calme: calme,
+                            courante: courante, suivante: suivante, retournee: retournee, calme: calme, retour: retour,
                             retourner: { retourner() }, repondre: { repondre(sait: $0, depuis: $1) }
                         )
                     } else {
@@ -58,10 +63,22 @@ struct EcranSeance: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { fermer() }.tint(Jeton.texte).accessibilityLabel("Quitter la séance")
                 }
+                // Après la première carte, jusqu'à la suivante.
+                if modele.annulable != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Annuler la dernière réponse", systemImage: "arrow.uturn.backward") { annuler() }
+                            .labelStyle(.iconOnly)
+                            .tint(Jeton.texte)
+                    }
+                }
             }
         }
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
         .sensoryFeedback(.success, trigger: seance.courante == nil) { _, finie in finie }
+        .sensoryFeedback(.selection, trigger: annulations)
+        // Quittée, ou l'app à l'arrière-plan : la dernière réponse part, sans retour possible.
+        .onDisappear { modele.liberer() }
+        .onChange(of: phase) { _, phase in if phase == .background { modele.liberer() } }
     }
 
     private var suivante: FicheSeance? {
@@ -88,7 +105,33 @@ struct EcranSeance: View {
             retournee = false
         }
         modele.garder(seance, retournee: false)
+        // La dernière : plus rien à annuler, et l'écran de fin attend qu'elle soit partie.
+        if seance.courante == nil { modele.liberer() }
         AccessibilityNotification.Announcement(seance.courante.map { "Question : \($0.question)" } ?? seance.bilan).post()
+    }
+
+    /// L'inverse du départ : la carte revient du côté où elle est partie, réponse visible, et l'avancement recule d'un cran.
+    private func annuler() {
+        guard seance.faites > 0, seance.fiches[seance.faites - 1].id == modele.annulable?.fiche.id,
+              let derniere = modele.annulerLaDerniere()
+        else { return }
+        // Encore en train de sortir : une seule carte à l'écran.
+        departs.removeAll { $0.fiche.id == derniere.fiche.id }
+        withAnimation(calme ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) {
+            // Dans le même mouvement que la carte : la transition d'entrée se lit à l'insertion.
+            retour = RetourDeCarte(fiche: derniere.fiche.id, sait: derniere.sait)
+            seance.annuler(sait: derniere.sait)
+            retournee = true
+        }
+        annulations += 1
+        modele.garder(seance, retournee: true)
+        AccessibilityNotification.Announcement(
+            "Réponse annulée. Question : \(derniere.fiche.question). Réponse : \(derniere.fiche.answer)"
+        ).post()
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            retour = nil
+        }
     }
 
     @ViewBuilder

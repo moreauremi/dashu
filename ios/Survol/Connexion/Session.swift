@@ -137,6 +137,7 @@ final class Session {
         // Avant d'attendre quoi que ce soit : l'app peut être tuée pendant la révocation.
         brouillons.effacerTout()
         ReponsesEnAttente.deLApp.effacerTout()
+        ReponseRetenue.partagee.liberer()
         Partage.effacer()
         suppressionEnDoute = false
         menage?.effacementDemande()

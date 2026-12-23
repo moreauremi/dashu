@@ -146,6 +146,98 @@ import Testing
         #expect(attente.toutes(compte: 1).isEmpty)
     }
 
+    // MARK: Annuler la dernière réponse
+
+    @Test func annulerReprendLaDerniereReponse() {
+        var s = SeanceFiches(fiches: [fiche(1), fiche(2), fiche(3)])
+        s.repondre(sait: true)
+        s.repondre(sait: false)
+        s.annuler(sait: false)
+        #expect(s.courante?.id == 2)
+        #expect([s.sues, s.aRevoir] == [1, 0])
+        #expect(s.vues == [1])
+        s.annuler(sait: true)
+        #expect(s.faites == 0)
+        s.annuler(sait: true)
+        s.annuler(sait: false)
+        #expect(s.faites == 0, "rien à reprendre")
+    }
+
+    @Test func laRetenueNeGardeQuUneReponse() {
+        let a = ReponseFiche(compte: 1, fiche: 1, seen_at: 0, known: true)
+        let b = ReponseFiche(compte: 1, fiche: 2, seen_at: 0, known: false)
+        let retenue = ReponseRetenue()
+        retenue.retenir(a)
+        #expect(retenue.retient(a))
+        retenue.retenir(b)
+        #expect(!retenue.retient(a), "la précédente est libérée")
+        #expect(retenue.reprendre() == b)
+        #expect(retenue.reprendre() == nil, "une seule annulation")
+        retenue.retenir(a)
+        retenue.liberer()
+        #expect(!retenue.retient(a))
+        #expect(retenue.reprendre() == nil, "partie : plus d'annulation")
+    }
+
+    private func envois(_ serveur: FauxServeur, _ fiche: Int) -> Int {
+        serveur.journal.tout.count { $0.hasSuffix("POST /revisions/cards/\(fiche)/answer") }
+    }
+
+    @Test func uneReponseRetenueResteSurLeDisqueEtNePartPas() async throws {
+        let serveur = FauxServeur()
+        let dossier = dossierTemporaire()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: Cache(dossier: dossier.appendingPathComponent("cache")))
+        let attente = ReponsesEnAttente(dossier: dossier.appendingPathComponent("reponses"))
+        let avant = ReponseFiche(compte: 1, fiche: 1, seen_at: 0, known: true)
+        let derniere = ReponseFiche(compte: 1, fiche: 2, seen_at: 0, known: false)
+        let retenue = ReponseRetenue()
+        retenue.retenir(derniere)
+        try attente.garder(avant)
+        try attente.garder(derniere)
+
+        try await attente.envoyer(client: api, compte: 1, retenue: retenue)
+        #expect(attente.toutes(compte: 1) == [derniere], "l'autre est partie, la dernière attend sur le disque")
+        #expect(envois(serveur, 1) == 1)
+        #expect(envois(serveur, 2) == 0)
+
+        // L'app tuée puis relancée : la mémoire est vide, la réponse part avec les autres.
+        try await attente.envoyer(client: api, compte: 1, retenue: ReponseRetenue())
+        #expect(attente.toutes(compte: 1).isEmpty)
+        #expect(envois(serveur, 2) == 1)
+    }
+
+    @Test func uneReponseAnnuleeEtRedonneeNEnvoieQuUneReponse() async throws {
+        let serveur = FauxServeur()
+        let dossier = dossierTemporaire()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: Cache(dossier: dossier.appendingPathComponent("cache")))
+        let attente = ReponsesEnAttente(dossier: dossier.appendingPathComponent("reponses"))
+        let retenue = ReponseRetenue()
+        let sue = ReponseFiche(compte: 1, fiche: 1, seen_at: 5, known: true)
+        retenue.retenir(sue)
+        try attente.garder(sue)
+        // Un envoi qui passe pendant ce temps (le réveil de l'app) ne la prend pas.
+        try await attente.envoyer(client: api, compte: 1, retenue: retenue)
+        #expect(envois(serveur, 1) == 0)
+
+        // « Annuler », puis l'autre réponse à la même fiche.
+        let reprise = try #require(retenue.reprendre())
+        attente.oublier(reprise)
+        #expect(attente.toutes(compte: 1).isEmpty)
+        let revue = ReponseFiche(compte: 1, fiche: 1, seen_at: 5, known: false)
+        retenue.retenir(revue)
+        try attente.garder(revue)
+        #expect(attente.toutes(compte: 1) == [revue], "un seul fichier, la nouvelle réponse")
+
+        // La séance finit : elle part, une seule fois.
+        retenue.liberer()
+        try await attente.envoyer(client: api, compte: 1, retenue: retenue)
+        try await attente.envoyer(client: api, compte: 1, retenue: retenue)
+        #expect(envois(serveur, 1) == 1)
+        #expect(attente.toutes(compte: 1).isEmpty)
+    }
+
     @Test func lesReponsesPartentAuRetourDuReseau() async throws {
         let serveur = FauxServeur()
         let dossier = dossierTemporaire()
