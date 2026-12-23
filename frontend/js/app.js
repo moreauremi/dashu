@@ -1566,7 +1566,11 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (bar()?.open) return cmdKey(event);
 
     if (event.key === "Escape") {
-      $$("details.menu[open]").forEach((menu) => (menu.open = false));
+      $$("details.menu[open]").forEach((menu) => {
+        // Le focus était dans le menu : il revient au bouton qui l'a ouvert.
+        if (menu.contains(document.activeElement)) menu.querySelector("summary")?.focus();
+        menu.open = false;
+      });
       // Échap sort du champ en cours (l'éditeur de notes compris), pour que
       // « / » ouvre ensuite la barre de commandes. Sauf si le champ s'en est
       // déjà servi (fermer une liste, réduire une sélection…) ou s'il est
