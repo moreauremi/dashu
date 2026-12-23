@@ -159,6 +159,26 @@ final class PlancheUITests: XCTestCase {
         garder("Agenda-Septembre", fond: false)
     }
 
+    /// Une autre année s'écrit après le mois : le titre a encore moins de place. Janvier 2027, puis le septembre d'après.
+    func testAgendaUneAutreAnnee() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        app.boutonDuHaut().tap()
+        toucher(app.buttons["Espace : Perso"])
+        toucher(app.buttons["Projet GSB"])
+        attendre(app.buttons["Espace : Projet GSB"])
+        let annee = Calendar(identifier: .gregorian).component(.year, from: Date()) + 1
+        for (mois, debut) in [("Janvier", "Janv"), ("Septembre", "Sept")] {
+            let barre = app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", debut, " \(annee)")).firstMatch
+            for _ in 0..<13 where !barre.exists {
+                app.swipeLeft()
+                Thread.sleep(forTimeInterval: 0.7)
+            }
+            attendre(barre)
+            garder("Agenda-\(mois)-Autre-Année", fond: false)
+        }
+    }
+
     func testRevisions() {
         let app = depuisPlus("Révisions")
         attendre(app.buttons["Commencer"].firstMatch)

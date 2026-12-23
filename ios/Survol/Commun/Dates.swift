@@ -25,6 +25,9 @@ extension Jour {
     /// « janvier »
     var nomDuMois: String { Self.moisLongs[mois - 1] }
 
+    /// « janv. »
+    var moisCourt: String { Self.moisCourts[mois - 1] }
+
     /// « 11 janvier », « 1er mars »
     var jourEtMois: String { "\(quantieme) \(nomDuMois)" }
 
@@ -39,7 +42,7 @@ extension Jour {
         case 0: return "aujourd’hui"
         case 1: return "demain"
         default:
-            let court = (sansJour ? "" : "\(Self.joursCourts[jourDeSemaine - 1]) ") + "\(quantieme) \(Self.moisCourts[mois - 1])"
+            let court = (sansJour ? "" : "\(Self.joursCourts[jourDeSemaine - 1]) ") + "\(quantieme) \(moisCourt)"
             return annee == aujourdhui.annee ? court : "\(court) \(annee)"
         }
     }
