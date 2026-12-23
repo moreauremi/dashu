@@ -63,11 +63,11 @@ struct LigneTache: View {
         tache.items.isEmpty ? nil : "\(tache.items.count { $0.done })/\(tache.items.count)"
     }
 
-    private var repetition: String { Repetition(regle: tache.repeat).texte }
+    private var repetition: Repetition { Repetition(regle: tache.repeat) }
 
     @ViewBuilder
     private var puces: some View {
-        if attente != nil || echeance != nil || sousTaches != nil || espace != nil || tache.priority != .normal || !repetition.isEmpty {
+        if attente != nil || echeance != nil || sousTaches != nil || espace != nil || tache.priority != .normal || repetition != .jamais {
             ALaLigne(espacement: 6) {
                 if let attente { Puce(texte: attente.texte, symbole: attente.symbole) }
                 if let echeance {
@@ -77,7 +77,7 @@ struct LigneTache: View {
                     Puce(texte: tache.priority.titre, symbole: tache.priority == .high ? "exclamationmark.triangle" : "arrow.down")
                 }
                 if let sousTaches { Puce(texte: sousTaches, symbole: "checklist") }
-                if !repetition.isEmpty { Puce(texte: repetition, symbole: "repeat") }
+                if repetition != .jamais { Puce(texte: repetition.enPuce, symbole: "repeat") }
                 if let espace { Puce(texte: espace.name, espace: espace.color) }
             }
         }
@@ -94,7 +94,7 @@ struct LigneTache: View {
         if !tache.items.isEmpty {
             morceaux.append("\(tache.items.count { $0.done }) sous-tâches faites sur \(tache.items.count)")
         }
-        if !repetition.isEmpty { morceaux.append("se répète \(repetition)") }
+        if repetition != .jamais { morceaux.append("se répète \(repetition.texte)") }
         if let espace { morceaux.append("espace \(espace.name)") }
         morceaux.append(tache.status.titre.lowercased())
         if let attente { morceaux.append(attente.texte) }

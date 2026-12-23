@@ -17,6 +17,8 @@ struct TachesTests {
 
     @Test func textes() {
         #expect(Repetition(regle: "weekly:4").texte == "chaque jeudi")
+        #expect(Repetition(regle: "weekly:4").enPuce == "jeudi")
+        #expect(Repetition(regle: "daily").enPuce == "chaque jour")
         #expect(Repetition(regle: "weekly:4,1").texte == "lun., jeu.")
         #expect(Repetition(regle: "monthly:1").texte == "le 1er du mois")
     }

@@ -80,4 +80,9 @@ enum Repetition: Hashable {
         case .mois(let jour): "le \(jour) du mois"
         }
     }
+
+    /// Dans une puce, à côté de son symbole : « lundi » suffit pour « chaque lundi ».
+    var enPuce: String {
+        if case .semaine(let jours) = self, jours.count == 1 { jours.map(Jour.nom(iso:)).joined() } else { texte }
+    }
 }
