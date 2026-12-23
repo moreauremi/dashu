@@ -12,8 +12,12 @@ struct GrilleDesHeures: View {
     let ouvrir: (Evenement) -> Void
     let supprimer: (Evenement) -> Void
     let deplacer: (Evenement, Creneau) -> Void
+    /// Pendant un pincement, on ne passe pas au jour voisin.
+    @Binding var pincement: Bool
 
-    @ScaledMetric(relativeTo: .caption) private var heure: CGFloat = 64
+    @ScaledMetric(relativeTo: .caption) private var heureNormale = CGFloat(Pincement.normale)
+    @AppStorage("agenda-densite") private var densite = Pincement.normale
+    @GestureState private var pince: Pincement?
     @ScaledMetric(relativeTo: .caption) private var gouttiere: CGFloat = 52
     @State private var position = ScrollPosition(edge: .top)
     @State private var gestes = Gestes()
@@ -36,7 +40,11 @@ struct GrilleDesHeures: View {
         var saisi: Evenement?
         /// Du début de l'événement au doigt, en minutes ; connu quand le glisser commence vraiment.
         var prise: Int?
+        var pinceeA: Date?
     }
+
+    private static let marge: CGFloat = 12
+    private var heure: CGFloat { heureNormale * CGFloat(densite / Pincement.normale) }
 
     private var plage: ClosedRange<Int> { entiere ? 0...24 : journee.plage }
 
@@ -55,10 +63,14 @@ struct GrilleDesHeures: View {
                 .frame(height: y(plage.upperBound * 60), alignment: .top)
                 .onDrop(of: [.utf8PlainText], delegate: DepotDansLaGrille(viser: viser, quitter: { glisse = nil }, deposer: deposer))
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, Self.marge)
         }
         .animation(.snappy, value: ebauche)
         .scrollPosition($position)
+        .scrollDisabled(pince != nil)
+        .simultaneousGesture(pincer)
+        .onChange(of: pince) { avant, pince in suivre(avant, pince) }
+        .onDisappear { pincement = false }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in gestes.defilement = y }
         .sensoryFeedback(trigger: glisse?.vise) { avant, vise in avant != nil && vise != nil ? .selection : nil }
         // Un appel ou le verrouillage arrête le glisser sans le dire.
@@ -66,7 +78,7 @@ struct GrilleDesHeures: View {
         // Un peu avant maintenant, sinon en haut. De nouveau quand les événements arrivent : la plage change.
         .onChange(of: journee.plage, initial: true) {
             // La personne a déjà fait défiler : la place est la sienne.
-            guard !position.isPositionedByUser, !entiere else { return }
+            guard !position.isPositionedByUser, !entiere, gestes.pinceeA == nil else { return }
             position.scrollTo(y: heureVisible(Date()).map { max(y($0.minutes - 90), 0) } ?? 0)
         }
     }
@@ -83,6 +95,30 @@ struct GrilleDesHeures: View {
 
     /// L'inverse : la minute à cette hauteur.
     private func minute(a y: CGFloat) -> Int { plage.lowerBound * 60 + Int((y / heure * 60).rounded(.down)) }
+
+    // MARK: Pincer
+
+    private var pincer: some Gesture {
+        MagnifyGesture().updating($pince) { geste, pince, _ in
+            var suite = pince ?? Pincement(depart: densite, doigts: geste.startLocation.y, defile: gestes.defilement)
+            suite.ampleur = geste.magnification
+            pince = suite
+        }
+    }
+
+    private func suivre(_ avant: Pincement?, _ pince: Pincement?) {
+        gestes.pinceeA = Date()
+        if (avant == nil) != (pince == nil) { pincement = pince != nil }
+        guard let pince else { return }
+        densite = pince.densite
+        position.scrollTo(y: pince.defilement(marge: Self.marge))
+    }
+
+    /// Les doigts qui quittent l'écran après un pincement ne touchent rien.
+    private func toucher(_ action: () -> Void) {
+        if let pinceeA = gestes.pinceeA, Date().timeIntervalSince(pinceeA) < 0.3 { return }
+        action()
+    }
 
     // MARK: Déplacer
 
@@ -149,7 +185,7 @@ struct GrilleDesHeures: View {
             .contentShape(.rect)
             .onTapGesture { lieu in
                 let ronde = min(max(minute(a: lieu.y), 0) / 30 * 30, 23 * 60)
-                if let debut = Heure(heure: ronde / 60, minute: ronde % 60) { creer(debut) }
+                if let debut = Heure(heure: ronde / 60, minute: ronde % 60) { toucher { creer(debut) } }
             }
             .accessibilityHidden(true)
     }
@@ -208,7 +244,7 @@ struct GrilleDesHeures: View {
                     saisir: mobile ? { gestes.saisi = place.evenement; gestes.prise = nil } : nil,
                     deplacer: mobile ? { deplacer(place.evenement, $0) } : nil
                 ) {
-                    ouvrir(place.evenement)
+                    toucher { ouvrir(place.evenement) }
                 } supprimer: {
                     supprimer(place.evenement)
                 }

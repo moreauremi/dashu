@@ -89,7 +89,7 @@ Classé par **effet** (★★★ fort) puis **coût** (S = ½ jour, M = 1–2 jo
 | Puce (échéance, espace) | hauteur 24 pt à taille normale, corps 13 pt (`.footnote`), `@ScaledMetric` | Grandit avec le texte. |
 | Point d'espace | 9 pt (`@ScaledMetric`) | |
 | Pastille d'espace (disque) | 38 pt dans la feuille | |
-| Agenda : hauteur d'une heure | 64 pt (`@ScaledMetric`), bloc d'événement rayon 10, barre de couleur 4 pt, 22 pt de haut au minimum | Rien ne le dicte. |
+| Agenda : hauteur d'une heure | 64 pt (`@ScaledMetric`), de 40 à 96 en pinçant la journée, choix gardé (décision de Rémi du 23 décembre 2026) ; bloc d'événement rayon 10, barre de couleur 4 pt, 22 pt de haut au minimum | Rien ne le dicte. |
 | Agenda : ligne « maintenant » | trait 1,5 pt + disque 9 pt, couleur `accent` | Pas en rouge : on ne copie pas Calendrier (Rémi, 22 décembre 2026) ; les dessins `4-agenda-*` la montrent encore en rouge. |
 | Zone de dépôt (colonne) | plein cadre de la liste, jamais < 88 pt de haut | |
 | Avatar de présence | 30 pt, anneau 1,5 pt, chevauchement −8 pt | |

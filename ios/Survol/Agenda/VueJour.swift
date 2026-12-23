@@ -15,6 +15,7 @@ struct VueJour: View {
     /// Deux ans de part et d'autre d'aujourd'hui.
     private static let etendue = 760
     @State private var repere = Paris.jour(Date())
+    @State private var pincement = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +27,7 @@ struct VueJour: View {
                         let jour = repere.ajouter(jours: rang)
                         PageDuJour(
                             jour: jour, modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms,
-                            ebauche: jour == modele.jour ? ebauche : nil, creer: creer, ouvrir: ouvrir
+                            ebauche: jour == modele.jour ? ebauche : nil, creer: creer, ouvrir: ouvrir, pincement: $pincement
                         )
                         .containerRelativeFrame(.horizontal)
                     }
@@ -35,6 +36,7 @@ struct VueJour: View {
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.paging)
+            .scrollDisabled(pincement)
             .scrollPosition(id: Binding(
                 get: { repere.jours(jusqua: modele.jour) },
                 set: { rang in
@@ -123,6 +125,7 @@ private struct PageDuJour: View {
     let ebauche: Heure?
     let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
+    @Binding var pincement: Bool
 
     @State private var aSupprimer: Evenement?
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
@@ -147,7 +150,8 @@ private struct PageDuJour: View {
                     entete(journee)
                     GrilleDesHeures(
                         journee: journee, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche, creer: creer,
-                        ouvrir: ouvrir, supprimer: { aSupprimer = $0 }, deplacer: { modele.deplacer($0, a: $1) }
+                        ouvrir: ouvrir, supprimer: { aSupprimer = $0 }, deplacer: { modele.deplacer($0, a: $1) },
+                        pincement: $pincement
                     )
                     .refreshable { await modele.actualiser() }
                 }

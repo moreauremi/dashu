@@ -69,6 +69,21 @@ struct AgendaTests {
         #expect(try evenement("2027-01-11T23:00:00+01:00", "2027-01-12T00:00:00+01:00").creneauDeplacable == nil, "l'API ne sait pas finir à minuit")
     }
 
+    /// Pincer : la hauteur reste entre 40 et 96 points, et l'heure sous les doigts ne bouge pas.
+    @Test(arguments: [(0.75, 48.0), (0.1, 40.0), (1.25, 80.0), (9.0, 96.0)])
+    func pincerGardeLHeureSousLesDoigts(ampleur: Double, attendue: Double) {
+        let marge = 12.0
+        let pince = Pincement(depart: 64, doigts: 300, defile: 400, ampleur: ampleur)
+        #expect(pince.densite == attendue)
+        let avant = (400 + 300 - marge) / 64
+        let apres = (pince.defilement(marge: marge) + 300 - marge) / pince.densite
+        #expect(abs(avant - apres) < 0.001)
+    }
+
+    @Test func pincerEnHautNeRemontePasPlusHaut() {
+        #expect(Pincement(depart: 64, doigts: 300, defile: 0, ampleur: 0.5).defilement(marge: 12) == 0)
+    }
+
     @Test func creneauPropose() throws {
         let maintenant = try #require(Horodatage("2027-01-11T09:41:00+01:00"))
         #expect(Creneau.propose(pour: maintenant.jour, maintenant: maintenant).debut == (try h("10:00")))
