@@ -93,6 +93,10 @@ final class GestesUITests: XCTestCase {
         let titre = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Semaine '")).firstMatch
         XCTAssertTrue(titre.waitForExistence(timeout: 5))
         garder("\(theme)-Agenda-Semaine", fond: false)
+        // Un jour sans rien, au bout de la semaine : la liste y va aussi.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.217)).tap()
+        let dimanche = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Dimanche'")).firstMatch
+        XCTAssertTrue(dimanche.waitForExistence(timeout: 5) && dimanche.isHittable, "la liste ne va pas à dimanche")
         let avant = titre.label
         app.swipeLeft()
         Thread.sleep(forTimeInterval: 1)

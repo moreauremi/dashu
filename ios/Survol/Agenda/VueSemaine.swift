@@ -56,6 +56,10 @@ private struct PageDeLaSemaine: View {
     let ouvrirLeJour: (Jour) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var calme
+    @Environment(\.dynamicTypeSize) private var tailleDuTexte
+
+    /// La liste va à la première ligne du jour, et cacherait son nom : un peu plus bas, il se voit.
+    private var sousLeNom: UnitPoint { UnitPoint(x: 0.5, y: tailleDuTexte.isAccessibilitySize ? 0.16 : 0.04) }
 
     var body: some View {
         // Une semaine à cheval sur deux mois : la grille du mois montré la couvre en entier.
@@ -75,10 +79,15 @@ private struct PageDeLaSemaine: View {
             List {
                 ForEach(lundi.saSemaine, id: \.self) { jour in
                     let evenements = modele.journee(jour).tous
-                    Section {
-                        ForEach(evenements) { LigneEvenement(evenement: $0, jour: jour, espaces: espaces, ouvrir: ouvrir) }
-                    } header: {
-                        entete(jour, libre: pret && evenements.isEmpty).id(jour)
+                    if pret, evenements.isEmpty {
+                        // Une ligne, pas un en-tête seul : la liste ne sait pas aller à une section vide.
+                        entete(jour, libre: true).id(jour).listRowBackground(Color.clear)
+                    } else {
+                        Section {
+                            ForEach(evenements) { LigneEvenement(evenement: $0, jour: jour, espaces: espaces, ouvrir: ouvrir) }
+                        } header: {
+                            entete(jour, libre: false).id(jour)
+                        }
                     }
                 }
             }
@@ -91,12 +100,12 @@ private struct PageDeLaSemaine: View {
             }
             .refreshable { await modele.actualiser() }
             .onAppear {
-                if modele.jour.lundi == lundi, modele.jour != lundi { defilement.scrollTo(modele.jour, anchor: .top) }
+                if modele.jour.lundi == lundi, modele.jour != lundi { defilement.scrollTo(modele.jour, anchor: sousLeNom) }
             }
             // Un jour touché dans la frise se montre ; glisser d'une semaine à l'autre ne fait pas défiler la liste.
             .onChange(of: modele.jour) { avant, jour in
                 guard jour.lundi == lundi, avant.lundi == lundi || jour == Paris.jour(Date()) else { return }
-                withAnimation(calme ? nil : .snappy) { defilement.scrollTo(jour, anchor: .top) }
+                withAnimation(calme ? nil : .snappy) { defilement.scrollTo(jour, anchor: sousLeNom) }
             }
         }
     }
