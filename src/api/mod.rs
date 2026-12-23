@@ -1341,7 +1341,7 @@ pub(crate) async fn notes_list(
                     space: user.slug_of(n.space_id),
                     pinned: n.pinned,
                     tags: Vec::new(),
-                    excerpt: markdown::plain(&notes::extrait(&body, &mots, "", "", 24)),
+                    excerpt: notes::extrait_note(&body, &mots, "", "", 24),
                     updated_at: iso(n.updated_at),
                 });
             }

@@ -805,7 +805,7 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         out.push(Hit {
             v: title(&cle().titre(row.id, &row.title)?),
             help: format!("Note · {name}"),
-            sub: markdown::plain(&notes::extrait(&body, &mots, "", "", 10)),
+            sub: notes::extrait_note(&body, &mots, "", "", 10),
             href: format!("/notes/{}", row.id),
             slug,
         });

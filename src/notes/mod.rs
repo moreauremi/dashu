@@ -891,7 +891,7 @@ pub(crate) async fn lire_items(
                 } else {
                     mark_matches(&surligner(&title, mots, &open, &close))
                 },
-                mark_matches(&markdown::plain(&extrait(&body, mots, &open, &close, 24))),
+                mark_matches(&extrait_note(&body, mots, &open, &close, 24)),
             ),
         };
         items.push(NoteItem {
@@ -1040,6 +1040,13 @@ pub fn extrait(text: &str, mots: &[String], open: &str, close: &str, n: usize) -
         out.push('…');
     }
     out
+}
+
+/// Extrait de recherche d'une note : le texte nu d'abord, puis la coupe. Couper
+/// le Markdown avant (`![croquis.jpg](/files/…`) laisserait des morceaux de
+/// syntaxe que `markdown::plain` ne reconnaît plus.
+pub fn extrait_note(body: &str, mots: &[String], open: &str, close: &str, n: usize) -> String {
+    extrait(&markdown::plain(body), mots, open, close, n)
 }
 
 // ---------------------------------------------------------------------
@@ -1930,6 +1937,35 @@ mod tests {
     fn extrait_de_recherche_echappe() {
         let raw = format!("<b>{MARK_OPEN}mot{MARK_CLOSE}</b>");
         assert_eq!(mark_matches(&raw), "&lt;b&gt;<mark>mot</mark>&lt;/b&gt;");
+    }
+
+    #[test]
+    fn extrait_de_note_lisible() {
+        let mots = vec!["vlan".to_string()];
+        let body = "# Réseau\n\n![croquis.jpg](/files/12/raw#1600x1200 \"x\") le **VLAN** [guide](https://e.fr/a?b=1)\n\n- [x] fait\n\n```\nlet a = 1;\n```";
+        let out = extrait_note(body, &mots, "[", "]", 40);
+        assert_eq!(out, "Réseau croquis.jpg le [VLAN] guide fait let a = 1");
+        // Coupe au milieu d'une image : pas de syntaxe qui traîne.
+        let long = format!(
+            "{} ![croquis.jpg](/files/1/raw) vlan fin",
+            "mot ".repeat(30)
+        );
+        let out = extrait_note(&long, &mots, "[", "]", 6);
+        assert!(
+            !out.contains("![") && !out.contains("](") && out.contains("[vlan]"),
+            "{out}"
+        );
+        // Le HTML du texte reste échappé à l'affichage.
+        assert_eq!(
+            mark_matches(&extrait_note(
+                "a < b vlan",
+                &mots,
+                &MARK_OPEN.to_string(),
+                &MARK_CLOSE.to_string(),
+                8
+            )),
+            "a &lt; b <mark>vlan</mark>"
+        );
     }
 
     #[test]
