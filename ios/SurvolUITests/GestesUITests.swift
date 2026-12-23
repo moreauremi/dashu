@@ -38,34 +38,6 @@ final class GestesUITests: XCTestCase {
         XCTAssertEqual(nombres(app), [avant[0] - 1, avant[1] + 1, avant[2]])
     }
 
-    /// Un fichier lâché sur un dossier y va, « Annuler » le rend ; l'appui long garde son menu, et le toucher ouvre le dossier.
-    func testRangerUnFichierDansUnDossier() {
-        let app = XCUIApplication.essai()
-        app.ouvrir("Fichiers", "ecran-fichiers-espaces")
-        app.cells.containing(NSPredicate(format: "label BEGINSWITH 'École'")).firstMatch.tap()
-        let fichier = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Rapport de stage v3.docx'")).firstMatch
-        let dossier = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Dossier, Cours'")).firstMatch
-        XCTAssertTrue(fichier.waitForExistence(timeout: 10))
-        fichier.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Déplacer…"].waitForExistence(timeout: 5), "l'appui long n'ouvre plus le menu")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
-        XCTAssertTrue(app.buttons["Déplacer…"].waitForNonExistence(timeout: 5))
-
-        fichier.press(forDuration: 0.6, thenDragTo: dossier, withVelocity: .default, thenHoldForDuration: 1)
-        let annuler = app.buttons["Annuler"].firstMatch
-        XCTAssertTrue(annuler.waitForExistence(timeout: 4), "le fichier n'est pas rangé")
-        XCTAssertFalse(fichier.exists, "le fichier rangé reste dans la liste")
-        let avis = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        avis.name = "geste-Rangé"
-        avis.lifetime = .keepAlways
-        add(avis)
-        annuler.tap()
-        XCTAssertTrue(fichier.waitForExistence(timeout: 5), "« Annuler » ne rend pas le fichier")
-
-        dossier.tap()
-        XCTAssertTrue(app.navigationBars["Cours"].waitForExistence(timeout: 5), "le dossier ne s'ouvre plus")
-    }
-
     func testLeGrandTitreSeReduit() throws {
         let app = taches()
         let barre = app.navigationBars["Tâches"]

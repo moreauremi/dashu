@@ -99,24 +99,6 @@ struct LigneDossier: View {
     }
 }
 
-/// Un fichier glissé voyage en texte, comme une tâche (`TacheGlissee`) : un texte venu d'ailleurs n'a pas ce début.
-enum FichierGlisse {
-    private static let debut = "survol-fichier:"
-
-    static func texte(_ id: Int) -> String { debut + String(id) }
-
-    static func id(_ texte: String) -> Int? {
-        texte.hasPrefix(debut) ? Int(texte.dropFirst(debut.count)) : nil
-    }
-}
-
-extension View {
-    @ViewBuilder
-    func glissable(_ fichier: Fichier, si permis: Bool) -> some View {
-        if permis { draggable(FichierGlisse.texte(fichier.id)) } else { self }
-    }
-}
-
 /// L'aperçu de l'appui long : la ligne, seule sur sa carte. Le contenu demanderait un téléchargement.
 struct ApercuFichier<Ligne: View>: View {
     @ViewBuilder let ligne: Ligne
