@@ -34,6 +34,7 @@ const TITLE_DELAY = 250; // envoi du titre pendant la frappe
 const FIRST_TIMEOUT = 4000; // sans réponse : enregistrement classique
 const RESEND_DELAY = 2500; // étapes envoyées sans retour : renvoi
 const MAX_RETRY_DELAY = 15000; // reconnexion : 1 s, 2 s, 4 s… jusqu'à 15 s
+const MAX_STEPS = 1000; // étapes par envoi : au-delà, le serveur les ignore (MAX_STEPS_PER_MESSAGE)
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 // App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
 const INIT_TIMEOUT = 10000; // connexion sans réponse : on recommence
@@ -152,7 +153,7 @@ export function startLive(hooks) {
   let ended = false;
   let attempts = 0;
   let badSteps = 0;
-  let inflight = null;
+  let inflight = null; // étapes parties sans retour : { version, count }
   let dirty = false;
   let lastCursor = "";
   let titlePending = false; // titre tapé, pas encore envoyé
@@ -479,9 +480,15 @@ export function startLive(hooks) {
   function maybeSend() {
     if (!view || !open()) return;
     const sendable = sendableSteps(view.state);
-    if (!sendable || inflight === sendable.version) return;
-    send({ type: "steps", version: sendable.version, steps: sendable.steps.map((s) => s.toJSON()), clientID });
-    inflight = sendable.version;
+    if (!sendable || inflight?.version === sendable.version) return;
+    const { version } = sendable;
+    const steps = sendable.steps.slice(0, MAX_STEPS);
+    send({ type: "steps", version, steps: steps.map((s) => s.toJSON()), clientID });
+    sent(version, steps.length);
+  }
+
+  function sent(version, count) {
+    inflight = { version, count };
     later("resend", RESEND_DELAY, () => {
       inflight = null;
       silence += 1;
@@ -502,7 +509,8 @@ export function startLive(hooks) {
     }
     send({ type: "save", version: getVersion(view.state), doc: hooks.toMarkdown(view.state.doc), title: title.value });
     setStatus("saving", "Enregistrement…");
-    if (direct) later("answer", SAVE_TIMEOUT, cut);
+    // Refusé sans un mot (version dépassée, base occupée) : on recommence.
+    later("answer", SAVE_TIMEOUT, direct ? cut : saveNow);
   }
 
   function sendCursor() {
@@ -571,6 +579,8 @@ export function startLive(hooks) {
     saveNow,
     /** Des modifications ne sont pas encore enregistrées. */
     unsaved: () => dirty,
+    /** Le canal est fermé : rien ne part. */
+    offline: () => !open(),
     /** On quitte la page : ce qui n'est pas parti part maintenant, avec le
      *  Markdown obtenu (le serveur l'enregistre si nos étapes passent). Rend
      *  faux si le canal est fermé : à l'appelant d'enregistrer autrement. */
@@ -578,18 +588,20 @@ export function startLive(hooks) {
       if (!view) return true;
       if (!open()) return !dirty;
       const sendable = sendableSteps(view.state);
-      if (sendable) {
-        send({
-          type: "steps",
-          version: sendable.version,
-          steps: sendable.steps.map((s) => s.toJSON()),
-          clientID,
-          doc: hooks.toMarkdown(view.state.doc),
-          title: title.value,
-        });
-      } else if (dirty) {
-        send({ type: "save", version: getVersion(view.state), doc: hooks.toMarkdown(view.state.doc), title: title.value });
+      if (!sendable && !dirty) return true;
+      if (titlePending) sendTitle();
+      const end = { doc: hooks.toMarkdown(view.state.doc), title: title.value };
+      const steps = sendable ? sendable.steps.map((s) => s.toJSON()) : [];
+      let version = getVersion(view.state);
+      // Déjà parties : renvoyées, elles feraient refuser tout l'envoi.
+      let i = inflight?.version === version ? inflight.count : 0;
+      if (steps.length) sent(version, steps.length);
+      version += i;
+      for (; steps.length - i > MAX_STEPS; i += MAX_STEPS, version += MAX_STEPS) {
+        send({ type: "steps", version, steps: steps.slice(i, i + MAX_STEPS), clientID });
       }
+      if (i < steps.length) send({ type: "steps", version, steps: steps.slice(i), clientID, ...end });
+      else send({ type: "save", version, ...end });
       return true;
     },
     /** La page est remplacée : fin de la session. */
