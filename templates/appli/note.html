@@ -22,9 +22,9 @@
     {#- Les champs que lit frontend/editor.js. Rien ne s'envoie par ce
         formulaire : pas de data-save-url, pas de jeton CSRF. -#}
     <form id="note-form" class="note-form" data-live-url="/notes/{{ id }}/live">
-      <input class="note-title" type="text" name="title" maxlength="200" autocomplete="off" enterkeyhint="next" readonly
-             spellcheck="{{ spellcheck }}" autocorrect="{% if spellcheck %}on{% else %}off{% endif %}"
-             placeholder="Sans titre" aria-label="Titre de la note">
+      <textarea class="note-title" rows="1" name="title" maxlength="200" autocomplete="off" enterkeyhint="next" readonly
+                spellcheck="{{ spellcheck }}" autocorrect="{% if spellcheck %}on{% else %}off{% endif %}"
+                placeholder="Sans titre" aria-label="Titre de la note"></textarea>
       <textarea name="body_md" hidden></textarea>
       <input type="hidden" name="revision">
     </form>

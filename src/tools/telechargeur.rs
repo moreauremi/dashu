@@ -371,6 +371,8 @@ pub(crate) async fn queue(
 /// dernier (le service ne prend la tâche qu'une fois là).
 async fn prepare(work_dir: &FsPath, job_id: i64, spec: &DownloadSpec) -> anyhow::Result<()> {
     let dir = job_dir(work_dir, job_id);
+    // Le numéro d'une tâche effacée resert : rien de l'ancienne ne doit rester.
+    let _ = tokio::fs::remove_dir_all(&dir).await;
     tokio::fs::create_dir_all(&dir)
         .await
         .context("dossier de téléchargement")?;
@@ -837,6 +839,28 @@ pub fn explain(detail: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn dossier_neuf_a_chaque_tache() {
+        let work = std::env::temp_dir().join(format!("dashu-liens-{}", std::process::id()));
+        let dir = job_dir(&work, 3);
+        std::fs::create_dir_all(&dir).unwrap();
+        for nom in ["done", "started", "video.mp4"] {
+            std::fs::write(dir.join(nom), b"ancien").unwrap();
+        }
+        let spec = DownloadSpec {
+            url: "https://youtu.be/abc".into(),
+            to: Format::Mp4,
+            max_bytes: 1024,
+        };
+        prepare(&work, 3, &spec).await.unwrap();
+        let noms: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entree| entree.unwrap().file_name())
+            .collect();
+        assert_eq!(noms, ["job.json"]);
+        std::fs::remove_dir_all(&work).unwrap();
+    }
 
     #[test]
     fn liens_acceptes() {

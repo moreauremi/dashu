@@ -1328,6 +1328,39 @@ fn tiny_docx() -> Vec<u8> {
     out
 }
 
+/// Le Word d'un audit part chez un client : sorti sans ses photos, il ne le dit
+/// pas, contrairement à celui d'une note.
+#[tokio::test]
+async fn le_word_sans_photos_ne_previent_pas() {
+    let fake = fake_anthropic().await;
+    let app = TestApp::with_ai(&fake.base).await;
+    let (mut alice, _, client_id) = ready(&app, ALICE).await;
+    let (audit, notes_id) = start(&app, &mut alice, client_id, "integre").await;
+    let photo = alice
+        .upload("photo.jpg", include_bytes!("../fixtures/photo.jpg"))
+        .await
+        .header("x-file-id")
+        .to_string();
+    let image = format!("![a](/files/{photo}/raw)");
+    write_notes(&mut alice, notes_id, &image).await;
+    let (worker, seen) =
+        crate::notes_telechargement::fake_worker(app.work_dir.clone(), |spec, dir| {
+            let source = std::fs::read_to_string(dir.join(&spec.input)).unwrap();
+            if source.contains("](photo-") {
+                return Err("La conversion a échoué.".into());
+            }
+            std::fs::write(dir.join(&spec.output), b"PK faux docx").map_err(|e| e.to_string())
+        });
+    let word = alice
+        .get(&format!("{LIST}/{audit}/word?note={notes_id}"))
+        .await;
+    worker.abort();
+    assert_eq!(word.status, StatusCode::OK, "{}", word.body);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].1, format!("{image}\n"));
+}
+
 #[tokio::test]
 async fn exporter_en_word_avec_le_document_de_reference() {
     let fake = fake_anthropic().await;

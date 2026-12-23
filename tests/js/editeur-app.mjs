@@ -212,6 +212,23 @@ try {
   assert.deepEqual(await a.recu("copie"), []);
   console.log("ok : coupure de 65 s, l'autre reste");
 
+  // ---- Un titre long passe à la ligne, chez l'autre aussi ; jamais de retour à la ligne dedans
+  const hauteur = (t) => t.page.locator(".note-title").evaluate((e) => (e.scrollHeight > e.clientHeight ? "coupé" : e.clientHeight));
+  const uneLigne = await hauteur(a);
+  await titre.fill("Compte rendu de la réunion du 22 décembre avec l'équipe réseau");
+  assert.ok((await hauteur(a)) > uneLigne * 1.5, `une ligne ${uneLigne}, long ${await hauteur(a)}`);
+  await b.page.waitForFunction(() => document.querySelector(".note-title").value.endsWith("réseau"), null, { timeout: 5000 });
+  assert.equal(await hauteur(b), await hauteur(a));
+  await titre.fill("Réseaux VLAN");
+  assert.equal(await hauteur(a), uneLigne);
+  await titre.evaluate((e) => (e.setSelectionRange(8, 8), document.execCommand("insertText", false, "et\r\n  \n")));
+  assert.deepEqual(await titre.evaluate((e) => [e.value, e.selectionStart]), ["Réseaux et VLAN", 11]);
+  await a.page.keyboard.press("Enter");
+  assert.equal(await titre.inputValue(), "Réseaux et VLAN");
+  assert.ok(await a.page.evaluate(() => document.activeElement.classList.contains("ProseMirror")), "Entrée passe au texte");
+  await jusqua(id, (n) => n.title === "Réseaux et VLAN", "le titre sur une ligne");
+  console.log("ok : titre");
+
   // ---- Les deux coupés plus d'une minute (le serveur a oublié la session) : les deux textes reviennent
   a.r.passer("coupe");
   b.r.passer("coupe");

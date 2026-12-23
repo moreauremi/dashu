@@ -438,11 +438,21 @@ async fn sans_ses_photos_si_la_conversion_echoue() {
         }
         fake_pdf(spec, dir)
     });
-    let r = alice.get(&format!("/notes/{id}/download.pdf")).await;
-    assert_eq!(r.status, StatusCode::OK);
+    for format in ["pdf", "docx"] {
+        let r = alice.get(&format!("/notes/{id}/download.{format}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{format}");
+    }
     worker.abort();
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.len(), 2);
-    assert!(seen[1].1.contains(&format!("![a](/files/{photo}/raw)")));
+    assert_eq!(seen.len(), 4);
+    // Le document le dit en tête ; l'essai avec les photos ne le disait pas.
+    let prevenu = format!(
+        "\n\n*Les photos de cette note n'ont pas pu être ajoutées. \
+         Télécharge-la de nouveau dans un moment.*\n\n![a](/files/{photo}/raw)\n"
+    );
+    for essai in seen.chunks(2) {
+        assert!(!essai[0].1.contains("n'ont pas pu"), "{}", essai[0].1);
+        assert!(essai[1].1.ends_with(&prevenu), "{}", essai[1].1);
+    }
     assert_eq!(leftovers(&app), 0);
 }

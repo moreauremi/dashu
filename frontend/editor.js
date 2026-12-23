@@ -117,7 +117,7 @@ function initEditor() {
   if (!host || !form || !page || host.pmView || host.dataset.starting) return;
 
   const textarea = form.querySelector("textarea[name=body_md]");
-  const title = form.querySelector("input[name=title]");
+  const title = form.querySelector("[name=title]");
   const revisionField = form.querySelector("input[name=revision]");
   const status = document.getElementById("save-status");
   setSprite(host.dataset.icons);

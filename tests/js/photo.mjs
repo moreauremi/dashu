@@ -19,7 +19,7 @@ let app = true;
 const echappe = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const page = () => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/css/app.css">${app ? '<link rel="stylesheet" href="/css/appli-note.css">' : ""}</head><body${app ? ' class="appli-note"' : ""}>
-<main class="editor-page"><div class="note-sheet"><form id="note-form" class="note-form"><input class="note-title" type="text" name="title" value="Photos">
+<main class="editor-page"><div class="note-sheet"><form id="note-form" class="note-form">${app ? '<textarea class="note-title" rows="1" name="title">Photos</textarea>' : '<input class="note-title" type="text" name="title" value="Photos">'}
 <textarea name="body_md" hidden>${echappe(md)}</textarea><input type="hidden" name="revision" value="1"></form>
 <div id="editor" class="editor"${app ? " data-pont" : ""} data-icons="/icons.svg"></div></div></main><script src="/js/editor.js"></script></body></html>`;
 const serveur = http.createServer(async (q, r) => {

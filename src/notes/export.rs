@@ -178,6 +178,7 @@ pub(crate) async fn pdf_download(
         |corps| pdf_source(&note.title, corps, &modifiee, options),
         tools::Conversion::Pdf,
         None,
+        true,
     )
     .await?;
     Ok(download(
@@ -208,6 +209,7 @@ pub(crate) async fn docx_download(
         |corps| format!("{}\n", corps.trim_end_matches('\n')),
         tools::Conversion::Docx,
         reference,
+        false, // l'audit part chez un client
     )
     .await?;
     Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
@@ -232,13 +234,20 @@ pub async fn docx(
         |corps| markdown_file(&note.title, corps),
         tools::Conversion::Docx,
         None,
+        true,
     )
     .await?;
     Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
 }
 
+/// En tête d'un document sorti sans ses photos : la page ne sait rien du
+/// fichier qu'elle télécharge, seul le document peut le dire.
+const SANS_PHOTOS: &str = "Les photos de cette note n'ont pas pu être ajoutées. \
+                           Télécharge-la de nouveau dans un moment.";
+
 /// Le document de la note, avec ses photos ; sans elles si la conversion
-/// échoue ou dure trop : le texte, lui, sort toujours.
+/// échoue ou dure trop : le texte, lui, sort toujours. `prevenir` : il dit
+/// alors [`SANS_PHOTOS`] ; sinon, seul le journal du serveur le sait.
 async fn exporter(
     state: &AppState,
     user: i64,
@@ -246,25 +255,40 @@ async fn exporter(
     source: impl Fn(&str) -> String,
     to: tools::Conversion,
     reference: Option<Vec<u8>>,
+    prevenir: bool,
 ) -> AppResult<Vec<u8>> {
-    if let Some(avec) = avec_photos(state, user, corps).await?
-        && let Ok(_place) = tokio::time::timeout(PLACE_ATTENTE, EXPORT_AVEC_PHOTOS.acquire()).await
-    {
-        let AvecPhotos { markdown, photos } = avec;
-        let markdown = source(&markdown);
-        let reference = reference.clone();
-        match tools::export_avec_photos(state, markdown, to, reference, photos, PHOTOS_TOTAL).await
-        {
-            Ok(Ok(document)) => return Ok(document),
-            // Service arrêté : il ne ferait pas mieux sans les photos.
-            Ok(Err(raison @ tools::NoResult::NotStarted)) => {
-                return Err(tools::document_refuse(to, raison));
+    let mut texte = source(corps);
+    if let Some(AvecPhotos { markdown, photos }) = avec_photos(state, user, corps).await? {
+        match tokio::time::timeout(PLACE_ATTENTE, EXPORT_AVEC_PHOTOS.acquire()).await {
+            Ok(_place) => {
+                let markdown = source(&markdown);
+                let reference = reference.clone();
+                match tools::export_avec_photos(
+                    state,
+                    markdown,
+                    to,
+                    reference,
+                    photos,
+                    PHOTOS_TOTAL,
+                )
+                .await
+                {
+                    Ok(Ok(document)) => return Ok(document),
+                    // Service arrêté : il ne ferait pas mieux sans les photos.
+                    Ok(Err(raison @ tools::NoResult::NotStarted)) => {
+                        return Err(tools::document_refuse(to, raison));
+                    }
+                    Ok(Err(raison)) => tracing::warn!(?raison, "note refaite sans ses photos"),
+                    Err(error) => tracing::warn!(?error, "note refaite sans ses photos"),
+                }
             }
-            Ok(Err(raison)) => tracing::warn!(?raison, "note refaite sans ses photos"),
-            Err(error) => tracing::warn!(?error, "note refaite sans ses photos"),
+            Err(_) => tracing::warn!("place occupée : note faite sans ses photos"),
+        }
+        if prevenir {
+            texte = source(&format!("*{SANS_PHOTOS}*\n\n{corps}"));
         }
     }
-    tools::export_document(state, source(corps), to, reference).await
+    tools::export_document(state, texte, to, reference).await
 }
 
 /// Une image de la note : où elle est écrite, le fichier de Survol, sa légende.

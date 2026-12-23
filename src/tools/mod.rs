@@ -511,6 +511,9 @@ async fn prepare_job(
     spec: &JobSpec,
 ) -> anyhow::Result<()> {
     let dir = job_dir(work_dir, job_id);
+    // SQLite redonne le numéro d'une tâche effacée : un ancien `done` ferait
+    // passer la nouvelle pour finie.
+    let _ = tokio::fs::remove_dir_all(&dir).await;
     tokio::fs::create_dir_all(&dir)
         .await
         .context("dossier de travail d'une tâche")?;
@@ -1942,8 +1945,13 @@ mod tests {
     async fn dossier_de_tache_sans_bit_setgid() {
         use std::os::unix::fs::PermissionsExt;
         let work = scratch("droits");
+        // Le reste d'une ancienne tâche du même numéro ne doit pas survivre.
+        let ancien = job_dir(&work, 3);
+        std::fs::create_dir_all(&ancien).unwrap();
+        for nom in ["done", "started", "input.mov", "output.mp4"] {
+            std::fs::write(ancien.join(nom), b"ancien").unwrap();
+        }
         // Comme sur le serveur : jobs/ en 2770.
-        std::fs::create_dir_all(work.join("jobs")).unwrap();
         std::fs::set_permissions(work.join("jobs"), std::fs::Permissions::from_mode(0o2770))
             .unwrap();
         let source = work.join("source.mov");
@@ -1965,7 +1973,13 @@ mod tests {
         assert_eq!(mode(&dir), 0o770);
         assert_eq!(mode(&dir.join("input.mov")), 0o640);
         assert_eq!(mode(&dir.join("job.json")), 0o640);
-        assert!(!dir.join(".job.json").exists());
+        assert_eq!(std::fs::read(dir.join("input.mov")).unwrap(), b"video");
+        let mut noms: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entree| entree.unwrap().file_name())
+            .collect();
+        noms.sort();
+        assert_eq!(noms, ["input.mov", "job.json"]);
         let _ = std::fs::remove_dir_all(&work);
     }
 
@@ -2045,8 +2059,6 @@ mod tests {
             pages: None,
         };
         let dir = job_dir(work, 1);
-        // Reste d'un passage précédent, sur une machine de CI gardée.
-        let _ = std::fs::remove_dir_all(&dir);
         prepare_job(work, 1, &source, &spec).await.unwrap();
         assert!(dir.join("job.json").exists());
         assert_eq!(std::fs::read(dir.join("input.mov")).unwrap(), b"video");

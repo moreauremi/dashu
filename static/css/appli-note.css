@@ -30,7 +30,17 @@ html {
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
 }
 
-.appli-note input.note-title[type="text"] {
+/* Un <textarea> : un titre long passe à la ligne, comme en lecture native.
+   Avant iOS 26.2, sans field-sizing, il garde une seule ligne. */
+.appli-note .note-title {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
   padding: 8px 0 12px;
   font: inherit;
   font-size: 1.65rem;
