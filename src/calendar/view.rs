@@ -296,11 +296,7 @@ fn layout(
                             ical::details(&p.row.title)
                         },
                         location: p.row.location.clone(),
-                        time: format!(
-                            "{} – {}",
-                            time::hm(p.row.starts_at),
-                            time::hm(p.row.ends_at)
-                        ),
+                        time: time::span(p.row.starts_at, p.row.ends_at),
                         start_slot,
                         end_slot,
                         color: ical::subject_color(&p.row.title),

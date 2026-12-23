@@ -426,7 +426,7 @@ pub async fn courses(
         time: if e.all_day {
             all_day_label(e.starts_at, e.ends_at)
         } else {
-            format!("{} – {}", time::hm(e.starts_at), time::hm(e.ends_at))
+            time::span(e.starts_at, e.ends_at)
         },
         color: ical::subject_color(&e.title),
         ongoing: !e.all_day && e.starts_at <= now,

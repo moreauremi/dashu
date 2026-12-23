@@ -11,14 +11,14 @@
 //! Limite connue : les récurrences (`RRULE`) ne sont pas développées. Pronote
 //! n'en produit pas, il exporte chaque cours comme un événement distinct.
 
-use chrono::NaiveTime;
+use chrono::{Duration, NaiveTime};
 use chrono_tz::Tz;
 use icalendar::{
     Calendar, CalendarComponent, CalendarDateTime, Component, DatePerhapsTime, EventLike,
     EventStatus,
 };
 
-use crate::time::{PARIS, local_to_ts};
+use crate::time::{self, PARIS, local_to_ts};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedEvent {
@@ -54,10 +54,14 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
         };
 
         let (starts_at, all_day) = to_instant(&start);
-        let ends_at = match event.get_end() {
-            Some(end) => to_instant(&end).0,
-            // Pas de fin : une journée entière pour un événement daté, une heure sinon.
-            None if all_day => starts_at + 24 * 3600,
+        let ends_at = match event.get_end().map(|end| to_instant(&end).0) {
+            // Sans fin, ou fini le jour même : ce jour-là, jusqu'à minuit.
+            end if all_day && end.is_none_or(|end| end == starts_at) => {
+                time::day_start(time::paris_date(starts_at) + Duration::days(1))
+            }
+            // Un devoir à rendre (Moodle) finit à l'instant où il commence.
+            Some(end) if end == starts_at => starts_at + time::INSTANT_SECONDS,
+            Some(end) => end,
             None => starts_at + 3600,
         };
         if ends_at <= starts_at {
@@ -245,6 +249,43 @@ END:VCALENDAR\r\n";
             "Anglais professionnel - Séminaire avec un intitulé assez long pour être replié par l'export"
         );
         assert_eq!(events[1].location, "Amphi Évry");
+    }
+
+    #[test]
+    fn echeances_et_journees_sans_duree() {
+        let events = parse(
+            "BEGIN:VCALENDAR\r\n\
+VERSION:2.0\r\n\
+PRODID:-//Moodle//FR\r\n\
+BEGIN:VEVENT\r\n\
+UID:devoir@moodle.example\r\n\
+SUMMARY:Rapport de TP à rendre\r\n\
+DTSTART:20270115T225900Z\r\n\
+DTEND:20270115T225900Z\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\n\
+UID:ferie@example\r\n\
+SUMMARY:Lundi de Pâques\r\n\
+DTSTART;VALUE=DATE:20270329\r\n\
+DTEND;VALUE=DATE:20270329\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\n\
+UID:heure-d-ete@example\r\n\
+SUMMARY:Pâques\r\n\
+DTSTART;VALUE=DATE:20270328\r\n\
+END:VEVENT\r\n\
+END:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let day = |d| chrono::NaiveDate::from_ymd_opt(2027, 3, d).unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].title, "Rapport de TP à rendre");
+        assert_eq!(time::span(events[0].starts_at, events[0].ends_at), "23:59");
+        // Le jour du passage à l'heure d'été dure 23 heures.
+        assert!(events[1].all_day && events[2].all_day);
+        assert_eq!(events[1].ends_at, time::day_start(day(29)));
+        assert_eq!(events[2].starts_at, time::day_start(day(29)));
+        assert_eq!(events[2].ends_at, time::day_start(day(30)));
     }
 
     #[test]

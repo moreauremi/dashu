@@ -81,6 +81,19 @@ pub fn hm(ts: i64) -> String {
     paris(ts).format("%H:%M").to_string()
 }
 
+/// Durée donnée à un événement qui n'en a pas (un devoir à rendre à 23:59) :
+/// sans elle, il ne toucherait aucun jour de l'agenda.
+pub const INSTANT_SECONDS: i64 = 60;
+
+/// « 08:00 – 09:55 », ou « 23:59 » pour un événement sans durée.
+pub fn span(start: i64, end: i64) -> String {
+    if end - start <= INSTANT_SECONDS {
+        hm(start)
+    } else {
+        format!("{} – {}", hm(start), hm(end))
+    }
+}
+
 /// « mardi 10 novembre 2026 »
 pub fn date_long(date: NaiveDate) -> String {
     format!(
