@@ -68,7 +68,7 @@
         <form class="menu-pages" method="post" action="/files/{{ id }}/convert">
           <input type="hidden" name="to" value="pages">
           <input type="hidden" name="next" value="{{ here }}">
-          <input type="text" name="pages" inputmode="numeric" required placeholder="2-4" aria-label="Pages à extraire, par exemple 2-4">
+          <input type="text" name="pages" required placeholder="2-4" aria-label="Pages à extraire, par exemple 2-4">
           <button type="submit">Extraire</button>
         </form>
         {% else %}
@@ -126,7 +126,7 @@
       <input type="hidden" name="to" value="{{ key }}">
       <input type="hidden" name="next" value="{{ here }}">
       {% if key == &"pages" %}
-      <label class="ios-row"><span class="ios-n">Pages à extraire</span><input type="text" name="pages" inputmode="numeric" required placeholder="2-4"></label>
+      <label class="ios-row"><span class="ios-n">Pages à extraire</span><input type="text" name="pages" required placeholder="2-4"></label>
       <button class="ios-row ios-centre" type="submit">Extraire</button>
       {% else %}
       <button class="ios-row" type="submit"><span class="ios-t"><span class="ios-n">{{ label }}</span></span></button>

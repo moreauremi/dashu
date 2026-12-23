@@ -77,7 +77,7 @@
           <form class="pop-pages" method="post" action="/files/{{ item.id }}/convert">
             <input type="hidden" name="to" value="pages">
             <input type="hidden" name="next" value="/tools">
-            <input type="text" name="pages" inputmode="numeric" required placeholder="Pages : 2-4" aria-label="Pages à extraire de « {{ item.name }} »">
+            <input type="text" name="pages" required placeholder="Pages : 2-4" aria-label="Pages à extraire de « {{ item.name }} »">
             <button class="btn" type="submit">Extraire</button>
           </form>
           {%- else %}
