@@ -99,10 +99,14 @@ fn ciel(heure: u32) -> &'static str {
     }
 }
 
-/// La page d'où vient un formulaire refusé (en-tête `Referer`) : seulement son
-/// chemin, donc toujours une adresse de ce site.
+/// La page de ce site d'où vient un formulaire refusé (en-tête `Referer`) :
+/// seulement son chemin.
 fn page_d_avant(headers: &HeaderMap) -> Option<String> {
     let uri: Uri = headers.get(header::REFERER)?.to_str().ok()?.parse().ok()?;
+    let hote = headers.get(header::HOST)?.to_str().ok()?;
+    if !uri.authority()?.as_str().eq_ignore_ascii_case(hote) {
+        return None;
+    }
     let chemin = uri.path_and_query()?.as_str();
     (chemin.starts_with('/') && !chemin.starts_with("//") && !chemin.contains('\\'))
         .then(|| chemin.to_string())
@@ -203,6 +207,7 @@ mod tests {
     fn le_retour_reste_sur_ce_site() {
         let avant = |referer: &'static str| {
             let mut headers = HeaderMap::new();
+            headers.insert(header::HOST, HeaderValue::from_static("app.exemple.fr"));
             headers.insert(header::REFERER, HeaderValue::from_static(referer));
             page_d_avant(&headers)
         };
@@ -211,8 +216,8 @@ mod tests {
             avant("https://app.exemple.fr/e/ecole/tasks?colonne=todo").as_deref(),
             Some("/e/ecole/tasks?colonne=todo")
         );
-        assert_eq!(avant("https://autre.exemple/x").as_deref(), Some("/x"));
-        assert_eq!(avant("https://autre.exemple//evil.exemple"), None);
+        assert_eq!(avant("https://autre.exemple/x"), None);
+        assert_eq!(avant("https://app.exemple.fr//evil.exemple"), None);
     }
 
     #[test]
