@@ -51,7 +51,10 @@
     {% if !share_html.is_empty() %}
     {#- Partager par un lien temporaire (files/_share.html, déjà rendu). -#}
     <button class="btn" type="button" popovertarget="pm-share">{{ crate::assets::icon("link")|safe }}<span>Partager</span></button>
-    <div id="pm-share" class="pop-menu share-menu" popover>{{ share_html|safe }}</div>
+    <div id="pm-share" class="pop-menu share-menu" popover>
+      {%- if let Some(note) = share_note %}<p class="share-note">{{ note }}</p>{% endif %}
+      {{ share_html|safe }}
+    </div>
     {% endif %}
     {#- Fenêtre « Ranger » (layout.html) : tous les espaces et leurs dossiers ;
         pour un fichier de l'onglet Outils, le garder. -#}

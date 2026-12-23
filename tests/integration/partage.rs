@@ -128,6 +128,39 @@ async fn un_lien_marche_sans_connexion_puis_se_revoque() {
     );
 }
 
+/// Une photo ou une vidéo peut garder le lieu de la prise de vue : la phrase est
+/// sur l'aperçu, hors du bloc que chaque action remplace. Pas pour les autres types.
+#[tokio::test]
+async fn une_photo_ou_une_video_previent_du_lieu_avant_le_partage() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.upload("photo.png", b"png").await;
+    alice.upload("clip.mp4", b"mp4").await;
+    alice.upload("dessin.svg", b"<svg/>").await;
+    alice.upload("cours.pdf", b"%PDF-1.4 contenu").await;
+
+    for (nom, phrase) in [
+        (
+            "photo.png",
+            Some("Une photo peut contenir le lieu où elle a été prise."),
+        ),
+        (
+            "clip.mp4",
+            Some("Une vidéo peut contenir le lieu où elle a été filmée."),
+        ),
+        ("dessin.svg", None),
+        ("cours.pdf", None),
+    ] {
+        let id = file_id(&app, nom).await;
+        let vue = alice.get(&format!("/files/{id}")).await.body;
+        assert!(vue.contains("popovertarget=\"pm-share\""), "{nom}");
+        assert_eq!(vue.contains("share-note"), phrase.is_some(), "{nom}");
+        if let Some(phrase) = phrase {
+            assert!(vue.contains(phrase), "{nom}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn expire_revoque_ou_inconnu_la_meme_page() {
     let app = TestApp::new().await;

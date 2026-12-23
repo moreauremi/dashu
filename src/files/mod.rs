@@ -1963,6 +1963,9 @@ struct ViewPage {
     /// Le bloc « Partager » (déjà rendu), vide pour un fichier de l'onglet
     /// Outils, qui ne se partage pas.
     share_html: String,
+    /// Photo ou vidéo : la phrase qui prévient que le lieu de la prise de vue
+    /// peut s'y trouver. Hors du bloc, que chaque action remplace.
+    share_note: Option<&'static str>,
     name: String,
     /// « Vidéo · 98 Mo · il y a 2 min »
     meta: String,
@@ -2293,6 +2296,7 @@ pub async fn view(
         } else {
             String::new()
         },
+        share_note: share_note(&row.mime),
         suggestions: crate::notes::all_tag_names(&state.db, ctx.user.id).await?,
         meta: format!(
             "{} · {} · {}",
@@ -2671,6 +2675,22 @@ pub fn icon_for(mime: &str) -> &'static str {
 }
 
 /// Libellé court affiché dans la liste.
+/// Ce que l'on dit avant de partager une photo ou une vidéo : leur position GPS
+/// vit dans le fichier, que le lien donne tel quel (l'original n'est jamais
+/// modifié). Rien pour les autres types, le dessin SVG compris.
+pub(crate) fn share_note(mime: &str) -> Option<&'static str> {
+    match mime {
+        "image/svg+xml" => None,
+        m if m.starts_with("image/") => {
+            Some("Une photo peut contenir le lieu où elle a été prise.")
+        }
+        m if m.starts_with("video/") => {
+            Some("Une vidéo peut contenir le lieu où elle a été filmée.")
+        }
+        _ => None,
+    }
+}
+
 pub fn kind_label(mime: &str) -> &'static str {
     match mime {
         "application/pdf" => "PDF",
@@ -2805,6 +2825,32 @@ mod tests {
         assert_eq!(mime_for("sans-extension"), "application/octet-stream");
         assert_eq!(kind_label("image/png"), "Image");
         assert_eq!(kind_label(mime_for("cv.docx")), "Document");
+    }
+
+    #[test]
+    fn avertissement_de_partage_selon_le_type() {
+        let note = |nom: &str| share_note(mime_for(nom));
+        assert_eq!(
+            note("Photo.JPG"),
+            Some("Une photo peut contenir le lieu où elle a été prise.")
+        );
+        for nom in ["a.png", "a.heic", "a.webp"] {
+            assert!(note(nom).unwrap().starts_with("Une photo"), "{nom}");
+        }
+        for nom in ["a.mp4", "a.mov", "a.webm"] {
+            assert!(note(nom).unwrap().starts_with("Une vidéo"), "{nom}");
+        }
+        for nom in [
+            "a.pdf",
+            "a.svg",
+            "a.mp3",
+            "a.txt",
+            "a.docx",
+            "a.zip",
+            "sans-extension",
+        ] {
+            assert_eq!(note(nom), None, "{nom}");
+        }
     }
 
     #[test]
