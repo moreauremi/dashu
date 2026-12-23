@@ -101,6 +101,19 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         #expect(relancee.numeros[id] == creee.id)
     }
 
+    /// L'écran suit la tâche qu'il vient de recevoir : son numéro d'avant la réponse du serveur donne le vrai après.
+    @Test func lesNumerosRendusSontCeuxQueLeServeurTraduit() async throws {
+        let ajouts = ouvrir()
+        let premier = try ajouts.ajouter(pain())
+        let second = try ajouts.ajouter(pain("2027-01-15"))
+        #expect(premier < 0 && second < premier, "jamais deux fois le même")
+        #expect(ajouts.entrees.map(\.tache.id).contains(second))
+        #expect(await ajouts.envoyer(client) == nil)
+        let vrai = try #require(ajouts.numeros[second])
+        #expect(vrai > 0 && vrai != ajouts.numeros[premier])
+        #expect(ajouts.arrivees.map(\.tache.id).contains(vrai))
+    }
+
     @Test func uneReponsePerdueNeRepartQueSiOnLeDemande() async throws {
         let ajouts = ouvrir()
         reseau.panne = .reponsePerdue

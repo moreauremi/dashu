@@ -114,12 +114,15 @@ public final class AjoutsDeTaches {
     // MARK: Les gestes
 
     /// Écrite sur l'iPhone avant de se montrer. Lève si le compte est inconnu ou si le disque refuse.
-    public func ajouter(_ nouvelle: NouvelleTache) throws {
+    /// Rend son numéro provisoire : `numeros` donne le vrai quand le serveur a répondu.
+    @discardableResult
+    public func ajouter(_ nouvelle: NouvelleTache) throws -> Int {
         guard let compte else { throw ErreurSurvol.horsLigne }
         dernier -= 1
         let entree = TacheEnAttente(compte: compte, tache: Tache(locale: dernier, nouvelle), etat: .attente)
         try file.garder(entree)
         entrees.append(entree)
+        return entree.tache.id
     }
 
     public func modifier(_ id: Int, _ changement: @MainActor (inout Tache) -> Void) {

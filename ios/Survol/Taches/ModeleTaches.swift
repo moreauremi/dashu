@@ -28,6 +28,8 @@ final class ModeleTaches {
     private var restantes: [Int: StatutTache] = [:]
     /// Combien de tâches ce modèle a ajoutées.
     private(set) var ajoutees = 0
+    /// La dernière ajoutée, tant que l'écran ne l'a pas montrée. Son numéro est celui d'avant la réponse du serveur : `vrai` le suit.
+    @ObservationIgnored private var derniereAjoutee: Int?
     /// Arrivées par `ajouts`, mais que la liste du serveur contient déjà, ou supprimées depuis.
     private var arriveesPassees: Set<Int> = []
 
@@ -68,7 +70,14 @@ final class ModeleTaches {
         return taches.first { $0.id == id }
     }
 
-    private func vrai(_ id: Int) -> Int { ajouts.numeros[id] ?? id }
+    /// Le numéro que porte la tâche maintenant : celui du serveur, une fois qu'il a répondu.
+    func vrai(_ id: Int) -> Int { ajouts.numeros[id] ?? id }
+
+    /// Le numéro de la dernière tâche ajoutée, une seule fois : la fermeture de la feuille la montre.
+    func prendreLaDerniere() -> Int? {
+        defer { derniereAjoutee = nil }
+        return derniereAjoutee
+    }
 
     /// Avant d'écrire sur une tâche arrivée depuis la dernière lecture : elle rejoint la liste.
     private func accueillir(_ id: Int) {
@@ -257,7 +266,7 @@ final class ModeleTaches {
     func ajouter(_ nouvelle: NouvelleTache) -> Bool {
         ouvrirLesAjouts()
         do {
-            try withAnimation { try ajouts.ajouter(nouvelle) }
+            derniereAjoutee = try withAnimation { try ajouts.ajouter(nouvelle) }
         } catch { return false }
         ajoutees += 1
         Task { await envoyerLesAjouts() }

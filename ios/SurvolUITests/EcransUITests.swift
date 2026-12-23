@@ -240,6 +240,23 @@ final class EcransUITests: XCTestCase {
         XCTAssertTrue(ajoutee.exists)
     }
 
+    /// À la fermeture de la feuille, la liste va jusqu'à la tâche ajoutée, même rangée dans « Demain » hors de l'écran.
+    func testLaTacheAjouteeSeMontre() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Tâches", "ecran-taches")
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+        app.typeText("Rendre le rapport demain 14h")
+        let proposee = app.buttons["date-proposee"].firstMatch
+        XCTAssertTrue(proposee.waitForExistence(timeout: 5))
+        proposee.tap()
+        app.navigationBars["Nouvelle tâche"].buttons.firstMatch.tap()
+        let ajoutee = app.tache("Rendre le rapport")
+        XCTAssertTrue(ajoutee.waitForExistence(timeout: 5), "la liste n'est pas allée à la tâche")
+        XCTAssertTrue(ajoutee.isHittable, "la ligne est hors de l'écran")
+        garder("\(theme)-Tache-Ajoutee", fond: false)
+    }
+
     /// Tout ce qui est en retard part à demain, et « Annuler » le rend.
     func testReporterLeRetard() {
         let app = XCUIApplication.essai()

@@ -13,7 +13,14 @@ struct EcranTaches: View {
     @State private var aSupprimer: Tache?
     @State private var viseParUnGlisser = false
     @State private var largeurDuChoix: CGFloat = 0
+    /// La tâche qu'on vient d'ajouter : la liste va jusqu'à elle, et sa ligne se teinte un instant.
+    @State private var versLaDerniere: Int?
+    @State private var visee: Int?
+    @State private var teinteVive = false
+    @State private var finDeLaTeinte: Task<Void, Never>?
+    @State private var rangees = 0
     @Namespace private var espaceDeNoms
+    @Environment(\.accessibilityReduceMotion) private var sansMouvement
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
     @Environment(\.horizontalSizeClass) private var largeur
     @Environment(\.teinte) private var teinte
@@ -43,7 +50,7 @@ struct EcranTaches: View {
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .sheet(item: $ajout) { debut in
+        .sheet(item: $ajout, onDismiss: montrerLaDerniere) { debut in
             FeuilleNouvelleTache(modele: modele, espaces: espaces, texte: debut.texte)
                 .navigationTransition(.zoom(sourceID: "ajout", in: espaceDeNoms))
         }
@@ -65,11 +72,50 @@ struct EcranTaches: View {
             }
         }
         .sensoryFeedback(.success, trigger: modele.terminees)
+        .sensoryFeedback(.success, trigger: rangees)
     }
 
     // MARK: La liste
 
     private var liste: some View {
+        ScrollViewReader { proxy in
+            laListe.onChange(of: versLaDerniere) { _, id in
+                guard let id else { return }
+                versLaDerniere = nil
+                // Sans mouvement, on y est : la teinte dit où. Sans ancre, la liste ne bouge pas si la ligne se voit déjà.
+                if sansMouvement { proxy.scrollTo(modele.vrai(id)) } else { withAnimation(.snappy) { proxy.scrollTo(modele.vrai(id)) } }
+            }
+        }
+    }
+
+    /// À la fermeture de la feuille. Dans une autre colonne, ou un autre espace, la tâche n'est pas là : rien ne bouge.
+    private func montrerLaDerniere() {
+        guard let id = modele.prendreLaDerniere(), let tache = modele.tache(id),
+              modele.colonne(colonne).contains(where: { $0.id == tache.id })
+        else { return }
+        // Une seule fois, même pour cinq tâches.
+        rangees += 1
+        visee = id
+        teinteVive = true
+        versLaDerniere = id
+        finDeLaTeinte?.cancel()
+        finDeLaTeinte = Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth) { teinteVive = false }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { visee = nil }
+        }
+    }
+
+    /// La carte, teintée de l'espace tant que la ligne vient d'être ajoutée ; sinon le fond du système (`nil`).
+    private func fond(_ tache: Tache) -> Color? {
+        if let visee, modele.vrai(visee) == tache.id { return Jeton.carte.mix(with: teinte, by: teinteVive ? 0.22 : 0) }
+        // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
+        return largeur == .regular && ouverte == tache.id ? teinte.opacity(0.15) : nil
+    }
+
+    private var laListe: some View {
         List(selection: $ouverte) {
             if modele.chargement == .pret {
                 if colonne == .done {
@@ -145,8 +191,7 @@ struct EcranTaches: View {
                 sousLeJour: sousLeJour
             )
             .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
-            // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
-            .listRowBackground(largeur == .regular && ouverte == tache.id ? teinte.opacity(0.15) : nil)
+            .listRowBackground(fond(tache))
             .contextMenu {
                 MenuTache(tache: tache, modele: modele, lectureSeule: espaces.lectureSeule) {
                     ouverte = tache.id
