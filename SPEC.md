@@ -1020,6 +1020,7 @@ Demandé par Rémi le 16 novembre 2026, juste après les espaces partagés : voi
 **Coupures.**
 
 - Si la connexion tombe, on continue d'écrire ; l'indicateur affiche « Reconnexion… ». Au retour, les modifications faites entre-temps partent et se fusionnent avec celles des autres.
+- Si c'est la session qui est finie (expirée, coupée d'un autre appareil), l'indicateur le dit et propose de se reconnecter dans un nouvel onglet ; le texte reste, et l'enregistrement reprend au retour du même compte (`frontend/editor/session.js`). Dans l'app de l'écran d'accueil de l'iPhone, sans autre onglet, il propose de copier le texte d'abord.
 - Le serveur garde la session d'une note une minute après le départ de la dernière personne. Une coupure plus longue, ou un redémarrage de dashu, oblige à repartir de la version enregistrée. Ce qui n'était pas encore parti est alors enregistré comme avant, avec le garde-fou de version : ça passe si personne d'autre n'a modifié la note, sinon le message habituel le dit.
 - Sans connexion en direct (navigateur trop ancien, réseau qui bloque), l'éditeur marche comme avant : enregistrement toutes les deux secondes et garde-fou de version.
 - Une note modifiée hors de l'éditeur pendant qu'on l'édite à plusieurs (par Hermès ou l'API) : rien n'est écrasé. Les personnes présentes voient « Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note ».

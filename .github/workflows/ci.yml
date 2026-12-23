@@ -187,7 +187,7 @@ jobs:
         run: node tests/js/wikilinks.mjs && node tests/js/adresses.mjs && node tests/js/exif.mjs
       # Les totaux des tableaux : nombres français, Markdown, deux personnes en direct.
       - name: Test JS du total des tableaux
-        run: node tests/js/total.mjs && node tests/js/direct.mjs
+        run: node tests/js/total.mjs && node tests/js/direct.mjs && node tests/js/session.mjs
       # Tableaux : ce que la page doit encore au serveur, après une coupure aussi.
       - name: Test JS de la synchronisation des tableaux
         run: node tests/js/tableau-synchro.mjs && node tests/js/tableau-pont.mjs && node tests/js/tableau-postit.mjs

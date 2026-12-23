@@ -32,6 +32,7 @@ import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeVi
 import { totaux } from "./editor/total.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
 import { startLive, liveCursors } from "./editor/live.js";
+import { lireSession, suivreSession } from "./editor/session.js";
 import { mobileMode } from "./editor/mobile.js";
 import { creerPont } from "./editor/pont.js";
 import { images } from "./editor/images.js";
@@ -132,10 +133,35 @@ function initEditor() {
 
   const setStatus = (state, text, etat) => {
     pont?.etat(state, etat);
-    if (!status) return;
+    if (!status || session.garde()) return;
     status.dataset.state = state;
     status.textContent = text;
   };
+
+  const app = document.getElementById("app");
+  const session = suivreSession({
+    lire: () => lireSession(location.pathname, app?.dataset.compte),
+    poser(jeton) {
+      app.setAttribute("hx-headers", JSON.stringify({ ...JSON.parse(app.getAttribute("hx-headers")), "X-CSRF-Token": jeton }));
+      form.dataset.csrf = jeton;
+      for (const champ of document.querySelectorAll('input[name="_csrf"]')) champ.value = jeton;
+    },
+    dire() {
+      if (!status) return;
+      status.dataset.state = "error";
+      // App de l'écran d'accueil (iPhone) : pas d'autre onglet, le lien quitterait la note.
+      if (navigator.standalone) {
+        status.textContent = "Session expirée : copie ton texte, puis reconnecte-toi";
+        return;
+      }
+      const lien = document.createElement("a");
+      lien.href = "/login";
+      lien.target = "_blank";
+      lien.textContent = "Reconnecte-toi";
+      status.replaceChildren(lien, " puis reviens ici : ton texte est gardé");
+    },
+    horsLigne: () => Boolean(live?.offline()),
+  });
 
   // Session en direct (frontend/editor/live.js), ou null : enregistrement
   // classique par le formulaire htmx, avec le garde-fou de version.
@@ -309,6 +335,7 @@ function initEditor() {
       peersBox: document.getElementById("live-peers"),
       setStatus,
       toMarkdown,
+      sonder: session.sonder,
       ...pont?.direct,
       buildDoc(markdown, steps) {
         let doc = docOf(markdown);
@@ -339,7 +366,7 @@ function initEditor() {
         textarea.value = toMarkdown(view.state.doc);
         if (unsaved) {
           dirty = true;
-          flush();
+          session.reprendre().then(flush);
         }
       },
       readOnly: () => {
@@ -423,12 +450,18 @@ function initEditor() {
     }
     setStatus("saving", "Enregistrement…");
   });
+  // Session finie : htmx partirait vers la connexion, et le texte avec.
+  form.addEventListener("htmx:beforeOnLoad", (e) => {
+    if (e.target === form && e.detail.xhr.status === 401) e.preventDefault();
+  });
   form.addEventListener("htmx:afterRequest", (e) => {
     if (e.target !== form) return;
     if (e.detail.successful) {
       // Le serveur a répondu avec le fragment « Enregistré à HH:MM ».
       dirty = false;
       if (status) status.dataset.state = "saved";
+    } else if (e.detail.xhr?.status === 401) {
+      session.perdue();
     } else if (status) {
       status.dataset.state = "error";
       // 409 : la note a été modifiée ailleurs (espace partagé, autre onglet).
@@ -442,6 +475,8 @@ function initEditor() {
 
   const onHide = () => {
     if (document.visibilityState === "hidden") beacon();
+    // De retour de la connexion : en direct, live.js se reconnecte seul.
+    else if (session.finie() && !live) session.reprendre().then(flush);
   };
   const onLeave = (e) => {
     // Navigation htmx (hx-boost) vers une autre page pendant qu'on édite, ou

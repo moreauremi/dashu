@@ -838,9 +838,13 @@ impl FromRequestParts<AppState> for Ctx {
 /// connexion au milieu d'un widget : on répond donc 401 avec l'en-tête
 /// `HX-Redirect`, que htmx traduit en vraie navigation.
 /// Garde la page qu'on voulait ouvrir (une page entière, pas un fragment ni
-/// une écriture), avec son espace, pour y revenir après la connexion.
+/// une écriture, ni le canal d'une note en direct), avec son espace, pour y
+/// revenir après la connexion.
 async fn remember_target(session: &Session, parts: &Parts) {
-    if parts.method != Method::GET || web::is_fragment_request(&parts.headers) {
+    if parts.method != Method::GET
+        || web::is_fragment_request(&parts.headers)
+        || parts.headers.contains_key(axum::http::header::UPGRADE)
+    {
         return;
     }
     let path = parts

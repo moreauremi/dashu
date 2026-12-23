@@ -5091,6 +5091,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   padding: 0;
 }
 
+.save-status a {
+  color: inherit;
+}
+
 /* Notes en direct (frontend/editor/live.js) : les avatars des autres
    personnes sur la note, puis leur curseur et leur sélection dans le texte.
    La couleur vient de l'attribut data-accent (celle de leur avatar). */
@@ -12567,6 +12571,7 @@ html {
     border-radius: 12px;
     background: var(--glass-o);
     font-size: 13px;
+    white-space: normal;
   }
 
   /* La marge du haut : la note commence sous l'en-tête, puis défile derrière lui. */

@@ -6,7 +6,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp};
+use crate::common::{ALICE, API_TOKEN, BOB, Client, PASSWORD, TestApp, between};
 use axum::http::{Method, StatusCode};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -634,6 +634,38 @@ async fn une_session_coupee_ferme_le_canal() {
     tokio::time::sleep(Duration::from_secs(31)).await;
     assert!(recv_type(&mut lit, "steps").await.is_null());
     assert_eq!(app.state.live.open_rooms(), 1, "Alice est toujours là");
+}
+
+/// Ce que lit `frontend/editor/session.js` : le compte et le jeton dans la page
+/// de la note, 401 si la session est finie. Et la connexion qui suit n'ouvre pas
+/// l'adresse du canal, que l'éditeur a essayée entre-temps.
+#[tokio::test]
+async fn une_session_finie_se_lit_sur_la_page_de_la_note() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let note = note_in(&app, ALICE, "perso", "Bonjour").await;
+    let adresse = format!("/notes/{note}");
+
+    let page = alice.get_fragment(&adresse).await;
+    assert_eq!(page.status, StatusCode::OK);
+    let balise = between(&page.body, "<div id=\"app\"", ">").expect("#app");
+    let compte = app.user_id(ALICE).await;
+    assert!(balise.contains(&format!(" data-compte=\"{compte}\"")));
+    let jeton = between(&page.body, "\"X-CSRF-Token\":\"", "\"").expect("jeton");
+    assert_eq!(jeton.len(), 64);
+
+    sqlx::query("DELETE FROM sessions")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let canal = alice
+        .with_header("upgrade", "websocket")
+        .get(&format!("{adresse}/live"))
+        .await;
+    assert_eq!(canal.location(), "/login");
+    let page = alice.get_fragment(&adresse).await;
+    assert_eq!(page.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(alice.login(ALICE, PASSWORD).await.location(), "/");
 }
 
 #[tokio::test]
