@@ -61,7 +61,7 @@ struct EcranAgenda: View {
                         modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche,
                         creer: espaces.lectureSeule ? nil : { creer(a: $0) }
                     ) { feuille = .detail($0) }
-                    rangeeDuBas.overlay(alignment: .top) { fondu }
+                    rangeeDuBas.fonduAuDessus()
                 }
                 .navigationTitle(modele.jour.jourEtMois)
                 .navigationSubtitle("\(modele.jour.nomDuJour) · semaine \(modele.jour.semaine)")
@@ -166,11 +166,4 @@ struct EcranAgenda: View {
     }
 
     private var sansAvis: Bool { modele.avis == nil && notes.avis == nil }
-
-    private var fondu: some View {
-        LinearGradient(colors: [Jeton.fond.opacity(0), Jeton.fond], startPoint: .top, endPoint: .bottom)
-            .frame(height: 24)
-            .offset(y: -24)
-            .allowsHitTesting(false)
-    }
 }

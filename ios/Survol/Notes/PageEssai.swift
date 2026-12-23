@@ -70,6 +70,16 @@ enum PageEssai {
         const dire = (m) => webkit.messageHandlers.survol.postMessage(m);
         const titre = document.querySelector("input"), texte = document.getElementById("editor");
         texte.addEventListener("input", suivre);
+        // La page raccourcit (clavier, menu) : la ligne en cours reste visible, comme `onResize` dans `frontend/editor/pont.js`.
+        visualViewport.addEventListener("resize", () => {
+          const s = getSelection();
+          if (document.activeElement !== texte || !s.rangeCount) return;
+          // Au début d'une ligne vide, le curseur n'a pas de cadre : celui de la ligne.
+          const curseur = s.getRangeAt(0).getClientRects()[0], n = s.anchorNode;
+          const bas = (curseur ?? (n.nodeType === 3 ? n.parentElement : n).getBoundingClientRect()).bottom;
+          const trop = bas - (visualViewport.offsetTop + visualViewport.height - 24);
+          if (trop > 0) scrollBy(0, trop);
+        });
         texte.addEventListener("keydown", (e) => {
           const premier = e.key === "Enter" && ouvert && trouves(mot()?.requete ?? "")[0];
           if (premier) { e.preventDefault(); choisir(premier[0]); }

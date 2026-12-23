@@ -111,6 +111,25 @@ final class NotesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Ajouter une photo"].waitForExistence(timeout: 3))
     }
 
+    /// Le texte s'efface au-dessus de la barre, mais pas la ligne où l'on écrit, même tout en bas de l'écran.
+    func testLaLigneEcriteResteLisible() {
+        let app = notes()
+        ouvrirLEditeur(app)
+        Thread.sleep(forTimeInterval: 2)
+        app.typeText((1...14).map { "Ligne \($0)\n" }.joined() + "Dernière ligne ")
+        Thread.sleep(forTimeInterval: 2)
+        let ligne = texte(app, "Dernière ligne")
+        XCTAssertTrue(ligne.waitForExistence(timeout: 5))
+        garder("\(theme)-Bas-Écriture", fond: false)
+        // 24 points, à un arrondi près.
+        XCTAssertLessThanOrEqual(ligne.frame.maxY, app.buttons["Gras"].frame.minY - 23, "la ligne écrite est dans le fondu")
+        app.typeText("/")
+        XCTAssertTrue(app.buttons["Titre 1"].waitForExistence(timeout: 5), "le menu ne s'ouvre pas")
+        Thread.sleep(forTimeInterval: 1)
+        garder("\(theme)-Bas-Menu", fond: false)
+        XCTAssertLessThanOrEqual(ligne.frame.maxY, app.buttons["Titre 1"].frame.minY - 23, "le menu cache la ligne écrite")
+    }
+
     /// « / » ouvre le menu de l'app, clavier ouvert ; taper filtre, toucher applique, et on continue d'écrire.
     func testLeMenuDesBlocs() {
         let app = notes()
