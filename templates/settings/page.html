@@ -246,7 +246,7 @@
       {#- Départ vers Google : une vraie navigation, pas une requête htmx. -#}
       <div><a class="btn" href="/auth/google" hx-boost="false">{{ crate::assets::icon("link")|safe }}Lier mon compte Google</a></div>
       {% else %}
-      <p class="hint">La connexion Google n'est pas configurée sur ce serveur : l'administrateur la règle dans Réglages › Instance (ou les variables <code>GOOGLE_CLIENT_ID</code> et <code>GOOGLE_CLIENT_SECRET</code>).</p>
+      <p class="hint">La connexion Google n'est pas configurée sur ce serveur, c'est l'administrateur qui l'active.</p>
       {% endif %}
     </div>
   </section>
@@ -276,7 +276,7 @@
       <form method="post" action="/settings/sessions/revoke-others" hx-confirm="Déconnecter tous les autres appareils ? Ils devront se reconnecter.">
         <button class="btn btn-danger-outline" type="submit">Déconnecter tous les autres appareils</button>
       </form>
-      <p class="hint">Les sessions ouvertes sur le site, et l'app iPhone (« App Survol »). Sont listées celles vues depuis la mise à jour du 4 décembre 2026 ; « tous les autres » coupe aussi celles qui n'ont pas servi depuis. Changer ton mot de passe déconnecte les autres appareils. Les jetons et le connecteur Claude se gèrent dans Connexions.</p>
+      <p class="hint">Les sessions ouvertes sur le site, et l'app iPhone (« App Survol »). « Tous les autres » coupe aussi une session ancienne qui ne serait pas dans la liste. Changer ton mot de passe déconnecte les autres appareils. Les jetons et le connecteur Claude se gèrent dans Connexions.</p>
     </div>
   </section>
   {% endif %}
@@ -736,7 +736,7 @@
         {% endfor %}
       </ul>
       {% endif %}
-      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (onglet Outils) : {{ storage.temporary.label }}, hors de ce total, mais compté dans la place qui reste pour un nouvel envoi. Le plafond ne se change que sur le serveur (<code>dashu quota</code>).</p>
+      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (onglet Outils) : {{ storage.temporary.label }}, hors de ce total, mais compté dans la place qui reste pour un nouvel envoi.</p>
       {% else %}
       <p class="hint">Les fichiers ne sont pas activés sur ce serveur.</p>
       {% endif %}

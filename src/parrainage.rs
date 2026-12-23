@@ -207,7 +207,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         Some(FERME)
     } else if !state.courrier.configure() {
         Some(
-            "L'envoi de courriels n'est pas réglé sur ce serveur : on ne peut pas inviter pour l'instant.",
+            "L'envoi d'e-mails n'est pas réglé sur ce serveur : on ne peut pas inviter pour l'instant.",
         )
     } else {
         None
