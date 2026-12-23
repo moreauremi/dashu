@@ -167,6 +167,22 @@ try {
     assert.equal(await visible(b, ".main .page-head h1"), true, `${chemin} : le titre du bureau`);
     await b.close();
   }
+  // ---- Formulaire refusé : le message s'affiche, la page et la saisie restent. Commandes : « /add » tapé en entier.
+  sql(s.dir, `INSERT INTO tool_grants (user_id, tool, granted_at) SELECT id, 'revisions', 0 FROM users;`);
+  await s.api("POST", "/revisions/decks", { space: "ecole", name: "Réseaux" });
+  const [f] = await ouvrir(await contexte(390), "/e/ecole/revisions");
+  const nom = f.locator('form[action="/revisions/paquets"] input[name=nom]');
+  await nom.fill("Réseaux");
+  await nom.press("Enter");
+  await f.locator(".toast-error").waitFor();
+  assert.match(await f.locator(".toast-error").innerText(), /porte déjà ce nom/);
+  assert.equal(await nom.inputValue(), "Réseaux");
+  assert.equal(new URL(f.url()).pathname, "/e/ecole/revisions");
+  await f.locator("#tabbar button", { hasText: "Commandes" }).click();
+  await f.keyboard.type("/add");
+  assert.equal(await f.locator("#cmd-input").inputValue(), "/add");
+  await f.close();
+
   // ---- Mon école, en dernier : une organisation à annuaire dont le compte fait partie éteint Mémoire et 1Life.
   sql(s.dir, `
 INSERT INTO organisations (id, nom, created_at, annuaire_ecole) VALUES (1, 'BTS SIO', 0, 1);

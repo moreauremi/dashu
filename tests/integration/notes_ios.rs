@@ -161,8 +161,9 @@ async fn les_dossiers_se_listent_sur_leur_page() {
     let mut bob = app.logged_in(BOB).await;
     assert!(!bob.get("/notes?dossiers=1").await.body.contains("Réseaux"));
 
-    // Le dossier ouvert : « < Notes » et son chemin (espace compris) en grand titre.
+    // Le dossier ouvert : son nom dans l'en-tête de verre, son chemin en grand titre du bureau.
     let ouvert = alice.get(&format!("/notes?dossier={dossier}")).await;
+    assert!(ouvert.body.contains(r#"<h1>Réseaux</h1>"#));
     assert!(ouvert.body.contains(r#"<h1>Perso / Réseaux</h1>"#));
     assert_eq!(lignes_ios(&ouvert.body), [id]);
 }
