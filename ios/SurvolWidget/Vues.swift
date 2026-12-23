@@ -131,18 +131,19 @@ struct VueAujourdhui: View {
                     HStack(alignment: .top, spacing: 16) {
                         cours(agenda, extrait)
                         // Cette moitié ouvre les tâches ; le reste, l'agenda.
-                        Link(destination: URL(string: "survol-widget://taches")!) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                if taches.isEmpty { Text("Aucune tâche").foregroundStyle(.secondary) }
-                                ForEach(taches.prefix(taches.count > 3 ? 2 : 3)) { tache in
-                                    Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon)
-                                }
-                                if taches.count > 3 { Text("et \(taches.count - 2) autres").foregroundStyle(.secondary) }
-                            }
-                            .font(.subheadline)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        aFaire(taches, maximum: 3)
+                    }
+                    .privacySensitive()
+                }
+            case .systemLarge:
+                Entete(titre: "Aujourd’hui") {
+                    // Le plus de lignes qui tiennent, selon l'iPhone et la taille du texte.
+                    ViewThatFits(in: .vertical) {
+                        journee(extrait, taches, cours: 6, aFaire: 4)
+                        journee(extrait, taches, cours: 5, aFaire: 3)
+                        journee(extrait, taches, cours: 4, aFaire: 3)
+                        journee(extrait, taches, cours: 3, aFaire: 2)
+                        journee(extrait, taches, cours: 2, aFaire: 2)
                     }
                     .privacySensitive()
                 }
@@ -161,23 +162,63 @@ struct VueAujourdhui: View {
     private func cours(_ agenda: [Evenement], _ extrait: ExtraitWidget) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if agenda.isEmpty { Text("Plus rien à l’agenda").foregroundStyle(.secondary) }
-            ForEach(agenda.prefix(2)) { evenement in
-                HStack(spacing: 6) {
-                    BarreEspace(couleur: extrait.couleurs[evenement.space])
-                    VStack(alignment: .leading) {
-                        Text(evenement.title).fontWeight(.semibold)
-                        Text(verbatim: evenement.all_day ? "Toute la journée" : "\(evenement.start.heure) – \(evenement.end.heure)")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-            }
+            ForEach(agenda.prefix(2)) { ligne($0, extrait) }
         }
         .font(.subheadline)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func ligne(_ evenement: Evenement, _ extrait: ExtraitWidget, lieu: Bool = false) -> some View {
+        let heures = evenement.heures(le: Paris.jour(moment.date)) ?? "Toute la journée"
+        return HStack(spacing: 6) {
+            BarreEspace(couleur: extrait.couleurs[evenement.space])
+            VStack(alignment: .leading) {
+                Text(evenement.title).fontWeight(.semibold)
+                    // Fini : en retrait, comme son heure.
+                    .foregroundStyle(evenement.fini(a: moment.date) ? .secondary : .primary)
+                Text(verbatim: lieu && !evenement.location.isEmpty ? "\(heures) · \(evenement.location)" : heures)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Le grand widget : les cours, puis les tâches, qui prennent aussi les places que les cours laissent.
+    private func journee(_ extrait: ExtraitWidget, _ taches: [Tache], cours: Int, aFaire: Int) -> some View {
+        let (montres, autres) = extrait.journee(a: moment.date, maximum: cours)
+        return VStack(alignment: .leading, spacing: 6) {
+            if montres.isEmpty { Text("Rien à l’agenda").foregroundStyle(.secondary) }
+            ForEach(montres) { ligne($0, extrait, lieu: true) }
+            if autres > 0 { Text(Self.suite(autres)).foregroundStyle(.secondary) }
+            Divider()
+            self.aFaire(taches, maximum: aFaire + cours - montres.count)
+        }
+        .font(.subheadline)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Cette partie ouvre les tâches ; le reste, l'agenda.
+    private func aFaire(_ taches: [Tache], maximum: Int) -> some View {
+        // La dernière ligne dit combien il en manque.
+        let montrees = taches.count > maximum ? maximum - 1 : taches.count
+        return Link(destination: URL(string: "survol-widget://taches")!) {
+            VStack(alignment: .leading, spacing: 6) {
+                if taches.isEmpty { Text("Aucune tâche").foregroundStyle(.secondary) }
+                ForEach(taches.prefix(montrees)) { tache in
+                    Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon)
+                }
+                if taches.count > montrees { Text(Self.suite(taches.count - montrees)).foregroundStyle(.secondary) }
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private static func suite(_ nombre: Int) -> String { nombre == 1 ? "et 1 autre" : "et \(nombre) autres" }
 
     private func verrouille(_ agenda: [Evenement], _ taches: [Tache], _ extrait: ExtraitWidget) -> some View {
         VStack(alignment: .leading) {

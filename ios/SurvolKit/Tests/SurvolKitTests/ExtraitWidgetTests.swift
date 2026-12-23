@@ -40,6 +40,27 @@ import Testing
         #expect(extrait.tachesDuJour(a: instant("2027-01-12T08:00:00+01:00")).map(\.id) == [1, 2])
     }
 
+    @Test func leGrandWidgetGardeCeQuiEstFini() {
+        let journee = ExtraitWidget(
+            evenements: [
+                evenement("Anglais", "2027-01-11T08:00:00+01:00", "2027-01-11T09:00:00+01:00"),
+                evenement("Salon", "2027-01-11T00:00:00+01:00", "2027-01-12T00:00:00+01:00", journee: true),
+                evenement("Maths", "2027-01-11T10:00:00+01:00", "2027-01-11T12:00:00+01:00"),
+                evenement("Club", "2027-01-11T18:00:00+01:00", "2027-01-11T19:00:00+01:00"),
+                evenement("Demain", "2027-01-12T08:00:00+01:00", "2027-01-12T09:00:00+01:00"),
+            ],
+            taches: [], couleurs: [:], discret: false, debut: Jour("2027-01-11")!
+        )
+        func montres(_ s: String, _ maximum: Int) -> String {
+            let (montres, autres) = journee.journee(a: instant(s), maximum: maximum)
+            return montres.map(\.title).joined(separator: ", ") + " +\(autres)"
+        }
+        #expect(montres("2027-01-11T17:00:00+01:00", 6) == "Salon, Anglais, Maths, Club +0")
+        #expect(montres("2027-01-11T17:00:00+01:00", 3) == "Salon, Maths, Club +1", "ce qui est fini part d'abord")
+        #expect(montres("2027-01-11T07:00:00+01:00", 3) == "Salon, Anglais, Maths +1", "rien n'est fini : la suite attend")
+        #expect(montres("2027-01-11T23:00:00+01:00", 6) == "Salon, Anglais, Maths, Club +0", "le soir, la journée reste")
+    }
+
     @Test func sousLEvenementMontre() {
         func suite(_ s: String) -> [String] {
             switch extrait.suite(a: instant(s)) {

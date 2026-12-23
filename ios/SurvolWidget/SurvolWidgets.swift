@@ -32,8 +32,8 @@ struct WidgetAujourdhui: Widget {
                 .widgetURL(URL(string: "survol-widget://agenda?jour=\(Paris.jour(moment.date))"))
         }
         .configurationDisplayName("Aujourd’hui")
-        .description("Le reste de ta journée et tes tâches.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .description("Ta journée et tes tâches.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
 }
 

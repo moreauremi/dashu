@@ -65,9 +65,25 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
 
     /// Le reste de la journée : la journée entière d'abord, puis ce qui n'est pas fini.
     public func agendaDuJour(a date: Date) -> [Evenement] {
+        duJour(date).filter { !$0.fini(a: date) }
+    }
+
+    /// Toute la journée, ce qui est fini compris. Trop longue pour `maximum`, elle perd d'abord ce qui est fini.
+    public func journee(a date: Date, maximum: Int) -> (montres: [Evenement], autres: Int) {
+        let tous = duJour(date)
+        var enTrop = tous.count - maximum
+        let montres = tous.filter { evenement in
+            guard enTrop > 0, evenement.fini(a: date) else { return true }
+            enTrop -= 1
+            return false
+        }.prefix(maximum)
+        return (Array(montres), tous.count - montres.count)
+    }
+
+    private func duJour(_ date: Date) -> [Evenement] {
         let jour = Paris.jour(date)
         return evenements
-            .filter { $0.couvre(jour) && ($0.all_day || $0.end.date > date) }
+            .filter { $0.couvre(jour) }
             .sorted { ($0.all_day ? 0 : 1, $0.start, $0.end) < ($1.all_day ? 0 : 1, $1.start, $1.end) }
     }
 
@@ -135,4 +151,9 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
             couleurs: ["ecole": "blue"], discret: false, debut: jour
         )
     }
+}
+
+extension Evenement {
+    /// Une journée entière compte jusqu'au soir.
+    public func fini(a date: Date) -> Bool { !all_day && end.date <= date }
 }
