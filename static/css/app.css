@@ -1616,6 +1616,11 @@ select:focus-visible {
   margin-top: 2px;
 }
 
+/* Sans icône, le texte s'écoule : en flex, chaque <strong> ferait une colonne. */
+.alert:not(:has(> .i)) {
+  display: block;
+}
+
 .alert-error {
   border-color: color-mix(in oklab, var(--danger) 45%, transparent);
   background: color-mix(in oklab, var(--danger) 10%, var(--surface));
