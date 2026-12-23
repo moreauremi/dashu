@@ -325,7 +325,9 @@ final class EcransUITests: XCTestCase {
 
     func testLeMinuteur() {
         let app = plus()
-        app.buttons["Minuteur"].firstMatch.tap()
+        let ligne = app.buttons["Minuteur"].firstMatch
+        for _ in 0..<3 where !(ligne.exists && ligne.isHittable) { app.swipeUp() }
+        ligne.tap()
         XCTAssertTrue(app.buttons["Démarrer"].waitForExistence(timeout: 10))
         garder("\(theme)-Minuteur", fond: false)
     }

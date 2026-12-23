@@ -38,17 +38,24 @@ final class MessagesUITests: XCTestCase {
         ligne.tap()
         XCTAssertTrue(app.buttons["Nouvelle conversation"].waitForExistence(timeout: 10))
         toucher(app, commence("Hugo Lambert", app))
-        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo Lambert,'")).firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 10))
-        message.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: message.coordinate(withNormalizedOffset: CGVector(dx: 1.6, dy: 0.5)))
+        let messages = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo Lambert,'"))
+        XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        let message = try XCTUnwrap(messages.allElementsBoundByIndex.last { $0.isHittable })
+        // Un glisser court découvre le bouton ; un long répond tout de suite.
+        let prise = message.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        prise.press(forDuration: 0.1, thenDragTo: prise.withOffset(CGVector(dx: 130, dy: 0)))
+        let repondre = app.buttons["Répondre"].firstMatch
+        XCTAssertTrue(repondre.waitForExistence(timeout: 5), "glisser ne découvre pas « Répondre »")
+        garder("\(theme)-Message-Glisser", fond: false)
+        repondre.tap()
         let citation = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Réponse à Hugo Lambert'")).firstMatch
-        XCTAssertTrue(citation.waitForExistence(timeout: 5), "glisser n'ouvre pas la réponse")
+        XCTAssertTrue(citation.waitForExistence(timeout: 5), "le bouton découvert n'ouvre pas la réponse")
         garder("\(theme)-Message-Glisse", fond: false)
         app.buttons["Annuler"].firstMatch.tap()
         XCTAssertTrue(citation.waitForNonExistence(timeout: 3))
         // Le clavier a poussé le premier message hors de l'écran.
-        let visible = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo Lambert,'")).allElementsBoundByIndex.last { $0.isHittable }
+        let visible = messages.allElementsBoundByIndex.last { $0.isHittable }
         visible?.press(forDuration: 1)
         XCTAssertTrue(app.buttons["Répondre"].waitForExistence(timeout: 5), "le menu de l'appui long a disparu")
     }
