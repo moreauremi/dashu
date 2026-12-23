@@ -215,7 +215,10 @@ final class NotesUITests: XCTestCase {
         ouvrirLEditeur(page)
         page.buttons["OK"].tap()
         XCTAssertTrue(page.buttons["Modifier"].waitForExistence(timeout: 10))
-        rechercher(page, "ligne")
+        rechercher(page, "port")
+        // « port » : deux fois dans chacun des 40 paragraphes de la page d'essai (« port », « transporte »).
+        let trouves = page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '80' OR value CONTAINS '80'")).firstMatch
+        XCTAssertTrue(trouves.waitForExistence(timeout: 5), "la barre ne dit pas les 80 résultats de la page")
         garder("\(theme)-Page-Recherche", fond: false)
         XCTAssertFalse(page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'remplacer'")).firstMatch.exists, "la recherche propose de remplacer")
     }

@@ -129,8 +129,14 @@ final class GestesUITests: XCTestCase {
         XCTAssertTrue(titre.waitForNonExistence(timeout: 5))
     }
 
+    /// « Oral blanc, de 15:00 à 16:00 » : 900 minutes.
+    private func debut(_ lecture: String) throws -> Int {
+        let heure = try XCTUnwrap(lecture.firstMatch(of: #/ de (\d\d):(\d\d) à /#), lecture)
+        return try XCTUnwrap(Int(heure.1)) * 60 + XCTUnwrap(Int(heure.2))
+    }
+
     /// Un événement à soi, glissé plus haut : il se pose, puis « Annuler » le ramène.
-    func testDeplacerUnEvenementPuisAnnuler() {
+    func testDeplacerUnEvenementPuisAnnuler() throws {
         let app = XCUIApplication.essai()
         app.ouvrir("Agenda", "ecran-agenda")
         app.buttons["Nouvel événement"].tap()
@@ -148,7 +154,8 @@ final class GestesUITests: XCTestCase {
         prise.press(forDuration: 0.8, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: -64)), withVelocity: .slow, thenHoldForDuration: 1)
         XCTAssertTrue(app.buttons["Annuler"].waitForExistence(timeout: 5), "l'événement ne s'est pas déplacé")
         garder("\(theme)-Evenement-Déplacé", fond: false)
-        XCTAssertNotEqual(bloc.label, avant)
+        // 64 points : une heure de la grille.
+        XCTAssertEqual(try debut(bloc.label), try debut(avant) - 60, "une heure plus tôt")
         app.buttons["Annuler"].tap()
         let revenu = app.buttons[avant]
         XCTAssertTrue(revenu.waitForExistence(timeout: 5), "« Annuler » ne ramène pas l'événement")
