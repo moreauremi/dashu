@@ -146,6 +146,26 @@ struct ModeleMessagesTests {
         conversation.annulerLaPreparation()
         #expect(conversation.texte == "à moitié")
     }
+
+    @Test func repondreNEffacePasUneModificationTapee() async throws {
+        let session = try session(TransportEssai())
+        let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))
+        let conversation = ModeleConversation(id: 1, messages: modele)
+        await conversation.charger()
+        let message = try #require(conversation.fil?.messages.last)
+        conversation.modifier(message)
+        conversation.texte = "corrigé"
+        conversation.repondre(a: message)
+        #expect(conversation.texte == "corrigé")
+        #expect(conversation.modifie?.id == message.id)
+        #expect(conversation.reponse == nil)
+        #expect(modele.avis?.sorte == .echec, "l'app dit pourquoi")
+
+        conversation.texte = message.text
+        conversation.repondre(a: message)
+        #expect(conversation.modifie == nil, "rien de tapé : la réponse prend la place")
+        #expect(conversation.reponse?.id == message.id)
+    }
 }
 
 /// Un serveur dont la messagerie est éteinte : 404 partout.

@@ -171,6 +171,11 @@ final class ModeleConversation {
     }
 
     func repondre(a message: Message) {
+        // Un glissement part si vite : il n'efface pas une modification déjà tapée.
+        if let modifie, texte != modifie.text {
+            messages.avis = Avis(texte: "Enregistre ou annule d’abord ta modification.", sorte: .echec)
+            return
+        }
         annulerLaPreparation()
         withAnimation(.snappy) {
             reponse = CitationMessage(id: message.id, name: message.author?.name ?? "Compte supprimé", text: String(message.text.prefix(140)))
