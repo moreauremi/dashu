@@ -115,10 +115,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // a la feuille de partage du système (iPhone).
     $$("[data-share]").forEach((button) => (button.hidden = !navigator.share));
 
-    // Message flash : visible 4 secondes, 8 s'il porte un lien (le temps
-    // de le suivre).
+    // Message flash : visible 4 secondes, 8 s'il porte un lien (le temps de
+    // le suivre) ou dit une erreur (le temps de la lire).
     $$("[data-toast]").forEach((toast) => {
-      const delay = toast.querySelector("a") ? 8000 : 4000;
+      const delay = toast.matches(".toast-error, :has(a)") ? 8000 : 4000;
       setTimeout(() => toast.classList.add("is-leaving"), delay);
       setTimeout(() => toast.remove(), delay + 300);
     });
@@ -1798,8 +1798,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     toast.setAttribute("role", "status");
     toast.textContent = text;
     ($("#main") || document.body).append(toast);
-    setTimeout(() => toast.classList.add("is-leaving"), 4000);
-    setTimeout(() => toast.remove(), 4300);
+    const delay = kind === "error" ? 8000 : 4000;
+    setTimeout(() => toast.classList.add("is-leaving"), delay);
+    setTimeout(() => toast.remove(), delay + 300);
   }
 
   // Les scripts d'une page (tasks.js) passent par cet événement pour dire une erreur.

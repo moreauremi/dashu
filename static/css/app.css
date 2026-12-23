@@ -1089,7 +1089,7 @@ html {
 }
 
 /* La pastille d'état apparaît une fois la notice posée ; un filet en bas
-   montre le temps restant (4 s, 8 s avec un lien : durées de app.js, « Message
+   montre le temps restant (4 s, 8 s avec un lien ou une erreur : durées de app.js, « Message
    flash », à garder synchrones). */
 .toast::before {
   animation: toast-dot var(--enter) var(--ease) var(--fast) backwards;
@@ -1105,6 +1105,7 @@ html {
   animation: toast-time 4s linear forwards;
 }
 
+.toast-error::after,
 .toast:has(a)::after {
   animation-duration: 8s;
 }
