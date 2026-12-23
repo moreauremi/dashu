@@ -16,6 +16,8 @@ final class ModeleMinuteur {
     /// Les tâches ouvertes, à choisir au départ.
     private(set) var taches: [Tache] = []
     private(set) var notificationsRefusees = false
+    /// Change au départ, à la pause et à la reprise : le léger retour haptique. Pas à la fin de la phase, qui a le sien.
+    private(set) var departsEtPauses = 0
     var avis: Avis?
 
     @ObservationIgnored private let session: Session
@@ -87,6 +89,7 @@ final class ModeleMinuteur {
         let titre = taches.first { $0.id == tache }?.title ?? ""
         faite = nil
         montrer(Compteur.depart(tache: tache, titre: titre, minutes: minutes, pause: pause, a: Date()))
+        departsEtPauses += 1
         envoyer("start", DepartMinuteur(task_id: tache, space: tache == nil ? espaces.slug : nil, minutes: minutes, break_minutes: pause))
     }
 
@@ -96,6 +99,7 @@ final class ModeleMinuteur {
             faite = compteur.seance.id
         } else {
             montrer(compteur.apres(geste, a: Date()))
+            if geste == .pause || geste == .resume { departsEtPauses += 1 }
         }
         envoyer(geste.rawValue, Vide())
     }

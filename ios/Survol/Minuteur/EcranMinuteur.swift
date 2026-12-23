@@ -51,6 +51,7 @@ struct EcranMinuteur: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ecran-minuteur")
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
+        .sensoryFeedback(.impact(weight: .light), trigger: modele.departsEtPauses)
         .confirmationDialog("Arrêter la séance ?", isPresented: $arreter, titleVisibility: .visible) {
             Button("Arrêter", role: .destructive) { modele.faire(.stop) }
             Button("Continuer", role: .cancel) {}
