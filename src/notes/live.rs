@@ -536,10 +536,19 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 let Some(room) = rooms.get_mut(&note) else {
                     return Flow::Close;
                 };
-                if version != room.version() {
+                // Un envoi refait (réponse lente, page qu'on quitte) reprend les
+                // étapes déjà reçues de cette page : elles ne comptent qu'une fois.
+                let known = room.client_ids.get(version..).filter(|ids| {
+                    ids.len() <= steps.len() && ids.iter().all(|id| *id == client_id)
+                });
+                let Some(known) = known.map(<[Value]>::len) else {
                     // Version dépassée : la page recevra les étapes qui lui
                     // manquent, recalera les siennes et les renverra.
-                    None
+                    return Flow::Continue;
+                };
+                let steps = &steps[known..];
+                if steps.is_empty() {
+                    room.version()
                 } else if room.steps.len() + steps.len() > MAX_STEPS {
                     let epoch = room.epoch.clone();
                     drop(rooms);
@@ -554,19 +563,19 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                     room.steps.extend(steps.iter().cloned());
                     room.send_all(&json!({
                         "type": "steps",
-                        "from": version,
+                        "from": version + known,
                         "steps": steps,
                         "clientIDs": vec![client_id; count],
                     }));
-                    Some(room.version())
+                    room.version()
                 }
             };
-            match (accepted, doc) {
-                (Some(version), Some(doc)) => {
+            match doc {
+                Some(doc) => {
                     let title = title.unwrap_or_default();
-                    save(state, note, conn, who, version, doc, title).await
+                    save(state, note, conn, who, accepted, doc, title).await
                 }
-                _ => Flow::Continue,
+                None => Flow::Continue,
             }
         }
         Incoming::Cursor { cursor } => {

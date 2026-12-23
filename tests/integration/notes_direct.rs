@@ -304,6 +304,53 @@ async fn seule_la_derniere_version_est_enregistree() {
     assert_eq!(body["body_md"], "Bonjour à tous");
 }
 
+/// Un envoi refait (réponse lente, page quittée) reprend des étapes déjà
+/// reçues : elles ne comptent qu'une fois, et rien ne passe par-dessus celles
+/// d'un autre.
+#[tokio::test]
+async fn un_envoi_refait_ne_compte_qu_une_fois() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut b, "steps").await["from"], 0);
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1), step(2)], "clientID": "a",
+                "doc": "Bonjour à deux", "title": "Projet" }),
+    )
+    .await;
+    let steps = recv_type(&mut b, "steps").await;
+    assert_eq!(steps["from"], 1);
+    assert_eq!(steps["steps"], json!([step(2)]));
+    assert_eq!(steps["clientIDs"], json!(["a"]));
+    assert_eq!(recv_type(&mut b, "saved").await["version"], 2);
+    assert_eq!(note_row(&app, note).await.1, "Bonjour à deux");
+
+    // Bob est passé devant : l'envoi d'Alice, fait sans lui, est refusé.
+    send(
+        &mut b,
+        json!({ "type": "steps", "version": 2, "steps": [step(3)], "clientID": "b" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut b, "steps").await["from"], 2);
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 2, "steps": [step(4), step(5)], "clientID": "a",
+                "doc": "Sans Bob", "title": "Projet" }),
+    )
+    .await;
+    silent(&mut b).await;
+    assert_eq!(note_row(&app, note).await.1, "Bonjour à deux");
+}
+
 #[tokio::test]
 async fn une_modification_exterieure_n_est_pas_ecrasee() {
     let (app, addr, alice, _bob, note) = setup().await;

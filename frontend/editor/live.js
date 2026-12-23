@@ -153,7 +153,7 @@ export function startLive(hooks) {
   let ended = false;
   let attempts = 0;
   let badSteps = 0;
-  let inflight = null; // étapes parties sans retour : { version, count }
+  let inflight = null; // version des étapes parties sans retour
   let dirty = false;
   let lastCursor = "";
   let titlePending = false; // titre tapé, pas encore envoyé
@@ -480,15 +480,10 @@ export function startLive(hooks) {
   function maybeSend() {
     if (!view || !open()) return;
     const sendable = sendableSteps(view.state);
-    if (!sendable || inflight?.version === sendable.version) return;
-    const { version } = sendable;
+    if (!sendable || inflight === sendable.version) return;
     const steps = sendable.steps.slice(0, MAX_STEPS);
-    send({ type: "steps", version, steps: steps.map((s) => s.toJSON()), clientID });
-    sent(version, steps.length);
-  }
-
-  function sent(version, count) {
-    inflight = { version, count };
+    send({ type: "steps", version: sendable.version, steps: steps.map((s) => s.toJSON()), clientID });
+    inflight = sendable.version;
     later("resend", RESEND_DELAY, () => {
       inflight = null;
       silence += 1;
@@ -593,14 +588,11 @@ export function startLive(hooks) {
       const end = { doc: hooks.toMarkdown(view.state.doc), title: title.value };
       const steps = sendable ? sendable.steps.map((s) => s.toJSON()) : [];
       let version = getVersion(view.state);
-      // Déjà parties : renvoyées, elles feraient refuser tout l'envoi.
-      let i = inflight?.version === version ? inflight.count : 0;
-      if (steps.length) sent(version, steps.length);
-      version += i;
-      for (; steps.length - i > MAX_STEPS; i += MAX_STEPS, version += MAX_STEPS) {
-        send({ type: "steps", version, steps: steps.slice(i, i + MAX_STEPS), clientID });
+      // Depuis la dernière version confirmée : le serveur reconnaît celles qu'il a déjà.
+      for (; steps.length > MAX_STEPS; version += MAX_STEPS) {
+        send({ type: "steps", version, steps: steps.splice(0, MAX_STEPS), clientID });
       }
-      if (i < steps.length) send({ type: "steps", version, steps: steps.slice(i), clientID, ...end });
+      if (steps.length) send({ type: "steps", version, steps, clientID, ...end });
       else send({ type: "save", version, ...end });
       return true;
     },

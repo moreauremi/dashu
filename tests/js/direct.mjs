@@ -19,7 +19,7 @@ globalThis.window = ecouteurs;
 
 /** Le serveur : une session, une page. `muet` : les messages reçus attendent `traiter()` ; `perdre` : enregistrements ignorés. */
 const serveur = {};
-const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0 });
+const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0 });
 
 globalThis.WebSocket = class {
   static OPEN = 1;
@@ -46,15 +46,25 @@ globalThis.WebSocket = class {
   }
 };
 
+/** Des étapes acceptées, diffusées à la page (`tard` : la réponse traîne). */
+function recevoir(steps, clientID) {
+  if (!steps.length) return;
+  const from = serveur.etapes.length;
+  const ids = steps.map(() => clientID);
+  serveur.etapes.push(...steps);
+  serveur.ids.push(...ids);
+  const { ws } = serveur;
+  setTimeout(() => ws.dire({ type: "steps", from, steps, clientIDs: ids }), serveur.tard);
+}
+
 function traiter() {
   for (const m of serveur.attente.splice(0)) {
     if (m.type === "title") serveur.titreEnDirect = m.title;
     if (m.type === "steps") {
-      if (!m.steps.length || m.steps.length > 1000 || m.version !== serveur.etapes.length) continue;
-      const ids = m.steps.map(() => m.clientID);
-      serveur.etapes.push(...m.steps);
-      serveur.ids.push(...ids);
-      serveur.ws.dire({ type: "steps", from: m.version, steps: m.steps, clientIDs: ids });
+      const connues = serveur.ids.slice(m.version);
+      if (!m.steps.length || m.steps.length > 1000 || m.version > serveur.etapes.length) continue;
+      if (connues.length > m.steps.length || connues.some((id) => id !== m.clientID)) continue;
+      recevoir(m.steps.slice(connues.length), m.clientID);
     }
     if (m.type === "save" ? m.version !== serveur.etapes.length : m.doc === undefined) continue;
     if (serveur.perdre > 0) {
@@ -126,6 +136,41 @@ for (const suite of [0, 3, 2300]) {
   p.live.close();
   traiter();
   assert.equal(serveur.note.trim(), texte, `${suite} caractères tapés après le dernier envoi`);
+}
+
+/** Le texte que donnent les étapes de la session : ce que voient les autres. */
+const session = () => serveur.etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, schema.node("doc", null, [schema.node("paragraph")])).textContent;
+
+// ---- Page quittée alors que la réponse traîne : l'envoi refait n'est compté qu'une fois
+for (const suite of [0, 4, 1500]) {
+  const p = ouvrir();
+  serveur.tard = 5000;
+  p.taper(`a${"b".repeat(suite)}`);
+  mock.timers.tick(3000);
+  p.live.close();
+  mock.timers.tick(10);
+  const texte = `a${"b".repeat(suite)}`;
+  assert.equal(serveur.note.trim(), texte, `réponse lente, ${suite} caractères de plus`);
+  assert.equal(session(), texte);
+}
+
+// ---- Page quittée alors que l'étape d'un autre est passée devant la nôtre : la sienne reste, rien ne se mélange
+for (const suite of ["", "cd"]) {
+  const p = ouvrir();
+  serveur.muet = true;
+  p.taper(`a${suite}`);
+  recevoir([p.vue.state.tr.insertText("Z", 1).steps[0].toJSON()], "autre");
+  p.live.leaving();
+  traiter();
+  assert.equal(serveur.note, "", "un texte sans la lettre de l'autre n'est pas enregistré");
+  assert.equal(session(), "Z");
+  // Onglet seulement caché : tout se recale.
+  serveur.muet = false;
+  for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
+  assert.equal(session().length, 2 + suite.length);
+  assert.equal(p.vue.state.doc.textContent, session());
+  assert.equal(serveur.note.trim(), session());
+  p.live.close();
 }
 
 // ---- Titre tapé juste avant de quitter : la session le connaît aussi, une réouverture dans la minute le retrouve
