@@ -169,7 +169,7 @@ import Testing
         s.repondre(sait: false)
         s.annuler(sait: false)
         #expect(s.courante?.id == 2)
-        #expect([s.sues, s.aRevoir] == [1, 0])
+        #expect(s.sues == 1 && s.aRevoir == 0)
         #expect(s.vues == [1])
         s.annuler(sait: true)
         #expect(s.faites == 0)
@@ -195,7 +195,7 @@ import Testing
     }
 
     private func envois(_ serveur: FauxServeur, _ fiche: Int) -> Int {
-        serveur.journal.tout.count { $0.hasSuffix("POST /revisions/cards/\(fiche)/answer") }
+        serveur.journal.tout.count { $0.hasSuffix("POST /api/app/v1/revisions/cards/\(fiche)/answer") }
     }
 
     @Test func uneReponseRetenueResteSurLeDisqueEtNePartPas() async throws {
