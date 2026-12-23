@@ -462,7 +462,7 @@ Ajouté le 25 novembre 2026, à la demande de Rémi.
 
 **À l'envoi**
 
-- Refus immédiat si la taille annoncée dépasse la place restante (vérifiée et réservée sous le verrou d'écriture, `BEGIN IMMEDIATE`) : HTTP 413, « Espace plein : 29,6 Go utilisés sur 30 Go. Supprime des fichiers ou demande à l'administrateur d'augmenter ton plafond. »
+- Refus immédiat si la taille annoncée dépasse la place restante (vérifiée et réservée sous le verrou d'écriture, `BEGIN IMMEDIATE`) : HTTP 413, « Espace plein : 29,6 Go utilisés sur 30 Go. Supprime des fichiers et vide la corbeille, ou demande à l'administrateur d'augmenter ton plafond. »
 - Les octets sont comptés pendant la réception, jamais d'après `Content-Length` : l'envoi est coupé dès le plafond franchi, et son fichier partiel supprimé.
 - Le quota est revérifié dans la transaction SQLite qui enregistre le fichier, ouverte avec le verrou d'écriture (`BEGIN IMMEDIATE`) : deux envois en parallèle ne dépassent pas le plafond à eux deux.
 - Un plafond baissé sous l'usage ne supprime rien : seuls les nouveaux envois sont refusés.
