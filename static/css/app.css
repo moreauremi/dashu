@@ -1450,9 +1450,22 @@ textarea::placeholder {
   opacity: 1;
 }
 
+/* Zone de texte sans habillage propre (Journal, modèles…) : sinon celle du navigateur, blanche ou grise. */
+.field > textarea:not([class]) {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  line-height: 1.5;
+  resize: vertical;
+}
+
 /* Focus : le contour passe à l'accent, avec un halo léger au lieu d'un second cadre. */
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+.field > textarea:not([class]):focus-visible {
   border-color: var(--accent);
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
@@ -13885,7 +13898,7 @@ html {
     font-size: 16px;
   }
 
-  /* Zones de texte et nombres : l'habillage des autres champs (sur ordinateur aussi, ils sont ceux du navigateur). */
+  /* Zones de texte et nombres : l'habillage des autres champs. */
   .field > :is(textarea:not([class]), input[type="number"]) {
     width: 100%;
     min-height: var(--control);
@@ -13893,12 +13906,6 @@ html {
     border: 1px solid var(--field-border);
     border-radius: var(--radius);
     background: var(--field);
-  }
-
-  .field > textarea:not([class]):focus-visible {
-    border-color: var(--accent);
-    outline: none;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   .check-row > [type="radio"] {
