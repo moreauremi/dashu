@@ -28,6 +28,7 @@ struct LigneMessage: View {
     let faire: (ActionMessage, Message) -> Void
 
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
+    @Environment(\.accessibilityReduceMotion) private var sansMouvement
 
     private var message: Message { ligne.message }
     private var mien: Bool { message.author?.id == moi }
@@ -68,7 +69,7 @@ struct LigneMessage: View {
             VStack(alignment: mien ? .trailing : .leading, spacing: 4) {
                 if !ligne.suite { entete }
                 bulle
-                if !message.reactions.isEmpty { reactions.transition(.opacity) }
+                if !message.reactions.isEmpty { reactions.transition(pose) }
                 if let envoi = ligne.envoi { EtatEnvoi(envoi: envoi) { faire($0, message) } }
                 if let lecteurs {
                     Text(groupe ? "Lu par \(lecteurs)" : "Lu")
@@ -181,6 +182,9 @@ struct LigneMessage: View {
         return UIGraphicsImageRenderer(size: texte.size()).image { _ in texte.draw(at: .zero) }.withRenderingMode(.alwaysOriginal)
     }
 
+    /// Une réaction se pose sur la bulle : elle grandit en arrivant, sans particules. Mouvement réduit : un fondu.
+    private var pose: AnyTransition { sansMouvement ? .opacity : .scale(scale: 0.6).combined(with: .opacity) }
+
     private var reactions: some View {
         ALaLigne(espacement: 6) {
             ForEach(message.reactions) { reaction in
@@ -203,6 +207,7 @@ struct LigneMessage: View {
                 .accessibilityLabel("\(reaction.emoji), \(reaction.users.count)")
                 .accessibilityHint(posee ? "Retire ta réaction" : "Ajoute la tienne")
                 .accessibilityAddTraits(posee ? .isSelected : [])
+                .transition(pose)
             }
         }
     }
