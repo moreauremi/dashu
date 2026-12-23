@@ -123,6 +123,7 @@ struct EcranConversation: View {
         .defaultScrollAnchor(.bottom)
         .defaultScrollAnchor(enBas || modele.anciensEnCours ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
+        .modifier(FilAGlisser())
         .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { _, bas in
             enBas = bas
             modele.enBas = bas

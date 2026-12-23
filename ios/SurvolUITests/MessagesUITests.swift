@@ -28,6 +28,29 @@ final class MessagesUITests: XCTestCase {
         garder("\(theme)-Message-Menu", fond: false)
     }
 
+    /// iOS 27 : glisser un message vers la droite y répond ; l'appui long garde son menu.
+    func testGlisserPourRepondre() throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Le geste est propre à iOS 27 : en dessous, le menu seul.") }
+        let app = XCUIApplication.essai()
+        app.ouvrir("Plus", "ecran-plus")
+        let ligne = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Messages'")).firstMatch
+        for _ in 0..<3 where !ligne.isHittable { app.swipeUp() }
+        ligne.tap()
+        XCTAssertTrue(app.buttons["Nouvelle conversation"].waitForExistence(timeout: 10))
+        toucher(app, commence("Hugo Lambert", app))
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hugo Lambert,'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        message.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: message.coordinate(withNormalizedOffset: CGVector(dx: 1.6, dy: 0.5)))
+        let citation = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Réponse à Hugo Lambert'")).firstMatch
+        XCTAssertTrue(citation.waitForExistence(timeout: 5), "glisser n'ouvre pas la réponse")
+        garder("\(theme)-Message-Glisse", fond: false)
+        app.buttons["Annuler"].firstMatch.tap()
+        XCTAssertTrue(citation.waitForNonExistence(timeout: 3))
+        message.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Répondre"].waitForExistence(timeout: 5), "le menu de l'appui long a disparu")
+    }
+
     func testRetirerLAccord() {
         let app = XCUIApplication.essai()
         app.ouvrir("Plus", "ecran-plus")
