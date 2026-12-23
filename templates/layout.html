@@ -238,7 +238,8 @@
                role="combobox" aria-expanded="true" aria-autocomplete="both" aria-controls="cmd-list" aria-describedby="cmd-hint"
                aria-label="Commande">
       </div>
-      <kbd>Échap</kbd>
+      {#- Un vrai bouton : VoiceOver l'annonce et l'active. Hors du parcours de Tab, qui complète la saisie. -#}
+      <button class="cmd-cancel" type="button" tabindex="-1" aria-label="Annuler"><kbd>Échap</kbd></button>
     </form>
     <p id="cmd-hint" class="cmd-hint"></p>
     <div id="cmd-msg" class="cmd-msg"></div>

@@ -1432,7 +1432,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (target.closest("[data-cmd-open]")) return openBar();
 
     // Clic sur le fond assombri, ou sur « Annuler » (la touche « Échap » du téléphone) : ferme la barre de commandes.
-    if (target === bar() || target.closest(".cmd-field kbd")) closeBar();
+    if (target === bar() || target.closest(".cmd-cancel")) closeBar();
 
     // Clic en dehors d'un menu ouvert : on le referme.
     $$("details.menu[open]").forEach((menu) => {

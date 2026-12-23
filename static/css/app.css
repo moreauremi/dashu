@@ -6950,6 +6950,13 @@ input.note-title::placeholder {
   color: var(--text-3);
 }
 
+.cmd-cancel {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 /* La saisie et sa suite grisée (ce que Tab ajouterait) sont superposées :
    même police à chasse fixe, même taille, même départ. */
 .cmd-line {
@@ -13568,6 +13575,10 @@ html {
   .cmd-line input,
   .cmd-ghost {
     font: 400 17px/24px var(--font-sys);
+  }
+
+  .cmd-cancel {
+    min-height: 44px;
   }
 
   .cmd-field kbd {
