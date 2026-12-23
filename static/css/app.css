@@ -12984,6 +12984,28 @@ html {
     min-height: 50px;
   }
 
+  /* Corbeille : la carte des autres pages ; le texte prend toute la largeur, les boutons passent dessous. */
+  .trash-body:has(.trash-list) {
+    border-radius: 25px;
+    background: var(--group);
+    font: var(--f-body);
+  }
+
+  .trash-row,
+  .trash-foot {
+    padding: 14px 20px;
+  }
+
+  .trash-row .trash-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 6px;
+  }
+
+  .trash-foot {
+    border-color: var(--sep);
+  }
+
   /* « actif », « Partagé avec… » sous le nom de l'espace, qui reste entier. */
   .space-row > summary:has(.space-tag) {
     display: grid;
