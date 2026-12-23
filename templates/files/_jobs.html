@@ -7,9 +7,9 @@
   <div class="job-row is-{{ job.state }}">
     <span class="job-name">{{ crate::assets::icon("convert")|safe }}<span>{{ job.name }}</span><span class="muted">{{ job.what }}</span></span>
     {%- if let Some(value) = job.progress %}
-    <progress max="100" value="{{ value }}"></progress>
+    <progress max="100" value="{{ value }}" aria-label="{{ job.what }}"></progress>
     {%- else if job.busy %}
-    <progress max="100"></progress>
+    <progress max="100" aria-label="{{ job.what }}"></progress>
     {%- endif %}
     {%- if let Some(result) = job.result_id %}
     <a class="job-status" href="/files/{{ result }}">{{ job.status }}</a>
