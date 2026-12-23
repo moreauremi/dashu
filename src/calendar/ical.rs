@@ -61,8 +61,9 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
             }
             // Un devoir à rendre (Moodle) finit à l'instant où il commence ; à
             // 23:59:59, il ne déborde pas sur le lendemain.
-            Some(end) if end == starts_at => (starts_at + time::INSTANT_SECONDS)
-                .min(time::day_start(time::paris_date(starts_at) + Duration::days(1))),
+            Some(end) if end == starts_at => (starts_at + time::INSTANT_SECONDS).min(
+                time::day_start(time::paris_date(starts_at) + Duration::days(1)),
+            ),
             Some(end) => end,
             None => starts_at + 3600,
         };
