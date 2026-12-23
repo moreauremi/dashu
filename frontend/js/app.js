@@ -1464,6 +1464,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         const parent = opener.closest("dialog.sheet");
         if (parent) parent.close();
         else sheetOpener = opener;
+        // Le titre de la note a pu changer depuis le chargement de la page.
+        if (dialog.id === "sheet-note") $("#sheet-note-t").textContent = $("#note-form input[name=title]").value.trim() || "Sans titre";
         dialog.showModal();
       }
       return;
