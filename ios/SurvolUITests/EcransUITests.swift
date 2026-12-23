@@ -249,7 +249,10 @@ final class EcransUITests: XCTestCase {
         app.typeText("Rendre le rapport demain 14h")
         let proposee = app.buttons["date-proposee"].firstMatch
         XCTAssertTrue(proposee.waitForExistence(timeout: 5))
+        // Le clavier du simulateur se replie pendant la frappe, et la feuille remonte ensuite.
+        Thread.sleep(forTimeInterval: 2)
         proposee.tap()
+        XCTAssertTrue(proposee.waitForNonExistence(timeout: 5), "la tâche n'est pas ajoutée")
         app.navigationBars["Nouvelle tâche"].buttons.firstMatch.tap()
         let ajoutee = app.tache("Rendre le rapport")
         XCTAssertTrue(ajoutee.waitForExistence(timeout: 5), "la liste n'est pas allée à la tâche")
