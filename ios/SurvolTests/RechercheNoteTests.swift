@@ -52,6 +52,10 @@ struct RechercheNoteTests {
         recherche.avancer(1)
         #expect(recherche.trouves == nil)
         recherche.chercher(.init(mot: "vlan"))
+        #expect(recherche.trouves?.nombre == 4)
+        // iOS demande le suivant dès que la recherche est faite.
+        recherche.avancer(1)
+        #expect(recherche.trouves?.visee?.rang == 0)
         recherche.avancer(-1)
         #expect(recherche.trouves?.visee?.rang == 3)
         recherche.avancer(1)

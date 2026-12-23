@@ -122,8 +122,8 @@ final class RechercheNote: NSObject, UIFindInteractionDelegate {
     func chercher(_ nouvelle: MotsTrouves.Demande) {
         guard !nouvelle.mot.isEmpty else { return oublier() }
         demande = nouvelle
-        chercher(rang: 0)
-        pas += 1
+        // Aucun n'est montré encore : la barre demande aussitôt le suivant, donc le premier.
+        chercher(rang: -1)
     }
 
     /// La flèche suivante (1) ou précédente (-1) ; après le dernier, le premier.
@@ -138,7 +138,7 @@ final class RechercheNote: NSObject, UIFindInteractionDelegate {
         guard let demande else { return }
         var nouveaux = MotsTrouves(demande, titre: titre, blocs: blocs, montre: rang)
         // Le texte a raccourci : on repart du premier.
-        if nouveaux.visee == nil, nouveaux.nombre > 0 { nouveaux = MotsTrouves(demande, titre: titre, blocs: blocs, montre: 0) }
+        if rang >= 0, nouveaux.visee == nil, nouveaux.nombre > 0 { nouveaux = MotsTrouves(demande, titre: titre, blocs: blocs, montre: 0) }
         trouves = nouveaux
         barre.updateResultCount()
     }
