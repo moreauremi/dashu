@@ -9679,8 +9679,8 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 
 /* Photo ou vidéo : une ligne discrète au-dessus du bloc, qui reste quand l'on crée un lien. */
 .share-note {
-  margin: 0 0 8px;
-  padding: 0 4px;
+  margin: 0 0 4px;
+  padding: 6px 10px 0;
   color: var(--text-2);
   font-size: 13px;
 }
