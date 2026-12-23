@@ -208,7 +208,14 @@ pub(crate) async fn editeur(app: &TestApp, acces: &str, note: i64) -> Client {
 /// (`tableaux`).
 pub(crate) async fn vue_web(app: &TestApp, acces: &str, genre: &str, id: i64) -> Client {
     let chemin = format!("/api/app/v1/{genre}/{id}/editeur");
-    let (statut, corps) = app.api(Method::POST, &chemin, None, Some(acces)).await;
+    let (statut, corps) = loop {
+        let reponse = app.api(Method::POST, &chemin, None, Some(acces)).await;
+        if reponse.0 != StatusCode::TOO_MANY_REQUESTS {
+            break reponse;
+        }
+        // Une vue par route du site dépasse les 600 appels d'un coup : on attend son tour.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
     assert_eq!(statut, StatusCode::OK, "{corps}");
     assert_eq!(corps["url"], format!("/app/{genre}/{id}"));
     let mut vue = app.client();
