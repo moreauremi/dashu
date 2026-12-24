@@ -12,7 +12,9 @@
 //     Markdown de la note à sa version confirmée part au serveur ;
 //   * le titre, les présents et les curseurs des autres ;
 //   * les derniers mots d'une page fermée pendant qu'un autre écrivait : le
-//     serveur les confie à une page ouverte, qui les recale (`relay`).
+//     serveur les confie à une page ouverte, qui les recale (`relay`) ;
+//   * la photo du document que demande le serveur quand les étapes prennent
+//     trop de mémoire (`photo`) : les suivants en partent.
 //
 // Le serveur ne lit pas les étapes et sert d'arbitre (src/notes/live.rs).
 
@@ -152,11 +154,12 @@ function receiveSteps(state, steps, clientIDs, clientID, apply) {
  *   peersBox       où afficher les avatars des présents
  *   setStatus(state, text, etat)  indicateur d'état ; `etat` dit à l'app iPhone ce que
  *                  `state` ne distingue pas (hors_ligne, conflit, partie, complet)
- *   buildDoc(markdown, steps)  document à la version donnée (lève une erreur si une étape ne s'applique pas)
+ *   buildDoc(markdown, steps, photo)  document à la version donnée : `steps` appliquées au Markdown, ou à la
+ *                  photo du document s'il y en a une (lève une erreur si l'une ne va pas)
  *   createState(doc, version, clientID)  état de l'éditeur avec collab
  *   ready(state)   crée la vue (ou y met l'état) et la renvoie
  *   fallback(dirty)  repli sur l'enregistrement classique
- *   readOnly()     plus d'écriture possible (conflit, plus d'accès)
+ *   readOnly()     plus d'écriture possible (conflit, plus d'accès, trop de monde) ; crée la vue au besoin
  *   toMarkdown(doc)
  *   direct         app iPhone (frontend/editor/pont.js) : jamais de repli sur
  *                  l'enregistrement classique, qui fermerait le direct des
@@ -199,7 +202,7 @@ export function startLive(hooks) {
     if (ended) return;
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     try {
-      ws = new WebSocket(`${scheme}//${location.host}${url}`);
+      ws = new WebSocket(`${scheme}//${location.host}${url}?photos=1`);
       if (direct) later("init", INIT_TIMEOUT, cut);
     } catch {
       giveUp();
@@ -278,10 +281,8 @@ export function startLive(hooks) {
     ws = null;
     setStatus("error", text, etat);
     hooks.peersBox?.replaceChildren();
-    if (view) {
-      view.dispatch(view.state.tr.setMeta(cursorsKey, { peers: [] }));
-      hooks.readOnly();
-    }
+    if (view) view.dispatch(view.state.tr.setMeta(cursorsKey, { peers: [] }));
+    if (view || etat === "complet") hooks.readOnly();
   }
 
   function receive(message) {
@@ -292,6 +293,8 @@ export function startLive(hooks) {
         return onSteps(message);
       case "relay":
         return relay(message);
+      case "photo":
+        return photo();
       case "cursor":
         if (view) view.dispatch(view.state.tr.setMeta(cursorsKey, { cursor: { id: message.peer, ...message.cursor } }));
         return;
@@ -308,7 +311,11 @@ export function startLive(hooks) {
       case "gone":
         return stop("Tu n'as plus accès à cette note", "partie");
       case "full":
-        return direct ? stop("Trop de monde sur la note", "complet") : giveUp();
+        if (direct) return stop("Trop de monde sur la note", "complet");
+        // Pas de repli : enregistrer hors du direct le fermerait à tous les autres.
+        // Après une coupure, la place peut se libérer : le texte reste, on réessaie.
+        if (!view) stop("40 personnes sont déjà sur cette note : tu peux la lire. Recharge la page pour réessayer", "complet");
+        return;
       default:
         // « reset » : la session repart de zéro, la reconnexion s'en charge.
         return;
@@ -320,30 +327,31 @@ export function startLive(hooks) {
     clearTimeout(timers.init);
     attempts = 0;
     me = message.me;
+    const { base } = message; // la version d'où partent `steps`
     if (!view) {
       let doc;
       try {
-        doc = hooks.buildDoc(message.doc, message.steps);
+        doc = hooks.buildDoc(message.doc, message.steps, message.photo);
       } catch {
         giveUp();
         return;
       }
       epoch = message.epoch;
       view = hooks.ready(hooks.createState(doc, message.version, clientID));
-    } else if (message.epoch === epoch) {
+    } else if (message.epoch === epoch && getVersion(view.state) >= base) {
       // Reconnexion à la même session : les étapes manquées, puis les nôtres.
       const local = getVersion(view.state);
       if (message.version < local) {
         giveUp();
         return;
       }
-      if (!catchUp(message.steps.slice(local), message.clientIDs.slice(local))) return;
+      if (!catchUp(message.steps.slice(local - base), message.clientIDs.slice(local - base))) return;
       setStatus(dirty ? "dirty" : "saved", dirty ? "Modifications en cours…" : "Reconnecté");
     } else if (!dirty && !sendableSteps(view.state)) {
       // Nouvelle session et rien en attente chez nous : on repart d'elle.
       let doc;
       try {
-        doc = hooks.buildDoc(message.doc, message.steps);
+        doc = hooks.buildDoc(message.doc, message.steps, message.photo);
       } catch {
         giveUp();
         return;
@@ -362,7 +370,7 @@ export function startLive(hooks) {
       return;
     }
     setRevision(message.revision);
-    if (!message.steps.length) savedMd = message.doc;
+    if (!message.version) savedMd = message.doc;
     // Un titre tapé pendant l'attente ou la coupure n'est pas écrasé.
     if (titlePending) sendTitle();
     else if (document.activeElement !== title) title.value = message.title;
@@ -389,6 +397,17 @@ export function startLive(hooks) {
   /** Les étapes locales pas encore confirmées, avec leur inverse. */
   const unconfirmed = () => view.state[REMOTE].unconfirmed;
 
+  /** Le document à la version confirmée : sans ces étapes. */
+  const confirmedDoc = () => unconfirmed().reduceRight((doc, step) => step.inverted.apply(doc).doc, view.state.doc);
+
+  /** Le serveur demande le document : ceux qui arrivent en partiront. */
+  function photo() {
+    if (!view) return;
+    const message = { type: "photo", version: getVersion(view.state), doc: JSON.stringify(confirmedDoc()) };
+    // Trop long pour un envoi : une session trop lourde repartira du texte enregistré.
+    if (new Blob([JSON.stringify(message)]).size <= MAX_MESSAGE) send(message);
+  }
+
   /** Nouvelle session (tout le monde était parti, ou le serveur a redémarré)
    *  alors que des modifications n'étaient pas enregistrées : les remet
    *  par-dessus. Rend faux si on ne peut pas le faire sans risque. */
@@ -397,24 +416,24 @@ export function startLive(hooks) {
     const { anchor, head } = view.state.selection;
     let base, server;
     try {
-      base = hooks.buildDoc(message.doc, []);
-      server = hooks.buildDoc(message.doc, message.steps);
+      base = hooks.buildDoc(message.doc, [], message.photo);
+      server = hooks.buildDoc(message.doc, message.steps, message.photo);
     } catch {
       return false;
     }
     const waiting = unconfirmed();
-    const confirmed = waiting.reduceRight((doc, step) => step.inverted.apply(doc).doc, mine);
+    const confirmed = confirmedDoc();
     const same = (doc) => hooks.toMarkdown(doc) === hooks.toMarkdown(mine);
     let state;
     if (same(server)) {
       // Tout était arrivé.
       state = hooks.createState(server, message.version, clientID);
     } else {
-      state = hooks.createState(base, 0, clientID);
+      state = hooks.createState(base, message.base, clientID);
       const tr = state.tr;
       if (confirmed.eq(base)) for (const { step } of waiting) tr.step(step);
       // Personne n'a rien écrit depuis notre dernier enregistrement.
-      else if (!message.steps.length && message.doc === savedMd) tr.replaceWith(0, base.content.size, mine.content);
+      else if (!message.version && message.doc === savedMd) tr.replaceWith(0, base.content.size, mine.content);
       else return false;
       const size = tr.doc.content.size;
       tr.setSelection(TextSelection.between(tr.doc.resolve(Math.min(anchor, size)), tr.doc.resolve(Math.min(head, size))));
@@ -465,14 +484,14 @@ export function startLive(hooks) {
   /** Les derniers mots `last` d'une page partie, faits sur `version` sans
    *  connaître la suite : on refait ici ce qu'elle aurait fait en restant. Ce qui
    *  n'a plus de place dans le texte est abandonné. */
-  function relay({ id, doc, steps, clientIDs, version, clientID: author, last }) {
+  function relay({ id, base, photo, doc, steps, clientIDs, version, clientID: author, last }) {
     const read = (list) => list.map((s) => Step.fromJSON(schema, s));
-    const answer = { type: "steps", relay: id, version: steps.length, steps: [], clientID: author };
+    const answer = { type: "steps", relay: id, version: base + steps.length, steps: [], clientID: author };
     try {
-      let state = EditorState.create({ doc: hooks.buildDoc(doc, steps.slice(0, version)), plugins: [collab({ version, clientID: author }), totaux()] });
+      let state = EditorState.create({ doc: hooks.buildDoc(doc, steps.slice(0, version - base), photo), plugins: [collab({ version, clientID: author }), totaux()] });
       const tr = state.tr;
       for (const step of read(last)) tr.step(step);
-      state = receiveSteps(state.apply(tr), read(steps.slice(version)), clientIDs.slice(version), author, (s, received) => s.apply(received));
+      state = receiveSteps(state.apply(tr), read(steps.slice(version - base)), clientIDs.slice(version - base), author, (s, received) => s.apply(received));
       const left = sendableSteps(state);
       if (left) {
         answer.steps = left.steps.map((s) => s.toJSON());
