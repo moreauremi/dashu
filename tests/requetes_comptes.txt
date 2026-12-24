@@ -108,3 +108,4 @@ dynamique src/appli/jetons.rs 21 : app iPhone : app_autorisations et app_jetons,
 dynamique src/appli/editeur.rs 1 : éditeur de l'app iPhone : un fichier est-il dans l'espace de la note ouverte (booléen) ; l'accès du compte à cet espace est revérifié par la page du fichier
 sqlx f3399d74973865ecfe306a5a0120633062e190ad350295d9f5b74b8d27b0456e : GET /moi : le compte du jeton lui-même (adresse, nom, mot de passe posé ou non) et le nom de son école
 dynamique src/notes/export.rs 1 : photo d'une note exportée (PDF, Word) : une image de l'espace, lue par space_access du compte connecté, taille bornée, aucune lecture de users
+dynamique src/tools/mod.rs 1 : résultat d'une conversion : le compte connecté le voit-il encore (booléen), par space_access ou son propre Temporaire ; aucune lecture de users
