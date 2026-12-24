@@ -935,11 +935,12 @@ pub async fn arreter_avant_suppression(
                 "compte supprimé, paiement éteint : son client Stripe est à supprimer à la main (dashu abonnement orphelins)"
             );
         }
-        // Une page (`cs_…`) reste payable un jour au plus, puis expire seule.
+        // Ses pages de paiement (`cs_…`), même anciennes : l'une a pu être
+        // payée sans que Survol l'apprenne, paiement éteint.
         sqlx::query(
             "INSERT INTO stripe_orphelins (client_stripe, note_le)
              SELECT session_stripe, ?1 FROM abonnement_demandes
-              WHERE compte_id = ?2 AND session_stripe IS NOT NULL AND demande_le > ?1 - 86400",
+              WHERE compte_id = ?2 AND session_stripe IS NOT NULL",
         )
         .bind(now)
         .bind(user)

@@ -1236,7 +1236,8 @@ async fn paiement_eteint_suppression_permise_et_orphelin_liste() {
     .execute(&app.state.db)
     .await
     .unwrap();
-    // Une page de paiement encore payable, et une d'hier, expirée.
+    // Deux pages de paiement : même l'ancienne a pu être payée sans que Survol
+    // l'apprenne.
     let now = dashu::time::now();
     for (page, le) in [("cs_9", now), ("cs_8", now - 2 * JOUR)] {
         sqlx::query(
@@ -1259,7 +1260,7 @@ async fn paiement_eteint_suppression_permise_et_orphelin_liste() {
     let liste = dashu::abonnement::orphelins(&app.state.db).await.unwrap();
     assert!(liste.contains("cus_9  abonnement : sub_9"), "{liste}");
     assert!(liste.contains("cs_9  page de paiement"), "{liste}");
-    assert!(!liste.contains("cs_8"), "{liste}");
+    assert!(liste.contains("cs_8  page de paiement"), "{liste}");
     assert!(!liste.contains(BOB), "{liste}");
 }
 
