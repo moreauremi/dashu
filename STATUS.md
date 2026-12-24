@@ -166,13 +166,20 @@ Cahier des charges dans `SPEC.md` (« Espaces et outils »), accepté en entier 
 - **L'espace « Taff » devient « Entreprise »** (17 décembre 2026, décision de Rémi) : espaces de départ Perso, École, Entreprise ; migration 0049 (slug `taff` -> `entreprise` ; nom changé seulement s'il est resté « Taff » ; un compte qui a déjà un slug `entreprise` garde son `taff`) ; `/e/taff/…` renvoie en 308 vers `/e/entreprise/…`. Tests `migration_0049_renomme_taff_en_entreprise` et `ancienne_adresse_taff_renvoie_vers_entreprise` (`tests/integration/spaces.rs`), écrits mais pas encore compilés.
 - **Barre latérale détachée** (13 novembre 2026) : le glissement était saccadé ; elle a maintenant sa propre couche (`will-change`) et une courbe par sens. Mesuré dans le navigateur de la démo : une image toutes les 16 ms à l'arrivée comme au départ.
 
+## Recherche partout : avancement
+
+Cahier des charges dans `SPEC.md` (« Recherche partout »), 24 décembre 2026. Tests `tests/integration/recherche.rs` et `tests/js/recherche.mjs`.
+
+- [ ] Un mot tapé dans « Rechercher » trouve notes, tâches, fichiers et événements de tous les espaces ; `/` garde les commandes ; un `/mot` inconnu propose de chercher ce mot.
+- [ ] Rien d'un autre compte, d'une autre école, d'un espace quitté, archivé ou supprimé, de la corbeille, d'un compte suspendu ; aucune saisie dans les journaux ; 429 au-delà de la limite.
+
 ## Barre de commandes : avancement
 
 Cahier des charges dans `SPEC.md` (« Barre de commandes »), accepté le 13 novembre 2026. En service sur le serveur (version 61c8738), pas encore essayé point par point.
 
 Lot 1 : fait, tests `tests/integration/commandes.rs` (6), tests unitaires de la lecture d'une ligne et des jours (`src/commands/`).
 
-- [x] `/` ouvre la barre hors d'un champ, effacer le `/` la ferme ; `Ctrl+K` et `/search/palette` n'existent plus. Test `la_barre_remplace_la_palette`.
+- [x] `/` ouvre la barre hors d'un champ, effacer le `/` passe à la recherche (24 décembre 2026) ; `Ctrl+K` et `/search/palette` n'existent plus. Test `la_barre_remplace_la_palette`.
 - [x] `Tab` complète une commande, un espace, une page ; `Tab` encore passe à la suivante. Vu dans le navigateur (instance locale), au clavier et au toucher (largeur téléphone).
 - [x] `/go agenda demain` ouvre l'agenda du lendemain ; `/g ag` est compris ; un début de mot ambigu est refusé. Test `aller_a_une_page`.
 - [x] `/add task Réviser @ecole` depuis Perso ; `/add note Idée` ouvre l'éditeur sur une note titrée. Test `ajouter_une_tache_ou_une_note`.

@@ -12,8 +12,8 @@ pub struct Tab {
     pub label: &'static str,
     /// Icône du sprite (`static/icons.svg`).
     pub icon: &'static str,
-    /// Adresse de la page ; vide pour une action (« Commandes » ouvre la barre
-    /// de commandes).
+    /// Adresse de la page ; vide pour une action (« Rechercher » ouvre la
+    /// barre).
     pub href: &'static str,
 }
 
@@ -63,8 +63,8 @@ pub const ALL: [Tab; 12] = [
     // enregistrés sur les comptes s'en servent.
     Tab {
         key: "search",
-        label: "Commandes",
-        icon: "commands",
+        label: "Rechercher",
+        icon: "search",
         href: "",
     },
     Tab {

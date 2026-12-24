@@ -309,6 +309,7 @@
     const p = url.pathname;
     if (p === "/health") return Promise.resolve(new Response("ok"));
     if (p === "/cmd/suggest") return json({ items: [] });
+    if (p === "/cmd/recherche") return json({ groupes: [] });
     if (p === BASE || p.startsWith(BASE + "/")) return realFetch(input, init);
     return realFetch(mapGet(p + url.search, [], p === "/cmd/catalogue" ? "json" : "html"), { method });
   };

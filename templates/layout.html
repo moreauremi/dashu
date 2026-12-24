@@ -84,8 +84,8 @@
 
     <div class="sidebar-nav">
       <button class="search-btn" type="button" data-cmd-open>
-        {{ crate::assets::icon("commands")|safe }}
-        <span>Commandes</span>
+        {{ crate::assets::icon("search")|safe }}
+        <span>Rechercher</span>
         <kbd>/</kbd>
       </button>
 
@@ -224,11 +224,12 @@
   </div>
   {% endif %}
 
-  {#- Barre de commandes « / » (app.js, « Barre de commandes ») : la saisie
+  {#- « Rechercher » (app.js, « Barre de commandes ») : un mot cherche partout
+      (GET /cmd/recherche). Avec « / » en tête, c'est une commande : la saisie
       est complétée dans le navigateur, puis envoyée à POST /cmd. Le serveur
       répond par la page à ouvrir (en-tête HX-Location) ou par un message
       d'erreur, inséré dans #cmd-msg. -#}
-  <dialog id="cmdbar" class="cmdbar" aria-label="Barre de commandes">
+  <dialog id="cmdbar" class="cmdbar" aria-label="Rechercher">
     <form id="cmd-form" class="cmd-field" hx-post="/cmd" hx-target="#cmd-msg" hx-swap="innerHTML">
       {#- La page ouverte : certaines commandes agissent sur elle (note, fichier). -#}
       <input id="cmd-page" type="hidden" name="page" value="{{ shell.path }}">
@@ -236,15 +237,17 @@
         <span class="cmd-ghost" aria-hidden="true"><span class="cmd-typed"></span><span class="cmd-rest"></span></span>
         <input id="cmd-input" type="text" name="line" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
                role="combobox" aria-expanded="true" aria-autocomplete="both" aria-controls="cmd-list" aria-describedby="cmd-hint"
-               aria-label="Commande">
+               placeholder="Rechercher partout" aria-label="Rechercher partout, ou commande après une barre oblique">
       </div>
       {#- Un vrai bouton : VoiceOver l'annonce et l'active. Hors du parcours de Tab, qui complète la saisie. -#}
       <button class="cmd-cancel" type="button" tabindex="-1" aria-label="Annuler"><kbd>Échap</kbd></button>
     </form>
     <p id="cmd-hint" class="cmd-hint"></p>
     <div id="cmd-msg" class="cmd-msg"></div>
+    <p id="cmd-live" class="sr-only" role="status"></p>
     <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Suggestions"></ul>
     <p class="cmd-keys" aria-hidden="true"><kbd>Tab</kbd> compléter <kbd>↑</kbd><kbd>↓</kbd> choisir <kbd>↵</kbd> exécuter</p>
+    <p class="cmd-keys cmd-keys-search" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> choisir <kbd>↵</kbd> ouvrir <kbd>/</kbd> pour une commande</p>
   </dialog>
 
   {#- Fenêtre « Ranger » : l'arborescence de Fichiers (espaces, dossiers,

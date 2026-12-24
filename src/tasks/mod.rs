@@ -235,7 +235,7 @@ const FILTERS: &[(&str, &str)] = &[
 const COLUMNS: &[(&str, &str)] = &[("todo", "À faire"), ("doing", "En cours"), ("done", "Fait")];
 
 /// « aujourd'hui · 14:00 », et si la date est passée.
-fn due_label(due: Option<&str>, at: Option<&str>, today: NaiveDate) -> (String, bool) {
+pub(crate) fn due_label(due: Option<&str>, at: Option<&str>, today: NaiveDate) -> (String, bool) {
     let Some(day) = due.and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()) else {
         return (String::new(), false);
     };
