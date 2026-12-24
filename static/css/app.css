@@ -15091,6 +15091,11 @@ html {
   opacity: 0.3;
 }
 
+/* Le bas se fond dans la page sur téléphone ; sur ordinateur, il est posé sur un trait. */
+:is(.semaine, .cal-courbe) .courbe-fond {
+  mask: none;
+}
+
 .courbe-trait {
   fill: none;
   stroke: var(--text);
@@ -15150,11 +15155,13 @@ html {
      Dans l'Agenda, elle reste sous l'en-tête à la place de la frise : 48 px de plus qu'elle. */
   .courbe {
     --courbe-h: 76px;
+    --courbe-b: 8px;
     margin: 14px -16px 0;
   }
 
   .cal-page .courbe {
-    --courbe-h: 48px;
+    --courbe-h: 44px;
+    --courbe-b: 4px;
     position: sticky;
     top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 52px);
     z-index: 6;
@@ -15205,7 +15212,7 @@ html {
 
   .courbe > .cal-strip {
     position: static;
-    margin: 0;
+    margin: var(--courbe-b) 0 0;
     padding: 0;
     border: 0;
     background: none;
@@ -15213,8 +15220,8 @@ html {
 
   .courbe > .cal-strip a {
     gap: 0;
-    margin-top: calc(-1 * var(--courbe-h));
-    padding-top: var(--courbe-h);
+    margin-top: calc(-1 * (var(--courbe-h) + var(--courbe-b)));
+    padding-top: calc(var(--courbe-h) + var(--courbe-b));
   }
 
   .courbe > .cal-strip .cn {
