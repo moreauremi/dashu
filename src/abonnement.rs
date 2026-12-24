@@ -1134,7 +1134,16 @@ pub async fn payer(
     if let ("unpaid", Some(sub)) = (ligne.statut.as_str(), &ligne.abonnement) {
         arreter(&state, stripe, ctx.user.id, sub, time::now()).await?;
     }
-    if !fermer_pages(&state, stripe, ctx.user.id).await?.is_empty() {
+    let payes = fermer_pages(&state, stripe, ctx.user.id).await?;
+    if !payes.is_empty() {
+        // Noté ici aussi : si le webhook s'est perdu, le compte payé resterait
+        // sans son abonnement.
+        for paye in payes {
+            let garde = sans_doublon(&state, stripe, paye).await?;
+            let mut tx = state.db.begin().await?;
+            abonnement_change(&mut tx, stripe, &garde, time::now()).await?;
+            tx.commit().await?;
+        }
         ctx.flash_ok("Ton paiement est déjà passé : ton abonnement s'affiche ici dans un instant.")
             .await?;
         return Ok(see_other("/settings/abonnement"));

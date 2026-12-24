@@ -1596,3 +1596,34 @@ async fn identifiants_inconnus_de_stripe_ne_bloquent_rien() {
     let liste = dashu::abonnement::orphelins(&app.state.db).await.unwrap();
     assert!(liste.contains("cus_1  abonnement : sub_1"), "{liste}");
 }
+
+/// La page est payée mais le webhook s'est perdu : un nouveau clic sur
+/// « S'abonner » rend au compte l'abonnement qu'il a payé.
+#[tokio::test]
+async fn page_payee_webhook_perdu_l_abonnement_est_repris() {
+    let (app, recu) = banc().await;
+    let id = app.user_id(ALICE).await;
+    let mut alice = app.logged_in(ALICE).await;
+    payer(&mut alice).await;
+    let jeton: String =
+        sqlx::query_scalar("SELECT jeton FROM abonnement_demandes WHERE compte_id = ?")
+            .bind(id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    let payee = json!({"id": "cs_test_1", "status": "complete", "subscription": "sub_1"});
+    chez_stripe(&app, &payee).await;
+    let mut objet = abonnement(id, "active", "price_pm", dashu::time::now());
+    objet["metadata"]["ref"] = json!(jeton);
+    chez_stripe(&app, &objet).await;
+    assert_eq!(payer(&mut alice).await, "/settings/abonnement");
+    assert_eq!(statut(&app, id).await.as_deref(), Some("active"));
+    assert_eq!(abonnement_garde(&app, id).await.as_deref(), Some("sub_1"));
+    assert_eq!(quota(&app, id).await, Some(5 * GO));
+    // Abonné : le clic suivant mène au portail, sans seconde page.
+    assert_eq!(
+        payer(&mut alice).await,
+        "https://billing.stripe.com/p/session/bps_1"
+    );
+    assert_eq!(appels(&recu, Method::POST, "/v1/checkout/sessions"), 1);
+}

@@ -86,7 +86,7 @@ Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la ferm
 
 ## Un seul abonnement par compte
 
-- **Une seule page de paiement payable.** Avant d'en ouvrir une, Survol ferme la précédente chez Stripe (`POST /v1/checkout/sessions/{id}/expire`). Si elle vient d'être payée, pas de seconde page : un message le dit. Si Stripe ne répond pas, pas de nouvelle page. Un abonnement `unpaid` est arrêté avant d'en ouvrir un autre.
+- **Une seule page de paiement payable.** Avant d'en ouvrir une, Survol ferme la précédente chez Stripe (`POST /v1/checkout/sessions/{id}/expire`). Si elle vient d'être payée, pas de seconde page : un message le dit, et l'abonnement est noté tout de suite, même si le webhook s'est perdu. Si Stripe ne répond pas, pas de nouvelle page. Un abonnement `unpaid` est arrêté avant d'en ouvrir un autre.
 - **Filet.** Si deux abonnements actifs du même compte apparaissent malgré tout, les deux sont relus chez Stripe : le plus ancien (`start_date`) reste ; le second est remboursé en entier (`POST /v1/refunds`, motif `duplicate`), puis arrêté, et son client Stripe supprimé s'il est différent. Le journal le signale (« second abonnement Stripe »). Tant que Stripe échoue, ou que l'argent n'est pas encore encaissé, le webhook répond 500 et Stripe renvoie l'événement, trois jours au plus : après, c'est à faire à la main.
 - **Conseil** : n'activer que la carte dans **Paramètres › Moyens de paiement**. Un prélèvement bancaire rend l'abonnement actif avant que l'argent arrive.
 
