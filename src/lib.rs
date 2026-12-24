@@ -129,6 +129,11 @@ pub struct AppState {
     pub exports: export::Running,
     /// Tenu pendant l'envoi d'une annonce par courriel : un seul à la fois.
     pub envoi_annonce: Arc<tokio::sync::Mutex<()>>,
+    /// Tenu par tout ce qui change un abonnement chez Stripe (payer, se
+    /// rétracter, webhook, suppression de compte) : une chose à la fois.
+    /// raccourci : un seul verrou pour tous les comptes, un par compte si les
+    /// paiements deviennent assez nombreux pour s'attendre.
+    pub paiement: Arc<tokio::sync::Mutex<()>>,
     /// Appareils connectés : dernière note de chaque session.
     pub devices_seen: settings::appareils::Seen,
     /// Notifications web : clés VAPID, client des envois.
@@ -217,6 +222,7 @@ impl AppState {
             restart: Arc::default(),
             exports: Arc::default(),
             envoi_annonce: Arc::default(),
+            paiement: Arc::default(),
             devices_seen: Arc::default(),
             connexions: Arc::default(),
             debit_api: Arc::new(api::debit()),

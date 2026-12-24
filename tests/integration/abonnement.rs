@@ -1,6 +1,7 @@
 //! Abonnement Stripe (src/abonnement.rs), contre un faux Stripe local : aucun
 //! appel ne part vers api.stripe.com.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
@@ -9,60 +10,138 @@ use serde_json::json;
 use crate::common::{ALICE, BOB, PASSWORD, STRIPE_WEBHOOK_SECRET, TestApp};
 
 /// Ce que le faux Stripe a reçu : méthode, chemin (avec la requête), corps,
-/// clé d'idempotence. Les relectures d'abonnement (GET) n'y sont pas.
+/// clé d'idempotence. Les relectures d'un objet par son identifiant (GET) n'y
+/// sont pas.
 type Recu = Arc<Mutex<Vec<(Method, String, String, Option<String>)>>>;
 
 const GO: i64 = 1024 * 1024 * 1024;
 const JOUR: i64 = 24 * 3600;
 
-/// Le faux Stripe. `PUT /test/abonnement` pose l'état réel de l'abonnement,
-/// que rend `GET /v1/subscriptions/{id}` ; `"refuser": true` fait échouer sa
-/// résiliation.
+/// Le faux Stripe : ses objets (abonnements, pages de paiement, clients
+/// supprimés, remboursements), par identifiant. `PUT /test/objet` en pose un ;
+/// `"refuser": true` fait échouer sa résiliation ou sa fermeture,
+/// `"sans_facture": true` vide les factures payées d'un abonnement. Comme le
+/// vrai, il refuse de fermer une page qui n'est plus ouverte, d'arrêter ou de
+/// supprimer deux fois, et de rembourser plus que payé.
 async fn faux_stripe() -> (String, Recu) {
     let recu: Recu = Arc::default();
     let vu = recu.clone();
-    let etat: Arc<Mutex<serde_json::Value>> = Arc::default();
+    let etat: Arc<Mutex<BTreeMap<String, serde_json::Value>>> = Arc::default();
     let router = axum::Router::new().fallback(
         move |method: Method, uri: Uri, entetes: HeaderMap, corps: String| {
             let (vu, etat) = (vu.clone(), etat.clone());
             async move {
-                let chemin = uri
-                    .path_and_query()
-                    .map(ToString::to_string)
-                    .unwrap_or_default();
-                let abonnement = uri.path().starts_with("/v1/subscriptions/");
+                let refus = |code| (code, axum::Json(json!({})));
+                let mut etat = etat.lock().unwrap();
                 if method == Method::PUT {
-                    *etat.lock().unwrap() = serde_json::from_str(&corps).unwrap();
+                    let objet: serde_json::Value = serde_json::from_str(&corps).unwrap();
+                    etat.insert(objet["id"].as_str().unwrap().to_string(), objet);
                     return (StatusCode::OK, axum::Json(json!({})));
                 }
-                if abonnement && method == Method::GET {
-                    return (StatusCode::OK, axum::Json(etat.lock().unwrap().clone()));
+                let chemin = uri.path();
+                let abonnement = chemin.strip_prefix("/v1/subscriptions/");
+                let session = chemin.strip_prefix("/v1/checkout/sessions/");
+                let client = chemin.strip_prefix("/v1/customers/");
+                if let (&Method::GET, Some(id)) = (&method, abonnement.or(session).or(client)) {
+                    return match etat.get(id) {
+                        Some(objet) => (StatusCode::OK, axum::Json(objet.clone())),
+                        None => refus(StatusCode::NOT_FOUND),
+                    };
                 }
                 let cle = entetes
                     .get("idempotency-key")
                     .map(|v| v.to_str().unwrap().to_string());
                 vu.lock()
                     .unwrap()
-                    .push((method.clone(), chemin.clone(), corps, cle));
-                let reponse = match uri.path() {
-                    "/v1/checkout/sessions" => {
-                        json!({"url": "https://checkout.stripe.com/c/pay/cs_test_1"})
+                    .push((method.clone(), uri.to_string(), corps.clone(), cle));
+                let champ = |texte: &str, nom: &str| {
+                    form_urlencoded::parse(texte.as_bytes())
+                        .find(|(n, _)| n == nom)
+                        .map(|(_, v)| v.into_owned())
+                        .unwrap_or_default()
+                };
+                let requete = uri.query().unwrap_or("");
+                let reponse = if let Some(id) = session.and_then(|s| s.strip_suffix("/expire")) {
+                    let page = etat.get_mut(id).unwrap();
+                    if page["refuser"] == json!(true) {
+                        return refus(StatusCode::INTERNAL_SERVER_ERROR);
                     }
-                    "/v1/billing_portal/sessions" => {
-                        json!({"url": "https://billing.stripe.com/p/session/bps_1"})
+                    if page["status"] != json!("open") {
+                        return refus(StatusCode::BAD_REQUEST);
                     }
-                    "/v1/invoices" => json!({"data": [{"id": "in_1", "amount_paid": 400,
-                        "payments": {"data": [{"payment": {"payment_intent": "pi_1"}}]}}]}),
-                    "/v1/refunds" => json!({"id": "re_1"}),
-                    _ if abonnement => {
-                        let mut etat = etat.lock().unwrap();
-                        if etat["refuser"] == json!(true) {
-                            return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({})));
+                    page["status"] = json!("expired");
+                    page.clone()
+                } else if let Some(id) = abonnement {
+                    let objet = etat.get_mut(id).unwrap();
+                    if objet["refuser"] == json!(true) {
+                        return refus(StatusCode::INTERNAL_SERVER_ERROR);
+                    }
+                    if objet["status"] == json!("canceled") {
+                        return refus(StatusCode::NOT_FOUND);
+                    }
+                    objet["status"] = json!("canceled");
+                    objet.clone()
+                } else if let Some(id) = client {
+                    if etat.contains_key(id) {
+                        return refus(StatusCode::NOT_FOUND);
+                    }
+                    let objet = json!({"id": id, "deleted": true});
+                    etat.insert(id.to_string(), objet.clone());
+                    objet
+                } else {
+                    match (&method, chemin) {
+                        (_, "/v1/checkout/sessions") => {
+                            let n = etat.keys().filter(|k| k.starts_with("cs_test_")).count() + 1;
+                            let id = format!("cs_test_{n}");
+                            let url = format!("https://checkout.stripe.com/c/pay/{id}");
+                            let page = json!({"id": id, "status": "open", "url": url});
+                            etat.insert(id, page.clone());
+                            page
                         }
-                        etat["status"] = json!("canceled");
-                        etat.clone()
+                        (_, "/v1/billing_portal/sessions") => {
+                            json!({"url": "https://billing.stripe.com/p/session/bps_1"})
+                        }
+                        // `sub_2` est payé par `pi_2`, 400 centimes.
+                        (_, "/v1/invoices") => {
+                            let sub = champ(requete, "subscription");
+                            let paiement = sub.replace("sub_", "pi_");
+                            let sans = etat
+                                .get(&sub)
+                                .is_some_and(|s| s["sans_facture"] == json!(true));
+                            let facture = json!({"id": "in_1", "amount_paid": 400,
+                                "payments": {"data": [{"payment": {"payment_intent": paiement}}]}});
+                            json!({"data": if sans { vec![] } else { vec![facture] }})
+                        }
+                        (_, "/v1/refunds") => {
+                            let texte = if method == Method::GET {
+                                requete
+                            } else {
+                                &corps
+                            };
+                            let paiement = champ(texte, "payment_intent");
+                            let faits: Vec<_> = etat
+                                .values()
+                                .filter(|o| o["payment_intent"] == json!(paiement))
+                                .cloned()
+                                .collect();
+                            if method == Method::GET {
+                                json!({"data": faits})
+                            } else {
+                                let deja: i64 =
+                                    faits.iter().map(|r| r["amount"].as_i64().unwrap()).sum();
+                                let montant: i64 = champ(texte, "amount").parse().unwrap();
+                                if deja + montant > 400 {
+                                    return refus(StatusCode::BAD_REQUEST);
+                                }
+                                let id = format!("re_{paiement}_{}", faits.len());
+                                let fait = json!({"id": id, "payment_intent": paiement,
+                                    "amount": montant, "status": "succeeded"});
+                                etat.insert(id, fait.clone());
+                                fait
+                            }
+                        }
+                        _ => json!({}),
                     }
-                    _ => json!({}),
                 };
                 (StatusCode::OK, axum::Json(reponse))
             }
@@ -79,16 +158,61 @@ async fn banc() -> (TestApp, Recu) {
     (TestApp::with_stripe(&base).await, recu)
 }
 
-/// Pose l'état réel de l'abonnement chez le faux Stripe.
+/// Pose l'état réel d'un objet (abonnement, page de paiement) chez le faux
+/// Stripe.
 async fn chez_stripe(app: &TestApp, objet: &serde_json::Value) {
     let api = &app.state.config.stripe.as_ref().unwrap().api;
     app.state
         .http
-        .put(format!("{api}/test/abonnement"))
+        .put(format!("{api}/test/objet"))
         .body(objet.to_string())
         .send()
         .await
         .unwrap();
+}
+
+/// L'état réel d'un objet chez le faux Stripe.
+async fn lu_chez_stripe(app: &TestApp, chemin: &str) -> serde_json::Value {
+    let api = &app.state.config.stripe.as_ref().unwrap().api;
+    let reponse = app.state.http.get(format!("{api}/v1/{chemin}")).send();
+    reponse.await.unwrap().json().await.unwrap()
+}
+
+/// Combien de fois Stripe a reçu cet appel (méthode et chemin exacts).
+fn appels(recu: &Recu, methode: Method, chemin: &str) -> usize {
+    let recu = recu.lock().unwrap();
+    recu.iter()
+        .filter(|(m, c, _, _)| *m == methode && c == chemin)
+        .count()
+}
+
+/// Un clic sur « S'abonner » : l'adresse où il mène.
+async fn payer(client: &mut crate::common::Client) -> String {
+    let r = client
+        .post(
+            "/settings/abonnement/payer",
+            &[("palier", "premium-mois"), ("demande", "1")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    r.location().to_string()
+}
+
+/// L'abonnement que la base garde pour ce compte.
+async fn abonnement_garde(app: &TestApp, id: i64) -> Option<String> {
+    sqlx::query_scalar("SELECT abonnement_stripe FROM abonnements WHERE compte_id = ?")
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+/// Un second abonnement du même compte, plus récent, avec son propre client.
+fn second(compte: i64, debut: i64) -> serde_json::Value {
+    let mut objet = abonnement(compte, "active", "price_um", debut);
+    objet["id"] = json!("sub_2");
+    objet["customer"] = json!("cus_2");
+    objet
 }
 
 /// Envoie un événement signé au webhook, signé à `t`, sans toucher à l'état
@@ -1106,6 +1230,21 @@ async fn paiement_eteint_suppression_permise_et_orphelin_liste() {
     .execute(&app.state.db)
     .await
     .unwrap();
+    // Une page de paiement encore payable, et une d'hier, expirée.
+    let now = dashu::time::now();
+    for (page, le) in [("cs_9", now), ("cs_8", now - 2 * JOUR)] {
+        sqlx::query(
+            "INSERT INTO abonnement_demandes (compte_id, palier, demande_le, jeton, session_stripe)
+             VALUES (?, 'premium-mois', ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(le)
+        .bind(page)
+        .bind(page)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
     let mut bob = app.logged_in(BOB).await;
     let fait = bob
         .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
@@ -1113,6 +1252,8 @@ async fn paiement_eteint_suppression_permise_et_orphelin_liste() {
     assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
     let liste = dashu::abonnement::orphelins(&app.state.db).await.unwrap();
     assert!(liste.contains("cus_9  abonnement : sub_9"), "{liste}");
+    assert!(liste.contains("cs_9  page de paiement"), "{liste}");
+    assert!(!liste.contains("cs_8"), "{liste}");
     assert!(!liste.contains(BOB), "{liste}");
 }
 
@@ -1152,4 +1293,269 @@ async fn octroi_api_au_premier_allumage_une_seule_fois() {
             .await
             .unwrap()
     );
+}
+
+/// Un compte n'a jamais plus d'une page de paiement payable : la précédente
+/// est fermée d'abord, deux clics simultanés compris.
+#[tokio::test]
+async fn une_seule_page_de_paiement_payable() {
+    let (app, recu) = banc().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut ailleurs = app.logged_in(ALICE).await;
+    let page = |n: usize| format!("https://checkout.stripe.com/c/pay/cs_test_{n}");
+    assert_eq!(payer(&mut alice).await, page(1));
+    assert_eq!(payer(&mut ailleurs).await, page(2));
+    tokio::join!(payer(&mut alice), payer(&mut ailleurs));
+    let mut etats = Vec::new();
+    for n in 1..=4 {
+        let session = lu_chez_stripe(&app, &format!("checkout/sessions/cs_test_{n}")).await;
+        etats.push(session["status"].as_str().unwrap().to_string());
+    }
+    assert_eq!(etats, ["expired", "expired", "expired", "open"]);
+
+    // Stripe ne ferme pas la page : pas de nouvelle page.
+    let bloquee = json!({"id": "cs_test_4", "status": "open", "refuser": true});
+    chez_stripe(&app, &bloquee).await;
+    let r = alice
+        .post(
+            "/settings/abonnement/payer",
+            &[("palier", "premium-mois"), ("demande", "1")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(appels(&recu, Method::POST, "/v1/checkout/sessions"), 4);
+}
+
+/// La page vient d'être payée et le webhook n'est pas encore passé : un
+/// message, pas de seconde page. Cet abonnement fini, on peut se réabonner.
+#[tokio::test]
+async fn page_deja_payee_pas_de_seconde_page() {
+    let (app, recu) = banc().await;
+    let id = app.user_id(ALICE).await;
+    let mut alice = app.logged_in(ALICE).await;
+    payer(&mut alice).await;
+    let payee = json!({"id": "cs_test_1", "status": "complete", "subscription": "sub_1"});
+    chez_stripe(&app, &payee).await;
+    let mut objet = abonnement(id, "active", "price_pm", dashu::time::now());
+    chez_stripe(&app, &objet).await;
+    assert_eq!(payer(&mut alice).await, "/settings/abonnement");
+    let page = alice.get("/settings/abonnement").await.body;
+    assert!(page.contains("paiement est déjà passé"), "{page}");
+    assert_eq!(appels(&recu, Method::POST, "/v1/checkout/sessions"), 1);
+
+    objet["status"] = json!("canceled");
+    chez_stripe(&app, &objet).await;
+    assert_eq!(
+        payer(&mut alice).await,
+        "https://checkout.stripe.com/c/pay/cs_test_2"
+    );
+}
+
+/// Un abonnement impayé pourrait reprendre : il s'arrête avant qu'un nouveau
+/// commence.
+#[tokio::test]
+async fn abonnement_impaye_arrete_avant_un_nouveau() {
+    let (app, recu) = banc().await;
+    let id = app.user_id(ALICE).await;
+    demande(&app, id).await;
+    let objet = abonnement(id, "unpaid", "price_pm", dashu::time::now() - 60 * JOUR);
+    assert_eq!(
+        evenement(&app, "evt_1", "customer.subscription.updated", objet).await,
+        StatusCode::OK
+    );
+    let mut alice = app.logged_in(ALICE).await;
+    assert_eq!(
+        payer(&mut alice).await,
+        "https://checkout.stripe.com/c/pay/cs_test_1"
+    );
+    assert_eq!(appels(&recu, Method::DELETE, "/v1/subscriptions/sub_1"), 1);
+}
+
+/// Deux abonnements actifs du même compte : le plus ancien reste, le second
+/// est remboursé en entier une seule fois puis arrêté, quel que soit l'ordre
+/// des événements, rejoués ou non.
+#[tokio::test]
+async fn second_abonnement_rembourse_et_arrete_le_premier_reste() {
+    for ordre in [["sub_1", "sub_2"], ["sub_2", "sub_1"]] {
+        let (app, recu) = banc().await;
+        let id = app.user_id(ALICE).await;
+        demande(&app, id).await;
+        let now = dashu::time::now();
+        let premier = abonnement(id, "active", "price_pm", now - 60);
+        let double = second(id, now);
+        chez_stripe(&app, &premier).await;
+        chez_stripe(&app, &double).await;
+        let objet = |sub: &str| {
+            if sub == "sub_1" {
+                premier.clone()
+            } else {
+                double.clone()
+            }
+        };
+        // Deux tours : le second rejoue les mêmes faits sous d'autres numéros.
+        for tour in 0..2 {
+            for sub in ordre {
+                let objet = objet(sub);
+                let session = json!({"id": format!("cs_{sub}"), "customer": objet["customer"],
+                    "client_reference_id": format!("ref_{id}"), "subscription": sub});
+                for (genre, objet) in [
+                    ("checkout.session.completed", session),
+                    ("customer.subscription.created", objet),
+                ] {
+                    let evt = format!("evt_{tour}_{sub}_{genre}");
+                    assert_eq!(
+                        evenement_a(&app, &evt, genre, objet, now).await,
+                        StatusCode::OK,
+                        "{ordre:?} {evt}"
+                    );
+                }
+            }
+        }
+        let fin = "customer.subscription.deleted";
+        assert_eq!(
+            evenement_a(&app, "evt_fin", fin, double.clone(), now).await,
+            StatusCode::OK
+        );
+
+        assert_eq!(abonnement_garde(&app, id).await.as_deref(), Some("sub_1"));
+        assert_eq!(statut(&app, id).await.as_deref(), Some("active"));
+        assert_eq!(quota(&app, id).await, Some(5 * GO));
+        for (sub, attendu) in [("sub_1", "active"), ("sub_2", "canceled")] {
+            let objet = lu_chez_stripe(&app, &format!("subscriptions/{sub}")).await;
+            assert_eq!(objet["status"], json!(attendu), "{ordre:?} {sub}");
+        }
+        let remboursements: Vec<String> = recu
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, c, _, _)| *m == Method::POST && c == "/v1/refunds")
+            .map(|(_, _, corps, _)| corps.clone())
+            .collect();
+        assert_eq!(remboursements.len(), 1, "{ordre:?} {remboursements:?}");
+        for attendu in ["payment_intent=pi_2", "amount=400", "reason=duplicate"] {
+            assert!(remboursements[0].contains(attendu), "{remboursements:?}");
+        }
+        // Le client du second part avec lui ; celui du premier reste.
+        assert_eq!(appels(&recu, Method::DELETE, "/v1/customers/cus_2"), 1);
+        assert_eq!(appels(&recu, Method::DELETE, "/v1/customers/cus_1"), 0);
+        assert_eq!(appels(&recu, Method::DELETE, "/v1/subscriptions/sub_1"), 0);
+    }
+}
+
+/// Le second abonnement ne s'arrête pas du premier coup : le webhook échoue
+/// (Stripe renverra l'événement), et le remboursement n'est pas refait. Tant
+/// que rien n'est encaissé, rien n'est arrêté.
+#[tokio::test]
+async fn second_abonnement_repris_apres_un_echec() {
+    let (app, recu) = banc().await;
+    let id = app.user_id(ALICE).await;
+    demande(&app, id).await;
+    let now = dashu::time::now();
+    let premier = abonnement(id, "active", "price_pm", now - 60);
+    let cree = "customer.subscription.created";
+    assert_eq!(
+        evenement(&app, "evt_1", cree, premier).await,
+        StatusCode::OK
+    );
+    let mut double = second(id, now);
+    let echec = StatusCode::INTERNAL_SERVER_ERROR;
+    double["sans_facture"] = json!(true);
+    assert_eq!(evenement(&app, "evt_2", cree, double.clone()).await, echec);
+    assert_eq!(appels(&recu, Method::DELETE, "/v1/subscriptions/sub_2"), 0);
+    double["sans_facture"] = json!(false);
+    double["refuser"] = json!(true);
+    assert_eq!(evenement(&app, "evt_2", cree, double.clone()).await, echec);
+    assert_eq!(appels(&recu, Method::POST, "/v1/refunds"), 1);
+    assert_eq!(abonnement_garde(&app, id).await.as_deref(), Some("sub_1"));
+    double["refuser"] = json!(false);
+    assert_eq!(evenement(&app, "evt_2", cree, double).await, StatusCode::OK);
+    assert_eq!(appels(&recu, Method::POST, "/v1/refunds"), 1);
+    assert_eq!(appels(&recu, Method::DELETE, "/v1/subscriptions/sub_2"), 2);
+    assert_eq!(abonnement_garde(&app, id).await.as_deref(), Some("sub_1"));
+}
+
+/// Un réabonnement après une fin que Survol n'a pas encore apprise n'est pas
+/// un doublon : rien n'est remboursé ni arrêté.
+#[tokio::test]
+async fn reabonnement_apres_une_fin_n_est_pas_un_doublon() {
+    let (app, recu) = banc().await;
+    let id = app.user_id(ALICE).await;
+    demande(&app, id).await;
+    let now = dashu::time::now();
+    let mut ancien = abonnement(id, "active", "price_pm", now - 40 * JOUR);
+    let cree = "customer.subscription.created";
+    assert_eq!(
+        evenement(&app, "evt_1", cree, ancien.clone()).await,
+        StatusCode::OK
+    );
+    ancien["status"] = json!("canceled");
+    chez_stripe(&app, &ancien).await;
+    assert_eq!(
+        evenement(&app, "evt_2", cree, second(id, now)).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        evenement(&app, "evt_3", "customer.subscription.deleted", ancien).await,
+        StatusCode::OK
+    );
+    assert_eq!(abonnement_garde(&app, id).await.as_deref(), Some("sub_2"));
+    assert_eq!(statut(&app, id).await.as_deref(), Some("active"));
+    assert_eq!(quota(&app, id).await, Some(10 * GO));
+    assert!(recu.lock().unwrap().is_empty());
+}
+
+/// Supprimer le compte ferme sa page de paiement ; si elle vient d'être payée,
+/// l'abonnement né d'elle est arrêté et son client supprimé, même jamais
+/// annoncés par le webhook.
+#[tokio::test]
+async fn suppression_ferme_la_page_et_arrete_un_abonnement_pas_annonce() {
+    for payee in [false, true] {
+        let (app, recu) = banc().await;
+        let id = app.user_id(BOB).await;
+        let mut bob = app.logged_in(BOB).await;
+        payer(&mut bob).await;
+        if payee {
+            let page = json!({"id": "cs_test_1", "status": "complete", "subscription": "sub_1"});
+            chez_stripe(&app, &page).await;
+            let objet = abonnement(id, "active", "price_pm", dashu::time::now());
+            chez_stripe(&app, &objet).await;
+        }
+        let fait = bob
+            .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+            .await;
+        assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
+        let page = lu_chez_stripe(&app, "checkout/sessions/cs_test_1").await;
+        assert_ne!(page["status"], json!("open"));
+        let n = usize::from(payee);
+        assert_eq!(appels(&recu, Method::DELETE, "/v1/subscriptions/sub_1"), n);
+        assert_eq!(appels(&recu, Method::DELETE, "/v1/customers/cus_1"), n);
+    }
+}
+
+/// Une suppression reprise après un arrêt en chemin : l'abonnement déjà arrêté
+/// et le client déjà supprimé chez Stripe ne la bloquent pas.
+#[tokio::test]
+async fn suppression_reprise_quand_stripe_a_deja_tout_arrete() {
+    let (app, _) = banc().await;
+    let id = app.user_id(BOB).await;
+    demande(&app, id).await;
+    let mut objet = abonnement(id, "active", "price_pm", dashu::time::now());
+    assert_eq!(
+        evenement(
+            &app,
+            "evt_1",
+            "customer.subscription.created",
+            objet.clone()
+        )
+        .await,
+        StatusCode::OK
+    );
+    objet["status"] = json!("canceled");
+    chez_stripe(&app, &objet).await;
+    chez_stripe(&app, &json!({"id": "cus_1", "deleted": true})).await;
+    let mut bob = app.logged_in(BOB).await;
+    let fait = bob
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
 }

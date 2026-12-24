@@ -306,8 +306,9 @@ async fn confirm(
 /// échec après la mémoire (le reste est intact, un nouvel essai le finit).
 pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()> {
     // 0. L'abonnement Stripe, sinon il serait encore prélevé (refus si
-    // Stripe ne répond pas : rien n'est touché).
-    crate::abonnement::arreter_avant_suppression(state, user).await?;
+    // Stripe ne répond pas : rien n'est touché). Aucune page de paiement ne
+    // s'ouvre tant que le verrou rendu est tenu : jusqu'à la fin.
+    let _paiement = crate::abonnement::arreter_avant_suppression(state, user).await?;
     // 1. La mémoire d'abord : sans elle, son dossier resterait orphelin.
     forget_memory(state, user).await.map_err(|error| match error {
         AppError::Unavailable(why) => AppError::Unavailable(format!(
