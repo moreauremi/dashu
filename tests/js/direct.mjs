@@ -19,7 +19,7 @@ globalThis.window = ecouteurs;
 
 /** Le serveur : une session, une page. `muet` : les messages reçus attendent `traiter()` ; `perdre` : enregistrements ignorés. */
 const serveur = {};
-const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, base: 0, photo: "", complet: false });
+const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, sauve: 0, envois: 0, base: 0, photo: "", complet: false });
 
 globalThis.WebSocket = class {
   static OPEN = 1;
@@ -33,7 +33,7 @@ globalThis.WebSocket = class {
         this.dire({ type: "full" });
         return this.close();
       }
-      this.dire({ type: "init", epoch: "e", version: serveur.etapes.length, base: serveur.base, photo: serveur.photo, doc: "", steps: serveur.etapes.slice(serveur.base), clientIDs: serveur.ids.slice(serveur.base), title: serveur.titreEnDirect, revision: 0, me: 1, peers: [] });
+      this.dire({ type: "init", epoch: "e", version: serveur.etapes.length, saved: serveur.sauve, base: serveur.base, photo: serveur.photo, doc: "", steps: serveur.etapes.slice(serveur.base), clientIDs: serveur.ids.slice(serveur.base), title: serveur.titreEnDirect, revision: 0, me: 1, peers: [] });
     }, 1);
   }
   dire(message) {
@@ -71,14 +71,18 @@ function traiter() {
       if (connues.length > m.steps.length || connues.some((id) => id !== m.clientID)) continue;
       recevoir(m.steps.slice(connues.length), m.clientID);
     }
-    if (m.type === "save" ? m.version !== serveur.etapes.length : m.doc === undefined) continue;
+    if (m.type !== "save" && m.doc === undefined) continue;
+    const version = m.type === "save" ? m.version : serveur.etapes.length;
+    if (version !== serveur.etapes.length && version <= serveur.sauve) continue;
+    serveur.envois += 1;
     if (serveur.perdre > 0) {
       serveur.perdre -= 1;
       continue;
     }
+    serveur.sauve = version;
     serveur.note = m.doc;
     serveur.titre = m.title;
-    serveur.ws.dire({ type: "saved", version: serveur.etapes.length, revision: 1, title: m.title, at: "12:00" });
+    serveur.ws.dire({ type: "saved", version, revision: 1, title: m.title, at: "12:00" });
   }
 }
 
@@ -312,6 +316,60 @@ for (const suite of ["", "cd"]) {
   serveur.complet = false;
   for (let i = 0; i < 30; i += 1) mock.timers.tick(1000);
   assert.equal(serveur.note.trim(), "cours");
+  p.live.close();
+}
+
+// ---- Une frappe sans pause s'enregistre en route, une fois toutes les quatre secondes
+{
+  const p = ouvrir();
+  for (let i = 0; i < 100; i += 1) {
+    p.taper("a");
+    mock.timers.tick(100);
+  }
+  assert.ok(serveur.note.length >= 60, `${serveur.note.length} caractères enregistrés sur 100`);
+  assert.ok(serveur.envois <= 3, `${serveur.envois} enregistrements en dix secondes`);
+  p.live.close();
+}
+
+// ---- Un enregistrement plus ancien que la dernière version, mais qui contient nos mots, nous suffit
+{
+  const p = ouvrir();
+  p.taper("abc");
+  for (let i = 0; i < 20; i += 1) mock.timers.tick(1);
+  assert.equal(session(), "abc");
+  recevoir([insertion("Z", 1)], "autre");
+  mock.timers.tick(5);
+  const enregistre = (version) => serveur.ws.dire({ type: "saved", version, revision: 1, title: "", at: "12:00" });
+  enregistre(serveur.etapes.length - 2);
+  assert.ok(p.live.unsaved(), "il manque une de nos lettres");
+  enregistre(serveur.etapes.length - 1);
+  assert.equal(p.live.unsaved(), false);
+  assert.equal(p.etat, "saved");
+  p.live.close();
+}
+
+// ---- Les mots d'un autre, parti d'un coup sans les enregistrer : une page restée le fait, et sinon en quittant
+for (const attendre of [true, false]) {
+  const p = ouvrir();
+  recevoir([insertion("Zut", 1)], "autre");
+  mock.timers.tick(5);
+  assert.equal(p.live.unsaved(), false);
+  if (attendre) for (let i = 0; i < 12; i += 1) mock.timers.tick(1000);
+  else {
+    serveur.muet = true;
+    p.live.leaving();
+    traiter();
+  }
+  assert.equal(serveur.note.trim(), "Zut");
+  p.live.close();
+}
+// Ou la page suivante, si tout le monde était parti.
+{
+  const p = ouvrir();
+  recevoir([insertion("Zut", 1)], "autre");
+  serveur.ws.close();
+  for (let i = 0; i < 15; i += 1) mock.timers.tick(1000);
+  assert.equal(serveur.note.trim(), "Zut");
   p.live.close();
 }
 
