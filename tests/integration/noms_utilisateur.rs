@@ -346,7 +346,7 @@ async fn inviter_par_nom_donne_toujours_la_meme_reponse() {
 
 #[tokio::test]
 async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
-    let app = TestApp::with_emails(&["carole@example.test"]).await;
+    let app = TestApp::with_emails(&["carole@example.test", "denis@example.test"]).await;
     fixer(&app, ALICE, "alice.m").await;
     fixer(&app, BOB, "bobby").await;
     let mut alice = app.logged_in(ALICE).await;
@@ -394,6 +394,26 @@ async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
     assert!(page.body.contains("Invitations en attente"));
     assert!(page.body.contains("@carole"), "{}", page.body);
     assert!(!page.body.contains(carole), "adresse de l'invitée rendue");
+
+    // Sans prénom ni nom d'utilisateur : l'adresse qu'Alice a tapée, pour elle
+    // seule, et jusqu'à ce que la personne choisisse un nom ou accepte.
+    let denis = "denis@example.test";
+    app.add_user(denis).await;
+    alice
+        .post(
+            &format!("/settings/spaces/{space}/invitations"),
+            &[("membre", denis)],
+        )
+        .await;
+    alice.get(&url).await;
+    let page = alice.get(&url).await;
+    assert!(page.body.contains(denis), "{}", page.body);
+    assert!(!page.body.contains("Compte sans nom"), "{}", page.body);
+    assert!(!bob.get(&url).await.body.contains(denis));
+    fixer(&app, denis, "denis").await;
+    let page = alice.get(&url).await;
+    assert!(page.body.contains("@denis"), "{}", page.body);
+    assert!(!page.body.contains(denis), "{}", page.body);
 }
 
 #[tokio::test]
