@@ -219,7 +219,11 @@ async fn de_l_enregistrement_aux_outils() {
     // La page « Autoriser » : l'application, le compte, l'adresse de retour.
     let consent = browser.get("/oauth/authorize").await;
     assert_eq!(consent.status, StatusCode::OK, "{}", consent.body);
-    assert!(consent.body.contains("Autoriser «\u{a0}Claude\u{a0}»\u{a0}?"));
+    assert!(
+        consent
+            .body
+            .contains("Autoriser «\u{a0}Claude\u{a0}»\u{a0}?")
+    );
     assert!(consent.body.contains(ALICE));
     assert!(consent.body.contains("claude.ai"));
     let csp = consent.header("content-security-policy");

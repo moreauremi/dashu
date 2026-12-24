@@ -1841,7 +1841,8 @@ async fn les_jours_de_l_historique_sont_ceux_de_paris() {
     let page = alice.get("/memoire/historique?periode=7").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(!page.body.contains("UTC"), "{}", page.body);
-    let tableau = between(&page.body, "Tableau\u{a0}: tokens par jour", "</table>").expect("tableau");
+    let tableau =
+        between(&page.body, "Tableau\u{a0}: tokens par jour", "</table>").expect("tableau");
     let lignes: Vec<&str> = tableau.split("<tr>").collect();
     // En-tête, puis 7 jours : l'avant-dernier porte 111 000, le dernier 777 000.
     assert_eq!(lignes.len(), 1 + 1 + 7, "{tableau}");
