@@ -173,6 +173,68 @@ for (const suite of ["", "cd"]) {
   p.live.close();
 }
 
+// ---- Une page est partie pendant qu'un autre écrivait : une page restée recale ses derniers mots
+const insertion = (texte, pos) => ({ stepType: "replace", from: pos, to: pos, slice: { content: [{ type: "text", text: texte }] } });
+/** Le serveur confie `last` (étapes de « partie » faites sur `version`) à la page ; rend sa réponse. */
+function confier(version, last) {
+  serveur.muet = true;
+  serveur.attente = [];
+  serveur.ws.dire({ type: "relay", id: 7, doc: "", steps: serveur.etapes, clientIDs: serveur.ids, version, clientID: "partie", last });
+  return serveur.attente.pop();
+}
+{
+  const p = ouvrir();
+  recevoir([insertion("Z", 1)], "autre");
+  mock.timers.tick(5);
+  const r = confier(0, [insertion("a", 1), insertion("b", 2)]);
+  assert.deepEqual([r.relay, r.version, r.clientID, r.steps.length, r.doc.trim()], [7, 1, "partie", 2, "Zab"]);
+  // Une partie était déjà arrivée, puis un autre a écrit : elle ne compte pas deux fois.
+  recevoir([insertion("a", 2)], "partie");
+  recevoir([insertion("Y", 1)], "autre");
+  assert.equal(confier(1, [insertion("a", 2), insertion("b", 3)]).doc.trim(), "YZab");
+  // Tout était arrivé : rien à ajouter.
+  assert.deepEqual(confier(1, [insertion("a", 2)]).steps, []);
+  // L'autre a supprimé le passage : les mots sont abandonnés, son texte reste.
+  const avant = serveur.etapes.length;
+  recevoir([{ stepType: "replace", from: 1, to: 4 }], "autre");
+  assert.deepEqual(confier(avant, [insertion("c", 2)]).steps, []);
+  // Illisible : rien non plus.
+  assert.deepEqual(confier(avant, [{ stepType: "inconnu" }]).steps, []);
+  p.live.close();
+}
+
+// ---- La page partie revient (app iPhone, retour arrière) : ses mots recalés par une autre sont reconnus
+for (const suite of ["", "cd"]) {
+  const p = ouvrir();
+  serveur.muet = true;
+  p.taper("ab");
+  p.live.leaving();
+  serveur.ws.readyState = 3;
+  p.taper(suite);
+  serveur.ws.onclose();
+  serveur.etapes.push(insertion("Z", 1), insertion("a", 2), insertion("b", 3));
+  const moi = serveur.attente.find((m) => m.type === "steps").clientID;
+  serveur.ids.push("autre", moi, moi);
+  serveur.attente = [];
+  serveur.muet = false;
+  for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
+  assert.equal(session(), `Zab${suite}`);
+  assert.equal(p.vue.state.doc.textContent, session());
+  assert.equal(serveur.note.trim(), session());
+  p.live.close();
+}
+
+// ---- Départ de plus de 1000 étapes : le serveur sait que la suite arrive
+{
+  const p = ouvrir();
+  serveur.muet = true;
+  p.taper("a".repeat(2300));
+  serveur.attente = [];
+  p.live.leaving();
+  assert.deepEqual(serveur.attente.map((m) => [m.steps.length, Boolean(m.more), m.doc !== undefined]), [[1000, true, false], [1000, true, false], [300, false, true]]);
+  p.live.close();
+}
+
 // ---- Titre tapé juste avant de quitter : la session le connaît aussi, une réouverture dans la minute le retrouve
 {
   const p = ouvrir();

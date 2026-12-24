@@ -701,3 +701,217 @@ async fn un_membre_retire_qui_enregistre_ne_ferme_la_note_qu_a_lui() {
     assert_eq!(recv_type(&mut a, "saved").await["version"], 1);
     assert_eq!(app.note_text(note).await.1, "Écrit par Alice");
 }
+
+/// Des étapes en partant (avec le texte de la note), faites sur `version`.
+fn depart(client: &str, version: usize, steps: &[Value]) -> Value {
+    json!({ "type": "steps", "version": version, "steps": steps, "clientID": client,
+            "doc": "Sans les autres", "title": "Projet" })
+}
+
+/// La réponse d'une page qui a recalé les derniers mots d'une autre.
+fn recale(relay: &Value, steps: &[Value], doc: &str) -> Value {
+    json!({ "type": "steps", "relay": relay["id"], "version": relay["steps"].as_array().unwrap().len(),
+            "steps": steps, "clientID": relay["clientID"], "doc": doc, "title": "Projet" })
+}
+
+/// Alice part pendant que Bob écrivait : ses derniers mots, refusés, attendent
+/// une page qui les recale.
+async fn alice_part(addr: SocketAddr, alice: &Client, bob: &Client, note: i64) -> Ws {
+    let mut a = open(addr, alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    send(
+        &mut b,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "b" }),
+    )
+    .await;
+    recv_type(&mut b, "steps").await;
+    send(&mut a, depart("a", 0, &[step(8), step(9)])).await;
+    // Tant qu'elle est là, c'est à elle de les recaler.
+    silent(&mut b).await;
+    a.close(None).await.unwrap();
+    b
+}
+
+#[tokio::test]
+async fn les_derniers_mots_d_une_page_partie_sont_recales_par_une_autre() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut b = alice_part(addr, &alice, &bob, note).await;
+    let relay = recv_type(&mut b, "relay").await;
+    assert_eq!(relay["doc"], "Bonjour");
+    assert_eq!(relay["steps"], json!([step(1)]));
+    assert_eq!(relay["clientIDs"], json!(["b"]));
+    assert_eq!(relay["version"], 0);
+    assert_eq!(relay["clientID"], "a");
+    assert_eq!(relay["last"], json!([step(8), step(9)]));
+
+    // Une troisième page écrit avant la réponse : rien ne passe, à refaire.
+    let mut c = open(addr, &alice, note, None).await.unwrap();
+    assert_eq!(recv(&mut c).await["type"], "init");
+    assert_eq!(recv_type(&mut c, "relay").await["id"], relay["id"]);
+    send(
+        &mut c,
+        json!({ "type": "steps", "version": 1, "steps": [step(2)], "clientID": "c" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut b, "steps").await["from"], 1);
+    send(&mut b, recale(&relay, &[step(18), step(19)], "Faux")).await;
+    let again = recv_type(&mut b, "relay").await;
+    assert_eq!(again["steps"], json!([step(1), step(2)]));
+
+    // Recalées sur la dernière version, elles passent sous le nom de leur
+    // auteur, et la note est enregistrée.
+    send(
+        &mut b,
+        recale(&again, &[step(28), step(29)], "Bonjour à tous"),
+    )
+    .await;
+    let steps = recv_type(&mut b, "steps").await;
+    assert_eq!(steps["from"], 2);
+    assert_eq!(steps["steps"], json!([step(28), step(29)]));
+    assert_eq!(steps["clientIDs"], json!(["a", "a"]));
+    assert_eq!(recv_type(&mut b, "saved").await["version"], 4);
+    assert_eq!(app.note_text(note).await.1, "Bonjour à tous");
+
+    // L'autre page répond aussi, trop tard : jamais deux fois.
+    recv_type(&mut c, "saved").await;
+    let late = json!({ "type": "steps", "relay": relay["id"], "version": 4, "steps": [step(28)],
+                       "clientID": "a", "doc": "Deux fois", "title": "Projet" });
+    send(&mut c, late).await;
+    silent(&mut c).await;
+    silent(&mut b).await;
+    assert_eq!(app.note_text(note).await.1, "Bonjour à tous");
+}
+
+#[tokio::test]
+async fn des_mots_en_attente_passent_a_la_page_suivante() {
+    let (_app, addr, alice, bob, note) = setup().await;
+    let mut b = alice_part(addr, &alice, &bob, note).await;
+    // Bob ne répond pas (une page d'avant la mise à jour) puis s'en va : il n'y
+    // a plus personne. La page suivante les reçoit, avec les étapes d'avant.
+    recv_type(&mut b, "relay").await;
+    b.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut c = open(addr, &alice, note, None).await.unwrap();
+    assert_eq!(recv(&mut c).await["version"], 1);
+    assert_eq!(
+        recv_type(&mut c, "relay").await["last"],
+        json!([step(8), step(9)])
+    );
+
+    // Elle part à son tour : la page restée là prend la suite.
+    let mut d = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut d).await;
+    recv_type(&mut d, "relay").await;
+    c.close(None).await.unwrap();
+    let relay = recv_type(&mut d, "relay").await;
+    // Sans réponse, le signe de vie suivant les propose encore.
+    tokio::time::sleep(Duration::from_secs(29)).await;
+    assert_eq!(recv_type(&mut d, "relay").await["id"], relay["id"]);
+    // Plus de place dans le texte : aucune étape, et on n'en parle plus.
+    send(&mut d, recale(&relay, &[], "")).await;
+    silent(&mut d).await;
+    let mut e = open(addr, &alice, note, None).await.unwrap();
+    assert_eq!(recv(&mut e).await["version"], 1);
+    silent(&mut e).await;
+}
+
+#[tokio::test]
+async fn rien_a_recaler_si_la_page_partie_a_tout_renvoye() {
+    let (_app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    send(
+        &mut b,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "b" }),
+    )
+    .await;
+    recv_type(&mut b, "steps").await;
+    // L'onglet était seulement caché : la page recale et renvoie elle-même.
+    send(&mut a, depart("a", 0, &[step(8)])).await;
+    send(&mut a, depart("a", 1, &[step(9)])).await;
+    assert_eq!(recv_type(&mut b, "steps").await["steps"], json!([step(9)]));
+    // Un envoi ordinaire refusé n'est pas un départ.
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 1, "steps": [step(9), step(10)], "clientID": "x" }),
+    )
+    .await;
+    a.close(None).await.unwrap();
+    recv_type(&mut b, "saved").await;
+    silent(&mut b).await;
+}
+
+#[tokio::test]
+async fn un_depart_de_plus_de_mille_etapes_est_garde_en_entier() {
+    let (_app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    // Mille étapes de Bob : la suite du départ d'Alice tombe pile sur la
+    // dernière version, sans être acceptée pour autant.
+    let mille: Vec<Value> = (0..1000).map(step).collect();
+    send(
+        &mut b,
+        json!({ "type": "steps", "version": 0, "steps": mille, "clientID": "b" }),
+    )
+    .await;
+    recv_type(&mut b, "steps").await;
+    let all: Vec<Value> = (5000..7300).map(step).collect();
+    for (i, part) in all.chunks(1000).enumerate() {
+        let mut message = depart("a", i * 1000, part);
+        if i < 2 {
+            message = json!({ "type": "steps", "version": i * 1000, "steps": part,
+                              "clientID": "a", "more": true });
+        }
+        send(&mut a, message).await;
+    }
+    silent(&mut b).await;
+    a.close(None).await.unwrap();
+    let relay = recv_type(&mut b, "relay").await;
+    assert_eq!(relay["last"], json!(all));
+    send(&mut b, recale(&relay, &all, "Tout")).await;
+    let steps = recv_type(&mut b, "steps").await;
+    assert_eq!(steps["steps"].as_array().unwrap().len(), 2300);
+    assert_eq!(recv_type(&mut b, "saved").await["version"], 3300);
+}
+
+#[tokio::test]
+async fn rien_n_est_recale_sans_acces_a_la_note() {
+    // L'auteur a été retiré de l'espace entre-temps.
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = alice_part(addr, &bob, &alice, note).await;
+    let relay = recv_type(&mut a, "relay").await;
+    sqlx::query("DELETE FROM space_members")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    send(&mut a, recale(&relay, &[step(2)], "Écrit par Bob")).await;
+    silent(&mut a).await;
+    assert_eq!(app.note_text(note).await.1, "Bonjour");
+
+    // La page restée n'y a plus accès.
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut b = alice_part(addr, &alice, &bob, note).await;
+    let relay = recv_type(&mut b, "relay").await;
+    sqlx::query("DELETE FROM space_members")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    send(&mut b, recale(&relay, &[step(2)], "Écrit par Alice")).await;
+    assert_eq!(recv_type(&mut b, "gone").await["type"], "gone");
+    assert_eq!(app.note_text(note).await.1, "Bonjour");
+
+    // La note est supprimée.
+    let (_app, addr, mut alice, bob, note) = setup().await;
+    let mut b = alice_part(addr, &alice, &bob, note).await;
+    let relay = recv_type(&mut b, "relay").await;
+    alice.get("/e/ecole/notes").await;
+    alice.post(&format!("/notes/{note}/delete"), &[]).await;
+    send(&mut b, recale(&relay, &[step(2)], "Encore là ?")).await;
+    assert!(recv_type(&mut b, "steps").await.is_null());
+}

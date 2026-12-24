@@ -15,11 +15,16 @@
 //! dernière, avec le même garde-fou de version (`notes.revision`) que
 //! l'enregistrement classique.
 //!
+//! Une page qui se ferme envoie ses derniers mots sans attendre de réponse. Si
+//! quelqu'un écrivait au même moment, ils arrivent sur une version dépassée et
+//! leur auteur n'est plus là pour les recaler : la session les garde (`Depart`)
+//! et les confie à une page encore ouverte, qui les recale à sa place.
+//!
 //! Une session vit tant que quelqu'un a la note ouverte, plus une minute de
 //! grâce (une reconnexion la retrouve). Rien n'est écrit sur le disque en
 //! dehors du Markdown.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -51,6 +56,12 @@ const MAX_STEPS: usize = 100_000;
 const MAX_PEERS: usize = 20;
 /// Durée de vie d'une session après le départ de la dernière personne.
 const GRACE: Duration = Duration::from_secs(60);
+/// La même, quand des mots d'une page partie attendent encore quelqu'un pour les
+/// recaler : la prochaine ouverture de la note les retrouve.
+const GRACE_DEPARTS: Duration = Duration::from_secs(24 * 3600);
+/// Taille gardée des dernières étapes d'une page : recalées, elles doivent
+/// tenir dans un message.
+const MAX_DEPART: usize = MAX_MESSAGE / 2;
 /// Signe de vie et nouvelle vérification de l'accès. Cloudflare coupe une
 /// connexion muette au bout de 100 secondes.
 const HEARTBEAT: Duration = Duration::from_secs(30);
@@ -82,6 +93,8 @@ struct Room {
     saved_md: String,
     saved_title: String,
     peers: HashMap<u64, Peer>,
+    /// Derniers mots de pages parties, à recaler, par ancienne connexion.
+    departs: BTreeMap<u64, Depart>,
     /// Change à chaque arrivée et à chaque départ : la minute de grâce ne
     /// ferme la session que si personne n'est revenu entre-temps.
     generation: u64,
@@ -102,6 +115,7 @@ impl Room {
             saved_md: note.body_md.clone(),
             saved_title: note.title.clone(),
             peers: HashMap::new(),
+            departs: BTreeMap::new(),
             generation: 0,
             save_lock: Arc::default(),
         }
@@ -138,6 +152,42 @@ impl Room {
         }
     }
 
+    /// Ajoute des étapes à la suite et les diffuse. Rend la nouvelle version.
+    fn append(&mut self, steps: &[Value], client_id: &Value) -> usize {
+        let from = self.version();
+        let ids = vec![client_id.clone(); steps.len()];
+        self.steps.extend_from_slice(steps);
+        self.client_ids.extend_from_slice(&ids);
+        self.send_all(&json!({
+            "type": "steps",
+            "from": from,
+            "steps": steps,
+            "clientIDs": ids,
+        }));
+        self.version()
+    }
+
+    /// Confie à la page `conn` les plus anciens mots en attente. Une page qui ne
+    /// connaît pas ce message l'ignore : une autre le recevra. Seule la
+    /// première réponse compte (`relayed`).
+    fn offer(&self, conn: u64) {
+        if let Some((id, depart)) = self.departs.first_key_value()
+            && let Some(peer) = self.peers.get(&conn)
+        {
+            let message = json!({
+                "type": "relay",
+                "id": id,
+                "doc": self.base_md,
+                "steps": self.steps,
+                "clientIDs": self.client_ids,
+                "version": depart.version,
+                "clientID": depart.client_id,
+                "last": depart.steps,
+            });
+            let _ = peer.tx.send(Utf8Bytes::from(message.to_string()));
+        }
+    }
+
     fn send_others(&self, conn: u64, message: &Value) {
         let text = Utf8Bytes::from(message.to_string());
         for (id, peer) in &self.peers {
@@ -156,6 +206,30 @@ struct Peer {
     color: String,
     tx: mpsc::UnboundedSender<Utf8Bytes>,
     cursor: Option<Value>,
+    /// Ce qu'elle a envoyé en partant, si une étape d'un autre l'a devancée.
+    depart: Option<Depart>,
+}
+
+/// Les dernières étapes d'une page, faites sur la version dépassée `version`.
+struct Depart {
+    user_id: i64,
+    version: usize,
+    client_id: Value,
+    steps: Vec<Value>,
+    size: usize,
+    /// La suite arrive dans le message suivant.
+    more: bool,
+}
+
+impl Depart {
+    /// Au-delà de `MAX_DEPART`, le début est gardé : il se tient seul.
+    fn extend(&mut self, steps: Vec<Value>, more: bool) {
+        self.more = more;
+        self.size += steps.iter().map(|s| s.to_string().len()).sum::<usize>();
+        if self.size <= MAX_DEPART {
+            self.steps.extend(steps);
+        }
+    }
 }
 
 /// Qui se connecte.
@@ -188,6 +262,11 @@ enum Incoming {
         client_id: Value,
         doc: Option<String>,
         title: Option<String>,
+        /// En quittant la page : le reste des étapes suit.
+        #[serde(default)]
+        more: bool,
+        /// Les étapes d'une page partie, recalées (réponse au message `relay`).
+        relay: Option<u64>,
     },
     /// Position du curseur (`{anchor, head}`), relayée telle quelle.
     Cursor { cursor: Value },
@@ -244,6 +323,7 @@ impl Live {
                 color: who.color.clone(),
                 tx,
                 cursor: None,
+                depart: None,
             },
         );
         room.generation += 1;
@@ -261,6 +341,7 @@ impl Live {
             "me": conn,
             "peers": peers,
         });
+        room.offer(conn);
         Some((conn, Utf8Bytes::from(init.to_string())))
     }
 
@@ -271,19 +352,33 @@ impl Live {
         let Some(room) = rooms.get_mut(&note) else {
             return;
         };
-        if room.peers.remove(&conn).is_none() {
+        let Some(peer) = room.peers.remove(&conn) else {
             return;
+        };
+        if let Some(depart) = peer.depart {
+            room.departs.insert(conn, depart);
+            if room.departs.len() > MAX_PEERS {
+                room.departs.pop_first();
+            }
         }
         room.generation += 1;
         if !room.peers.is_empty() {
             let peers = room.peers_json();
             room.send_all(&json!({ "type": "peers", "peers": peers }));
+            if let Some(last) = room.peers.keys().max() {
+                room.offer(*last);
+            }
             return;
         }
+        let grace = if room.departs.is_empty() {
+            GRACE
+        } else {
+            GRACE_DEPARTS
+        };
         let generation = room.generation;
         let live = Arc::clone(self);
         tokio::spawn(async move {
-            tokio::time::sleep(GRACE).await;
+            tokio::time::sleep(grace).await;
             let mut rooms = live.rooms();
             if rooms
                 .get(&note)
@@ -292,6 +387,12 @@ impl Live {
                 rooms.remove(&note);
             }
         });
+    }
+
+    fn offer(&self, note: i64, conn: u64) {
+        if let Some(room) = self.rooms().get(&note) {
+            room.offer(conn);
+        }
     }
 
     /// Ferme la session pour tout le monde après lui avoir envoyé `message`.
@@ -497,6 +598,9 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                         let _ = socket.send(text(&json!({ "type": "gone" }))).await;
                         break;
                     }
+                    // Des mots attendent encore : la page à qui ils étaient
+                    // confiés n'a pas su les recaler, ou est partie.
+                    state.live.offer(note, conn);
                     if socket.send(Message::Ping(Default::default())).await.is_err() {
                         break;
                     }
@@ -524,7 +628,13 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             client_id,
             doc,
             title,
+            more,
+            relay,
         } => {
+            if let Some(id) = relay {
+                let end = doc.zip(title);
+                return relayed(state, note, conn, who, id, version, steps, end).await;
+            }
             if steps.is_empty() || steps.len() > MAX_STEPS_PER_MESSAGE {
                 return Flow::Continue;
             }
@@ -536,6 +646,14 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 let Some(room) = rooms.get_mut(&note) else {
                     return Flow::Close;
                 };
+                // La suite d'un départ refusé : elle s'appuie sur son début.
+                let peer = room.peers.get_mut(&conn);
+                if let Some(depart) = peer.and_then(|p| p.depart.as_mut())
+                    && depart.more
+                {
+                    depart.extend(steps, more);
+                    return Flow::Continue;
+                }
                 // Un envoi refait (réponse lente, page qu'on quitte) reprend les
                 // étapes déjà reçues de cette page : elles ne comptent qu'une fois.
                 let known = room.client_ids.get(version..).filter(|ids| {
@@ -543,9 +661,27 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 });
                 let Some(known) = known.map(<[Value]>::len) else {
                     // Version dépassée : la page recevra les étapes qui lui
-                    // manquent, recalera les siennes et les renverra.
+                    // manquent, recalera les siennes et les renverra. Si elle
+                    // s'en va, une autre le fera (`leave`).
+                    if (more || doc.is_some()) && version <= room.version() {
+                        let mut depart = Depart {
+                            user_id: who.user_id,
+                            version,
+                            client_id,
+                            steps: Vec::new(),
+                            size: 0,
+                            more,
+                        };
+                        depart.extend(steps, more);
+                        if let Some(peer) = room.peers.get_mut(&conn) {
+                            peer.depart = Some(depart);
+                        }
+                    }
                     return Flow::Continue;
                 };
+                if let Some(peer) = room.peers.get_mut(&conn) {
+                    peer.depart = None;
+                }
                 let steps = &steps[known..];
                 if steps.is_empty() {
                     room.version()
@@ -557,17 +693,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                         .close_room(note, &epoch, &json!({ "type": "reset" }));
                     return Flow::Continue;
                 } else {
-                    let count = steps.len();
-                    room.client_ids
-                        .extend(std::iter::repeat_n(client_id.clone(), count));
-                    room.steps.extend(steps.iter().cloned());
-                    room.send_all(&json!({
-                        "type": "steps",
-                        "from": version + known,
-                        "steps": steps,
-                        "clientIDs": vec![client_id; count],
-                    }));
-                    room.version()
+                    room.append(steps, &client_id)
                 }
             };
             match doc {
@@ -611,6 +737,61 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             doc,
             title,
         } => save(state, note, conn, who, version, doc, title).await,
+    }
+}
+
+/// La page `conn` a recalé les derniers mots `id` d'une page partie. Ils
+/// s'ajoutent sous l'identifiant de leur auteur : s'il revient, il les reconnaît.
+/// Aucune étape : plus rien à ajouter (déjà là, ou plus de place dans le texte).
+#[allow(clippy::too_many_arguments)]
+async fn relayed(
+    state: &AppState,
+    note: i64,
+    conn: u64,
+    who: &Who,
+    id: u64,
+    version: usize,
+    steps: Vec<Value>,
+    end: Option<(String, String)>,
+) -> Flow {
+    if !has_access(&state.db, who.user_id, note).await {
+        return gone(state, note, conn);
+    }
+    let author = {
+        let rooms = state.live.rooms();
+        rooms
+            .get(&note)
+            .and_then(|r| r.departs.get(&id))
+            .map(|d| d.user_id)
+    };
+    let allowed = match author {
+        Some(user) => has_access(&state.db, user, note).await,
+        None => false,
+    };
+    let accepted = {
+        let mut rooms = state.live.rooms();
+        let Some(room) = rooms.get_mut(&note) else {
+            return Flow::Close;
+        };
+        // Retirés dès la première réponse valable : jamais ajoutés deux fois.
+        // Une réponse faite sur une version dépassée est à refaire.
+        let ready = !allowed || steps.is_empty() || version == room.version();
+        let depart = if ready {
+            room.departs.remove(&id)
+        } else {
+            None
+        };
+        let accepted = depart
+            .filter(|_| allowed && !steps.is_empty())
+            .map(|d| room.append(&steps, &d.client_id));
+        room.offer(conn);
+        accepted
+    };
+    match (accepted, end) {
+        (Some(version), Some((doc, title))) => {
+            save(state, note, conn, who, version, doc, title).await
+        }
+        _ => Flow::Continue,
     }
 }
 
