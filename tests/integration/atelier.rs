@@ -160,6 +160,12 @@ async fn la_page_taches_suit_le_langage_atelier() {
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let title = between(&css, "\n.page-head h1 {", "}").expect("titre de page");
     assert!(title.contains("clamp(40px") && title.contains("letter-spacing: -0.055em"));
+    let ordi =
+        between(&css, "@media (min-width: 861px) {\n  .page-head h1,", "}").expect("ordinateur");
+    assert!(ordi.contains("font-size: 32px") && ordi.contains("line-height: 38px"));
+    // Inter partout : la chasse fixe reste au code, aux touches et au choix « Chasse fixe » des notes.
+    assert!(css.contains("--font-mono: var(--font-ui);"));
+    assert_eq!(css.matches("--font-mono: \"IBM Plex Mono\"").count(), 1);
     // Les colonnes sont numérotées comme les cartes du Dashboard.
     assert!(css.contains("counter-increment: col;"));
 }
@@ -274,8 +280,6 @@ async fn l_agenda_adapte_son_titre_long() {
     assert!(page.body.contains("<h1>Semaine du "));
 
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
-    let title = between(&css, "\n.page-head.cal-head h1 {", "}").expect("titre de l'agenda");
-    assert!(title.contains("clamp(28px, 7vw, 40px)") && title.contains("letter-spacing: normal"));
     let hours = between(&css, "\n.cal-hours span {", "}").expect("heures");
     assert!(hours.contains("var(--font-mono)"));
 }

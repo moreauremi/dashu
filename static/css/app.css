@@ -18,7 +18,7 @@
 /* ---------- 1. Polices (auto-hébergées) ---------- */
 
 /* Inter pour l'interface (sous-ensemble : français, graisses 400 à 700),
-   IBM Plex Mono pour les métadonnées (licence OFL, voir le README). */
+   IBM Plex Mono pour le code et les touches (licence OFL, voir le README). */
 @font-face {
   font-family: "Inter";
   src: url(/static/fonts/inter-latin.woff2) format("woff2");
@@ -85,8 +85,8 @@
   --syn-type: light-dark(#0e6a77, #7ccbd6);
 
   --font-ui: "Inter", "Helvetica Neue", "Segoe UI", Helvetica, Arial, sans-serif;
-  --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-  /* Métadonnées (mono) et libellés. */
+  --font-mono: var(--font-ui); /* chasse fixe : le code seulement, voir « code, kbd, pre » plus bas */
+  /* Métadonnées et libellés. */
   --fs-meta: 12px;
   --fs-label: 13px;
 
@@ -107,6 +107,15 @@
   /* Deux ombres : menus et bulles, fenêtres. */
   --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.4);
   --shadow-modal: 0 24px 60px -16px rgb(0 0 0 / 0.5);
+}
+
+/* Le code, les touches et le choix « Chasse fixe » des notes : les seuls en chasse fixe. */
+code,
+kbd,
+pre,
+.font-sample[data-font="mono"],
+.app[data-note-font="mono"] .note-sheet {
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
 [data-theme="dark"] { color-scheme: dark; }
@@ -1040,8 +1049,7 @@ html.app-android {
   border-bottom: 1px solid var(--border);
 }
 
-/* Titre de page en grand : poids 500, interlettrage serré au-delà de 40 px
-   seulement (jamais sous 16 px). */
+/* Titre de page : 32 px sur ordinateur, 40 px au moins en dessous de 861 px. */
 .page-head h1 {
   font-size: clamp(40px, 5.5vw, 56px);
   line-height: 1;
@@ -1052,6 +1060,15 @@ html.app-android {
 @media (max-width: 727px) {
   .page-head h1 {
     letter-spacing: normal;
+  }}
+
+@media (min-width: 861px) {
+  .page-head h1,
+  .page-head h1.task-detail-title,
+  .page-head .file-view-title h1 {
+    font-size: 32px;
+    letter-spacing: -0.022em;
+    line-height: 38px;
   }}
 
 .page-head h1 + p {
@@ -1278,6 +1295,14 @@ html.app-android {
     color var(--fast) var(--ease),
     scale var(--fast) var(--ease);
 }
+
+@media (min-width: 861px) {
+  .btn,
+  .btn.new-note {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }}
 
 /* Appui : la pastille s'enfonce un peu (au doigt, le survol n'existe pas). */
 .btn:not(:disabled):active {
@@ -2003,6 +2028,17 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   transition: color var(--fast) var(--ease);
 }
 
+@media (min-width: 861px) {
+  .card-head h2 {
+    color: var(--text);
+    font: 600 13px/18px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .card-link {
+    letter-spacing: 0;
+  }}
+
 .card-link::after {
   content: "→";
   transition: transform var(--fast) var(--ease);
@@ -2119,17 +2155,6 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   text-decoration: underline;
 }
 
-.dash-head h1 {
-  font-size: clamp(40px, 6vw, 60px);
-  line-height: 1;
-  letter-spacing: -0.055em;
-}
-
-@media (max-width: 667px) {
-  .dash-head h1 {
-    letter-spacing: normal;
-  }}
-
 /* L'heure : chiffres mono à chasse fixe. */
 .clock {
   color: var(--text);
@@ -2153,7 +2178,6 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   grid-auto-rows: 140px;
   grid-auto-flow: row dense;
   gap: 16px;
-  counter-reset: widget;
 }
 
 .dw {
@@ -2167,7 +2191,6 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  counter-increment: widget;
   transition: border-color var(--fast) var(--ease);
 }
 
@@ -2189,7 +2212,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 }
 
 /* Le titre passe avant le lien : en étroit, le lien ne garde que sa flèche
-   (son texte reste lu par les lecteurs d'écran), puis le numéro s'efface. */
+   (son texte reste lu par les lecteurs d'écran). */
 .dw .card-link {
   flex: none;
 }
@@ -2211,18 +2234,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 @container dw (max-width: 200px) {
   .dw .card-head {
     padding-inline: 12px;
-  }
-
-  .dw .card-head h2::before {
-    display: none;
   }}
-
-/* Numéro de la carte, en mono discret (« 01 », comme un N° d'ordre de fabrication). */
-.dw .card-head h2::before {
-  content: counter(widget, decimal-leading-zero);
-  margin-right: 12px;
-  color: var(--text-3);
-}
 
 /* Un widget ne défile jamais : ce qui ne tient pas est retiré à l'arrivée
    (dashboard.js, « fit »), avec un compteur de ce qui manque. */
@@ -5220,6 +5232,29 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: none;
 }
 
+/* Ordinateur : enregistrée, la note dit « À jour » ; l'heure reste lue par les lecteurs d'écran. Le reste (en cours,
+   erreur) s'écrit en entier. Téléphone : plus bas. */
+@media (min-width: 861px) {
+  .save-status[data-state="saved"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .save-status[data-state="saved"] + .note-a-jour {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .note-a-jour > span {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font: 600 12px/16px var(--font-ui);
+  }}
+
 .save-status[data-state="dirty"],
 .save-status[data-state="saving"] {
   color: var(--text-2);
@@ -7451,16 +7486,8 @@ input.note-title::placeholder {
   align-items: flex-start;
 }
 
-/* « Semaine du 7 décembre 2026 » est long : 40 px au plus, sans interlettrage serré,
-   et sur deux lignes au plus sur téléphone. */
-.page-head.cal-head h1 {
-  font-size: clamp(28px, 7vw, 40px);
-  letter-spacing: normal;
-}
-
 .cal-head h1 + p {
-  font: 400 var(--fs-meta)/1.5 var(--font-mono);
-  letter-spacing: 0.03em;
+  font: 400 14px/20px var(--font-ui);
 }
 
 .toolbar {
@@ -7761,10 +7788,44 @@ a.cal-allday.is-own:hover {
   background: var(--accent);
 }
 
-/* L'heure écrite et l'aile : Agenda du téléphone seulement (plus bas). */
+/* L'heure écrite et l'aile, la pointe sur le trait, à la place du point. Téléphone : dans l'Agenda seulement,
+   dans la marge des heures (plus bas). */
 .nowline > * {
   display: none;
 }
+
+@media (min-width: 861px) {
+  .nowline::before {
+    display: none;
+  }
+
+  /* Premier jour de la grille : l'aile dépasse sur la colonne des heures (z-index 3). */
+  .cal-hours + .cal-col > .nowline {
+    z-index: 3;
+  }
+
+  .nowline > .aile {
+    position: absolute;
+    top: -12px;
+    left: -12px;
+    display: block;
+    width: 22px;
+    height: 22px;
+    filter: drop-shadow(0 0 1.5px var(--bg)) drop-shadow(0 0 1.5px var(--bg));
+  }
+
+  .nowline > .nowline-h {
+    position: absolute;
+    top: -18px;
+    right: 4px;
+    display: block;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: color-mix(in oklab, var(--bg) 80%, transparent);
+    color: var(--accent-g);
+    font: 600 11px/14px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }}
 
 .cal-empty,
 .cal-weekend {
@@ -9124,15 +9185,6 @@ ol.setup-hint {
     --bg: light-dark(#efede8, #000000);
     --group: light-dark(#ffffff, #1c1c1e);
     --font-mono: var(--font-sys); /* boutons, étiquettes, compteurs : police du système */
-  }
-
-  /* Le code et le choix « Chasse fixe » des notes la gardent. */
-  code,
-  kbd,
-  pre,
-  .font-sample[data-font="mono"],
-  .app[data-note-font="mono"] .note-sheet {
-    --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
   }
 
   .glass {
@@ -14035,10 +14087,6 @@ html {
     text-transform: none;
   }
 
-  .dash.editing .dw .card-head h2::before {
-    display: none;
-  }
-
   .dash.editing .dw-tools {
     display: contents;
   }
@@ -16955,10 +17003,6 @@ li > .msg-boutons {
     font: 700 1.2em/1.25 var(--font-sys);
     letter-spacing: 0;
     text-transform: none;
-  }
-
-  .dash:not(.editing) .dw .card-head h2::before {
-    display: none;
   }
 
   /* Zone tactile de 44 px sans agrandir la ligne de l'intitulé. */
