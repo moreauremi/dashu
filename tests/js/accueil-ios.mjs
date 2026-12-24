@@ -44,14 +44,14 @@ try {
   await p.addStyleTag({ content: calme });
   await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
 
-  assert.equal((await p.locator(".mnav-t h1").innerText()).trim(), "Accueil");
-  assert.match(await p.locator(".mnav-t span").innerText(), /\d/, "la date est sous le titre");
-  assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date est entière");
+  assert.match((await p.locator(".dash-ios-date").innerText()).trim(), /\d/, "la date est le titre");
+  assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date de l'en-tête est entière");
+  assert.equal(await visible(p, "#jour"), false, "des widgets réglés : pas d'« Aujourd'hui »");
   assert.equal(await visible(p, "[data-clock]"), false, "l'heure est dans la barre d'état de l'iPhone");
   // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
   // « Modifier » et le titre en dépendent.
   assert.equal(await visible(p, ".dash-head h1"), false, "le titre du bureau est caché : l'en-tête de verre le remplace");
-  assert.ok(await visible(p, ".mnav-t h1"), "le titre de l'Accueil est visible");
+  assert.ok(await visible(p, ".dash-ios-date"), "le titre de l'Accueil est visible");
   assert.ok(await visible(p, "[data-dash-edit]"), "« Modifier » est visible");
   assert.equal(await visible(p, "[data-dash-done]"), false, "« OK » ne l'est pas hors du mode");
   assert.equal(await visible(p, ".dash-ios-add"), false, "le « + » n'est que dans le mode");

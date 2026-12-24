@@ -105,7 +105,7 @@
     </ul>
 
     {%- if col.cards.is_empty() %}
-    <p class="empty-state is-compact">{% if col.key == "todo" %}<span><strong>Rien à faire</strong>{% if filters[0].active %}Un devoir à rendre, une révision, une course : ajoute ta prochaine tâche.{% endif %}</span>{% else if col.key == "doing" %}Rien en cours{% else if all_done %}Aucune tâche faite{% else %}Les tâches cochées restent ici 7 jours{% endif %}</p>
+    <p class="empty-state is-compact">{% if col.key == "todo" %}{% if tabs[2].count > 0 %}<svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}<span><strong>Rien à faire</strong>{% if filters[0].active %}Un devoir à rendre, une révision, une course : ajoute ta prochaine tâche.{% endif %}</span>{% else if col.key == "doing" %}Rien en cours{% else if all_done %}Aucune tâche faite{% else %}Les tâches cochées restent ici 7 jours{% endif %}</p>
     {%- endif %}
     {%- if col.key == "done" && !all_done %}
     <a class="card-link board-more" href="{{ all_done_href }}"><span>Voir les plus anciennes</span></a>

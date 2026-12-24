@@ -31,7 +31,7 @@
           {% if !ev.href.is_empty() %}<a class="ev-link" href="{{ ev.href }}" aria-label="Modifier « {{ ev.subject }} »"></a>{% endif %}
         </article>
         {% endfor %}
-        {% if let Some(slot) = day.now_slot %}<div class="nowline gs{{ slot }}" data-nowline aria-hidden="true"></div>{% endif %}
+        {% if let Some(slot) = day.now_slot %}<div class="nowline gs{{ slot }}" data-nowline aria-hidden="true"><span class="nowline-h">{{ crate::time::hm(crate::time::now()) }}</span><svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg></div>{% endif %}
       </div>
       {% endfor %}
     </div>

@@ -271,6 +271,16 @@ pub async fn load_all(db: &SqlitePool, space_id: i64) -> AppResult<Vec<Widget>> 
         .unwrap_or_else(|| parse(DEFAULT).expect("disposition par défaut valide")))
 }
 
+/// L'espace garde la disposition par défaut : personne ne l'a réglée.
+pub async fn par_defaut(db: &SqlitePool, space_id: i64) -> AppResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT dashboard IS NULL FROM spaces WHERE id = ?")
+            .bind(space_id)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
 /// Enregistre la disposition d'un espace ; `None` revient à celle par défaut.
 pub async fn save(
     db: &SqlitePool,

@@ -14,6 +14,8 @@
     {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
     {% if let Some(a) = auteur %}{% include "notes/_auteur.html" %}{% endif %}
     <span id="save-status" class="save-status" role="status" data-state="saved">{{ saved_label }}</span>
+    {#- Téléphone : l'aile dit que la note est enregistrée ; le texte complet reste dans #save-status. -#}
+    <span class="note-a-jour" aria-hidden="true"><span><svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>À jour</span></span>
     {#- Les autres personnes sur la note, en direct (frontend/editor/live.js). -#}
     <span id="live-peers" class="live-peers" role="group" hidden></span>
 

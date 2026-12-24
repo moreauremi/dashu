@@ -47,6 +47,8 @@ struct LoginPage<'a> {
     oauth_client: Option<String>,
     /// L'app iPhone attend la connexion : la page le dit.
     app: bool,
+    /// Le ciel de l'heure, sur téléphone (`_ciel.html`).
+    ciel: &'static str,
 }
 
 /// Reconnexion demandée par une page qui veut une connexion récente
@@ -195,6 +197,7 @@ async fn render_login(
         microsoft_enabled,
         oauth_client,
         app: canal.is_some(),
+        ciel: web::error::ciel_du_moment(),
     };
     let mut response = web::html(page);
     if microsoft_enabled {

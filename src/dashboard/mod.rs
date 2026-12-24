@@ -10,6 +10,7 @@
 //! retarde pas les autres.
 
 pub mod depart;
+pub mod jour;
 pub mod layout;
 
 use askama::Template;
@@ -37,9 +38,12 @@ struct DashboardPage {
     shell: Shell,
     greeting: &'static str,
     date: String,
-    /// « mar. 22 déc. » : sous le titre du téléphone, entre deux boutons.
+    /// « mar. 22 déc. » : en haut du téléphone, une fois la page défilée.
     date_short: String,
     time: String,
+    /// Disposition par défaut : le téléphone montre « Aujourd'hui » (voir
+    /// [`jour`]) à la place des widgets.
+    jour: bool,
     widgets: Vec<Widget>,
     /// Widgets qu'on peut ajouter (tous, sauf Fichiers s'il n'est pas activé).
     catalog: Vec<&'static Kind>,
@@ -151,6 +155,7 @@ pub async fn rendre(
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
         date_short: time::date_short(time::paris_date(now)),
+        jour: layout::par_defaut(&state.db, ctx.active.id).await?,
         time: time::hm(now),
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
@@ -686,11 +691,18 @@ pub async fn move_task(
     tasks_widget(&state.db, &ctx, Some(notice)).await
 }
 
+#[derive(Deserialize)]
+pub struct Vue {
+    /// `jour` : la réponse est la section « À rendre » du téléphone.
+    vue: Option<String>,
+}
+
 /// `POST /tasks/{id}/toggle` : coche ou décoche.
 pub async fn toggle_task(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(Vue { vue }): Query<Vue>,
 ) -> AppResult<Response> {
     // Comme sur le Kanban : une tâche cochée quitte « En cours », et une
     // tâche récurrente crée la suivante.
@@ -699,6 +711,9 @@ pub async fn toggle_task(
         .ok_or(AppError::NotFound)?;
     let status = if done { "todo" } else { "done" };
     crate::tasks::set_status(&state.db, ctx.user.id, id, status).await?;
+    if vue.as_deref() == Some("jour") {
+        return jour::section_a_rendre(&state.db, &ctx).await;
+    }
     tasks_widget(&state.db, &ctx, None).await
 }
 

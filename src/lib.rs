@@ -431,6 +431,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/space", post(spaces::switch))
         // Dashboard et ses widgets
         .route("/", get(dashboard::page))
+        .route("/widgets/aujourdhui", get(dashboard::jour::page))
+        .route(
+            "/widgets/aujourdhui/note",
+            post(dashboard::jour::ouvrir_note),
+        )
         .route("/widgets/courses", get(dashboard::courses))
         .route("/widgets/tasks", get(dashboard::tasks))
         .route("/widgets/tasks-overview", get(dashboard::tasks_overview))

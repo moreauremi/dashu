@@ -1,0 +1,95 @@
+{#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À rendre ».
+    Chaque section est à part : une courbe de la semaine peut se poser avant la carte du cours. -#}
+<div id="jour-corps">
+  {% if !resume.is_empty() %}<p class="jour-resume">{{ resume }}</p>{% endif %}
+
+  {% if let Some(t) = tete %}
+  <section class="jour-tete{% if t.ligne.en_cours %} is-now{% endif %}" aria-labelledby="jour-tete-t">
+    <p class="jour-quand">{% if t.ligne.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}<span class="cap-first">{{ t.quand }}</span></p>
+    <h2 id="jour-tete-t">{{ t.ligne.nom }}</h2>
+    {% if !t.ligne.lieu.is_empty() || t.ligne.space.is_some() %}
+    <p class="jour-lieu">{% if !t.ligne.lieu.is_empty() %}<span>{{ t.ligne.lieu }}</span>{% endif %}{% if let Some(space) = t.ligne.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}</p>
+    {% endif %}
+    {% if notes %}
+    <div class="jour-actions">
+        {% if let Some(id) = t.ligne.note %}
+        <a class="btn btn-primary" href="/notes/{{ id }}" aria-label="Ouvrir ma note : {{ t.ligne.nom }}">Ouvrir ma note</a>
+        {% else %}
+        <form method="post" action="/widgets/aujourdhui/note">
+          <input type="hidden" name="espace" value="{{ t.ligne.space_id }}">
+          <input type="hidden" name="debut" value="{{ t.ligne.debut }}">
+          <input type="hidden" name="titre" value="{{ t.ligne.titre }}">
+          <button class="btn btn-primary" type="submit" aria-label="Prendre des notes : {{ t.ligne.nom }}">Prendre des notes</button>
+        </form>
+        {% endif %}
+      {% if !t.notes.is_empty() %}
+      <button class="btn" type="button" data-sheet-open="sheet-jour" aria-haspopup="dialog">Notes {% if t.ligne.cours %}de ce cours{% else %}du même nom{% endif %} ({{ t.notes.len() }})</button>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% if notes && !t.notes.is_empty() %}
+  <dialog id="sheet-jour" class="sheet" aria-labelledby="sheet-jour-t">
+    <div class="sheet-group">
+      <p class="sheet-head"><b id="sheet-jour-t">{{ t.ligne.nom }}</b>Les notes des autres séances</p>
+      {% for (id, titre) in t.notes %}
+      <a class="ios-row" href="/notes/{{ id }}">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">{{ titre }}</span></span></a>
+      {% endfor %}
+    </div>
+    <div class="sheet-group">
+      <button class="ios-row sheet-cancel" type="button" data-sheet-close>Fermer</button>
+    </div>
+  </dialog>
+  {% endif %}
+  {% else if agenda %}
+  <section class="jour-tete jour-vide">
+    {% if sources %}
+    <h2>Rien d'autre à venir</h2>
+    <p class="jour-lieu">Ton agenda n'a plus de cours ni d'événement. Il se met à jour tout seul.</p>
+    {% else %}
+    <h2>Ajoute ton emploi du temps</h2>
+    <p class="jour-lieu">Tes cours s'affichent ici chaque jour, avec la note de chacun.</p>
+    <div class="jour-actions"><a class="btn btn-primary" href="/settings/agenda#agendas">Ajouter</a></div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if !lignes.is_empty() %}
+  <section class="dw" aria-labelledby="jour-cours-t">
+    <header class="card-head">
+      <h2 id="jour-cours-t">Ta journée</h2>
+      {% if agenda_outil %}<a class="card-link" href="/calendar?view=day"><span>Agenda</span></a>{% endif %}
+    </header>
+    <ul class="widget-body jour-cours" role="list">
+      {% for l in lignes %}
+      <li class="jour-ligne{% if l.en_cours %} is-now{% endif %}{% if l.fini %} is-past{% endif %}">
+        <span class="jour-heure">{{ l.heure }}</span>
+        <span class="jour-signe">{% if l.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}</span>
+        <div class="jour-nom">
+          <strong>{{ l.nom }}</strong>
+          <span>
+            {%- if l.journee %}toute la journée{% else if l.en_cours %}en cours{% else if l.fini %}terminé{% endif %}
+            {%- if !l.lieu.is_empty() %}{% if l.journee || l.en_cours || l.fini %} · {% endif %}{{ l.lieu }}{% endif -%}
+          </span>
+          {% if let Some(space) = l.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+        </div>
+        {% if notes && !l.journee %}
+        {% if let Some(id) = l.note %}
+        <a class="jour-note" href="/notes/{{ id }}" aria-label="Ma note : {{ l.nom }}">Ma note</a>
+        {% else %}
+        <form method="post" action="/widgets/aujourdhui/note">
+          <input type="hidden" name="espace" value="{{ l.space_id }}">
+          <input type="hidden" name="debut" value="{{ l.debut }}">
+          <input type="hidden" name="titre" value="{{ l.titre }}">
+          <button class="jour-note" type="submit" aria-label="+ Note : {{ l.nom }}">+ Note</button>
+        </form>
+        {% endif %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if let Some(r) = a_rendre %}{{ r|safe }}{% endif %}
+</div>

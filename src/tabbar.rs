@@ -111,7 +111,7 @@ impl Tab {
 }
 
 /// Choix par défaut, tant que l'utilisateur n'a rien réglé.
-const DEFAULT: [&str; MAX] = ["dashboard", "notes", "calendar", "search"];
+const DEFAULT: [&str; MAX] = ["dashboard", "notes", "calendar", "tasks"];
 
 /// Le raccourci mène à la page ouverte (gabarit `_tabbar.html`).
 pub fn is_current(key: &str, nav: &str) -> bool {
@@ -179,7 +179,7 @@ mod tests {
     fn choix_par_defaut() {
         assert_eq!(
             keys(&selected(None)),
-            ["dashboard", "notes", "calendar", "search"]
+            ["dashboard", "notes", "calendar", "tasks"]
         );
     }
 

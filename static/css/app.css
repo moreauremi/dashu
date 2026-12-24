@@ -2543,6 +2543,16 @@ ul.dash-options {
   font-variant-numeric: tabular-nums;
 }
 
+/* L'aile du logo comme signe : « maintenant » (Accueil et Agenda du téléphone)
+   et « à jour » (une note). Toujours à côté du mot ou de l'heure. */
+.aile {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent-text);
+  fill: currentColor;
+}
+
 /* Journée finie : l'aile du logo et une phrase, à la place du compteur. Quand
    la dernière tâche vient d'être cochée, l'aile se trace puis se remplit, en
    une seconde (797 : la longueur du tracé « symbole » de logo.svg). */
@@ -2562,6 +2572,13 @@ ul.dash-options {
 
 .empty-state > .aile-fin {
   color: var(--text-3);
+}
+
+/* Tâches : le signe est sur téléphone seulement. */
+@media (min-width: 861px) {
+  .board-col .aile-fin {
+    display: none;
+  }
 }
 
 .day-done .aile-fin {
@@ -5074,6 +5091,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.note-a-jour {
+  display: none;
 }
 
 .save-status[data-state="dirty"],
@@ -7606,6 +7627,11 @@ a.cal-allday.is-own:hover {
   background: var(--accent);
 }
 
+/* L'heure écrite et l'aile : Agenda du téléphone seulement (plus bas). */
+.nowline > * {
+  display: none;
+}
+
 .cal-empty,
 .cal-weekend {
   padding: 12px 16px;
@@ -8227,6 +8253,36 @@ a.cal-allday.is-own:hover {
 
 .wordmark-lg .logo {
   --logo-h: 64px;
+}
+
+/* Connexion sur téléphone : le ciel de l'heure et la courbe (_ciel.html), puis
+   le formulaire sans cadre. L'ordinateur garde sa carte. */
+.auth-porte > .erreur-ciel {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .auth-porte {
+    grid-template-rows: auto 1fr;
+    place-items: start center;
+    padding: 0;
+  }
+
+  .auth-porte > .erreur-ciel {
+    display: flex;
+    width: 100%;
+    min-height: 30dvh;
+  }
+
+  .auth-porte > .auth-card {
+    padding: 20px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+    border: 0;
+    background: none;
+  }
+
+  .auth-porte .btn {
+    min-height: 44px;
+  }
 }
 
 /* Premier lancement (/setup) : un peu plus large, en trois parties. */
@@ -12772,6 +12828,34 @@ html {
     white-space: nowrap;
   }
 
+  /* Entre le retour et les boutons. Faute de place (petit écran, grande taille), le mot passe à la ligne,
+     hors du cadre : jamais un mot coupé. */
+  .save-status[data-state="saved"] + .note-a-jour {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-self: flex-start;
+    justify-content: center;
+    min-width: 0;
+    height: 44px;
+    overflow: hidden;
+  }
+
+  .note-a-jour::before {
+    content: "";
+    height: 44px;
+  }
+
+  .note-a-jour > span {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    height: 44px;
+    color: var(--accent-text);
+    font: 600 13px/18px var(--font-sys);
+    white-space: nowrap;
+  }
+
   .editor-head > .save-status[data-state="error"] {
     position: absolute;
     inset: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 56px) 16px auto;
@@ -13747,6 +13831,11 @@ html {
 .dash-ios-edit,
 .dash-ios-done {
   min-width: 0;
+}
+
+.dash-ios-date,
+.jour {
+  display: none;
 }
 
 @media (max-width: 860px) {
@@ -14760,6 +14849,33 @@ html {
 
   .nowline {
     scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 300px);
+  }
+
+  /* « Maintenant » : l'heure et l'aile dans la marge des heures, la pointe sur le trait, à la place du point. */
+  .cal-page .nowline::before {
+    display: none;
+  }
+
+  .cal-page .nowline > * {
+    position: absolute;
+    display: block;
+  }
+
+  .cal-page .nowline > .aile {
+    top: -11px;
+    right: calc(100% - 5px);
+    width: 20px;
+    height: 20px;
+  }
+
+  .cal-page .nowline > .nowline-h {
+    top: -9px;
+    right: calc(100% + 14px);
+    padding: 1px 2px;
+    background: var(--bg);
+    color: var(--accent-text);
+    font: 700 12px/14px var(--font-sys);
+    font-variant-numeric: tabular-nums;
   }
 
   .cal-strip > :nth-child(n + 6):not(.is-selected, .is-today),
@@ -16299,6 +16415,245 @@ li > .msg-boutons {
 
   .app:has(.msg-fil) > :is(.tabbar, .minibar) {
     display: none;
+  }
+}
+
+/* « Aujourd'hui » (src/dashboard/jour.rs) : la date en titre, puis le cours en
+   tête, la journée et « À rendre », qui reprennent les sections de l'Accueil (à la fin du fichier). */
+@media (max-width: 860px) {
+  .dash-ios-date {
+    display: block;
+    margin: 4px 4px 0;
+    font: 700 30px/36px var(--font-sys);
+    letter-spacing: -0.02em;
+  }
+
+  .dash.editing .dash-ios-date {
+    margin-bottom: 16px;
+  }
+
+  @media (max-width: 359px) {
+    .dash-ios-date {
+      font-size: 26px;
+      line-height: 32px;
+    }
+  }
+
+  .dash .mnav:has(.pastille) .mnav-t {
+    top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 12px);
+    max-width: 140px;
+  }
+
+  .dash .mnav-t span {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .dash:not(.editing) .jour:not([hidden]) {
+    display: block;
+  }
+
+  .dash:not(.editing) .jour:not([hidden]) ~ .bento {
+    display: none;
+  }
+
+  .jour > .widget-body,
+  .jour .skeleton {
+    height: 180px;
+    margin-top: 16px;
+    border-radius: 22px;
+  }
+
+  .jour-resume {
+    margin: 2px 4px 0;
+    color: var(--text-2);
+    font: var(--f-body);
+  }
+
+  .jour-tete {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 16px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--group);
+  }
+
+  .jour-quand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-2);
+    font: 600 15px/20px var(--font-sys);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .jour-tete.is-now .jour-quand {
+    color: var(--accent-text);
+  }
+
+  .jour-tete h2 {
+    overflow-wrap: anywhere;
+    font: 700 20px/25px var(--font-sys);
+    letter-spacing: -0.01em;
+  }
+
+  .jour-lieu {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    color: var(--text-2);
+    font: var(--f-body);
+  }
+
+  .jour-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .jour-actions .btn {
+    min-height: 44px;
+    padding-inline: 16px;
+    border-radius: 22px;
+    font: 600 15px/20px var(--font-sys);
+  }
+
+  .jour-ligne {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 6px 8px 6px 14px;
+  }
+
+  .jour-ligne + .jour-ligne {
+    background: linear-gradient(var(--border), var(--border)) no-repeat 14px 0 / calc(100% - 14px) 1px;
+  }
+
+  .jour-heure {
+    flex: none;
+    width: 44px;
+    color: var(--text-2);
+    font: 500 15px/20px var(--font-sys);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .jour-signe {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+  }
+
+  /* Pas en cours : un petit rond. */
+  .jour-signe:empty::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border: 1.5px solid var(--text-3);
+    border-radius: 50%;
+  }
+
+  .jour-nom {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .jour-nom strong {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    font: 600 17px/22px var(--font-sys);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .jour-nom > span,
+  .jour .task .jour-date {
+    color: var(--text-2);
+    font: 400 15px/20px var(--font-sys);
+    letter-spacing: 0;
+  }
+
+  .jour-nom > span:not(.space-of) {
+    display: block;
+  }
+
+  .jour-nom > span:empty {
+    display: none;
+  }
+
+  .jour-ligne.is-past :is(strong, .jour-heure) {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  .jour-ligne.is-now :is(.jour-heure, .jour-nom > span:not(.space-of)) {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  .jour-note {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font: 600 15px/20px var(--font-sys);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .jour-note:active {
+    opacity: 0.6;
+  }
+
+  .jour .card-link {
+    justify-content: flex-end;
+    min-width: 44px;
+  }
+
+  .jour .task .task-main {
+    display: block;
+  }
+
+  .jour .task .jour-date.is-late {
+    color: var(--danger);
+  }
+
+  .jour .task .jour-date.is-today {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  .jour .empty-state {
+    padding: 20px 16px;
+  }
+
+  .jour-pied {
+    margin: 0;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+    font: 400 15px/20px var(--font-sys);
+  }
+
+  .jour-pied a {
+    display: block;
+    margin: -12px -16px;
+    padding: 12px 16px;
+    color: var(--accent-text);
+    text-decoration: none;
   }
 }
 

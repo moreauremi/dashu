@@ -1,0 +1,225 @@
+//! « Aujourd'hui », l'Accueil du téléphone (src/dashboard/jour.rs) : le cours en
+//! tête et sa note, la journée, « À rendre », et la place laissée aux widgets
+//! réglés.
+
+use crate::common::{ALICE, BOB, Client, TestApp, between};
+use axum::http::StatusCode;
+use dashu::time;
+
+/// Un cours dans l'agenda iCal d'Alice, `debut` et `fin` en secondes depuis maintenant.
+async fn cours(app: &TestApp, slug: &str, titre: &str, debut: i64, fin: i64) -> i64 {
+    let now = time::now();
+    let source = sqlx::query(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
+         VALUES (?, ?, 'École', 'http://127.0.0.1:1/a.ics', ?)",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(app.space_id(ALICE, slug).await)
+    .bind(now)
+    .execute(&app.state.db)
+    .await
+    .unwrap()
+    .last_insert_rowid();
+    sqlx::query(
+        "INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at)
+         VALUES (?, 'u', ?, 'B204', ?, ?)",
+    )
+    .bind(source)
+    .bind(titre)
+    .bind(now + debut)
+    .bind(now + fin)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    now + debut
+}
+
+async fn notes(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM notes")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+async fn jour(client: &mut Client) -> String {
+    let r = client.get_fragment("/widgets/aujourdhui").await;
+    assert_eq!(r.status, StatusCode::OK);
+    r.body
+}
+
+async fn tache(app: &TestApp, titre: &str, jours: Option<i64>) {
+    let due = jours.map(|n| {
+        (time::paris_date(time::now()) + chrono::Duration::days(n))
+            .format("%Y-%m-%d")
+            .to_string()
+    });
+    sqlx::query(
+        "INSERT INTO tasks (user_id, space_id, title, due_date, created_at) VALUES (?, ?, ?, ?, 0)",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(app.space_id(ALICE, "ecole").await)
+    .bind(titre)
+    .bind(due)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn les_widgets_regles_gardent_leur_place() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let visible = r#"<div id="jour" class="jour">"#;
+    let cache = r#"<div id="jour" class="jour" hidden>"#;
+    assert!(alice.get("/e/ecole/").await.body.contains(visible));
+
+    alice.get("/e/ecole/").await;
+    alice
+        .post("/dashboard/layout", &[("layout", "notes:2x1")])
+        .await;
+    assert!(alice.get("/e/ecole/").await.body.contains(cache));
+    // Propre à l'espace ; « Disposition par défaut » ramène la journée.
+    assert!(alice.get("/e/perso/").await.body.contains(visible));
+    alice.get("/e/ecole/").await;
+    alice.post("/dashboard/layout", &[("layout", "")]).await;
+    assert!(alice.get("/e/ecole/").await.body.contains(visible));
+}
+
+#[tokio::test]
+async fn la_note_du_cours_se_cree_une_seule_fois_dans_l_espace_du_cours() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let debut = cours(&app, "ecole", "RESEAUX - MARTIN P.", -60, 60).await;
+
+    // Depuis Perso, qui réunit les espaces : le cours en cours est en tête.
+    alice.get("/e/perso/").await;
+    let page = jour(&mut alice).await;
+    assert!(page.contains("jour-tete is-now") && page.contains("En cours · jusqu'à"));
+    assert!(page.contains("Prendre des notes") && page.contains("B204"));
+
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let (espace, debut_s) = (ecole.to_string(), debut.to_string());
+    let form = [
+        ("espace", espace.as_str()),
+        ("debut", debut_s.as_str()),
+        ("titre", "RESEAUX - MARTIN P."),
+    ];
+    // Deux touchers en même temps, depuis deux onglets du même compte.
+    let mut double = app.logged_in(ALICE).await;
+    let (un, deux) = tokio::join!(
+        alice.post("/widgets/aujourdhui/note", &form),
+        double.post("/widgets/aujourdhui/note", &form)
+    );
+    assert_eq!(un.status, StatusCode::SEE_OTHER);
+    assert_eq!(notes(&app).await, 1);
+    let id = un.location().rsplit('/').next().unwrap().to_string();
+    assert!(deux.location().ends_with(&format!("/notes/{id}")));
+    let jour_du_cours = time::paris_date(debut);
+    let (titre, _) = app.note_text(id.parse().unwrap()).await;
+    assert_eq!(
+        titre,
+        format!(
+            "RESEAUX – {}",
+            time::date_long(jour_du_cours).split_once(' ').unwrap().1
+        )
+    );
+    let espace_de_la_note: i64 = sqlx::query_scalar("SELECT space_id FROM notes")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(espace_de_la_note, ecole);
+
+    // La page mène maintenant à la note.
+    alice.get("/e/perso/").await;
+    let page = jour(&mut alice).await;
+    assert!(page.contains(&format!(r#"href="/notes/{id}""#)) && page.contains("Ouvrir ma note"));
+}
+
+#[tokio::test]
+async fn une_note_de_cours_demande_un_vrai_cours_du_compte() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let debut = cours(&app, "ecole", "RESEAUX", -60, 60).await.to_string();
+    let espace = app.space_id(ALICE, "ecole").await.to_string();
+    let form = |titre| {
+        [
+            ("espace", espace.as_str()),
+            ("debut", debut.as_str()),
+            ("titre", titre),
+        ]
+    };
+
+    let invente = alice
+        .post("/widgets/aujourdhui/note", &form("Autre chose"))
+        .await;
+    assert_eq!(invente.status, StatusCode::NOT_FOUND);
+    let mut bob = app.logged_in(BOB).await;
+    let autre = bob.post("/widgets/aujourdhui/note", &form("RESEAUX")).await;
+    assert_eq!(autre.status, StatusCode::NOT_FOUND);
+    let sans_jeton = alice
+        .post_without_csrf("/widgets/aujourdhui/note", &form("RESEAUX"))
+        .await;
+    assert_eq!(sans_jeton.status, StatusCode::FORBIDDEN);
+    assert_eq!(notes(&app).await, 0);
+}
+
+#[tokio::test]
+async fn sans_cours_l_etat_dit_quoi_faire() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/e/ecole/").await;
+    let vide = jour(&mut alice).await;
+    assert!(
+        vide.contains("Ajoute ton emploi du temps") && vide.contains("/settings/agenda#agendas")
+    );
+    assert!(vide.contains("Rien à rendre cette semaine."));
+
+    // Vacances : le prochain cours, avec son jour.
+    let debut = cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
+    let vacances = jour(&mut alice).await;
+    assert!(vacances.contains("Rien de prévu aujourd'hui"));
+    assert!(vacances.contains(&format!("{} · ", time::date_short(time::paris_date(debut)))));
+}
+
+#[tokio::test]
+async fn a_rendre_est_trie_sans_les_taches_sans_date() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    for (titre, jours) in [
+        ("Exposé", Some(4)),
+        ("QCM", Some(1)),
+        ("TP SQL", Some(0)),
+        ("Fiche E5", Some(-1)),
+        ("Sans date", None),
+        ("Plus tard", Some(20)),
+    ] {
+        tache(&app, titre, jours).await;
+    }
+    alice.get("/e/ecole/").await;
+    let page = jour(&mut alice).await;
+    let rang = |texte: &str| page.find(&format!(r#"task-text">{texte}<"#));
+    let ordre: Vec<_> = ["Fiche E5", "TP SQL", "QCM", "Exposé"].map(rang).into();
+    assert!(ordre.iter().all(Option::is_some) && ordre.is_sorted());
+    assert!(rang("Sans date").is_none() && rang("Plus tard").is_none());
+    assert!(page.contains("en retard · hier") && page.contains("demain"));
+
+    // Cocher rend la section ; en retard et aujourd'hui faits : l'aile le dit.
+    let mut section = page;
+    for _ in 0..2 {
+        assert!(!section.contains("C'est tout pour aujourd'hui."));
+        let id = between(&section, r#"hx-post="/tasks/"#, "/toggle?vue=jour").expect("case");
+        section = alice
+            .post(&format!("/tasks/{id}/toggle?vue=jour"), &[])
+            .await
+            .body;
+        assert!(section.contains(r#"id="jour-taches""#));
+    }
+    assert!(section.contains("C'est tout pour aujourd'hui."));
+}
+
+#[tokio::test]
+async fn la_connexion_s_ouvre_sur_le_ciel_de_l_heure() {
+    let app = TestApp::new().await;
+    let page = app.client().get("/login").await;
+    assert!(page.body.contains(r#"class="erreur-ciel" data-ciel=""#));
+}

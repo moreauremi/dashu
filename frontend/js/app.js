@@ -90,6 +90,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const now = parisMinutes();
     line.hidden = now < first || now >= last;
     if (!line.hidden) line.className = `nowline gs${Math.round((now - first) / 5)}`;
+    const heure = $(".nowline-h", line);
+    if (heure) heure.textContent = parisTime.format(new Date());
   }
 
   setInterval(() => {
