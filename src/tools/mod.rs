@@ -1507,6 +1507,21 @@ pub(crate) struct Replaced {
     pub original_in_trash: bool,
 }
 
+/// Le compte voit ce fichier : rangé dans un de ses espaces, ou le sien dans
+/// Temporaire. Le résultat d'une conversion a pu être rangé ailleurs depuis.
+async fn visible(state: &AppState, user: i64, file: i64) -> AppResult<bool> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM files WHERE id = ?1
+           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2))
+                OR (expires_at IS NOT NULL AND user_id = ?2))",
+    )
+    .bind(file)
+    .bind(user)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(n > 0)
+}
+
 /// Remplace l'original d'une conversion terminée par son résultat : la copie
 /// prend la place, le dossier et le nom de l'original (avec sa nouvelle
 /// extension). Un original rangé part dans la corbeille. 404 si la tâche
@@ -1536,6 +1551,9 @@ pub(crate) async fn replace_with_result(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
+    if !visible(state, who.user, row.result).await? {
+        return Err(AppError::NotFound);
+    }
 
     let ext = row
         .result_name
