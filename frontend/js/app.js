@@ -1916,6 +1916,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   function exportNote(url, from) {
     from.closest(".pop-menu")?.hidePopover();
+    from.closest("dialog.sheet")?.close();
     const status = $("#save-status");
     const form = $("#note-form");
     const pending = () => ["dirty", "saving"].includes(status?.dataset.state);

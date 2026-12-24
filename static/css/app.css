@@ -13072,7 +13072,7 @@ html {
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"],
-  :is(.settings, :where(.main:has(> .ios-head))) .switch {
+  :is(.settings, .sheet, :where(.main:has(> .ios-head))) .switch {
     position: relative;
     flex: none;
     width: 51px;
@@ -13087,7 +13087,7 @@ html {
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]::after,
-  :is(.settings, :where(.main:has(> .ios-head))) .switch::after {
+  :is(.settings, .sheet, :where(.main:has(> .ios-head))) .switch::after {
     content: "";
     position: absolute;
     top: 2px;
@@ -13101,12 +13101,12 @@ html {
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:checked,
-  :is(.settings, :where(.main:has(> .ios-head))) .switch:checked {
+  :is(.settings, .sheet, :where(.main:has(> .ios-head))) .switch:checked {
     background: var(--accent);
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:checked::after,
-  :is(.settings, :where(.main:has(> .ios-head))) .switch:checked::after {
+  :is(.settings, .sheet, :where(.main:has(> .ios-head))) .switch:checked::after {
     translate: 20px 0;
     background: light-dark(#ffffff, var(--on-accent));
   }
@@ -13118,12 +13118,12 @@ html {
 
   @media (forced-colors: active) {
     :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"],
-    :is(.settings, :where(.main:has(> .ios-head))) .switch {
+    :is(.settings, .sheet, :where(.main:has(> .ios-head))) .switch {
       border: 1px solid ButtonText;
     }
 
     :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:checked,
-    :is(.settings, :where(.main:has(> .ios-head))) .switch:checked {
+    :is(.settings, .sheet, :where(.main:has(> .ios-head))) .switch:checked {
       forced-color-adjust: none;
       background: Highlight;
     }
@@ -14679,7 +14679,7 @@ html {
   }
 
   /* Feuille d'ajout et champs de feuille : 17 px, jamais moins de 16 (iOS zoomerait). */
-  .sheet .ios-row input,
+  .sheet .ios-row input:where(:not(.switch)),
   .sheet .ios-row select {
     flex: 1;
     min-width: 0;
