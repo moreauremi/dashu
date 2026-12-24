@@ -874,6 +874,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "fancy-regex 0.16.2",
+ "flate2",
  "form_urlencoded",
  "futures-util",
  "governor",

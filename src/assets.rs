@@ -4,11 +4,12 @@
 //! contenant l'empreinte de son contenu. Les gabarits appellent [`url`] pour
 //! obtenir cette URL, et [`serve`] la sert avec un cache d'un an.
 
+use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use axum::extract::Path;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 pub struct Asset {
@@ -17,6 +18,8 @@ pub struct Asset {
     /// URL publique avec empreinte, par exemple `/static/css/app.3fa91c20d4.css`.
     pub url: &'static str,
     pub mime: &'static str,
+    /// `bytes` est compressé (textes seulement, voir build.rs).
+    pub gzip: bool,
     pub bytes: &'static [u8],
 }
 
@@ -76,7 +79,7 @@ pub fn logo_mark() -> String {
 }
 
 /// `GET /static/{*path}`
-pub async fn serve(Path(path): Path<String>) -> Response {
+pub async fn serve(headers: HeaderMap, Path(path): Path<String>) -> Response {
     let requested = format!("/static/{path}");
     // On accepte l'URL avec empreinte (cache d'un an) et le chemin nu (pas de
     // cache : il ne garantit pas la version).
@@ -107,12 +110,70 @@ pub async fn serve(Path(path): Path<String>) -> Response {
     }
 
     let cache = if fingerprinted { ONE_YEAR } else { "no-cache" };
-    (
-        [
-            (header::CONTENT_TYPE, asset.mime),
-            (header::CACHE_CONTROL, cache),
-        ],
-        asset.bytes,
-    )
-        .into_response()
+    let common = [
+        (header::CONTENT_TYPE, asset.mime),
+        (header::CACHE_CONTROL, cache),
+    ];
+    if !asset.gzip {
+        return (common, asset.bytes).into_response();
+    }
+    // Tel quel pour un navigateur ; décompressé pour qui n'accepte pas gzip.
+    let vary = [(header::VARY, "accept-encoding")];
+    if accepts_gzip(&headers) {
+        let encoding = [(header::CONTENT_ENCODING, "gzip")];
+        return (common, vary, encoding, asset.bytes).into_response();
+    }
+    let mut plain = Vec::new();
+    match flate2::read::GzDecoder::new(asset.bytes).read_to_end(&mut plain) {
+        Ok(_) => (common, vary, plain).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `Accept-Encoding` cite gzip, sans le refuser (`gzip;q=0`).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|item| {
+            let mut parts = item.split(';').map(str::trim);
+            let refused = |q: &str| {
+                q.strip_prefix("q=")
+                    .and_then(|q| q.parse::<f32>().ok())
+                    .is_some_and(|q| q <= 0.0)
+            };
+            parts.next() == Some("gzip") && !parts.any(refused)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gzip_seulement_pour_qui_l_accepte() {
+        let accepts = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT_ENCODING, value.parse().unwrap());
+            accepts_gzip(&headers)
+        };
+        assert!(accepts("gzip, deflate, br"));
+        assert!(accepts("br, gzip;q=0.5"));
+        assert!(!accepts("br, gzip;q=0"));
+        assert!(!accepts("identity"));
+        assert!(!accepts_gzip(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn les_textes_embarques_se_decompressent() {
+        for asset in ASSETS.iter().filter(|a| a.gzip) {
+            let mut plain = String::new();
+            flate2::read::GzDecoder::new(asset.bytes)
+                .read_to_string(&mut plain)
+                .unwrap_or_else(|e| panic!("{} : {e}", asset.path));
+            assert!(plain.len() > asset.bytes.len() / 2, "{}", asset.path);
+        }
+    }
 }

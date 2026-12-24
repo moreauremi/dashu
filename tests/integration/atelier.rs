@@ -21,6 +21,15 @@ async fn le_script_des_micro_interactions_est_charge() {
     assert_eq!(response.status, StatusCode::OK);
     assert!(response.header("content-type").contains("javascript"));
     assert!(response.body.contains("window.dashuAtelier"));
+    assert_eq!(response.header("content-encoding"), "");
+
+    // Un navigateur le reçoit compressé, tel qu'il est dans le binaire.
+    let response = visitor
+        .with_header("accept-encoding", "gzip, deflate, br")
+        .get(&format!("/static/js/atelier.{src}"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header("content-encoding"), "gzip");
 }
 
 /// Brotli gardait de la mémoire par réponse en cours (150 Mo à 200 requêtes

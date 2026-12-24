@@ -3,7 +3,8 @@
 //! Pour chaque fichier de `static/` :
 //!   1. on calcule une empreinte de son contenu,
 //!   2. on l'insère dans le nom (`css/app.css` -> `css/app.3fa91c20d4.css`),
-//!   3. on génère `assets.rs`, une table que `src/assets.rs` inclut.
+//!   3. on compresse les textes (JavaScript, CSS, SVG…), trois fois plus petits,
+//!   4. on génère `assets.rs`, une table que `src/assets.rs` inclut.
 //!
 //! Le nom changeant dès que le contenu change, le navigateur peut garder ces
 //! fichiers en cache un an sans jamais servir une vieille version.
@@ -14,6 +15,7 @@
 //! 24e tranche de 5 minutes) plutôt que par un `style="top: …"`.
 
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -79,9 +81,22 @@ fn main() {
 
     let mut code = String::from("pub static ASSETS: &[Asset] = &[\n");
     for (logical, hashed, path) in &entries {
+        let gzip = [".js", ".css", ".svg", ".webmanifest"]
+            .iter()
+            .any(|ext| logical.ends_with(ext));
+        let path = if gzip {
+            let compressed = out.join(format!("{}.gz", logical.replace('/', "_")));
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+            encoder.write_all(&fs::read(path).unwrap()).unwrap();
+            fs::write(&compressed, encoder.finish().unwrap()).unwrap();
+            compressed
+        } else {
+            path.clone()
+        };
         writeln!(
             code,
-            "    Asset {{ path: {logical:?}, url: {url:?}, mime: {mime:?}, bytes: include_bytes!({file:?}) }},",
+            "    Asset {{ path: {logical:?}, url: {url:?}, mime: {mime:?}, gzip: {gzip}, bytes: include_bytes!({file:?}) }},",
             url = format!("/static/{hashed}"),
             mime = mime(logical),
             file = path.to_str().unwrap(),
