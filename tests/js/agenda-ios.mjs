@@ -52,6 +52,10 @@ try {
   assert.equal(await p.locator(".cal-strip a[aria-current=date]").count(), 1);
   assert.equal(await p.locator(".cal-strip a.is-today").count(), 1);
   assert.equal(await p.locator(".cal-strip a.is-selected .cn").evaluate((e) => getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"), true, "le jour choisi est dans l'accent");
+  // ---- La courbe de la semaine : au plus 50 px de plus que l'ancienne frise (68 px), sept jours, l'aile sur maintenant.
+  assert.ok(await p.locator(".courbe").evaluate((e) => e.offsetHeight) <= 118, "hauteur de la courbe");
+  assert.equal(await p.locator(".courbe .cal-strip a").count(), 7);
+  assert.ok(await visible(p, ".courbe-aile"), "l'aile sur maintenant");
   // ---- Grille : les événements, deux qui se chevauchent côte à côte, la journée entière et l'événement de plusieurs jours
   const titres = await p.locator(".cal-col .ev strong").allInnerTexts();
   for (const t of ["Cours de maths", "Déjeuner avec Léa", "Réseaux, TP en salle B12", "Appel avec le tuteur", "Salle de sport"]) assert.ok(titres.includes(t), `${t} dans la grille`);

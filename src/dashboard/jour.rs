@@ -18,6 +18,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::Ctx;
+use crate::calendar::courbe::{self, Courbe};
 use crate::calendar::{self, ical};
 use crate::spaces::SpaceTag;
 use crate::time;
@@ -104,6 +105,8 @@ struct ARendre {
 struct Aujourdhui {
     /// « 3 cours aujourd'hui » ; vide sans agenda.
     resume: String,
+    /// `None` : l'Agenda n'est pas affiché ici, ou rien à dessiner sans agenda.
+    courbe: Option<Courbe>,
     tete: Option<Tete>,
     lignes: Vec<Ligne>,
     /// Le module Agenda est allumé, et affiché dans cet espace.
@@ -273,6 +276,13 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         }
         sources = !jour.is_empty() || suivant.is_some() || a_un_agenda(db, &ctx).await?;
     }
+    let agenda_outil = ctx.tools.is_shown("calendar");
+    let courbe = if agenda_outil {
+        Some(courbe::semaine(db, &ctx, aujourdhui, now, false).await?)
+            .filter(|c| sources || !c.vide)
+    } else {
+        None
+    };
     let toutes = if avec_notes && !(jour.is_empty() && suivant.is_none()) {
         notes(db, ctx.user.id, None).await?
     } else {
@@ -331,10 +341,11 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         } else {
             String::new()
         },
+        courbe,
         tete,
         lignes,
         agenda,
-        agenda_outil: ctx.tools.is_shown("calendar"),
+        agenda_outil,
         sources,
         notes: avec_notes,
         a_rendre: if ctx.tools.is_cut("tasks") {

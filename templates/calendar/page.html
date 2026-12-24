@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block title %}Agenda · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{#- Téléphone (moins de 861 px) : l'agenda a deux vues, Jour (frise L–D, grille horaire) et
+{#- Téléphone (moins de 861 px) : l'agenda a deux vues, Jour (courbe de la semaine, grille horaire) et
     Mois (grille continue, barres fines) ; la semaine reste sur ordinateur et y retombe sur
     le Jour (verre.js). En-tête de verre, « Aujourd'hui » et « + » en bas. Style :
     « Agenda, téléphone » (app.css). Le bureau garde l'en-tête et la grille ci-dessous. -#}
@@ -15,15 +15,10 @@
   </header>
   {% if is_month %}
   <div class="cal-strip" aria-hidden="true">
-    {%- for d in strip %}<span class="cl">{{ d.letter }}</span>{% endfor -%}
+    {%- for lettre in crate::calendar::STRIP_LETTERS %}<span class="cl">{{ lettre }}</span>{% endfor -%}
   </div>
-  {% else %}
-  <nav class="cal-strip" aria-label="Jours de la semaine">
-    {%- for d in strip %}
-    <a href="/calendar?view=day&amp;date={{ d.iso }}" class="{% if d.is_today %}is-today {% endif %}{% if d.is_selected %}is-selected{% endif %}" aria-label="{{ d.label }}"{% if d.is_selected %} aria-current="date"{% endif %}><span class="cl">{{ d.letter }}</span><span class="cn">{{ d.day }}</span></a>
-    {%- endfor %}
-  </nav>
   {% endif %}
+  {% if let Some(c) = courbe %}<div class="courbe">{% include "_courbe.html" %}</div>{% endif %}
 </div>
 <header class="page-head cal-head">
   <div>

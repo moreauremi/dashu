@@ -292,3 +292,39 @@ async fn la_connexion_s_ouvre_sur_le_ciel_de_l_heure() {
     let page = app.client().get("/login").await;
     assert!(page.body.contains(r#"class="erreur-ciel" data-ciel=""#));
 }
+
+#[tokio::test]
+async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/e/ecole/").await;
+    // Sans agenda ni tâche : pas de courbe plate au-dessus de « Ajoute ton emploi du temps ».
+    assert!(!jour(&mut alice).await.contains(r#"class="courbe""#));
+
+    tache(&app, "TP SQL", Some(0)).await;
+    tache(&app, "QCM", Some(0)).await;
+    let page = jour(&mut alice).await;
+    let courbe = between(&page, r#"class="courbe""#, "</section>").expect("courbe");
+    assert_eq!(courbe.matches("/calendar?view=day&amp;date=").count(), 7);
+    let aujourdhui = time::paris_date(time::now());
+    let date = time::date_long(aujourdhui);
+    assert!(courbe.contains(&format!(
+        "{}, aujourd'hui\u{a0}: 2\u{a0}tâches à rendre",
+        &date[1..]
+    )));
+    assert!(courbe.contains("courbe-aile") && !courbe.contains("style="));
+
+    // Dans l'Agenda : le Jour seulement, le jour choisi marqué et chiffré.
+    let iso = aujourdhui.format("%Y-%m-%d");
+    let agenda = alice
+        .get(&format!("/e/ecole/calendar?view=day&date={iso}"))
+        .await
+        .body;
+    let courbe = between(&agenda, r#"class="courbe""#, "</nav>").expect("courbe de l'Agenda");
+    assert!(courbe.contains("2\u{a0}tâches</b>") && courbe.contains("Le jour le plus chargé"));
+    assert_eq!(courbe.matches(r#"aria-current="date""#).count(), 1);
+    for vue in ["week", "month"] {
+        let page = alice.get(&format!("/e/ecole/calendar?view={vue}")).await;
+        assert!(!page.body.contains(r#"class="courbe""#), "{vue}");
+    }
+}

@@ -1,7 +1,8 @@
 {#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À rendre ».
-    Chaque section est à part : une courbe de la semaine peut se poser avant la carte du cours. -#}
+    Au-dessus, la courbe de la semaine. -#}
 <div id="jour-corps">
   {% if !resume.is_empty() %}<p class="jour-resume">{{ resume }}</p>{% endif %}
+  {% if let Some(c) = courbe %}<section class="courbe" aria-label="Ta semaine">{% include "_courbe.html" %}</section>{% endif %}
 
   {% if let Some(t) = tete %}
   <section class="jour-tete{% if t.ligne.en_cours %} is-now{% endif %}" aria-labelledby="jour-tete-t">

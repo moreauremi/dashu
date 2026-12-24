@@ -14851,6 +14851,105 @@ html {
     text-align: center;
   }
 
+  /* La courbe de la semaine (_courbe.html) : une phrase, le dessin, les jours, dont le lien monte sur le dessin.
+     Dans l'Agenda, elle reste sous l'en-tête à la place de la frise : 48 px de plus qu'elle. */
+  .courbe {
+    --courbe-h: 76px;
+    margin: 14px -16px 0;
+  }
+
+  .cal-page .courbe {
+    --courbe-h: 48px;
+    position: sticky;
+    top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 52px);
+    z-index: 6;
+    margin-top: 0;
+    padding: 4px 0;
+    border-bottom: 0.7px solid var(--border);
+    background: var(--bg);
+  }
+
+  .courbe-mots {
+    display: flex;
+    justify-content: space-between;
+    gap: 0 12px;
+    margin: 0;
+    padding: 0 20px;
+    color: var(--text-2);
+    font: 400 13px/18px var(--font-sys);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .courbe-mots b {
+    flex: none;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .courbe-mots span {
+    min-width: 0;
+    text-align: right;
+  }
+
+  .cal-page .courbe-mots {
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .cal-page .courbe-mots span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .courbe-dessin {
+    display: block;
+    width: 100%;
+    height: var(--courbe-h);
+  }
+
+  .courbe-aire {
+    fill: var(--accent);
+    opacity: 0.12;
+  }
+
+  .courbe-passe {
+    opacity: 0.3;
+  }
+
+  .courbe-trait {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+
+  .courbe-aile {
+    color: var(--accent-text);
+    fill: currentColor;
+  }
+
+  .courbe > .cal-strip {
+    position: static;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .courbe > .cal-strip a {
+    gap: 0;
+    margin-top: calc(-1 * var(--courbe-h));
+    padding-top: var(--courbe-h);
+  }
+
+  .courbe > .cal-strip .cn {
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    font-size: 18px;
+  }
+
   /* Où s'arrête la page quand elle s'ouvre (verre.js) : le mois sous la ligne des jours, l'heure au tiers de l'écran. */
   .mois-m {
     scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 92px);
