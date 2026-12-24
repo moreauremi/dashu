@@ -309,6 +309,19 @@ impl Room {
         self.send(Some(conn), message.to_string());
     }
 
+    /// Le curseur de la page `conn`. Elle ne l'envoie que si plus rien n'attend
+    /// chez elle : ses derniers mots sont passés, ou n'ont plus de place. Les
+    /// garder retiendrait toutes les étapes tant qu'elle reste ouverte.
+    fn set_cursor(&mut self, conn: u64, cursor: &Value) {
+        if let Some(peer) = self.peers.get_mut(&conn) {
+            peer.cursor = Some(cursor.clone());
+            if peer.depart.as_ref().is_some_and(|d| !d.more) {
+                peer.depart = None;
+            }
+        }
+        self.send_cursor(conn, cursor);
+    }
+
     /// Un curseur se perd sans dommage : il ne prend que la moitié d'une file.
     fn send_cursor(&self, conn: u64, cursor: &Value) {
         let message = json!({ "type": "cursor", "peer": conn, "cursor": cursor });
@@ -937,10 +950,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             }
             let mut rooms = state.live.rooms();
             if let Some(room) = rooms.get_mut(&note) {
-                if let Some(peer) = room.peers.get_mut(&conn) {
-                    peer.cursor = Some(cursor.clone());
-                }
-                room.send_cursor(conn, &cursor);
+                room.set_cursor(conn, &cursor);
             }
             Flow::Continue
         }
@@ -1293,6 +1303,34 @@ mod tests {
         assert_eq!((&init["photo"], &init["doc"]), (&json!("P2"), &json!("")));
         assert_eq!(init["steps"].as_array().unwrap().len(), 1);
         assert!(join(&live, 1, false).is_none());
+    }
+
+    #[test]
+    fn une_page_restee_ouverte_ne_retient_pas_les_etapes() {
+        let live = Live::default();
+        let (conn, _, _rx) = join(&live, 1, true).unwrap();
+        let mut rooms = live.rooms();
+        let room = rooms.get_mut(&1).unwrap();
+        let longue = || vec![json!("x".repeat(PHOTO)).to_string()];
+        room.append(longue(), &json!("a"));
+        room.take_photo(conn, 1, "P1".into());
+        // Onglet caché pendant qu'un autre écrivait : ses mots attendent.
+        room.peers.get_mut(&conn).unwrap().depart = Some(depart(0));
+        room.append(longue(), &json!("a"));
+        room.take_photo(conn, 2, "P2".into());
+        assert_eq!(room.base, 0);
+        // Elle a tout reçu et n'a plus rien à envoyer : son curseur le dit.
+        room.set_cursor(conn, &json!({}));
+        assert!(room.peers[&conn].depart.is_none());
+        room.append(longue(), &json!("a"));
+        room.take_photo(conn, 3, "P3".into());
+        assert_eq!((room.base, room.steps.len()), (1, 2));
+        // La suite d'un départ en plusieurs envois n'est pas coupée.
+        let mut en_cours = depart(1);
+        en_cours.more = true;
+        room.peers.get_mut(&conn).unwrap().depart = Some(en_cours);
+        room.set_cursor(conn, &json!({}));
+        assert!(room.peers[&conn].depart.is_some());
     }
 
     #[test]
