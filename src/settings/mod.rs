@@ -81,7 +81,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         slug: "notifications",
         label: "Notifications",
-        hint: "Rappels sur l'iPhone et l'ordinateur",
+        hint: "Rappels sur ton téléphone et ton ordinateur",
         icon: "bell",
     },
     Menu {
