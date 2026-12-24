@@ -1697,6 +1697,12 @@ pub async fn indicator(
         )
         .fetch_optional(&state.db)
         .await?;
+        // Un résultat rangé depuis là où le compte ne le voit pas ne s'annonce plus.
+        let annonce = match last.as_ref().and_then(|last| last.result_file_id) {
+            Some(file) => visible(&state, ctx.user.id, file).await?,
+            None => true,
+        };
+        let last = last.filter(|_| annonce);
         done = last.map(|last| match (last.result_file_id, last.result_name) {
             (Some(id), Some(name)) if last.status == "done" => Finished {
                 ok: true,

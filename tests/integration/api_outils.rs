@@ -253,6 +253,25 @@ async fn remplacer_seulement_par_une_copie_visible() {
 }
 
 #[tokio::test]
+async fn le_suivi_n_annonce_qu_une_copie_visible() {
+    let app = TestApp::new().await;
+    let (_, _, _, copie) = copie_rangee_ailleurs(&app).await;
+    let mut bob = app.logged_in(BOB).await;
+    let suivi = bob.get_fragment("/jobs/indicator?active=1").await;
+    assert_eq!(suivi.status, StatusCode::OK);
+    assert!(!suivi.body.contains("Cours"), "{}", suivi.body);
+    // De retour dans l'espace partagé, elle s'annonce comme avant.
+    sqlx::query("UPDATE files SET space_id = ? WHERE id = ?")
+        .bind(app.space_id(ALICE, "ecole").await)
+        .bind(copie)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let suivi = bob.get_fragment("/jobs/indicator?active=1").await;
+    assert!(suivi.body.contains("Prêt : Cours"), "{}", suivi.body);
+}
+
+#[tokio::test]
 async fn les_outils_mcp_des_conversions() {
     let app = TestApp::new().await;
     let tk = token(&app, ALICE, "Claude").await;
