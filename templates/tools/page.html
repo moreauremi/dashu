@@ -23,10 +23,10 @@
 {% if !enabled %}
 <div class="empty-state">
   {{ crate::assets::icon("tools")|safe }}
-  <p>Les outils ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> et <code>WORK_DIR</code>, et de lancer le service de conversion (voir le README).</p>
+  <p>Les outils ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> et <code>WORK_DIR</code>, et de lancer le service de conversion (voir le README).</p>
 </div>
 {% else %}
-<p class="tools-intro muted">Un fichier déposé ici reste 24 heures hors de tes espaces : convertis-le, puis garde-le dans un espace ou télécharge-le. Pour un fichier déjà rangé, le menu « Convertir » est sur sa ligne.</p>
+<p class="tools-intro muted">Un fichier déposé ici reste 24 heures hors de tes espaces : convertis-le, puis garde-le dans un espace ou télécharge-le. Pour un fichier déjà rangé, le menu « Convertir » est sur sa ligne.</p>
 {% if downloader %}
 <section class="link-box" aria-labelledby="link-title">
   <h2 id="link-title" class="link-title">Depuis un lien</h2>
@@ -77,7 +77,7 @@
           <form class="pop-pages" method="post" action="/files/{{ item.id }}/convert">
             <input type="hidden" name="to" value="pages">
             <input type="hidden" name="next" value="/tools">
-            <input type="text" name="pages" required placeholder="Pages : 2-4" aria-label="Pages à extraire de « {{ item.name }} »">
+            <input type="text" name="pages" required placeholder="Pages : 2-4" aria-label="Pages à extraire de « {{ item.name }} »">
             <button class="btn" type="submit">Extraire</button>
           </form>
           {%- else %}

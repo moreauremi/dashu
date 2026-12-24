@@ -729,7 +729,7 @@ async fn variables_vides_et_inconnues() {
     let (audit, _) = start(&app, &mut alice, client_id, &format!("note:{note}")).await;
     // La page signale, avant de générer, ce qui reste à compléter.
     let page = alice.get(&format!("{LIST}/{audit}")).await;
-    assert!(page.body.contains("Modèle : Modèle court"), "{}", page.body);
+    assert!(page.body.contains("Modèle\u{a0}: Modèle court"), "{}", page.body);
     let missing = between(&page.body, "<ul class=\"missing-list\">", "</ul>").unwrap();
     assert!(missing.contains("<li>Adresse</li>") && missing.contains("<li>client.siret</li>"));
     assert!(!missing.contains("Raison sociale"));
@@ -939,8 +939,8 @@ async fn limites_de_taille_par_jour_et_une_a_la_fois() {
     let page = alice.get(&format!("{LIST}/{audit}")).await;
     assert!(
         page.body
-            .contains("Générations aujourd&#39;hui : 20 sur 20")
-            || page.body.contains("Générations aujourd'hui : 20 sur 20"),
+            .contains("Générations aujourd&#39;hui\u{a0}: 20 sur 20")
+            || page.body.contains("Générations aujourd'hui\u{a0}: 20 sur 20"),
         "{}",
         page.body
     );
@@ -961,7 +961,7 @@ async fn le_modele_integre_sert_sans_dossier_des_modeles() {
     let (mut alice, _, client_id) = ready(&app, ALICE).await;
     let (audit, _) = start(&app, &mut alice, client_id, "integre").await;
     let page = alice.get(&format!("{LIST}/{audit}")).await;
-    assert!(page.body.contains("Modèle : Modèle intégré"));
+    assert!(page.body.contains("Modèle\u{a0}: Modèle intégré"));
     generate(&mut alice, audit, "claude-haiku-5-5").await;
     finished(&app, audit).await;
     let message = fake.seen()[0].body["messages"][0]["content"]

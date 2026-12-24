@@ -618,7 +618,7 @@ async fn compte_d_ecole_premium_grise_sans_achat() {
     assert!(!modules.contains("1Life"), "{modules}");
     // La carte dit « bientôt disponible », sans bouton d'achat.
     let page = bob.get("/settings/abonnement").await.body;
-    assert!(page.contains("Premium : bientôt disponible"), "{page}");
+    assert!(page.contains("Premium\u{a0}: bientôt disponible"), "{page}");
     assert!(!page.contains("/settings/abonnement/payer"), "{page}");
     // Le serveur refuse aussi l'achat.
     for palier in ["premium-mois", "premium-an"] {

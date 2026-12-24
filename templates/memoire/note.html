@@ -14,7 +14,7 @@
 <div class="mem-note-layout">
   <article class="mem-note" aria-labelledby="mem-note-title">
     <header class="mem-note-head">
-      <h2 id="mem-note-title" class="mem-note-title">{% if pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}{{ title }}</h2>
+      <h2 id="mem-note-title" class="mem-note-title">{% if pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}{{ title }}</h2>
       {% if !description.is_empty() %}<p class="mem-note-desc">{{ description }}</p>{% endif %}
       <p class="mem-meta">
         <span class="tag">{{ note_type }}</span>

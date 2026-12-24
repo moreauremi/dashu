@@ -25,8 +25,8 @@
       <li class="mem-agent">
         {% if agent.carnet %}
         <a class="mem-agent-title" href="{{ agent.href }}">{{ agent.title }}</a>
-        <p class="muted">{% if let Some(a) = agent.activity %}Dernière activité : {{ a }}{% else %}Aucune activité vue{% endif %}</p>
-        {% if let Some(n) = agent.last_note %}<p class="mem-agent-note">Dernière note : <a href="{{ n.href }}">{{ n.title }}</a></p>{% endif %}
+        <p class="muted">{% if let Some(a) = agent.activity %}Dernière activité : {{ a }}{% else %}Aucune activité vue{% endif %}</p>
+        {% if let Some(n) = agent.last_note %}<p class="mem-agent-note">Dernière note : <a href="{{ n.href }}">{{ n.title }}</a></p>{% endif %}
         <p class="muted">{{ agent.notes }} note{% if agent.notes > 1 %}s{% endif %} de travail</p>
         {% else %}
         <span class="mem-agent-title">{{ agent.title }}</span>

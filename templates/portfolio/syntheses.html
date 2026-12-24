@@ -47,7 +47,7 @@
   <section class="card" aria-labelledby="pf-news-title">
     <div class="card-head"><h2 id="pf-news-title">À traiter{% if let Ok(list) = news %} · {{ list.len() }}{% endif %}</h2></div>
     <div class="card-body">
-      <p class="hint">{{ topic.name }} : {{ topic.last }}{% if topic.late %} · <strong class="pf-badge">en retard</strong>{% endif %}<br>Coche les actualités dont parle ta synthèse.</p>
+      <p class="hint">{{ topic.name }} : {{ topic.last }}{% if topic.late %} · <strong class="pf-badge">en retard</strong>{% endif %}<br>Coche les actualités dont parle ta synthèse.</p>
       {% match news %}
       {% when Err(message) %}
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
@@ -94,7 +94,7 @@
             <textarea class="pf-textarea" name="avis" rows="8" maxlength="{{ max_text }}" required aria-describedby="pf-avis-hint">{{ avis }}</textarea>
             {% include "portfolio/_ia.html" %}
           </span>
-          <span id="pf-avis-hint" class="hint">Ce que tu en retiens, avec tes mots : l'IA du pilote le met en forme sans rien ajouter. Rien n'est publié à cette étape.</span>
+          <span id="pf-avis-hint" class="hint">Ce que tu en retiens, avec tes mots : l'IA du pilote le met en forme sans rien ajouter. Rien n'est publié à cette étape.</span>
         </label>
         <div><button class="btn btn-primary" type="submit" data-pf-ai="L'IA rédige le brouillon…">Préparer le brouillon</button></div>
       </form>
@@ -124,7 +124,7 @@
           <textarea class="pf-textarea" name="texte" rows="14" required data-pf-text>{{ b.texte }}</textarea>
           {% include "portfolio/_ia.html" %}
         </span>
-        <span class="hint">Sélectionne un passage puis « Reformuler la sélection » ; sans sélection, tout le texte est reformulé.</span>
+        <span class="hint">Sélectionne un passage puis « Reformuler la sélection » ; sans sélection, tout le texte est reformulé.</span>
       </label>
       {% if let Some(p) = proposition %}
       <div class="pf-proposal" role="status">

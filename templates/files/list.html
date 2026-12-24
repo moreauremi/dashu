@@ -68,7 +68,7 @@
     avec la liste après un envoi (files.js, refreshList). Aucun bouton : le
     plafond ne se change que sur le serveur (dashu quota). -#}
 <div id="quota-gauge" class="quota{% if usage.alert() %} is-alert{% endif %}">
-  <progress class="quota-bar" value="{{ usage.bar() }}" max="{{ usage.cap }}" aria-label="Espace utilisé">{{ usage.percent() }} %</progress>
+  <progress class="quota-bar" value="{{ usage.bar() }}" max="{{ usage.cap }}" aria-label="Espace utilisé">{{ usage.percent() }} %</progress>
   <span class="quota-label">{{ usage.label() }}</span>
 </div>
 {% endif %}
@@ -76,7 +76,7 @@
 {% if !enabled %}
 <div class="empty-state">
   {{ crate::assets::icon("files")|safe }}
-  <p>Les fichiers ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> (voir le README).</p>
+  <p>Les fichiers ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> (voir le README).</p>
 </div>
 {% else %}
 {% if view != "temporaire" %}
@@ -84,7 +84,7 @@
     d'un espace, on peut choisir un autre espace (sa racine). -#}
 <div class="dropzone" data-dropzone data-max="{{ max_bytes }}" data-max-label="{{ max_size }}" data-space="{{ upload_space }}"{% if let Some(folder) = upload_folder %} data-folder="{{ folder }}"{% endif %}>
   {{ crate::assets::icon("upload")|safe }}
-  <p>Glisse des fichiers ici, ou utilise « Envoyer des fichiers »</p>
+  <p>Glisse des fichiers ici, ou utilise « Envoyer des fichiers »</p>
   <p class="muted">{{ max_size }} au plus par fichier</p>
   {% if upload_folder.is_some() %}
   <p class="space-choices"><span class="space-choices-label">Envoyer dans</span><span class="space-choice is-fixed">{{ crate::assets::icon("folder")|safe }}{{ place }}</span></p>
@@ -137,14 +137,14 @@
   </nav>
   {% endif %}
   {% if searching %}
-  <p class="muted files-found" role="status">{% if items.is_empty() && notes.is_empty() %}Rien ne correspond{% else %}Trouvé dans {{ place }} : {% if !items.is_empty() %}{{ items.len() }} fichier{% if items.len() > 1 %}s{% endif %}{% endif %}{% if !items.is_empty() && !notes.is_empty() %} et {% endif %}{% if !notes.is_empty() %}{{ notes.len() }} note{% if notes.len() > 1 %}s{% endif %}{% endif %}{% endif %}</p>
+  <p class="muted files-found" role="status">{% if items.is_empty() && notes.is_empty() %}Rien ne correspond{% else %}Trouvé dans {{ place }} : {% if !items.is_empty() %}{{ items.len() }} fichier{% if items.len() > 1 %}s{% endif %}{% endif %}{% if !items.is_empty() && !notes.is_empty() %} et {% endif %}{% if !notes.is_empty() %}{{ notes.len() }} note{% if notes.len() > 1 %}s{% endif %}{% endif %}{% endif %}</p>
   {% endif %}
   {% if searching && items.is_empty() && notes.is_empty() %}
   {% else if folders.is_empty() && notes.is_empty() && items.is_empty() %}
   <div class="empty-state">
     {{ crate::assets::icon("folder")|safe }}
     {% if view == "temporaire" %}
-    <p>Temporaire est vide : un fichier déposé dans Outils y reste 24 heures.</p>
+    <p>Temporaire est vide : un fichier déposé dans Outils y reste 24 heures.</p>
     {% else %}
     <p>Rien dans {{ place }} pour l'instant</p>
     {% if new_folder.is_some() %}<p class="muted">Crée un dossier, envoie un fichier ou range une note ici.</p>{% endif %}
@@ -195,12 +195,12 @@
         </div>
         {% if !folder.empty %}
         <div id="pd-delete-{{ id }}" class="pop-dialog pop-warning" popover role="alertdialog" aria-labelledby="pd-delete-{{ id }}-title">
-          <p class="pop-dialog-title" id="pd-delete-{{ id }}-title">{{ crate::assets::icon("alert")|safe }}Mettre le dossier « {{ folder.name }} » à la corbeille ?</p>
+          <p class="pop-dialog-title" id="pd-delete-{{ id }}-title">{{ crate::assets::icon("alert")|safe }}Mettre le dossier « {{ folder.name }} » à la corbeille ?</p>
           <p>Il contient {{ folder.summary }}.</p>
           <div class="pop-dialog-actions">
             <form method="post" action="/folders/{{ id }}/delete">
               <input type="hidden" name="contenu" value="remonter">
-              <button class="btn btn-primary" type="submit">Transférer dans « {{ folder.parent_label }} »</button>
+              <button class="btn btn-primary" type="submit">Transférer dans « {{ folder.parent_label }} »</button>
             </form>
             <form method="post" action="/folders/{{ id }}/delete">
               <input type="hidden" name="contenu" value="supprimer">

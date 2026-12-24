@@ -12,9 +12,9 @@
     <p class="muted">L'app veut vérifier que c'est bien toi. Reconnecte-toi avec le compte <strong>{{ email }}</strong>.</p>
     <p class="hint">Continue seulement si tu viens de le demander dans l'app. Ne copie jamais l'adresse de cette page.</p>
     {% else %}
-    <h2 class="consent-title">Ouvrir Survol sur cet iPhone ?</h2>
+    <h2 class="consent-title">Ouvrir Survol sur cet iPhone ?</h2>
     <p class="muted">L'app s'ouvrira avec le compte <strong>{{ email }}</strong>.</p>
-    <p class="hint">Continue seulement si tu viens de toucher « Se connecter » dans l'app. Ne copie jamais l'adresse de cette page.</p>
+    <p class="hint">Continue seulement si tu viens de toucher « Se connecter » dans l'app. Ne copie jamais l'adresse de cette page.</p>
     {% endif %}
     <form class="consent-actions" method="post" action="/app/connexion">
       <input type="hidden" name="_csrf" value="{{ csrf }}">

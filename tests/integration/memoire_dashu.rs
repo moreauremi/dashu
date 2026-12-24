@@ -1380,9 +1380,9 @@ async fn les_courbes_de_quota_ont_leur_tableau_et_le_service_ancien_son_message(
     assert!(body.contains(r#"<polyline class="hist-courbe-7j" points=""#));
     // Un seul relevé (école) : pas de ligne, un rond.
     assert!(body.contains(r#"class="hist-courbe-5h-rond""#));
-    assert!(body.contains("Tableau des chiffres : perso"));
+    assert!(body.contains("Tableau des chiffres\u{a0}: perso"));
     assert!(body.contains("Tableau : quota du compte école"));
-    assert!(body.contains("<td>35 %</td>") && body.contains("<td>22 %</td>"));
+    assert!(body.contains("<td>35\u{a0}%</td>") && body.contains("<td>22\u{a0}%</td>"));
     assert!(!body.contains(r#"style=""#));
     clean("historique", &page);
 }
@@ -1430,7 +1430,7 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
         "dont réflexion {}",
         exact(somme("reflexion", None))
     )));
-    assert!(body.contains(&format!("5 min et 1 h : {}", exact(ecrit))));
+    assert!(body.contains(&format!("5 min et 1 h\u{a0}: {}", exact(ecrit))));
     assert!(body.contains(&exact(lu)));
     // Taux de cache : cache lu sur toute l'entrée.
     let taux = lu as f64 / (entree + ecrit + lu) as f64;
@@ -1478,7 +1478,7 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
         body.contains(&format!("<td>{}</td>", exact(aujourd))),
         "{body}"
     );
-    let tableau = between(body, "Tableau : tokens par jour", "</table>").expect("tableau");
+    let tableau = between(body, "Tableau\u{a0}: tokens par jour", "</table>").expect("tableau");
     assert_eq!(occurrences(tableau, "<tr>"), 31);
     // Les barres horizontales : un modèle, un compte, un agent.
     assert!(body.contains(r#"<th scope="row">opus</th>"#));
@@ -1543,7 +1543,7 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
         sept.body
     );
     assert_eq!(occurrences(&sept.body, r#"<svg class="hist-svg""#), 7);
-    let tableau = between(&sept.body, "Tableau : tokens par jour", "</table>").unwrap();
+    let tableau = between(&sept.body, "Tableau\u{a0}: tokens par jour", "</table>").unwrap();
     assert_eq!(occurrences(tableau, "<tr>"), 8);
     // Le compte « perso » n'a ni opus ni l'agent du script.
     assert!(!sept.body.contains(r#"<th scope="row">opus</th>"#));
@@ -1610,7 +1610,7 @@ fn run_prix(i: i64, modele: &str, titre: &str, sortie: i64) -> Value {
     })
 }
 
-const ETIQUETTE_PRIX: &str = "Valeur estimée au tarif de l'API (tarifs du 12 décembre 2026) : les comptes Pro sont un abonnement, rien de cela n'est facturé.";
+const ETIQUETTE_PRIX: &str = "Valeur estimée au tarif de l'API (tarifs du 12 décembre 2026)\u{a0}: les comptes Pro sont un abonnement, rien de cela n'est facturé.";
 
 #[tokio::test]
 async fn les_prix_estimes_cartes_graphique_top_10_et_etiquette() {
@@ -1677,7 +1677,7 @@ async fn les_prix_estimes_cartes_graphique_top_10_et_etiquette() {
         body.contains(r#"aria-label="Coût estimé par jour, du "#),
         "{body}"
     );
-    let cout = between(body, "Tableau : coût estimé par jour", "</table>").expect("tableau");
+    let cout = between(body, "Tableau\u{a0}: coût estimé par jour", "</table>").expect("tableau");
     assert_eq!(occurrences(cout, "<tr>"), 31);
     for modele in [
         "claude-sonnet-5-5",
@@ -1841,7 +1841,7 @@ async fn les_jours_de_l_historique_sont_ceux_de_paris() {
     let page = alice.get("/memoire/historique?periode=7").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(!page.body.contains("UTC"), "{}", page.body);
-    let tableau = between(&page.body, "Tableau : tokens par jour", "</table>").expect("tableau");
+    let tableau = between(&page.body, "Tableau\u{a0}: tokens par jour", "</table>").expect("tableau");
     let lignes: Vec<&str> = tableau.split("<tr>").collect();
     // En-tête, puis 7 jours : l'avant-dernier porte 111 000, le dernier 777 000.
     assert_eq!(lignes.len(), 1 + 1 + 7, "{tableau}");

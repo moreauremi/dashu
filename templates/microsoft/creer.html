@@ -10,7 +10,7 @@
     {% endif %}
     <form class="stack" method="post" action="/auth/microsoft/creer">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <p class="muted setup-hint">Compte Microsoft de l'école : <strong>{{ email }}</strong>. Tu te connecteras toujours avec ce compte, sans mot de passe Survol.</p>
+      <p class="muted setup-hint">Compte Microsoft de l'école : <strong>{{ email }}</strong>. Tu te connecteras toujours avec ce compte, sans mot de passe Survol.</p>
       <label class="field">
         <span class="field-label">Nom d'utilisateur</span>
         <input type="text" name="username" value="{{ username }}" minlength="3" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">

@@ -150,7 +150,7 @@ async fn rechercher_par_le_nom_dans_l_endroit_montre() {
     // Dans École : tout l'espace, dossiers compris ; chaque résultat dit où
     // il est rangé.
     let found = alice.get("/files?dossier=espace&q=vlan").await.body;
-    assert!(found.contains("Trouvé dans École : 1 fichier"));
+    assert!(found.contains("Trouvé dans École\u{a0}: 1 fichier"));
     let row = crate::common::between(&found, "cours-vlan.pdf</span>", "</li>").unwrap();
     assert!(row.contains("École / Réseaux"));
     assert!(!found.contains("Planning-"));

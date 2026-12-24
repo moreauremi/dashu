@@ -8,7 +8,7 @@
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
-  <h1>Membres de « {{ space.name }} »</h1>
+  <h1>Membres de « {{ space.name }} »</h1>
 </header>
 
 <section class="card space-delete" data-accent="{{ space.color }}">
@@ -38,7 +38,7 @@
       </li>
       {% endfor %}
     </ul>
-    <p class="hint">Dans un espace partagé, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>
+    <p class="hint">Dans un espace partagé, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>
 
     {% if space.mine %}
     {% if !pending.is_empty() %}

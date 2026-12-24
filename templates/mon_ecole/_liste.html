@@ -1,7 +1,7 @@
 {#- Les personnes de l'annuaire (src/annuaire.rs), un lien de page par
     précédente/suivante : la liste seule sert à la recherche à la frappe. -#}
 {% if liste.personnes.is_empty() %}
-<p>{% if liste.q.is_empty() %}Personne d'autre n'est encore dans l'annuaire.{% else %}Aucun résultat pour « {{ liste.q }} ».{% endif %}</p>
+<p>{% if liste.q.is_empty() %}Personne d'autre n'est encore dans l'annuaire.{% else %}Aucun résultat pour « {{ liste.q }} ».{% endif %}</p>
 {% else %}
 <ul class="space-list" role="list" aria-label="Personnes de l'école">
   {% for p in liste.personnes %}

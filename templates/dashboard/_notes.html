@@ -5,7 +5,7 @@
   <ul class="note-links" data-fit role="list">
     {% for note in pinned %}
     <li><a href="/notes/{{ note.id }}">
-      <span class="with-icon note-link-title">{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span><span class="clip">{{ note.title }}</span></span>
+      <span class="with-icon note-link-title">{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span><span class="clip">{{ note.title }}</span></span>
       {% if let Some(space) = note.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
       <span class="muted row-date">{{ note.updated }}</span>
     </a></li>

@@ -13,11 +13,11 @@
     </select>
   </label>
   {% if !generate.ready %}
-  <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}IA non configurée : la clé d'Anthropic manque sur le serveur (<a href="{{ readme }}" target="_blank" rel="noopener">README</a>).</p>
+  <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}IA non configurée : la clé d'Anthropic manque sur le serveur (<a href="{{ readme }}" target="_blank" rel="noopener">README</a>).</p>
   {% else if let Some(message) = generate.too_long %}
   <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}{{ message }}</p>
   {% else %}
-  <p class="hint">{{ generate.estimate }} : le modèle rempli et le texte des notes, sans fichiers ni images.</p>
+  <p class="hint">{{ generate.estimate }} : le modèle rempli et le texte des notes, sans fichiers ni images.</p>
   {% endif %}
   <div>
     <button class="btn btn-primary" type="submit"{% if !generate.ready || generate.too_long.is_some() %} disabled{% endif %}>{{ crate::assets::icon("convert")|safe }}<span>Générer l'audit</span></button>

@@ -12,7 +12,7 @@
   <a class="btn" href="/notes">Retour aux notes</a>
 </header>
 <div class="stack">
-<p class="hint">Un modèle est un texte Markdown qui sert de départ à une note. <code>#date</code> devient la date du jour et <code>#cours</code> la matière du cours en cours ; la première ligne <code># Titre</code> donne son titre à la note. « Nouvelle note » propose les modèles sur la page Notes, et la barre de commandes les prend avec <code>/add note %cours</code>.</p>
+<p class="hint">Un modèle est un texte Markdown qui sert de départ à une note. <code>#date</code> devient la date du jour et <code>#cours</code> la matière du cours en cours ; la première ligne <code># Titre</code> donne son titre à la note. « Nouvelle note » propose les modèles sur la page Notes, et la barre de commandes les prend avec <code>/add note %cours</code>.</p>
 
 {% for template in templates %}
 <section class="card" aria-labelledby="m-{{ loop.index }}">

@@ -819,7 +819,7 @@ async fn supprimer_un_dossier_vide_ou_non() {
     let warning =
         crate::common::between(&page.body, &format!("id=\"pd-delete-{math}\""), "Annuler").unwrap();
     assert!(warning.contains("Il contient 1 dossier, 2 notes et 2 fichiers."));
-    assert!(warning.contains("Transférer dans « École »"));
+    assert!(warning.contains("Transférer dans «\u{a0}École\u{a0}»"));
     assert!(warning.contains("value=\"supprimer\""));
 
     // Sans choix, le serveur refuse : rien ne bouge.

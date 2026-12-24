@@ -12,14 +12,14 @@
 <header class="page-head">
   <div>
     <a class="back-link" href="{{ back }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Synthèses</span></a>
-    <h1>Publier la synthèse ?</h1>
+    <h1>Publier la synthèse ?</h1>
   </div>
 </header>
 
 <section class="card form-card" aria-labelledby="pf-confirm-title">
   <div class="card-head"><h2 id="pf-confirm-title">{{ published_title }}</h2></div>
   <div class="card-body stack">
-    <p>Elle part sur <strong>remim.me/veille</strong> : un commit d'auteur « Tableau de bord », puis la publication du site, en ligne dans une minute environ. Le bloc « Sources » est ajouté.</p>
+    <p>Elle part sur <strong>remim.me/veille</strong> : un commit d'auteur « Tableau de bord », puis la publication du site, en ligne dans une minute environ. Le bloc « Sources » est ajouté.</p>
     <pre class="pf-preview">{{ brouillon.texte }}</pre>
     <div class="space-actions">
       <form method="post" action="/portfolio/brouillon/publier">

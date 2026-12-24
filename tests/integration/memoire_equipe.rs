@@ -92,7 +92,7 @@ async fn equipe_une_carte_par_carnet() {
     assert!(body.contains(r#"href="/memoire/n/agent-aline-bernard""#));
     assert!(body.contains("Aline Bernard, développeuse"));
     assert!(body.contains("2 notes de travail"));
-    assert!(body.contains("Dernière note : "));
+    assert!(body.contains("Dernière note\u{a0}: "));
     assert!(body.contains("0 note de travail"));
     assert!(!body.contains("Zoé Sansétiquette") && !body.contains("Note quelconque"));
 }

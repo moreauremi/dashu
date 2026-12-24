@@ -16,19 +16,19 @@
   {% if fiches.is_empty() %}<p>Aucun signalement.</p>{% endif %}
   {% for f in fiches %}
   <section class="card" aria-labelledby="sig-{{ f.id }}">
-    <header class="card-head"><h3 id="sig-{{ f.id }}">{{ f.genre }} « {{ f.libelle }} »</h3></header>
+    <header class="card-head"><h3 id="sig-{{ f.id }}">{{ f.genre }} « {{ f.libelle }} »</h3></header>
     <div class="card-body stack">
       <p>{% if f.danger %}{{ crate::assets::icon("alert")|safe }} {% endif %}<strong>{{ f.motif }}</strong> <span class="muted">{{ f.date }}</span></p>
-      <p>Personne en cause : {% if let Some(vise) = f.vise %}<strong>{{ vise }}</strong>{% else %}inconnue ou compte supprimé{% endif %}{% if f.autres > 0 %} (autres signalements ouverts : {{ f.autres }}){% endif %}<br>
+      <p>Personne en cause : {% if let Some(vise) = f.vise %}<strong>{{ vise }}</strong>{% else %}inconnue ou compte supprimé{% endif %}{% if f.autres > 0 %} (autres signalements ouverts : {{ f.autres }}){% endif %}<br>
         Signalé par {{ f.auteur }}{% if let Some(ecole) = f.ecole %}, {{ ecole }}{% endif %}</p>
       {% if let Some(passage) = f.passage %}
       <blockquote class="msg-extrait">{{ passage }}</blockquote>
-      <p class="hint">{% if f.genre == "Message" || f.genre == "Conversation" %}Copié par Survol au moment du signalement.{% else if f.passage_trouve %}Passage retrouvé dans la note au moment du signalement.{% else %}Attention : ce passage n'était pas dans la note au moment du signalement.{% endif %}</p>
+      <p class="hint">{% if f.genre == "Message" || f.genre == "Conversation" %}Copié par Survol au moment du signalement.{% else if f.passage_trouve %}Passage retrouvé dans la note au moment du signalement.{% else %}Attention : ce passage n'était pas dans la note au moment du signalement.{% endif %}</p>
       {% endif %}
       {% if let Some(texte) = f.texte %}<p>{{ texte }}</p>{% endif %}
       {% if !f.journal.is_empty() %}
       <ul>
-        {% for (date, action, raison) in f.journal %}<li>{{ date }} : <strong>{{ action }}</strong>. {{ raison }}</li>{% endfor %}
+        {% for (date, action, raison) in f.journal %}<li>{{ date }} : <strong>{{ action }}</strong>. {{ raison }}</li>{% endfor %}
       </ul>
       {% endif %}
       <form class="stack form-narrow" method="post" action="/settings/instance/signalements/{{ f.id }}">
@@ -36,10 +36,10 @@
         <label class="field">
           <span class="field-label">Raison de la décision</span>
           <textarea name="raison" rows="2" maxlength="{{ max }}" required aria-describedby="sig-aide-{{ f.id }}"></textarea>
-          <span id="sig-aide-{{ f.id }}" class="hint">La personne en cause lit ce texte si tu retires le partage ou suspends son compte : n'y dis jamais qui a signalé.</span>
+          <span id="sig-aide-{{ f.id }}" class="hint">La personne en cause lit ce texte si tu retires le partage ou suspends son compte : n'y dis jamais qui a signalé.</span>
         </label>
         {% if urgence && f.suspendable %}
-        <label class="check-row"><input type="checkbox" name="urgence" value="1"><span>Urgence (contenu illégal, attaque ou danger pour quelqu'un) : suspendre même un compte qui n'a pas accepté les conditions du 23 décembre 2026</span></label>
+        <label class="check-row"><input type="checkbox" name="urgence" value="1"><span>Urgence (contenu illégal, attaque ou danger pour quelqu'un) : suspendre même un compte qui n'a pas accepté les conditions du 23 décembre 2026</span></label>
         {% endif %}
         <div class="space-actions">
           {% if !f.traite %}<button class="btn" type="submit" name="action" value="classer">Classer</button>{% endif %}

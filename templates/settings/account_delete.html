@@ -18,27 +18,27 @@
     <div class="space-actions"><a class="btn" href="{{ back }}">Retour aux réglages</a></div>
     {% else %}
     {% if own %}
-    <p>Avant tout, garde une copie de ce qui compte : <a href="/settings/donnees/export.zip" hx-boost="false" download>télécharge l'archive de tes données</a> (Réglages › Données › Exporter). Les espaces que tu as rejoints et ta mémoire n'y sont pas.</p>
+    <p>Avant tout, garde une copie de ce qui compte : <a href="/settings/donnees/export.zip" hx-boost="false" download>télécharge l'archive de tes données</a> (Réglages › Données › Exporter). Les espaces que tu as rejoints et ta mémoire n'y sont pas.</p>
     {% endif %}
     <div class="alert alert-warn" role="alert">
       {{ crate::assets::icon("alert")|safe }}
       <p><strong>C'est définitif.</strong> {% if own %}Tes espaces, tes notes, tes tâches, tes fichiers, tes agendas et ta mémoire{% else %}Ses espaces, ses notes, ses tâches, ses fichiers, ses agendas et sa mémoire{% endif %} sont effacés tout de suite, puis des sauvegardes au plus tard 30 jours après.</p>
     </div>
     {% if suspendu %}
-    <p>Ton compte est suspendu : une empreinte de ton adresse e-mail sera gardée, au plus tard 12 mois après la suspension, pour empêcher de le rouvrir.</p>
+    <p>Ton compte est suspendu : une empreinte de ton adresse e-mail sera gardée, au plus tard 12 mois après la suspension, pour empêcher de le rouvrir.</p>
     {% endif %}
     <ul>
       <li>Ce qui a été créé dans l'espace partagé de quelqu'un d'autre y reste, au nom du propriétaire de l'espace, comme quand on quitte un espace.</li>
       {% if !shared.is_empty() %}
-      <li>Ces espaces partagés disparaissent aussi pour leurs membres : {{ shared.join(", ") }}.</li>
+      <li>Ces espaces partagés disparaissent aussi pour leurs membres : {{ shared.join(", ") }}.</li>
       {% endif %}
       {% if messagerie %}
-      <li>Tes messages restent chez les autres, signés « Compte supprimé », 12 mois au plus après leur envoi.</li>
+      <li>Tes messages restent chez les autres, signés « Compte supprimé », 12 mois au plus après leur envoi.</li>
       {% endif %}
-      <li>Si Google Agenda est relié, la permission est retirée chez Google ; les rendez-vous déjà copiés dans Google Agenda y restent.</li>
+      <li>Si Google Agenda est relié, la permission est retirée chez Google ; les rendez-vous déjà copiés dans Google Agenda y restent.</li>
     </ul>
     {% if own && !with_password && !recent %}
-    <p class="hint">Pour confirmer, reconnecte-toi : tu reviendras ici, et tu auras 10 minutes.</p>
+    <p class="hint">Pour confirmer, reconnecte-toi : tu reviendras ici, et tu auras 10 minutes.</p>
     {#- Sans htmx : la page de connexion se charge en entier (CSP du départ vers Microsoft). -#}
     <form method="post" action="/settings/reconnexion" hx-boost="false">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">

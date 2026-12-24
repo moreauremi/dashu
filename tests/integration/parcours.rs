@@ -766,7 +766,7 @@ async fn la_recherche_de_fichiers_trouve_aussi_les_notes() {
     assert!(found.body.contains("Fiche VLAN"));
     assert!(!found.body.contains("VLAN du client"));
     assert!(
-        found.body.contains("Trouvé dans École / Math : 1 note"),
+        found.body.contains("Trouvé dans École / Math\u{a0}: 1 note"),
         "{}",
         found.body
     );
@@ -972,7 +972,7 @@ async fn un_lien_devenu_inutilisable_le_dit() {
     let view = alice.get(&format!("/e/entreprise/files/{file}")).await;
     assert!(
         view.body
-            .contains("Inutilisable : son auteur n'a plus accès à cet espace")
+            .contains("Inutilisable\u{a0}: son auteur n'a plus accès à cet espace")
     );
     // Et la liste ne le marque plus comme partagé.
     let list = alice.get("/e/entreprise/files").await;

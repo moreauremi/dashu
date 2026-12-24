@@ -16,7 +16,7 @@
   <section class="card" aria-labelledby="annonce-{{ a.id }}">
     <header class="card-head"><h2 id="annonce-{{ a.id }}">{{ a.titre }}</h2></header>
     <div class="card-body stack">
-      <p class="hint">Publiée le {{ a.publiee() }}{% if let Some(effet) = a.effet() %}, date d'effet le {{ effet }}{% endif %}.{% if let Some(lue) = a.lue() %} Tu as touché « J'ai compris » le {{ lue }}.{% endif %}</p>
+      <p class="hint">Publiée le {{ a.publiee() }}{% if let Some(effet) = a.effet() %}, date d'effet le {{ effet }}{% endif %}.{% if let Some(lue) = a.lue() %} Tu as touché « J'ai compris » le {{ lue }}.{% endif %}</p>
       <p class="annonce-texte">{{ a.texte }}</p>
       {% if let Some(lien) = a.lien %}<p><a href="{{ lien }}">Ouvrir la page</a></p>{% endif %}
       {% if a.a_lire() %}

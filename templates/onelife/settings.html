@@ -23,11 +23,11 @@
     {% if let Some(label) = folder_label %}
     <p class="client-folder">{{ crate::assets::icon("folder")|safe }}<span>{{ label }}</span></p>
     {% else if folder_gone %}
-    <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Le dossier des modèles n'est plus accessible (corbeille, espace quitté) : le modèle intégré sert en attendant.</p>
+    <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Le dossier des modèles n'est plus accessible (corbeille, espace quitté) : le modèle intégré sert en attendant.</p>
     {% else %}
-    <p class="muted">Aucun dossier choisi : le modèle intégré sert pour tous les audits.</p>
+    <p class="muted">Aucun dossier choisi : le modèle intégré sert pour tous les audits.</p>
     {% endif %}
-    <p class="hint">Ses notes et ses fichiers <code>.md</code> sont des modèles d'audit ; un fichier <code>.docx</code> y sert de document de référence à l'export Word.</p>
+    <p class="hint">Ses notes et ses fichiers <code>.md</code> sont des modèles d'audit ; un fichier <code>.docx</code> y sert de document de référence à l'export Word.</p>
     <div>
       {#- La fenêtre « Ranger » (layout.html), en mode dossier des modèles. -#}
       <button class="btn" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}<span>{% if folder_label.is_some() %}Changer{% else %}Choisir le dossier{% endif %}</span></button>
@@ -46,7 +46,7 @@
         <span class="field-label">Nom du consultant</span>
         <input type="text" name="consultant_name" value="{{ settings.consultant_name }}" maxlength="{{ max }}" autocomplete="name"{% if !profile_name.is_empty() %} placeholder="{{ profile_name }}"{% endif %}>
       </label>
-      <p class="hint">Vide : le prénom et le nom du profil.</p>
+      <p class="hint">Vide : le prénom et le nom du profil.</p>
       <label class="field">
         <span class="field-label">Fonction</span>
         <input type="text" name="consultant_role" value="{{ settings.consultant_role }}" maxlength="{{ max }}" autocomplete="organization-title">

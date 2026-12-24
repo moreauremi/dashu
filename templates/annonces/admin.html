@@ -16,7 +16,7 @@
     <div class="card-body">
       <form class="stack form-narrow" method="post" action="/settings/instance/annonces" hx-confirm="Publier pour {{ comptes }} compte{% if comptes > 1 %}s{% endif %} ? Une annonce publiée ne se modifie plus.">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <p class="hint">Elle s'affiche en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun courriel ne part sans un second geste.</p>
+        <p class="hint">Elle s'affiche en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun courriel ne part sans un second geste.</p>
         <label class="field">
           <span class="field-label">Titre</span>
           <input type="text" name="titre" maxlength="{{ titre_max }}" autocomplete="off" required>
@@ -24,7 +24,7 @@
         <label class="field">
           <span class="field-label">Texte</span>
           <textarea name="texte" rows="10" maxlength="{{ texte_max }}" required aria-describedby="annonce-texte-aide"></textarea>
-          <span id="annonce-texte-aide" class="hint">Texte simple : ni Markdown ni HTML. Les retours à la ligne sont gardés.</span>
+          <span id="annonce-texte-aide" class="hint">Texte simple : ni Markdown ni HTML. Les retours à la ligne sont gardés.</span>
         </label>
         <label class="field">
           <span class="field-label">Lien vers une page de Survol (facultatif)</span>
@@ -38,7 +38,7 @@
         <label class="field">
           <span class="field-label">Dernier jour d'affichage</span>
           <input type="date" name="fin" min="{{ aujourd_hui }}" required aria-describedby="annonce-fin-aide">
-          <span id="annonce-fin-aide" class="hint">Pour ceux qui n'ont pas touché « J'ai compris ». Pas avant la date d'effet.</span>
+          <span id="annonce-fin-aide" class="hint">Pour ceux qui n'ont pas touché « J'ai compris ». Pas avant la date d'effet.</span>
         </label>
         <div><button class="btn btn-primary" type="submit">Publier</button></div>
       </form>
@@ -56,16 +56,16 @@
         {% if let Some(lien) = s.lien %}<p><a href="{{ lien }}">{{ lien }}</a></p>{% endif %}
       </details>
       <ul>
-        <li>Comptes concernés à la publication : {{ s.comptes }}</li>
-        <li>Prévenus par affichage dans Survol : {{ s.affichages }}</li>
-        <li>Prévenus par courriel : {{ s.courriels }}</li>
+        <li>Comptes concernés à la publication : {{ s.comptes }}</li>
+        <li>Prévenus par affichage dans Survol : {{ s.affichages }}</li>
+        <li>Prévenus par courriel : {{ s.courriels }}</li>
         {% if s.perimee %}
         <li>Dates par compte effacées, 12 mois après la date d'effet ou la fin de l'affichage</li>
         {% else %}
-        <li>« J'ai compris », parmi les comptes actuels : {{ s.lues }}</li>
-        {% if s.refuses > 0 %}<li>Adresses refusées par le relais : {{ s.refuses }}</li>{% endif %}
-        {% if s.incertains > 0 %}<li>Courriels en cours, ou coupés par un arrêt du serveur (jamais renvoyés) : {{ s.incertains }}</li>{% endif %}
-        <li>Courriels à envoyer : {{ s.restants }}</li>
+        <li>« J'ai compris », parmi les comptes actuels : {{ s.lues }}</li>
+        {% if s.refuses > 0 %}<li>Adresses refusées par le relais : {{ s.refuses }}</li>{% endif %}
+        {% if s.incertains > 0 %}<li>Courriels en cours, ou coupés par un arrêt du serveur (jamais renvoyés) : {{ s.incertains }}</li>{% endif %}
+        <li>Courriels à envoyer : {{ s.restants }}</li>
         {% endif %}
       </ul>
       {% if s.restants > 0 && !s.perimee %}

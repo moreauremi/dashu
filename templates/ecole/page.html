@@ -36,7 +36,7 @@
           </dd>
         </div>
       </dl>
-      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Les totaux sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes : ils ne désignent aucun élève.</p>
+      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Les totaux sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes : ils ne désignent aucun élève.</p>
     </div>
   </section>
 
@@ -55,7 +55,7 @@
         {% endfor %}
       </ul>
       {% endif %}
-      <p class="hint">L'adresse du lien n'est pas gardée en clair : pour en obtenir un nouveau, ou révoquer celui-ci, demande à l'hébergeur de Survol.</p>
+      <p class="hint">L'adresse du lien n'est pas gardée en clair : pour en obtenir un nouveau, ou révoquer celui-ci, demande à l'hébergeur de Survol.</p>
     </div>
   </section>
 
@@ -63,10 +63,10 @@
     <header class="card-head"><h2 id="e-microsoft">Connexion Microsoft</h2></header>
     <div class="card-body">
       {% if microsoft %}
-      <p><strong>Activée</strong> pour ton école.{% if microsoft_seul %} Les élèves se connectent <strong>uniquement</strong> avec Microsoft : ni inscription par e-mail, ni mot de passe.{% endif %}</p>
-      <p class="muted">{% if let Some(n) = comptes_microsoft %}Environ {{ n }} comptes connectés par Microsoft.{% else %}Le nombre de comptes connectés par Microsoft n'est pas montré : il porterait sur trop peu d'élèves.{% endif %} Si personne n'y arrive, l'administrateur Microsoft de l'école doit autoriser Survol une fois : demande le lien à l'hébergeur.</p>
+      <p><strong>Activée</strong> pour ton école.{% if microsoft_seul %} Les élèves se connectent <strong>uniquement</strong> avec Microsoft : ni inscription par e-mail, ni mot de passe.{% endif %}</p>
+      <p class="muted">{% if let Some(n) = comptes_microsoft %}Environ {{ n }} comptes connectés par Microsoft.{% else %}Le nombre de comptes connectés par Microsoft n'est pas montré : il porterait sur trop peu d'élèves.{% endif %} Si personne n'y arrive, l'administrateur Microsoft de l'école doit autoriser Survol une fois : demande le lien à l'hébergeur.</p>
       {% else %}
-      <p>Pas activée : les élèves s'inscrivent par le lien d'inscription.</p>
+      <p>Pas activée : les élèves s'inscrivent par le lien d'inscription.</p>
       {% endif %}
     </div>
   </section>
@@ -83,7 +83,7 @@
         <li>
           <strong>{{ s.motif }}</strong>
           <span class="muted">Transmis le {{ s.date }}, {{ s.etat }}</span>
-          {% if s.referent %}<span>{% if s.groupe %}L'administrateur de Survol ne voit pas ce signalement{% else %}Vise un administrateur de Survol, qui ne voit pas ce signalement{% endif %} : ne le lui transmets pas.{% if let Some(texte) = s.texte %} Texte de l'élève : « {{ texte }} »{% endif %}</span>{% endif %}
+          {% if s.referent %}<span>{% if s.groupe %}L'administrateur de Survol ne voit pas ce signalement{% else %}Vise un administrateur de Survol, qui ne voit pas ce signalement{% endif %} : ne le lui transmets pas.{% if let Some(texte) = s.texte %} Texte de l'élève : « {{ texte }} »{% endif %}</span>{% endif %}
         </li>
         {% endfor %}
       </ul>

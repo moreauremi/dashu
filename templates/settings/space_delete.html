@@ -8,33 +8,33 @@
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
-  <h1>Supprimer l'espace « {{ space.name }} »</h1>
+  <h1>Supprimer l'espace « {{ space.name }} »</h1>
 </header>
 
 <section class="card space-delete" data-accent="{{ space.color }}">
   <div class="card-body">
     {% if space.is_overview() %}
-    <p>« {{ space.name }} » ne se supprime pas : son agenda réunit ceux de tous les espaces, c'est ta vue d'ensemble. Tu peux le renommer, changer sa couleur ou son icône : il garde ce rôle.</p>
+    <p>« {{ space.name }} » ne se supprime pas : son agenda réunit ceux de tous les espaces, c'est ta vue d'ensemble. Tu peux le renommer, changer sa couleur ou son icône : il garde ce rôle.</p>
     <div class="space-actions"><a class="btn" href="/settings/espaces">Retour aux réglages</a></div>
     {% else if others.is_empty() %}
-    <p>C'est ton seul espace : il en faut au moins un. Crée-en un autre avant de supprimer celui-ci.</p>
+    <p>C'est ton seul espace : il en faut au moins un. Crée-en un autre avant de supprimer celui-ci.</p>
     <div class="space-actions"><a class="btn" href="/settings/espaces">Retour aux réglages</a></div>
     {% else %}
     <form class="stack" method="post" action="/settings/spaces/{{ space.id }}/delete">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       {% if content.is_empty() %}
-      <p>Cet espace est vide : le supprimer ne fait rien perdre.</p>
+      <p>Cet espace est vide : le supprimer ne fait rien perdre.</p>
       <input type="hidden" name="content" value="delete">
       {% else %}
       <div class="alert alert-warn" role="alert">
         {{ crate::assets::icon("alert")|safe }}
         <p>
           <strong>Cet espace contient {{ content.summary() }}.</strong>
-          Si tu le supprimes avec son contenu, l'espace et tout ce qu'il contient restent {{ keep_days }} jours dans la corbeille (Fichiers › Corbeille ; la durée se règle dans Réglages › Données), puis s'effacent pour de bon.
+          Si tu le supprimes avec son contenu, l'espace et tout ce qu'il contient restent {{ keep_days }} jours dans la corbeille (Fichiers › Corbeille ; la durée se règle dans Réglages › Données), puis s'effacent pour de bon.
         </p>
       </div>
       <fieldset class="picker">
-        <legend class="field-label">Que faire de son contenu ?</legend>
+        <legend class="field-label">Que faire de son contenu ?</legend>
         <div class="choices">
           <label class="choice">
             <input type="radio" name="content" value="move" checked>

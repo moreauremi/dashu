@@ -1,7 +1,7 @@
 {#- Titre, puis la note s'ouvre d'un lien : le fragment se remplace à chaque envoi. -#}
 <div id="w-quick-note" class="widget-body">
   {% if let Some((id, title, space)) = created %}
-  <p class="widget-notice note-made" role="status"><span>Note « {{ title }} » créée dans {{ space }}.</span> <a href="/notes/{{ id }}">Ouvrir</a></p>
+  <p class="widget-notice note-made" role="status"><span>Note « {{ title }} » créée dans {{ space }}.</span> <a href="/notes/{{ id }}">Ouvrir</a></p>
   {% endif %}
   <form class="note-add" hx-post="/widgets/quick-note" hx-target="#w-quick-note" hx-swap="outerHTML">
     {% if overview %}

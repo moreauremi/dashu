@@ -59,7 +59,7 @@
           <input type="date" name="au" value="{{ au }}" required>
         </label>
       </div>
-      <p class="hint">92 jours au plus. Le document porte la mention « Document personnel, ne pas diffuser sans relecture ».</p>
+      <p class="hint">92 jours au plus. Le document porte la mention « Document personnel, ne pas diffuser sans relecture ».</p>
       <div class="space-actions">
         {% if pdf %}<button class="btn btn-primary" type="submit" formaction="/journal/export.pdf">{{ crate::assets::icon("download")|safe }}<span>Télécharger en PDF</span></button>{% endif %}
         <button class="btn" type="submit">{{ crate::assets::icon("download")|safe }}<span>Télécharger en Markdown</span></button>

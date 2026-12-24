@@ -57,7 +57,7 @@
 {% for issue in issues %}
 <p class="alert alert-warn" role="status">
   {{ crate::assets::icon("alert")|safe }}
-  <span><strong>{{ issue.name }}</strong> : la synchro a échoué ({{ issue.error }}). La dernière version connue reste affichée, {{ issue.last_ok }}.</span>
+  <span><strong>{{ issue.name }}</strong> : la synchro a échoué ({{ issue.error }}). La dernière version connue reste affichée, {{ issue.last_ok }}.</span>
 </p>
 {% endfor %}
 

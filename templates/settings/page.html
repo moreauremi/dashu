@@ -141,7 +141,7 @@
       {% if let Some(recevoir) = messages_demandes %}
       <form method="post" action="/settings/profil/messages-demandes" class="stack">
         <label class="check-row"><input type="checkbox" name="demandes" value="1" aria-describedby="demandes-aide"{% if recevoir %} checked{% endif %}><span>Recevoir des demandes par @nom</span></label>
-        <p class="hint" id="demandes-aide">{{ crate::messagerie::demandes::AIDE }}{% if !trouvable %} Coche aussi « Me trouver par mon nom d'utilisateur » : sans cette case, aucune demande n'arrive.{% endif %}</p>
+        <p class="hint" id="demandes-aide">{{ crate::messagerie::demandes::AIDE }}{% if !trouvable %} Coche aussi « Me trouver par mon nom d'utilisateur » : sans cette case, aucune demande n'arrive.{% endif %}</p>
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
@@ -151,7 +151,7 @@
       </form>
       {% else if messages.refusee() %}
       <div class="stack">
-        <p class="hint">Tu as choisi de ne pas ouvrir Messages : personne ne peut t'écrire ni t'y trouver.</p>
+        <p class="hint">Tu as choisi de ne pas ouvrir Messages : personne ne peut t'écrire ni t'y trouver.</p>
         <div><a class="btn" href="/messages">Ouvrir Messages…</a></div>
       </div>
       {% else %}
@@ -180,10 +180,10 @@
     <header class="card-head"><h2 id="s-password">Mot de passe</h2></header>
     <div class="card-body">
       {% if !has_password %}
-      <p class="hint">Ton compte n'a pas encore de mot de passe : tu te connectes avec Google ou Microsoft. En définir un ajoute la connexion par identifiants.</p>
+      <p class="hint">Ton compte n'a pas encore de mot de passe : tu te connectes avec Google ou Microsoft. En définir un ajoute la connexion par identifiants.</p>
       {% endif %}
       {% if !has_password && !recent %}
-      <p class="hint">Pour en définir un, reconnecte-toi d'abord : tu reviendras ici, et tu auras 10 minutes.</p>
+      <p class="hint">Pour en définir un, reconnecte-toi d'abord : tu reviendras ici, et tu auras 10 minutes.</p>
       {#- Sans htmx : la page de connexion se charge en entier (CSP du départ vers Microsoft). -#}
       <form method="post" action="/settings/reconnexion" hx-boost="false">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
@@ -209,7 +209,7 @@
           <span class="field-label">Confirmer le nouveau mot de passe</span>
           <input type="password" name="confirm" autocomplete="new-password" minlength="{{ min_password }}" required>
         </label>
-        <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les jetons créés à la main restent valables ; ils se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
+        <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les jetons créés à la main restent valables ; ils se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
         <div><button class="btn btn-primary" type="submit">{% if has_password %}Changer le mot de passe{% else %}Définir le mot de passe{% endif %}</button></div>
       </form>
       {% endif %}
@@ -222,7 +222,7 @@
     <header class="card-head"><h2 id="s-microsoft">Compte Microsoft de l'école</h2></header>
     <div class="card-body">
       {% if linked %}
-      <p class="with-icon status-ok">{{ crate::assets::icon("check")|safe }}Ton compte Microsoft de l'école est lié : tu peux te connecter avec lui.</p>
+      <p class="with-icon status-ok">{{ crate::assets::icon("check")|safe }}Ton compte Microsoft de l'école est lié : tu peux te connecter avec lui.</p>
       {% else %}
       <p class="hint">Lie ton compte Microsoft de l'école pour te connecter avec lui. Il doit porter l'adresse {{ shell.email }}.</p>
       {#- La page de liaison, chargée en entier : elle seule a le droit de partir
@@ -276,7 +276,7 @@
       <form method="post" action="/settings/sessions/revoke-others" hx-confirm="Déconnecter tous les autres appareils ? Ils devront se reconnecter.">
         <button class="btn btn-danger-outline" type="submit">Déconnecter tous les autres appareils</button>
       </form>
-      <p class="hint">Les sessions ouvertes sur le site, et l'app iPhone (« App Survol »). « Tous les autres » coupe aussi une session ancienne qui ne serait pas dans la liste. Changer ton mot de passe déconnecte les autres appareils. Les jetons et le connecteur Claude se gèrent dans Connexions.</p>
+      <p class="hint">Les sessions ouvertes sur le site, et l'app iPhone (« App Survol »). « Tous les autres » coupe aussi une session ancienne qui ne serait pas dans la liste. Changer ton mot de passe déconnecte les autres appareils. Les jetons et le connecteur Claude se gèrent dans Connexions.</p>
     </div>
   </section>
   {% endif %}
@@ -297,7 +297,7 @@
         <button name="size" value="normal" aria-pressed="{{ shell.ui_size.is_empty() }}">Normale</button>
         <button name="size" value="large" aria-pressed="{{ shell.ui_size == "large" }}">Grande</button>
       </form>
-      <p class="hint">Thème et taille sont enregistrés sur ton compte : ils te suivent d'un appareil à l'autre.</p>
+      <p class="hint">Thème et taille sont enregistrés sur ton compte : ils te suivent d'un appareil à l'autre.</p>
     </div>
   </section>
 
@@ -327,7 +327,7 @@
             <label class="space-choice font-sample" data-font="mono"><input class="sr-only" type="radio" name="note_font" value="mono"{% if shell.note_font == "mono" %} checked{% endif %}>Chasse fixe</label>
           </div>
           <label class="check-row"><input type="checkbox" name="spellcheck"{% if shell.spellcheck %} checked{% endif %}><span>Correcteur orthographique</span></label>
-          <p class="hint">Souligne les fautes dans le texte des notes ; sur iPhone, corrige aussi en tapant.</p>
+          <p class="hint">Souligne les fautes dans le texte des notes ; sur iPhone, corrige aussi en tapant.</p>
         </fieldset>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
       </form>
@@ -404,13 +404,13 @@
             <form class="space-form" method="post" action="/settings/spaces/{{ space.id }}">
               {% call space_fields(space.name.as_str(), space.color.as_str(), space.icon()) %}{% endcall %}
               {% if space.is_overview() %}
-              <p class="hint">Il réunit le contenu de tous les espaces : il ne se supprime pas et ne s'archive pas. On peut le renommer, il garde ce rôle.</p>
+              <p class="hint">Il réunit le contenu de tous les espaces : il ne se supprime pas et ne s'archive pas. On peut le renommer, il garde ce rôle.</p>
               {% endif %}
               <fieldset class="space-rules">
                 <legend>À l'arrivée d'un fichier dans cet espace</legend>
                 <input type="hidden" name="rules" value="1">
-                <label class="check-row"><input type="checkbox" name="auto_mp4"{% if space.auto_mp4 %} checked{% endif %}><span>Vidéos : les convertir en MP4</span></label>
-                <label class="check-row"><input type="checkbox" name="auto_heic_jpeg"{% if space.auto_heic_jpeg %} checked{% endif %}><span>Photos HEIC : un JPEG en plus</span></label>
+                <label class="check-row"><input type="checkbox" name="auto_mp4"{% if space.auto_mp4 %} checked{% endif %}><span>Vidéos : les convertir en MP4</span></label>
+                <label class="check-row"><input type="checkbox" name="auto_heic_jpeg"{% if space.auto_heic_jpeg %} checked{% endif %}><span>Photos HEIC : un JPEG en plus</span></label>
               </fieldset>
               <div class="space-actions">
                 <button class="btn btn-primary" type="submit">Enregistrer</button>
@@ -466,7 +466,7 @@
         </form>
       </details>
       {% else %}
-      <p class="hint">{{ max_spaces }} espaces au plus : au-delà, ils ne tiendraient plus en haut de l'écran du téléphone.</p>
+      <p class="hint">{{ max_spaces }} espaces au plus : au-delà, ils ne tiendraient plus en haut de l'écran du téléphone.</p>
       {% endif %}
     </div>
   </section>
@@ -516,7 +516,7 @@
             <label class="space-choice"><input class="sr-only" type="radio" name="week" value="5"{% if cal_week == "5" %} checked{% endif %}>5 jours, lundi à vendredi</label>
             <label class="space-choice"><input class="sr-only" type="radio" name="week" value="7"{% if cal_week == "7" %} checked{% endif %}>7 jours, lundi à dimanche</label>
           </div>
-          <p class="hint">Automatique : le week-end seulement s'il s'y passe quelque chose. En 5 jours, ce qui tombe le week-end est signalé sous la grille.</p>
+          <p class="hint">Automatique : le week-end seulement s'il s'y passe quelque chose. En 5 jours, ce qui tombe le week-end est signalé sous la grille.</p>
         </fieldset>
         <fieldset class="space-rules">
           <legend>Heures de la grille</legend>
@@ -534,7 +534,7 @@
               </select>
             </label>
           </div>
-          <p class="hint">Sur la page Agenda et le widget Calendrier. Un événement en dehors élargit la grille : rien n'est caché. En automatique, la vue Jour se resserre autour des événements.</p>
+          <p class="hint">Sur la page Agenda et le widget Calendrier. Un événement en dehors élargit la grille : rien n'est caché. En automatique, la vue Jour se resserre autour des événements.</p>
         </fieldset>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
       </form>
@@ -557,7 +557,7 @@
           {#- L'URL complète contient un jeton d'accès : seul le domaine est affiché. -#}
           <code class="source-url">{{ source.masked_url }}</code>
           {% if let Some(error) = source.error %}
-          <span class="with-icon status-warn">{{ crate::assets::icon("alert")|safe }}Dernière synchro en échec : {{ error }}. {{ source.status }}.</span>
+          <span class="with-icon status-warn">{{ crate::assets::icon("alert")|safe }}Dernière synchro en échec : {{ error }}. {{ source.status }}.</span>
           {% else %}
           <span class="muted">{{ source.status }}</span>
           {% endif %}
@@ -588,7 +588,7 @@
         </label>
         <button class="btn btn-primary" type="submit">Ajouter</button>
       </form>
-      <p class="hint">Les agendas sont resynchronisés toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
+      <p class="hint">Les agendas sont resynchronisés toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
     </div>
   </section>
 
@@ -604,7 +604,7 @@
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ error }}</span></p>
       {% endif %}
       {% if google_pending > 0 %}
-      <p class="hint">{{ google_pending }} événement{% if google_pending > 1 %}s{% endif %} pas encore dans Google Agenda : Survol réessaie toutes les cinq minutes.</p>
+      <p class="hint">{{ google_pending }} événement{% if google_pending > 1 %}s{% endif %} pas encore dans Google Agenda : Survol réessaie toutes les cinq minutes.</p>
       {% endif %}
       <form method="post" action="/settings/google-calendar/disconnect" hx-confirm="Déconnecter Google Agenda ? Les événements déjà copiés y restent.">
         <button class="btn" type="submit">Déconnecter Google Agenda</button>
@@ -612,7 +612,7 @@
       {% else %}
       <p>Relie ton agenda Google pour que les événements ajoutés dans Survol y arrivent aussi. Google te demandera la permission de gérer les événements de ton agenda.</p>
       <div><a class="btn btn-primary" href="/settings/google-calendar/connect" hx-boost="false">Connecter Google Agenda</a></div>
-      <p class="hint">Tant que Google n'a pas vérifié l'application, sa page affiche « Google n'a pas validé cette application » : passe par « Paramètres avancés ».</p>
+      <p class="hint">Tant que Google n'a pas vérifié l'application, sa page affiche « Google n'a pas validé cette application » : passe par « Paramètres avancés ».</p>
       {% endif %}
     </div>
   </section>
@@ -630,7 +630,7 @@
         <button class="btn btn-primary" type="button" data-push-enable hidden>{{ crate::assets::icon("bell")|safe }}Activer sur cet appareil</button>
         <button class="btn" type="button" data-push-disable hidden>Désactiver sur cet appareil</button>
       </div>
-      <p class="hint">Sur iPhone : seulement dans l'app installée sur l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), iOS 16.4 ou plus. Le système demande la permission une fois ; elle se retire ensuite dans ses réglages.</p>
+      <p class="hint">Sur iPhone : seulement dans l'app installée sur l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), iOS 16.4 ou plus. Le système demande la permission une fois ; elle se retire ensuite dans ses réglages.</p>
       <p class="hint">Sans ouvrir {{ crate::assets::APP_NAME }} pendant {{ crate::auth::session::LOGGED_IN_DAYS }} jours, cet appareil est déconnecté et ses rappels s'arrêtent.</p>
     </div>
   </section>
@@ -655,7 +655,7 @@
         </li>
         {% endfor %}
       </ul>
-      <p class="hint">« Dernier envoi » veut dire que le service de notification (Apple, Google…) a accepté le message, pas que l'appareil l'a affiché : seule la notification d'essai le prouve. Retire un appareil que tu n'utilises plus (par exemple l'ancienne icône de l'écran d'accueil).</p>
+      <p class="hint">« Dernier envoi » veut dire que le service de notification (Apple, Google…) a accepté le message, pas que l'appareil l'a affiché : seule la notification d'essai le prouve. Retire un appareil que tu n'utilises plus (par exemple l'ancienne icône de l'écran d'accueil).</p>
       {% endif %}
       <form method="post" action="/settings/notifications/essai">
         <button class="btn" type="submit">Envoyer une notification d'essai</button>
@@ -688,7 +688,7 @@
             </select>
           </label>
         </div>
-        <p class="hint">Les tâches du jour et celles en retard (« 3 tâches aujourd'hui, 1 en retard »), en une notification, à l'heure choisie, s'il y en a ; les événements et les cours, quelques minutes avant leur début.</p>
+        <p class="hint">Les tâches du jour et celles en retard (« 3 tâches aujourd'hui, 1 en retard »), en une notification, à l'heure choisie, s'il y en a ; les événements et les cours, quelques minutes avant leur début.</p>
         <fieldset class="space-rules">
           <legend>Aussi</legend>
           <label class="check-row"><input type="checkbox" name="invitations"{% if reminders.invitations %} checked{% endif %}><span>Invitations aux espaces (reçue, acceptée)</span></label>
@@ -721,7 +721,7 @@
     <div class="card-body">
       {% if let Some(storage) = storage %}
       <div class="quota{% if storage.usage.alert() %} is-alert{% endif %}">
-        <progress class="quota-bar" value="{{ storage.usage.bar() }}" max="{{ storage.usage.cap }}" aria-label="Espace utilisé">{{ storage.usage.percent() }} %</progress>
+        <progress class="quota-bar" value="{{ storage.usage.bar() }}" max="{{ storage.usage.cap }}" aria-label="Espace utilisé">{{ storage.usage.percent() }} %</progress>
         <span class="quota-label">{{ storage.usage.label() }}</span>
       </div>
       {% if storage.rows.is_empty() %}
@@ -737,7 +737,7 @@
         {% endfor %}
       </ul>
       {% endif %}
-      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (onglet Outils) : {{ storage.temporary.label }}, hors de ce total, mais compté dans la place qui reste pour un nouvel envoi. Le plafond est réglé par l'administrateur du serveur.</p>
+      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (onglet Outils) : {{ storage.temporary.label }}, hors de ce total, mais compté dans la place qui reste pour un nouvel envoi. Le plafond est réglé par l'administrateur du serveur.</p>
       {% else %}
       <p class="hint">Les fichiers ne sont pas activés sur ce serveur.</p>
       {% endif %}
@@ -749,9 +749,9 @@
   <section class="card" id="export" aria-labelledby="s-export">
     <header class="card-head"><h2 id="s-export">Exporter mes données</h2></header>
     <div class="card-body">
-      <p>Une archive ZIP de tout ce qui t'appartient : tes notes en Markdown, tes fichiers avec leur nom, rangés par espace et par dossier, tes tâches (tableur) et tes événements (agenda à importer).</p>
+      <p>Une archive ZIP de tout ce qui t'appartient : tes notes en Markdown, tes fichiers avec leur nom, rangés par espace et par dossier, tes tâches (tableur) et tes événements (agenda à importer).</p>
       <div><a class="btn" href="/settings/donnees/export.zip" hx-boost="false" download>{{ crate::assets::icon("download")|safe }}Télécharger l'archive</a></div>
-      <p class="hint">Les espaces que tu as rejoints, la corbeille et Temporaire n'y sont pas. Sans compression : l'archive fait à peu près la taille de tes fichiers ; elle s'écrit pendant le téléchargement.</p>
+      <p class="hint">Les espaces que tu as rejoints, la corbeille et Temporaire n'y sont pas. Sans compression : l'archive fait à peu près la taille de tes fichiers ; elle s'écrit pendant le téléchargement.</p>
     </div>
   </section>
 
@@ -760,7 +760,7 @@
   <section class="card" id="supprimer" aria-labelledby="s-delete-account">
     <header class="card-head"><h2 id="s-delete-account">Supprimer mon compte</h2></header>
     <div class="card-body">
-      <p>Efface ton compte et tout ce qui t'appartient. Télécharge d'abord l'archive ci-dessus : la suppression est définitive.</p>
+      <p>Efface ton compte et tout ce qui t'appartient. Télécharge d'abord l'archive ci-dessus : la suppression est définitive.</p>
       <div><a class="btn btn-danger-outline" href="/settings/donnees/supprimer">{{ crate::assets::icon("trash")|safe }}Supprimer mon compte…</a></div>
     </div>
   </section>

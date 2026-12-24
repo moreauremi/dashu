@@ -21,7 +21,7 @@
 <div class="empty-state">
   {{ crate::assets::icon("users")|safe }}
   <p>Pas encore de client</p>
-  <p class="muted">Un audit se fait pour un client : choisis d'abord le dossier des clients, ou crée un client.</p>
+  <p class="muted">Un audit se fait pour un client : choisis d'abord le dossier des clients, ou crée un client.</p>
   <a class="btn btn-primary" href="{{ clients_url }}">Ouvrir Clients</a>
 </div>
 {% else %}
@@ -59,7 +59,7 @@
           {%- endfor %}
         </select>
       </label>
-      <p class="hint">Une note « Notes d'audit » s'ouvre dans le dossier Audit du client : prends-y tes notes librement, puis « Générer l'audit ».</p>
+      <p class="hint">Une note « Notes d'audit » s'ouvre dans le dossier Audit du client : prends-y tes notes librement, puis « Générer l'audit ».</p>
       <div class="space-actions">
         <button class="btn btn-primary" type="submit">Commencer</button>
         <a class="btn" href="{{ list_url }}">Annuler</a>

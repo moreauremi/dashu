@@ -211,7 +211,7 @@ async fn de_l_enregistrement_aux_outils() {
     assert_eq!(first.status, StatusCode::SEE_OTHER);
     assert_eq!(first.location(), "/login");
     let login = browser.get("/login").await;
-    assert!(login.body.contains("autoriser « Claude »"));
+    assert!(login.body.contains("autoriser «\u{a0}Claude\u{a0}»"));
     let signed = browser.login(ALICE, crate::common::PASSWORD).await;
     assert_eq!(signed.status, StatusCode::SEE_OTHER);
     assert_eq!(signed.location(), "/oauth/authorize");
@@ -219,7 +219,7 @@ async fn de_l_enregistrement_aux_outils() {
     // La page « Autoriser » : l'application, le compte, l'adresse de retour.
     let consent = browser.get("/oauth/authorize").await;
     assert_eq!(consent.status, StatusCode::OK, "{}", consent.body);
-    assert!(consent.body.contains("Autoriser « Claude » ?"));
+    assert!(consent.body.contains("Autoriser «\u{a0}Claude\u{a0}»\u{a0}?"));
     assert!(consent.body.contains(ALICE));
     assert!(consent.body.contains("claude.ai"));
     let csp = consent.header("content-security-policy");
