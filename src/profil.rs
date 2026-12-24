@@ -1,47 +1,23 @@
 //! Fenêtre de profil de la première connexion (tableau de bord).
 //!
 //! Elle s'ouvre sur le tableau de bord tant que le compte n'a pas de nom
-//! d'utilisateur, et une fois pour chaque compte qui n'a pas encore vu la
-//! visite guidée (un compte créé par lien d'école ou par Microsoft a déjà son
-//! nom, mais pas ses prénom, nom et photo). La visite guidée ne part
-//! qu'ensuite (`Ctx::shell`). Le nom d'utilisateur est obligatoire ; le reste
-//! est facultatif. L'enregistrement réutilise les fonctions des Réglages.
-//!
-//! « Profil déjà rempli » vit dans la session, pas dans la base : un compte
-//! qui se reconnecte avant d'avoir terminé la visite revoit la fenêtre, déjà
-//! remplie, d'un clic. Pas de migration pour cela.
+//! d'utilisateur, et seulement alors : un compte qui l'a choisi à son
+//! inscription (lien d'école, Microsoft, invitation) ne se le voit pas demander
+//! une seconde fois. Ses prénom, nom et photo se règlent dans Réglages › Compte,
+//! où mène « Pour commencer » (`dashboard::depart`). Le nom d'utilisateur est
+//! obligatoire ; le reste est facultatif. L'enregistrement réutilise les
+//! fonctions des Réglages.
 
 use axum::extract::State;
 use axum::response::Response;
 use serde::Deserialize;
 use sqlx::SqlitePool;
-use tower_sessions::Session;
 
 use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::settings::profile::{NAME_MAX_CHARS, clean, remove_avatar, store_names};
 use crate::web::{AppResult, see_other};
 use crate::{dashboard, noms};
-
-/// Clé de session : la fenêtre a été remplie.
-const VU: &str = "profil_vu";
-
-/// Le compte doit remplir la fenêtre : pas de nom d'utilisateur, ou visite
-/// guidée à venir et fenêtre pas encore remplie. Jamais dans la démo statique.
-pub async fn a_remplir(
-    db: &SqlitePool,
-    session: &Session,
-    user: i64,
-    visite_a_voir: bool,
-) -> AppResult<bool> {
-    if crate::DEMO {
-        return Ok(false);
-    }
-    if visite_a_voir && !session.get::<bool>(VU).await?.unwrap_or(false) {
-        return Ok(true);
-    }
-    Ok(noms::reglages(db, user).await?.0.is_none())
-}
 
 /// Ce que la personne vient d'envoyer.
 #[derive(Deserialize)]
@@ -98,7 +74,8 @@ pub async fn fenetre(
     ctx: &Ctx,
     reprise: Option<Reprise>,
 ) -> AppResult<Option<Fenetre>> {
-    if !a_remplir(db, &ctx.session, ctx.user.id, ctx.user.visite_a_voir).await? {
+    // Rien à enregistrer dans la démo statique.
+    if crate::DEMO || noms::reglages(db, ctx.user.id).await?.0.is_some() {
         return Ok(None);
     }
     let ecole = ctx.user.organisation_id.is_some();
@@ -124,12 +101,10 @@ pub async fn fenetre(
             erreur_nom,
         }));
     }
-    let username = match noms::reglages(db, ctx.user.id).await?.0 {
-        Some(nom) => nom,
-        None if ecole => {
-            noms::proposer_ecole(db, &ctx.user.first_name, &ctx.user.last_name).await?
-        }
-        None => noms::proposer(db, &ctx.user.email).await?,
+    let username = if ecole {
+        noms::proposer_ecole(db, &ctx.user.first_name, &ctx.user.last_name).await?
+    } else {
+        noms::proposer(db, &ctx.user.email).await?
     };
     Ok(Some(Fenetre {
         first_name: ctx.user.first_name.clone(),
@@ -144,8 +119,8 @@ pub async fn fenetre(
 }
 
 /// `POST /profil/premiere` : le nom d'utilisateur d'abord (un refus n'écrit
-/// rien), puis les prénom et nom. Succès : retour au tableau de bord, où la
-/// visite guidée peut partir. Refus : le tableau de bord, fenêtre rouverte.
+/// rien), puis les prénom et nom. Succès : retour au tableau de bord.
+/// Refus : le tableau de bord, fenêtre rouverte.
 pub async fn premiere(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -166,7 +141,6 @@ pub async fn premiere(
         return dashboard::rendre(ctx, &state, Some(refus(saisie, false, message))).await;
     }
     store_names(&state.db, ctx.user.id, &first, &last).await?;
-    ctx.session.insert(VU, true).await?;
     Ok(see_other("/"))
 }
 

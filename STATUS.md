@@ -1161,14 +1161,12 @@ Choix faits là où le cahier des charges est muet (étape 2) :
 
 Faite le 13 décembre 2026, **retirée le 16 décembre 2026** (un seul compte Claude, `compte1`, forfait Max) : bouton, route `/memoire/bascule`, `bascule-lire` et `bascule-resultat`, `atelier-bascule`, lecture par `dashu-valideur`, tests `bascule` et section de test `bascule`. La table `bascules` est supprimée par la migration `0041`, la ligne `compte2` du dernier relevé de quota par `0008` de la mémoire.
 
-## Visite guidée : avancement
+## Premier écran et visite guidée : avancement
 
-Demandée par Rémi le 14 décembre 2026 (SPEC, « dashu — Visite guidée »). Code et tests écrits sur la branche locale `bienvenue`, pas encore poussés.
+Premier écran décidé par Rémi le 24 décembre 2026 (SPEC, « dashu — Premier écran ») ; la visite guidée du 14 décembre ne part plus que depuis l'Aide.
 
-- [x] Un compte neuf reçoit `data-tour` ; après `POST /visite`, plus. Test : `visite::un_compte_neuf_recoit_la_visite_jusqu_a_ce_qu_il_la_termine`
-- [x] `POST /visite` sans jeton CSRF : 403, rien de marqué. Test : `visite::sans_jeton_csrf_rien_n_est_marque`
-- [x] Les comptes existants avant la migration `0039` la voient aussi une fois (décision de Rémi). Test : `visite::les_comptes_existants_a_la_migration_voient_la_visite_une_fois`
-- [x] La démo statique ne la lance pas (`Shell::tour` est faux avec la feature `demo`).
+- [ ] « Pour commencer », invitation en haut de l'Accueil, espaces de départ d'un compte d'école, visite depuis l'Aide : code et tests écrits (`visite`), **pas encore compilés ni vus dans un navigateur**.
+- [ ] Nom d'utilisateur demandé une seule fois : tests écrits (`profil`), pas encore lancés.
 - [ ] Rendu et comportement (découpe, bulle, Échap, flèches, focus) : vus sur captures Playwright (ordinateur et téléphone, deux thèmes) ; pas de test automatique du JavaScript.
 - [ ] Sur place, sur un vrai iPhone : la bulle et la découpe avec la barre d'onglets et la barre d'accueil.
 

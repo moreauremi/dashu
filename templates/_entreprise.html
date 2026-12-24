@@ -1,0 +1,10 @@
+{#- « En alternance ? » : l'espace Entreprise en un geste, par la création
+    d'espace habituelle (spaces::create). Variable : entreprise_next, la page où
+    revenir. Montré si spaces::proposer_entreprise. -#}
+<form class="en-alternance" method="post" action="/settings/spaces?next={{ entreprise_next }}">
+  <input type="hidden" name="name" value="Entreprise">
+  <input type="hidden" name="color" value="green">
+  <input type="hidden" name="icon" value="work">
+  <p><strong>En alternance ?</strong> Ajoute un espace Entreprise, à côté de Perso et École.</p>
+  <button class="btn" type="submit" aria-label="Ajouter l'espace Entreprise">Ajouter</button>
+</form>

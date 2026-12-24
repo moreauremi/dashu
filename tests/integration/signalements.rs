@@ -309,7 +309,7 @@ async fn un_blocage_vaut_dans_les_deux_sens() {
     let mut a2 = app.logged_in(A2).await;
     let (id1, id2) = (app.user_id(A1).await, app.user_id(A2).await);
     app.share_space(A1, "ecole", A2).await;
-    app.share_space(A2, "entreprise", A1).await;
+    app.share_space(A2, "perso", A1).await;
     app.logged_in(A3).await;
     app.share_space(A3, "ecole", A1).await;
     app.share_space(A3, "ecole", A2).await;

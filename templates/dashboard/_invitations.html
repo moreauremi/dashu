@@ -1,0 +1,17 @@
+{#- Invitations à un espace, en haut de l'Accueil : mêmes données, mêmes routes
+    que Réglages › Espaces ; `next` ramène ici. Variables : invitations, shell. -#}
+{% for i in invitations %}
+<section class="invite" aria-labelledby="invite-{{ i.id }}">
+  <p class="invite-k">Invitation</p>
+  <h2 id="invite-{{ i.id }}">{{ i.from }} t'invite dans « {{ i.space_name }} »</h2>
+  <div class="invite-actions">
+    <form method="post" action="/settings/invitations/{{ i.id }}/accept?next=/">
+      <button class="btn btn-primary" type="submit" aria-describedby="invite-{{ i.id }}">Accepter</button>
+    </form>
+    <form method="post" action="/settings/invitations/{{ i.id }}/decline?next=/">
+      <button class="btn" type="submit" aria-describedby="invite-{{ i.id }}">Refuser</button>
+    </form>
+    {% if shell.signalement %}<a class="btn" href="/signaler/profil/{{ i.from_id }}" aria-label="Signaler ou bloquer {{ i.from }}">Signaler ou bloquer</a>{% endif %}
+  </div>
+</section>
+{% endfor %}

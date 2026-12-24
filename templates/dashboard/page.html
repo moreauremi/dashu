@@ -38,6 +38,8 @@
 
   {% let csrf = shell.csrf.as_str() %}
   {% include "annonces/_bandeau.html" %}
+  {% include "dashboard/_invitations.html" %}
+  {% include "dashboard/_depart.html" %}
 
   <div class="dash-bar" role="toolbar" aria-label="Modifier l'Accueil de {{ shell.active.name }}">
     <p class="hint">Glisse un widget par {{ crate::assets::icon("move")|safe }} pour le déplacer, et son coin pour l'agrandir. La disposition est propre à cet espace.</p>
