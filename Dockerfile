@@ -13,7 +13,7 @@
 # construit à part (`--target binaire-memoire`) ; l'image ne la construit pas.
 
 # ---------- Dépendances, sans l'option `vecteurs` ----------
-FROM rust:1-alpine AS deps
+FROM rust:1.101.0-alpine AS deps
 
 # gcc et musl-dev : SQLite (embarqué par sqlx) et ring (TLS) contiennent du C.
 RUN apk add --no-cache gcc musl-dev
