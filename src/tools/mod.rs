@@ -435,16 +435,9 @@ pub(crate) async fn queue(
     let (Some(files), Some(work_dir)) = (&state.config.files, &state.config.work_dir) else {
         return Err(AppError::NotFound);
     };
-    let file = sqlx::query!(
-        "SELECT space_id, name, mime, size, storage_key FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-                OR (expires_at IS NOT NULL AND user_id = ?1))",
-        user_id,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let file = files::voir(&state.db, user_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let refused = || {
         AppError::BadRequest(match to {
             Conversion::Compress => "Ce type de fichier ne se compresse pas.".into(),
@@ -483,7 +476,7 @@ pub(crate) async fn queue(
     .await?
     .last_insert_rowid();
 
-    let source = files::stored_path(&files.dir, &file.storage_key);
+    let source = file.contenu.chemin(files);
     let spec = JobSpec {
         task,
         media,
@@ -745,13 +738,7 @@ pub async fn enqueue_thumbnail(state: &AppState, file_id: i64) -> anyhow::Result
     let (Some(files), Some(work_dir)) = (&state.config.files, &state.config.work_dir) else {
         return Ok(());
     };
-    let Some(file) = sqlx::query!(
-        "SELECT user_id, space_id, name, mime, size, storage_key FROM files WHERE id = ?",
-        file_id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    else {
+    let Some(file) = files::pour_vignette(&state.db, file_id).await? else {
         return Ok(());
     };
     let Some(media) = Media::for_thumbnail(&file.mime) else {
@@ -785,7 +772,7 @@ pub async fn enqueue_thumbnail(state: &AppState, file_id: i64) -> anyhow::Result
         to: None,
         pages: None,
     };
-    let source = files::stored_path(&files.dir, &file.storage_key);
+    let source = file.contenu.chemin(files);
     if let Err(error) = prepare_job(work_dir, job_id, &source, &spec).await {
         let _ = tokio::fs::remove_dir_all(job_dir(work_dir, job_id)).await;
         sqlx::query!("DELETE FROM jobs WHERE id = ?", job_id)
@@ -1148,8 +1135,9 @@ async fn import(
     }
 
     let sha256 = files::hash_file(output.clone()).await?;
-    let key = web::csrf::random_token();
-    let dest = files::stored_path(&files.dir, &key);
+    let contenu = files::Contenu::nouveau();
+    let key = contenu.cle();
+    let dest = contenu.chemin(files);
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
@@ -1252,17 +1240,13 @@ async fn import_thumbnail(
     job_id: i64,
     file_id: i64,
 ) -> anyhow::Result<()> {
-    let Some(key) = sqlx::query_scalar!("SELECT storage_key FROM files WHERE id = ?", file_id)
-        .fetch_optional(&state.db)
-        .await?
-    else {
+    let Some(file) = files::pour_vignette(&state.db, file_id).await? else {
         return Ok(());
     };
-    let stored = files::stored_path(&files.dir, &key);
-    move_file(&dir.join("thumb.jpg"), &files::thumb_path(&stored))
+    move_file(&dir.join("thumb.jpg"), &file.contenu.vignette(files))
         .await
         .context("rangement de la vignette")?;
-    let preview = move_file(&dir.join("preview.jpg"), &files::preview_path(&stored))
+    let preview = move_file(&dir.join("preview.jpg"), &file.contenu.apercu(files))
         .await
         .is_ok();
     let preview = i64::from(preview);

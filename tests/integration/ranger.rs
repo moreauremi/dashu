@@ -163,8 +163,8 @@ async fn un_fichier_se_deplace_avec_sa_vignette() {
         .fetch_one(&app.state.db)
         .await
         .unwrap();
-    let stored = dashu::files::stored_path(&app.files_dir, &key);
-    std::fs::write(dashu::files::thumb_path(&stored), b"vignette").unwrap();
+    let stored = app.files_dir.join(&key[..2]).join(&key);
+    std::fs::write(stored.with_extension("thumb.jpg"), b"vignette").unwrap();
     sqlx::query("UPDATE files SET thumb = 1 WHERE id = ?")
         .bind(id)
         .execute(&app.state.db)

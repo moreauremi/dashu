@@ -161,18 +161,19 @@ fn file_out(user: &ApiUser, row: FileRow, tags: Vec<String>) -> FileOut {
 /// Un fichier accessible : rangé dans un espace du compte, ou dans son
 /// Temporaire. 404 sinon.
 pub(crate) async fn fetch_file(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<FileOut> {
-    let row = sqlx::query_as!(
-        FileRow,
-        r#"SELECT id AS "id!", name, mime, size, space_id, folder_id, expires_at, created_at, updated_at, thumb
-           FROM files WHERE id = ?2
-             AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-                  OR (expires_at IS NOT NULL AND user_id = ?1))"#,
-        user.id,
-        id
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(|| ApiError::not_found("fichier"))?;
+    let f = stored(db, user, id).await?;
+    let row = FileRow {
+        id,
+        name: f.name,
+        mime: f.mime,
+        size: f.size,
+        space_id: f.space_id,
+        folder_id: f.folder_id,
+        expires_at: f.expires_at,
+        created_at: f.created_at,
+        updated_at: f.updated_at,
+        thumb: f.thumb,
+    };
     let tags = tags::tags_of(db, user.id, id)
         .await?
         .into_iter()
@@ -271,8 +272,8 @@ pub(crate) async fn download_file(
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
     let config = state.config.files.as_ref().ok_or_else(files_disabled)?;
-    let (name, size, key) = stored(&state.db, &user, id).await?;
-    Ok(files::attachment_response(config, &name, size, &key).await?)
+    let f = stored(&state.db, &user, id).await?;
+    Ok(files::attachment_response(config, &f.name, f.size, &f.contenu).await?)
 }
 
 #[derive(Serialize)]
@@ -346,23 +347,11 @@ fn files_disabled() -> ApiError {
     )
 }
 
-/// Nom, taille et clé de stockage d'un fichier accessible.
-pub(crate) async fn stored(
-    db: &SqlitePool,
-    user: &ApiUser,
-    id: i64,
-) -> ApiResult<(String, i64, String)> {
-    let row = sqlx::query!(
-        "SELECT name, size, storage_key FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-                OR (expires_at IS NOT NULL AND user_id = ?1))",
-        user.id,
-        id
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(|| ApiError::not_found("fichier"))?;
-    Ok((row.name, row.size, row.storage_key))
+/// Un fichier accessible ([`files::voir`]), 404 sinon.
+pub(crate) async fn stored(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<files::Fichier> {
+    files::voir(db, user.id, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("fichier"))
 }
 
 #[derive(Deserialize)]
