@@ -72,8 +72,9 @@ final class GestesUITests: XCTestCase {
     func testToucherUneHeureLibre() throws {
         let app = XCUIApplication.essai()
         app.ouvrir("Agenda", "ecran-agenda")
+        // Mardi a toujours les mêmes rendez-vous. Un jour qui n'en a qu'un seul, l'accessibilité lui donne toute la grille.
+        app.versMardi()
         Thread.sleep(forTimeInterval: 1)
-        // Le jour d'essai change avec la date : on cherche une hauteur sans cours.
         let pris = app.buttons.allElementsBoundByIndex.map(\.frame).filter { $0.minX < app.frame.midX && $0.maxX > app.frame.midX }
         let hauteur = app.frame.height
         let libre = stride(from: hauteur * 0.34, to: hauteur * 0.76, by: 10).first { y in !pris.contains { $0.minY - 12 < y && y < $0.maxY + 12 } }
@@ -149,6 +150,12 @@ final class GestesUITests: XCTestCase {
         XCTAssertTrue(bloc.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         if !bloc.isHittable { app.swipeUp() }
+        // Trop près du haut, la grille défilerait d'elle-même pendant le glisser.
+        if bloc.frame.minY < app.frame.height * 0.45 {
+            let prise = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            prise.press(forDuration: 0.05, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: 150)), withVelocity: .slow, thenHoldForDuration: 0.5)
+            Thread.sleep(forTimeInterval: 1)
+        }
         let avant = bloc.label
         let prise = bloc.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         prise.press(forDuration: 0.6, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: -64)), withVelocity: .slow, thenHoldForDuration: 1)
