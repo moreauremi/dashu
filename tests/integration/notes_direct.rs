@@ -915,3 +915,34 @@ async fn rien_n_est_recale_sans_acces_a_la_note() {
     send(&mut b, recale(&relay, &[step(2)], "Encore là ?")).await;
     assert!(recv_type(&mut b, "steps").await.is_null());
 }
+
+#[tokio::test]
+async fn une_note_qui_reprend_un_numero_repart_de_son_texte() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut b = alice_part(addr, &alice, &bob, note).await;
+    b.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    sqlx::query("DELETE FROM notes WHERE id = ?")
+        .bind(note)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(note_in(&app, ALICE, "entreprise", "Autre").await, note);
+
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    let init = recv(&mut a).await;
+    assert_eq!(init["doc"], "Autre");
+    assert_eq!(init["version"], 0);
+    silent(&mut a).await;
+}
+
+#[tokio::test]
+async fn un_identifiant_de_page_trop_long_est_ignore() {
+    let (_app, addr, alice, _bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    send(&mut a, depart(&"a".repeat(65), 0, &[step(1)])).await;
+    silent(&mut a).await;
+    send(&mut a, depart("a", 0, &[step(1)])).await;
+    assert_eq!(recv_type(&mut a, "steps").await["from"], 0);
+}

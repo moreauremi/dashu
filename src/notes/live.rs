@@ -59,12 +59,17 @@ const GRACE: Duration = Duration::from_secs(60);
 /// La même, quand des mots d'une page partie attendent encore quelqu'un pour les
 /// recaler : la prochaine ouverture de la note les retrouve.
 const GRACE_DEPARTS: Duration = Duration::from_secs(24 * 3600);
+/// Mémoire que ces sessions sans personne prennent au plus, toutes réunies (le
+/// service a 256 Mo). Au-delà, la dernière quittée ne reste qu'une minute.
+const MAX_HELD: usize = 32 * 1024 * 1024;
 /// Taille gardée des dernières étapes d'une page : recalées, elles doivent
 /// tenir dans un message.
 const MAX_DEPART: usize = MAX_MESSAGE / 2;
 /// Signe de vie et nouvelle vérification de l'accès. Cloudflare coupe une
 /// connexion muette au bout de 100 secondes.
 const HEARTBEAT: Duration = Duration::from_secs(30);
+/// L'identifiant d'une page (16 caractères), recopié à chaque étape.
+const MAX_CLIENT_ID_CHARS: usize = 64;
 /// Une position de curseur tient en quelques nombres.
 const MAX_CURSOR_CHARS: usize = 200;
 
@@ -123,6 +128,18 @@ impl Room {
 
     fn version(&self) -> usize {
         self.steps.len()
+    }
+
+    /// Personne, mais des mots en attente.
+    fn waiting(&self) -> bool {
+        self.peers.is_empty() && !self.departs.is_empty()
+    }
+
+    /// La mémoire qu'elle prend, à peu près.
+    fn weight(&self) -> usize {
+        let departs = self.departs.values().flat_map(|d| &d.steps);
+        let values = self.steps.iter().chain(&self.client_ids).chain(departs);
+        self.base_md.len() + self.saved_md.len() + values.map(weight).sum::<usize>()
     }
 
     /// Les présents, tels que les pages les affichent.
@@ -195,6 +212,34 @@ impl Room {
                 let _ = peer.tx.send(text.clone());
             }
         }
+    }
+}
+
+/// Une valeur JSON en mémoire : un objet, même petit, réserve onze places.
+fn weight(value: &Value) -> usize {
+    let content = match value {
+        Value::String(text) => text.len(),
+        Value::Array(list) => list.iter().map(weight).sum::<usize>(),
+        Value::Object(map) => {
+            let fields = map.iter().map(|(k, v)| k.len() + weight(v));
+            map.len().max(11) * size_of::<(String, Value)>() + fields.sum::<usize>()
+        }
+        _ => 0,
+    };
+    size_of::<Value>() + content
+}
+
+/// Combien de temps garder la session `note`, que tout le monde a quittée.
+fn grace_for(rooms: &HashMap<i64, Room>, note: i64) -> Duration {
+    let held: usize = rooms
+        .values()
+        .filter(|room| room.waiting())
+        .map(Room::weight)
+        .sum();
+    if rooms.get(&note).is_some_and(Room::waiting) && held <= MAX_HELD {
+        GRACE_DEPARTS
+    } else {
+        GRACE
     }
 }
 
@@ -306,9 +351,11 @@ impl Live {
     ) -> Option<(u64, Utf8Bytes)> {
         let mut rooms = self.rooms();
         let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
-        // Session vide (minute de grâce) mais note modifiée ailleurs depuis :
-        // elle repart de la base.
-        if room.peers.is_empty() && room.revision != loaded.revision {
+        // Session vide (délai de grâce) mais note modifiée ailleurs depuis, ou
+        // effacée et son numéro repris par une autre : elle repart de la base.
+        if room.peers.is_empty()
+            && (room.revision != loaded.revision || room.saved_md != loaded.body_md)
+        {
             *room = Room::new(loaded);
         }
         if room.peers.len() >= MAX_PEERS {
@@ -370,12 +417,8 @@ impl Live {
             }
             return;
         }
-        let grace = if room.departs.is_empty() {
-            GRACE
-        } else {
-            GRACE_DEPARTS
-        };
         let generation = room.generation;
+        let grace = grace_for(&rooms, note);
         let live = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(grace).await;
@@ -635,7 +678,10 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 let end = doc.zip(title);
                 return relayed(state, note, conn, who, id, version, steps, end).await;
             }
-            if steps.is_empty() || steps.len() > MAX_STEPS_PER_MESSAGE {
+            if steps.is_empty()
+                || steps.len() > MAX_STEPS_PER_MESSAGE
+                || client_id.to_string().len() > MAX_CLIENT_ID_CHARS
+            {
                 return Flow::Continue;
             }
             if !has_access(&state.db, who.user_id, note).await {
@@ -933,6 +979,41 @@ mod tests {
             );
         }
         map
+    }
+
+    #[test]
+    fn les_mots_en_attente_ne_prennent_pas_toute_la_memoire() {
+        let room = |steps: usize, departs: u64| {
+            let mut room = Room::new(&Loaded {
+                title: String::new(),
+                body_md: String::new(),
+                revision: 0,
+            });
+            let step = json!({ "stepType": "replace", "from": 1, "to": 1,
+                               "slice": { "content": [{ "type": "text", "text": "a" }] } });
+            room.append(&vec![step.clone(); steps], &json!("a"));
+            for id in 0..departs {
+                let mut depart = Depart {
+                    user_id: 1,
+                    version: 0,
+                    client_id: json!("b"),
+                    steps: Vec::new(),
+                    size: 0,
+                    more: false,
+                };
+                depart.extend(vec![step.clone()], false);
+                room.departs.insert(id, depart);
+            }
+            room
+        };
+        let mut rooms = HashMap::from([(1, room(1000, 1)), (2, room(1000, 0))]);
+        assert_eq!(grace_for(&rooms, 1), GRACE_DEPARTS);
+        assert_eq!(grace_for(&rooms, 2), GRACE);
+        // Une longue séance d'écriture prend trop de place, seule ou avec d'autres.
+        rooms.insert(3, room(20_000, 1));
+        assert_eq!(grace_for(&rooms, 3), GRACE);
+        rooms.remove(&3);
+        assert_eq!(grace_for(&rooms, 1), GRACE_DEPARTS);
     }
 
     #[test]
