@@ -25,9 +25,9 @@
     <form class="stack rev-form" method="post" action="/revisions/paquets/{{ id }}/importer">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <label class="field">
-        <span class="field-label">Une fiche par ligne : question ; réponse</span>
+        <span class="field-label">Une fiche par ligne : question ; réponse</span>
         <textarea class="task-note" name="texte" rows="10" autocomplete="off" spellcheck="false" placeholder="Qu'est-ce qu'un VLAN ?;Un réseau local virtuel isolé">{{ texte }}</textarea>
-        <span class="hint">Sépare la question et la réponse par « ; » ou par une tabulation (un copier-coller depuis Excel convient). Entre guillemets si le texte contient « ; » ou un retour à la ligne. La ligne « question;réponse » en tête est ignorée. 500 lignes au plus ; une ligne refusée annule tout l'envoi, une question déjà dans le paquet est ignorée. Pas de nom de client ni de donnée de ton entreprise.</span>
+        <span class="hint">Sépare la question et la réponse par « ; » ou par une tabulation (un copier-coller depuis Excel convient). Entre guillemets si le texte contient « ; » ou un retour à la ligne. La ligne « question;réponse » en tête est ignorée. 500 lignes au plus ; une ligne refusée annule tout l'envoi, une question déjà dans le paquet est ignorée. Pas de nom de client ni de donnée de ton entreprise.</span>
       </label>
       <button class="btn btn-primary" type="submit">Importer</button>
     </form>

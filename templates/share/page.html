@@ -13,7 +13,7 @@
     <p class="muted">{{ file.size }} · lien valable {{ file.until }}</p>
     <a class="btn btn-primary btn-block" href="/s/{{ token }}/fichier" download>{{ crate::assets::icon("download")|safe }}<span>Télécharger</span></a>
     {% else %}
-    <p class="alert alert-error" role="alert">Ce lien n'est pas valable : il a expiré, a été révoqué, ou n'a jamais existé.</p>
+    <p class="alert alert-error" role="alert">Ce lien n'est pas valable : il a expiré, a été révoqué, ou n'a jamais existé.</p>
     <p class="muted">Demande un nouveau lien à la personne qui te l'a envoyé.</p>
     {% endif %}
   </div>

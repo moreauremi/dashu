@@ -136,13 +136,13 @@
     <form class="archived-banner" method="post" action="/settings/spaces/{{ shell.active.id }}/restore">
       <input type="hidden" name="next" value="{{ shell.path }}">
       {{ crate::assets::icon("archive")|safe }}
-      <span>Espace archivé : il n'est plus dans le sélecteur.</span>
+      <span>Espace archivé : il n'est plus dans le sélecteur.</span>
       <button class="btn" type="submit">{{ crate::assets::icon("unarchive")|safe }}<span>Restaurer</span></button>
     </form>
     {% else %}
     <p class="archived-banner">
       {{ crate::assets::icon("archive")|safe }}
-      <span>Espace archivé par son propriétaire : il n'est plus dans le sélecteur.</span>
+      <span>Espace archivé par son propriétaire : il n'est plus dans le sélecteur.</span>
     </p>
     {% endif %}
     {% endif %}

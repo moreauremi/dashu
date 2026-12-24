@@ -156,7 +156,7 @@
     <div class="pdf-bar" role="toolbar" aria-label="Lecture du PDF" hidden>
       <span class="pdf-count" data-pdf-count></span>
       <button class="btn pdf-step" type="button" data-pdf-step="-1" title="Réduire" aria-label="Réduire">{{ crate::assets::icon("zoom-out")|safe }}</button>
-      <button class="btn pdf-fit" type="button" data-pdf-fit title="Ajuster à la largeur" aria-label="Zoom, ajuster à la largeur">100 %</button>
+      <button class="btn pdf-fit" type="button" data-pdf-fit title="Ajuster à la largeur" aria-label="Zoom, ajuster à la largeur">100 %</button>
       <button class="btn pdf-step" type="button" data-pdf-step="1" title="Agrandir" aria-label="Agrandir">{{ crate::assets::icon("zoom-in")|safe }}</button>
     </div>
     <div class="pdf-pages">
@@ -168,10 +168,10 @@
   </div>
   {%- else if show == "video" %}
   <video controls playsinline preload="metadata" src="/files/{{ id }}/raw"{% if poster %} poster="/files/{{ id }}/preview"{% endif %}>
-    <p>Ce navigateur ne lit pas cette vidéo : télécharge-la, ou compresse-la en MP4.</p>
+    <p>Ce navigateur ne lit pas cette vidéo : télécharge-la, ou compresse-la en MP4.</p>
   </video>
   {%- if quicktime %}
-  <p class="muted file-preview-hint">Une vidéo .mov d'iPhone ne se lit pas dans tous les navigateurs : « Compresser » en fait un MP4 qui se lit partout.</p>
+  <p class="muted file-preview-hint">Une vidéo .mov d'iPhone ne se lit pas dans tous les navigateurs : « Compresser » en fait un MP4 qui se lit partout.</p>
   {%- endif %}
   {%- else if show == "audio" %}
   <audio controls preload="metadata" src="/files/{{ id }}/raw"></audio>
@@ -180,7 +180,7 @@
   {%- else if show == "text" %}
   <pre class="file-preview-text">{{ text_html|safe }}</pre>
   {%- else if show == "pending" %}
-  <div class="empty-state">{{ crate::assets::icon("refresh")|safe }}<p>Aperçu en préparation : recharge la page dans un instant</p></div>
+  <div class="empty-state">{{ crate::assets::icon("refresh")|safe }}<p>Aperçu en préparation : recharge la page dans un instant</p></div>
   {%- else %}
   <div class="empty-state file-preview-none">
     {{ crate::assets::icon(icon)|safe }}
@@ -188,7 +188,7 @@
   </div>
   {%- endif %}
   {%- if truncated %}
-  <p class="muted file-preview-hint">Aperçu des 200 premiers Ko : télécharge le fichier pour la suite.</p>
+  <p class="muted file-preview-hint">Aperçu des 200 premiers Ko : télécharge le fichier pour la suite.</p>
   {%- endif %}
 </section>
 {% endblock %}

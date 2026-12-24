@@ -5,21 +5,21 @@
 <section class="card" id="connexions" aria-labelledby="s-connexions">
   <header class="card-head"><h2 id="s-connexions">Connexions</h2></header>
   <div class="card-body">
-    <p class="hint">Les accès donnés à des programmes, avec tes droits : tes espaces et les espaces partagés que tu as rejoints. Pour claude.ai et l'app iPhone, ajoute un connecteur personnalisé à l'adresse <code>{{ mcp_url }}</code> : Claude te demandera de l'autoriser ici. Un jeton sert à Claude Code ou à un script.</p>
+    <p class="hint">Les accès donnés à des programmes, avec tes droits : tes espaces et les espaces partagés que tu as rejoints. Pour claude.ai et l'app iPhone, ajoute un connecteur personnalisé à l'adresse <code>{{ mcp_url }}</code> : Claude te demandera de l'autoriser ici. Un jeton sert à Claude Code ou à un script.</p>
 
     {%- if let Some(token) = new_token %}
     <div class="share-new token-new" role="status">
-      <p>Jeton « {{ new_name }} » créé. Copie-le maintenant : il ne sera plus affiché.</p>
+      <p>Jeton « {{ new_name }} » créé. Copie-le maintenant : il ne sera plus affiché.</p>
       <div class="share-copy">
         <input id="new-token" type="text" value="{{ token }}" readonly aria-label="Nouveau jeton" spellcheck="false">
         <button class="btn btn-primary" type="button" data-copy="new-token">Copier</button>
       </div>
-      <p>Pour Claude Code, la commande prête à coller dans un terminal :</p>
+      <p>Pour Claude Code, la commande prête à coller dans un terminal :</p>
       <div class="share-copy">
         <input id="new-token-claude" type="text" value="claude mcp add --transport http dashu {{ mcp_url }} --header &quot;Authorization: Bearer {{ token }}&quot;" readonly aria-label="Commande pour Claude Code" spellcheck="false">
         <button class="btn" type="button" data-copy="new-token-claude">Copier</button>
       </div>
-      <p class="hint">Pour un script : <code>curl -H "Authorization: Bearer …" {{ api_url }}/spaces</code></p>
+      <p class="hint">Pour un script : <code>curl -H "Authorization: Bearer …" {{ api_url }}/spaces</code></p>
     </div>
     {%- endif %}
 
@@ -45,7 +45,7 @@
     {%- endif %}
 
     {%- if tokens.is_empty() && grants.is_empty() %}
-    <p class="hint">Aucun accès pour l'instant : un accès apparaît quand tu autorises Claude ou que tu crées un jeton.</p>
+    <p class="hint">Aucun accès pour l'instant : un accès apparaît quand tu autorises Claude ou que tu crées un jeton.</p>
     {%- else if !tokens.is_empty() %}
     <ul class="sources tokens" role="list">
       {%- for token in tokens %}
@@ -84,6 +84,6 @@
       <button class="btn btn-danger-outline" type="submit">Tout révoquer</button>
     </form>
     {%- endif %}
-    <p class="hint">{{ max_tokens }} jetons au plus. Un jeton expiré ne marche plus ; il reste dans la liste jusqu'à ce que tu le supprimes.</p>
+    <p class="hint">{{ max_tokens }} jetons au plus. Un jeton expiré ne marche plus ; il reste dans la liste jusqu'à ce que tu le supprimes.</p>
   </div>
 </section>

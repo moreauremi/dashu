@@ -35,7 +35,7 @@
   <header class="card-head"><h2 id="trash-title">Éléments</h2><span class="chip-count">{{ rows.len() }}</span></header>
   <div class="trash-body">
     {% if rows.is_empty() %}
-    <p class="empty-state is-compact">{{ crate::assets::icon("trash")|safe }}<span>La corbeille est vide : ce que tu y mets reste restaurable {{ keep_days }} jours.</span></p>
+    <p class="empty-state is-compact">{{ crate::assets::icon("trash")|safe }}<span>La corbeille est vide : ce que tu y mets reste restaurable {{ keep_days }} jours.</span></p>
     {% else %}
     <ul class="sources trash-list" role="list">
       {% for row in rows %}

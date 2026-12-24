@@ -2,7 +2,7 @@
 <li class="note-item">
   <a class="note-row" href="/memoire/n/{{ note.slug }}">
     <span class="note-row-title">
-      {% if note.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}
+      {% if note.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}
       <span>{{ note.title }}</span>
     </span>
     <span class="note-row-excerpt">{% if let Some(snippet) = note.snippet %}{{ snippet|safe }}{% else %}{{ note.description }}{% endif %}</span>

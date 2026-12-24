@@ -5,7 +5,7 @@
 <div id="file-share" class="file-share">
   {%- if let Some(link) = new_link %}
   <div class="share-new" role="status">
-    <p>Lien créé, valable {{ new_for }}. Copie-le maintenant : il ne sera plus affiché.</p>
+    <p>Lien créé, valable {{ new_for }}. Copie-le maintenant : il ne sera plus affiché.</p>
     <div class="share-copy">
       <input id="share-link" type="text" value="{{ link }}" readonly aria-label="Lien de partage">
       <button class="btn btn-primary" type="button" data-copy="share-link">Copier</button>
@@ -27,7 +27,7 @@
     {%- for link in links %}
     <li>
       {% if link.broken %}
-      <span class="status-warn">{{ crate::assets::icon("alert")|safe }}Inutilisable : son auteur n'a plus accès à cet espace <span class="muted">· {{ link.created }}</span></span>
+      <span class="status-warn">{{ crate::assets::icon("alert")|safe }}Inutilisable : son auteur n'a plus accès à cet espace <span class="muted">· {{ link.created }}</span></span>
       {% else %}
       <span>{{ crate::assets::icon("link")|safe }}{{ link.expires }} <span class="muted">· {{ link.created }}</span></span>
       {% endif %}

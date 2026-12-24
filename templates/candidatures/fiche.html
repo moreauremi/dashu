@@ -21,7 +21,7 @@
 </header>
 
 {%- if let Some(r) = relance %}
-<aside class="alert alert-warn" role="status">{{ crate::assets::icon("alert")|safe }}<p>{{ r }} : une relance est à faire.</p></aside>
+<aside class="alert alert-warn" role="status">{{ crate::assets::icon("alert")|safe }}<p>{{ r }} : une relance est à faire.</p></aside>
 {%- endif %}
 
 <div class="mod-pile cand-fiche">
@@ -96,7 +96,7 @@
   <header class="card-head"><h2 id="cand-fichiers-t">Fichiers joints</h2></header>
   <div class="card-body stack">
   {%- if joints.is_empty() %}
-  <p class="hint">Un CV, une lettre : choisis-les dans tes fichiers. Le fichier reste dans Fichiers, ici c'est un lien.</p>
+  <p class="hint">Un CV, une lettre : choisis-les dans tes fichiers. Le fichier reste dans Fichiers, ici c'est un lien.</p>
   {%- else %}
   <ul class="cand-liste" role="list">
     {%- for f in joints %}
@@ -132,7 +132,7 @@
 <section class="card" aria-labelledby="cand-actions-t">
   <header class="card-head"><h2 id="cand-actions-t">Tâche et agenda</h2></header>
   <div class="card-body stack">
-  <p class="hint">Le titre (« Relancer {{ c.organisme }} », « Entretien : {{ c.organisme }} ») est visible des membres de l'espace choisi.</p>
+  <p class="hint">Le titre (« Relancer {{ c.organisme }} », « Entretien : {{ c.organisme }} ») est visible des membres de l'espace choisi.</p>
   {%- if taches %}
   <form class="cand-ligne-action" method="post" action="/candidatures/{{ c.id }}/relance">
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">

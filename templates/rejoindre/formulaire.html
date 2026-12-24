@@ -10,7 +10,7 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <button class="btn btn-primary btn-block" type="submit">Se connecter avec Microsoft</button>
     </form>
-    <p class="divider"><span>Pas de compte Microsoft d'école ? Inscris-toi par e-mail</span></p>
+    <p class="divider"><span>Pas de compte Microsoft d'école ? Inscris-toi par e-mail</span></p>
     {% endif %}
     <p class="muted setup-hint">Entre l'adresse e-mail que {{ ecole }} t'a donnée. Nous t'écrivons pour vérifier qu'elle est bien à toi, puis tu choisis ton mot de passe. Aucun compte n'existe tant que tu n'as pas fait cette étape. <a href="/confidentialite">Qui peut voir quoi</a></p>
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}">

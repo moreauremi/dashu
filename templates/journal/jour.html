@@ -26,7 +26,7 @@
 <form class="stack journal-form" method="post" action="/journal/{{ entree.jour }}">
   <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
   <fieldset class="journal-lieux">
-    <legend class="field-label">Où ?</legend>
+    <legend class="field-label">Où ?</legend>
     {% for (valeur, libelle) in lieux %}
     <label class="chip"><input type="radio" name="lieu" value="{{ valeur }}"{% if entree.lieu == *valeur %} checked{% endif %}><span>{{ libelle }}</span></label>
     {% endfor %}

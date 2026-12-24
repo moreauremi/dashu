@@ -46,7 +46,7 @@
 <div class="empty-state">
   {{ crate::assets::icon("users")|safe }}
   <p>Choisir le dossier des clients</p>
-  <p class="muted">Un dossier de tes Fichiers, dans n'importe quel espace. Chacun de ses sous-dossiers est un client : ses notes et ses fichiers, plus ses infos et ses journées.</p>
+  <p class="muted">Un dossier de tes Fichiers, dans n'importe quel espace. Chacun de ses sous-dossiers est un client : ses notes et ses fichiers, plus ses infos et ses journées.</p>
   <button class="btn btn-primary" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>Choisir le dossier des clients</button>
 </div>
 {% else if state == "gone" %}
@@ -101,10 +101,10 @@
     <div class="empty-state">
       {{ crate::assets::icon("users")|safe }}
       <p>Aucun client pour l'instant</p>
-      <p class="muted">« Nouveau client » crée son dossier dans {{ folder_label }}, ou crée un dossier dans Fichiers.</p>
+      <p class="muted">« Nouveau client » crée son dossier dans {{ folder_label }}, ou crée un dossier dans Fichiers.</p>
     </div>
     {% else %}
-    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucun client ne correspond : change la recherche.</p></div>
+    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucun client ne correspond : change la recherche.</p></div>
     {% endif %}
   {% else %}
   <ul class="client-list" role="list">
@@ -112,7 +112,7 @@
     <li>
       <a class="client-row" href="{{ row.href }}">
         <span class="client-name">{{ row.name }}</span>
-        <span class="client-meta">{% if let Some(next) = row.next %}Prochaine journée : {{ next }}{% else %}Aucune journée prévue{% endif %}</span>
+        <span class="client-meta">{% if let Some(next) = row.next %}Prochaine journée : {{ next }}{% else %}Aucune journée prévue{% endif %}</span>
         <span class="client-meta">{{ row.files }}</span>
       </a>
     </li>

@@ -11,7 +11,7 @@
     <form class="stack" method="post" action="/mot-de-passe/nouveau">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="t" value="{{ jeton }}">
-      <p class="muted setup-hint">Compte : <strong>{{ email }}</strong>. Tes autres appareils seront déconnectés.</p>
+      <p class="muted setup-hint">Compte : <strong>{{ email }}</strong>. Tes autres appareils seront déconnectés.</p>
       <label class="field">
         <span class="field-label">Mot de passe (12 caractères au moins)</span>
         <input type="password" name="password" autocomplete="new-password" minlength="12" required autofocus>

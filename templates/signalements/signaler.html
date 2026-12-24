@@ -11,11 +11,11 @@
 </header>
 
 <section class="card" aria-labelledby="sig-cible">
-  <header class="card-head"><h2 id="sig-cible">{% if genre == "note" %}La note{% else if genre == "espace" %}L'espace{% endif %} « {{ libelle }} »</h2></header>
+  <header class="card-head"><h2 id="sig-cible">{% if genre == "note" %}La note{% else if genre == "espace" %}L'espace{% endif %} « {{ libelle }} »</h2></header>
   <div class="card-body stack">
     <div class="alert alert-warn">
       {{ crate::assets::icon("alert")|safe }}
-      <p><strong>Danger immédiat ?</strong> Appelle le <a href="tel:17">17</a> ou le <a href="tel:112">112</a>. Harcèlement en ligne : le <a href="tel:3018">3018</a>, gratuit et confidentiel.</p>
+      <p><strong>Danger immédiat ?</strong> Appelle le <a href="tel:17">17</a> ou le <a href="tel:112">112</a>. Harcèlement en ligne : le <a href="tel:3018">3018</a>, gratuit et confidentiel.</p>
     </div>
     {% if let Some(texte) = recours %}
     <p>{{ texte }}</p>
@@ -55,7 +55,7 @@
       {% if referent %}
       <label class="check-row"><input type="checkbox" name="accord" value="1" required><span>{{ avertissement.case|safe }}</span></label>
       {% else if ecole %}
-      <label class="check-row"><input type="checkbox" name="ecole" value="1"><span>Prévenir aussi mon école : elle verra la date et le motif, sans aucun nom ni extrait</span></label>
+      <label class="check-row"><input type="checkbox" name="ecole" value="1"><span>Prévenir aussi mon école : elle verra la date et le motif, sans aucun nom ni extrait</span></label>
       {% endif %}
       <p class="hint">{% if !referent %}Ton signalement est lu par l'administrateur de Survol. {% endif %}Survol ne dit pas à la personne concernée qui a signalé.</p>
       <div class="space-actions"><button class="btn btn-primary" type="submit">Envoyer le signalement</button></div>

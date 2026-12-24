@@ -26,7 +26,7 @@
 {% if runs.is_empty() %}
 <div class="empty-state">
   {{ crate::assets::icon("clock")|safe }}
-  {% if filtered %}<p>Aucun run ne correspond</p>{% else %}<p>Aucun run pour l'instant : il en apparaît un à chaque fin de travail d'un sous-agent.</p>{% endif %}
+  {% if filtered %}<p>Aucun run ne correspond</p>{% else %}<p>Aucun run pour l'instant : il en apparaît un à chaque fin de travail d'un sous-agent.</p>{% endif %}
 </div>
 {% else %}
 {% if prices %}{% include "memoire/_prix.html" %}{% endif %}

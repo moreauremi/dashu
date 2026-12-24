@@ -14,7 +14,7 @@
   <div>
     <a class="back-link" href="{{ list_url }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Audit</span></a>
     <h1>{{ title }}</h1>
-    <p class="muted">{% if let Some(fiche) = fiche %}<a href="{{ fiche }}">{{ client }}</a>{% else %}{{ client }}{% endif %} · {{ date }}{% if !approver.is_empty() %} · approbateur : {{ approver }}{% endif %}</p>
+    <p class="muted">{% if let Some(fiche) = fiche %}<a href="{{ fiche }}">{{ client }}</a>{% else %}{{ client }}{% endif %} · {{ date }}{% if !approver.is_empty() %} · approbateur : {{ approver }}{% endif %}</p>
   </div>
   <div class="toolbar">
     <a class="btn" href="{{ notes }}">{{ crate::assets::icon("notes")|safe }}<span>Notes d'audit</span></a>
@@ -33,15 +33,15 @@
       <a class="card-link" href="{{ help_url }}">{{ crate::assets::icon("info")|safe }}<span>Modèles</span></a>
     </div>
     <div class="card-body stack">
-      <p class="muted">Modèle : {{ template_label }}. Générations aujourd'hui : {{ today }} sur {{ limit }}.</p>
+      <p class="muted">Modèle : {{ template_label }}. Générations aujourd'hui : {{ today }} sur {{ limit }}.</p>
       {% if replaced %}
-      <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Le modèle choisi pour cet audit n'existe plus : le modèle intégré sert à sa place.</p>
+      <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Le modèle choisi pour cet audit n'existe plus : le modèle intégré sert à sa place.</p>
       {% endif %}
       {% if !missing.is_empty() %}
       <div class="alert alert-warn" role="note">
         {{ crate::assets::icon("alert")|safe }}
         <div>
-          <p>Variables à compléter : elles deviendront « [À compléter : …] » dans le document.</p>
+          <p>Variables à compléter : elles deviendront « [À compléter : …] » dans le document.</p>
           <ul class="missing-list">
             {%- for name in missing %}
             <li>{{ name }}</li>
@@ -58,7 +58,7 @@
     <div class="card-head"><h2 id="versions-title">Versions</h2></div>
     <div class="card-body">
       {% if versions.is_empty() %}
-      <p class="muted">Pas encore de version : « Générer l'audit » crée la première.</p>
+      <p class="muted">Pas encore de version : « Générer l'audit » crée la première.</p>
       {% else %}
       <ul class="audit-list" role="list">
         {%- for version in versions %}
@@ -78,7 +78,7 @@
     <div class="card-head"><h2 id="points-title">Points non repris{% if !points_of.is_empty() %} ({{ points_of }}){% endif %}</h2></div>
     <div class="card-body">
       {% if points.is_empty() %}
-      <p class="muted">{% if points_of.is_empty() %}Après une génération, l'IA liste ici ce qui est dans les notes mais pas dans le document.{% else %}Rien : tout ce qui est dans les notes est dans le document.{% endif %}</p>
+      <p class="muted">{% if points_of.is_empty() %}Après une génération, l'IA liste ici ce qui est dans les notes mais pas dans le document.{% else %}Rien : tout ce qui est dans les notes est dans le document.{% endif %}</p>
       {% else %}
       <ul class="audit-points" role="list">
         {%- for point in points %}

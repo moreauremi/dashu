@@ -23,7 +23,7 @@
   <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
   {% endfor %}
 </nav>
-<p class="hist-portee"><span class="tag">Sous-agents et conversation principale de l'atelier</span> <span class="muted">Runs, échecs, durée médiane et coût moyen par run : sous-agents seulement ; tokens et coûts : conversation principale comprise (agent « principal »).</span></p>
+<p class="hist-portee"><span class="tag">Sous-agents et conversation principale de l'atelier</span> <span class="muted">Runs, échecs, durée médiane et coût moyen par run : sous-agents seulement ; tokens et coûts : conversation principale comprise (agent « principal »).</span></p>
 
 {% if let Some(avertissement) = vue.avertissement %}
 <p class="alert hist-alerte" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ avertissement }}</span></p>
@@ -33,7 +33,7 @@
 <div class="empty-state">
   {{ crate::assets::icon("clock")|safe }}
   <p>Aucune donnée sur cette période</p>
-  <p class="muted">Les sous-agents terminés et la conversation principale apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
+  <p class="muted">Les sous-agents terminés et la conversation principale apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
 </div>
 {% else %}
 {% include "memoire/_prix.html" %}
@@ -53,7 +53,7 @@
     <dd class="hist-sous">dont réflexion {{ crate::memoire::historique::exact(*t.reflexion) }}</dd></div>
   <div class="hist-carte"><dt><span class="hist-pastille hist-cache-ecrit"></span>Cache écrit</dt>
     <dd>{{ crate::memoire::historique::compact(*t.cache_ecrit) }}</dd>
-    <dd class="hist-sous">5 min et 1 h : {{ crate::memoire::historique::exact(*t.cache_ecrit) }}</dd></div>
+    <dd class="hist-sous">5 min et 1 h : {{ crate::memoire::historique::exact(*t.cache_ecrit) }}</dd></div>
   <div class="hist-carte"><dt><span class="hist-pastille hist-cache-lu"></span>Cache lu</dt>
     <dd>{{ crate::memoire::historique::compact(*t.cache_lu) }}</dd>
     <dd class="hist-sous">{{ crate::memoire::historique::exact(*t.cache_lu) }}</dd></div>
@@ -95,11 +95,11 @@
         <li><span class="hist-pastille hist-entree"></span>Entrée</li>
         <li><span class="hist-pastille hist-sortie"></span>Sortie</li>
         <li><span class="hist-pastille hist-cache-ecrit"></span>Cache écrit</li>
-        <li class="muted">Cache lu : dans le tableau seulement</li>
+        <li class="muted">Cache lu : dans le tableau seulement</li>
       </ul>
       <details class="hist-details">
         <summary>Tableau des chiffres</summary>
-        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : tokens par jour">
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : tokens par jour">
           <table class="hist-table">
             <thead><tr><th scope="col">Jour</th><th scope="col">Runs</th><th scope="col">Entrée</th><th scope="col">Sortie</th><th scope="col">Cache écrit</th><th scope="col">Cache lu</th></tr></thead>
             <tbody>
@@ -146,7 +146,7 @@
       {% endif %}
       <details class="hist-details">
         <summary>Tableau des chiffres</summary>
-        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : coût estimé par jour">
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : coût estimé par jour">
           <table class="hist-table">
             <thead><tr><th scope="col">Jour</th><th scope="col">Total</th>{% for m in vue.legende_cout %}<th scope="col">{{ m.nom }}</th>{% endfor %}</tr></thead>
             <tbody>
@@ -175,7 +175,7 @@
         </li>
         {%- endfor %}
       </ol>
-      <p class="muted hist-note">{% if vue.chers_approches %}Le service mémoire ne détaille pas encore l'usage par modèle : un run à plusieurs modèles est chiffré avec le modèle du run, au palier standard, et son coût est approché.{% else %}Chaque run est chiffré ligne à ligne, à son modèle et à son palier.{% endif %}</p>
+      <p class="muted hist-note">{% if vue.chers_approches %}Le service mémoire ne détaille pas encore l'usage par modèle : un run à plusieurs modèles est chiffré avec le modèle du run, au palier standard, et son coût est approché.{% else %}Chaque run est chiffré ligne à ligne, à son modèle et à son palier.{% endif %}</p>
       {% endif %}
     </div>
   </section>
@@ -204,7 +204,7 @@
       </svg>
       <details class="hist-details">
         <summary>Tableau des chiffres</summary>
-        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : runs par jour">
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : runs par jour">
           <table class="hist-table">
             <thead><tr><th scope="col">Jour</th><th scope="col">Runs</th></tr></thead>
             <tbody>
@@ -265,14 +265,14 @@
   <div class="card-body">
     {% match courbes %}
     {% when crate::memoire::historique::Courbes::ServiceAncien %}
-    <p class="muted">Historique du quota : disponible après la mise à jour du service.</p>
+    <p class="muted">Historique du quota : disponible après la mise à jour du service.</p>
     {% when crate::memoire::historique::Courbes::Indisponibles %}
     <p class="muted">Historique du quota indisponible pour l'instant.</p>
     {% when crate::memoire::historique::Courbes::Disponibles with { comptes, tronque } %}
     {% if comptes.is_empty() %}
     <p class="muted">Aucun relevé de quota sur cette période.</p>
     {% else %}
-    {% if *tronque %}<p class="muted">Trop de relevés : les plus anciens manquent.</p>{% endif %}
+    {% if *tronque %}<p class="muted">Trop de relevés : les plus anciens manquent.</p>{% endif %}
     <ul class="hist-legende" role="list">
       <li><span class="hist-pastille hist-entree"></span>5 heures</li>
       <li><span class="hist-pastille hist-sortie"></span>7 jours</li>
@@ -295,13 +295,13 @@
       {%- endfor %}
     </svg>
     <details class="hist-details">
-      <summary>Tableau des chiffres : {{ g.compte }}</summary>
+      <summary>Tableau des chiffres : {{ g.compte }}</summary>
       <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : quota du compte {{ g.compte }}">
         <table class="hist-table">
           <thead><tr><th scope="col">Jour</th><th scope="col">5 h, plus haut</th><th scope="col">7 j, plus haut</th></tr></thead>
           <tbody>
             {%- for j in g.jours %}
-            <tr><th scope="row">{{ j.libelle }}</th><td>{% if let Some(v) = j.cinq %}{{ v }} %{% else %}–{% endif %}</td><td>{% if let Some(v) = j.sept %}{{ v }} %{% else %}–{% endif %}</td></tr>
+            <tr><th scope="row">{{ j.libelle }}</th><td>{% if let Some(v) = j.cinq %}{{ v }} %{% else %}–{% endif %}</td><td>{% if let Some(v) = j.sept %}{{ v }} %{% else %}–{% endif %}</td></tr>
             {%- endfor %}
           </tbody>
         </table>

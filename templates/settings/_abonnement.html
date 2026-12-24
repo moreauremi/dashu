@@ -7,20 +7,20 @@
   <header class="card-head"><h2 id="s-abonnement">Mon abonnement</h2></header>
   <div class="card-body">
     {% if actif %}
-    <p><strong>Abonné</strong>{% if let Some(palier) = palier %} : {{ palier }}{% endif %}.</p>
+    <p><strong>Abonné</strong>{% if let Some(palier) = palier %} : {{ palier }}{% endif %}.</p>
     {% if let Some(fin) = fin_periode %}
-    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton compte revient à Basic : 2 Go, sans connecteur ni Mémoire (un compte créé par invitation passe en lecture seule). Rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
+    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton compte revient à Basic : 2 Go, sans connecteur ni Mémoire (un compte créé par invitation passe en lecture seule). Rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
     {% endif %}
     {% if paiement_refuse %}
-    <p class="ro-banner" role="status">Le dernier paiement a été refusé : mets à jour ta carte dans « Gérer mon abonnement ».</p>
+    <p class="ro-banner" role="status">Le dernier paiement a été refusé : mets à jour ta carte dans « Gérer mon abonnement ».</p>
     {% endif %}
     {% else if lecture_seule %}
-    <p><strong>Lecture seule.</strong> Tu peux tout lire et exporter tes données ; abonne-toi pour écrire de nouveau. Rien n'a été supprimé.</p>
+    <p><strong>Lecture seule.</strong> Tu peux tout lire et exporter tes données ; abonne-toi pour écrire de nouveau. Rien n'a été supprimé.</p>
     {% else if let Some(fin) = essai %}
-    <p><strong>Essai gratuit</strong> jusqu'au {{ fin }}. Ensuite, ton compte passe en lecture seule tant que tu n'es pas abonné : rien n'est supprimé.</p>
+    <p><strong>Essai gratuit</strong> jusqu'au {{ fin }}. Ensuite, ton compte passe en lecture seule tant que tu n'es pas abonné : rien n'est supprimé.</p>
     {% else if ecole %}
     <p>Ton compte d'école reste gratuit.</p>
-    <p class="hint">Premium : bientôt disponible. Il ajoutera les modules réservés et plus de stockage.</p>
+    <p class="hint">Premium : bientôt disponible. Il ajoutera les modules réservés et plus de stockage.</p>
     {% else %}
     <p>Aucun abonnement.</p>
     {% endif %}
@@ -32,9 +32,9 @@
         <p class="hint">{% if actuel %}Ton niveau{% else if n.api() %}Abonnement{% else %}Sans abonnement{% endif %}</p>
         <ul>
           <li>{{ n.go() }} Go de stockage</li>
-          <li>Connecteur Claude et API : {% if n.api() %}oui{% else %}non{% endif %}</li>
-          <li>Mémoire : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
-          <li>Modules en avant-première : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
+          <li>Connecteur Claude et API : {% if n.api() %}oui{% else %}non{% endif %}</li>
+          <li>Mémoire : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
+          <li>Modules en avant-première : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
         </ul>
       </li>
       {% endfor %}
@@ -46,12 +46,12 @@
     <form method="post" action="/settings/abonnement/gerer" hx-boost="false">
       <button class="btn" type="submit">{{ crate::assets::icon("tag")|safe }}Gérer mon abonnement</button>
     </form>
-    <p class="hint">Sur la page sécurisée de Stripe : carte, palier, factures, résiliation.</p>
+    <p class="hint">Sur la page sécurisée de Stripe : carte, palier, factures, résiliation.</p>
     {% if let Some(limite) = retractable %}
     <form method="post" action="/settings/abonnement/retracter" hx-boost="false">
       <button class="btn btn-danger-outline" type="submit">Me rétracter</button>
     </form>
-    <p class="hint">Jusqu'au {{ limite }} : l'abonnement s'arrête tout de suite et tu es remboursé des jours non utilisés. Ce n'est pas la résiliation, qui garde l'abonnement jusqu'à la fin de la période payée.</p>
+    <p class="hint">Jusqu'au {{ limite }} : l'abonnement s'arrête tout de suite et tu es remboursé des jours non utilisés. Ce n'est pas la résiliation, qui garde l'abonnement jusqu'à la fin de la période payée.</p>
     {% endif %}
     {% else %}
     <form class="stack" method="post" action="/settings/abonnement/payer" hx-boost="false">
@@ -62,7 +62,7 @@
       </div>
       <label class="check-row"><input type="checkbox" name="demande" value="1" required><span>{{ demande }}</span></label>
       <div><button class="btn btn-primary" type="submit">{{ crate::assets::icon("tag")|safe }}S'abonner</button></div>
-      <p class="hint">Le prix s'affiche et se paie sur la page sécurisée de Stripe : Survol ne voit jamais ta carte.</p>
+      <p class="hint">Le prix s'affiche et se paie sur la page sécurisée de Stripe : Survol ne voit jamais ta carte.</p>
     </form>
     {% if client %}
     <form method="post" action="/settings/abonnement/gerer" hx-boost="false">

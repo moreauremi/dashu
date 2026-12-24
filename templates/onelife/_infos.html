@@ -18,13 +18,13 @@
       <textarea class="client-notes" name="body" rows="10" maxlength="{{ infos.max }}" aria-label="Infos du client, en Markdown" autofocus
                 hx-post="{{ infos.action }}?auto=1" hx-trigger="input changed delay:1s, blur changed" hx-target="#infos-status" hx-swap="innerHTML" hx-indicator="#infos-saving">{{ infos.body }}</textarea>
       <div class="infos-foot">
-        <span class="hint">En Markdown : **gras**, listes, liens… Enregistré tout seul.</span>
+        <span class="hint">En Markdown : **gras**, listes, liens… Enregistré tout seul.</span>
         <span class="infos-state" role="status"><span id="infos-saving" class="infos-saving">Enregistrement…</span><span id="infos-status"></span></span>
         <button class="btn btn-primary" type="submit">Terminé</button>
       </div>
     </form>
     {% else if infos.html.trim().is_empty() %}
-    <p class="muted">Rien pour l'instant : « Modifier » pour noter ce qu'il faut savoir sur ce client.</p>
+    <p class="muted">Rien pour l'instant : « Modifier » pour noter ce qu'il faut savoir sur ce client.</p>
     {% else %}
     <article class="prose client-infos-body">{{ infos.html|safe }}</article>
     {% endif %}

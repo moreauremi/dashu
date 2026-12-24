@@ -13,7 +13,7 @@
 <header class="page-head ios-keep">
   <div>
     <h1>Minuteur</h1>
-    <p class="hint ios-masque">Une séance à la fois. Le serveur garde l'heure : l'écran peut se verrouiller.</p>
+    <p class="hint ios-masque">Une séance à la fois. Le serveur garde l'heure : l'écran peut se verrouiller.</p>
   </div>
   <nav class="btn-group" aria-label="Minuteur">
     <a class="btn" href="/minuteur/semaine">{{ crate::assets::icon("calendar")|safe }}<span>Bilan de la semaine</span></a>
@@ -54,7 +54,7 @@
   {% if fait_possible %}
   <form class="min-fait" method="post" action="/minuteur/fait">
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-    <span class="min-fait-q">Fait ?</span>
+    <span class="min-fait-q">Fait ?</span>
     <button class="btn btn-primary" type="submit">{{ crate::assets::icon("check")|safe }}<span>Oui, c'est fait</span></button>
   </form>
   {% endif %}

@@ -4,7 +4,7 @@
 <p class="pop-title" id="picker-title">{{ title }}</p>
 {#- Sortir un élément d'un espace partagé le retire aux autres membres. -#}
 {% if let Some(space) = leaving_shared %}
-<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}« {{ space }} » est partagé : rangé dans un autre espace, cet élément n'y sera plus pour les autres membres.</p>
+<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}« {{ space }} » est partagé : rangé dans un autre espace, cet élément n'y sera plus pour les autres membres.</p>
 {% endif %}
 <ul class="dest-list" role="list">
   {%- for dest in items %}

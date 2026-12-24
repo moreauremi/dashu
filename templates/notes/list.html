@@ -89,11 +89,11 @@
     {% if q.is_empty() && tag.is_none() && folder.is_none() %}
     <div class="empty-state">
       {{ crate::assets::icon("notes")|safe }}
-      <p><strong>{% if overview && !only %}Aucune note pour l'instant{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</strong>Un cours, une idée, une liste : écris, c'est enregistré au fur et à mesure.</p>
+      <p><strong>{% if overview && !only %}Aucune note pour l'instant{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</strong>Un cours, une idée, une liste : écris, c'est enregistré au fur et à mesure.</p>
       {% if tool %}<a class="btn" href="/notes/new">Écrire la première</a>{% endif %}
     </div>
     {% else %}
-    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucune note ne correspond : change la recherche ou retire le filtre.</p></div>
+    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucune note ne correspond : change la recherche ou retire le filtre.</p></div>
     {% endif %}
   {% else %}
   {#- Une section par dossier du premier niveau (SPEC, « Dossiers ») ; sans
@@ -140,11 +140,11 @@
     {% if q.is_empty() && tag.is_none() && folder.is_none() %}
     <div class="empty-state">
       {{ crate::assets::icon("notes")|safe }}
-      <p><strong>{% if overview && !only %}Aucune note pour l'instant{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</strong>Un cours, une idée, une liste : écris, c'est enregistré au fur et à mesure.</p>
+      <p><strong>{% if overview && !only %}Aucune note pour l'instant{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</strong>Un cours, une idée, une liste : écris, c'est enregistré au fur et à mesure.</p>
       {% if tool %}<a class="btn" href="/notes/new">Écrire la première</a>{% endif %}
     </div>
     {% else %}
-    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucune note ne correspond : change la recherche ou retire le filtre.</p></div>
+    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucune note ne correspond : change la recherche ou retire le filtre.</p></div>
     {% endif %}
     {% endif %}
     {% for section in ios_sections %}
@@ -157,7 +157,7 @@
       {% endfor %}
     </div>
     {% endfor %}
-    {% if ios_cut %}<p class="ios-foot">Les 50 notes les plus récentes : cherche, ou ouvre un dossier, pour le reste.</p>{% endif %}
+    {% if ios_cut %}<p class="ios-foot">Les 50 notes les plus récentes : cherche, ou ouvre un dossier, pour le reste.</p>{% endif %}
     {% if !ios_folders.is_empty() && folder.is_none() %}
     <h2 class="ios-label">Dossiers</h2>
     <div class="ios-list">

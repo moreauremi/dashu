@@ -8,18 +8,18 @@
 <main class="auth">
   <div class="auth-card consent">
     <h1 class="wordmark wordmark-lg">{{ crate::assets::logo()|safe }}</h1>
-    <h2 class="consent-title">Autoriser « {{ client_name }} » ?</h2>
+    <h2 class="consent-title">Autoriser « {{ client_name }} » ?</h2>
     <p class="muted">Cette application demande l'accès au compte <strong>{{ email }}</strong>. Elle reviendra sur <strong>{{ redirect }}</strong>.</p>
 
     <div class="consent-scope">
       <p class="field-label">Elle pourra</p>
       <ul>
-        <li>lire et modifier tes tâches, tes notes et ton agenda, dans tes espaces et les espaces partagés que tu as rejoints ;</li>
+        <li>lire et modifier tes tâches, tes notes et ton agenda, dans tes espaces et les espaces partagés que tu as rejoints ;</li>
         <li>faire tout ce que permet l'API de Survol, avec tes droits.</li>
       </ul>
       <p class="field-label">Elle ne pourra pas</p>
       <ul>
-        <li>changer ton mot de passe, ni gérer tes connexions et tes jetons ;</li>
+        <li>changer ton mot de passe, ni gérer tes connexions et tes jetons ;</li>
         <li>administrer le serveur.</li>
       </ul>
     </div>

@@ -14,9 +14,9 @@
           {% endmatch %}
         </div>
         <p class="hint">{{ m.detail }}</p>
-        <p class="hint">Accès : {{ m.acces.libelle() }}</p>
+        <p class="hint">Accès : {{ m.acces.libelle() }}</p>
         {% if m.etat == Etat::Absent && !m.commande.is_empty() %}
-        <p class="hint">Pour l'installer : <code>{{ m.commande }}</code></p>
+        <p class="hint">Pour l'installer : <code>{{ m.commande }}</code></p>
         {% endif %}
       </li>
       {% endfor %}

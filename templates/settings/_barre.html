@@ -10,7 +10,7 @@
   </a>
   {% endif %}
   <div class="card-body">
-    <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; l'onglet « Plus » reste toujours à droite.</p>
+    <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; l'onglet « Plus » reste toujours à droite.</p>
     <form class="tab-picker" method="post" action="/settings/tabs" data-tab-picker data-max="{{ tab_max }}">
       {% if section == "barre" %}<input type="hidden" name="barre" value="1">{% endif %}
       {#- Téléphone : l'aperçu de la barre, « Dans la barre » (cases cochées, ordre au glisser ou aux flèches de la
@@ -54,7 +54,7 @@
         {#- Messagerie éteinte : la rangée s'affiche, grisée, sans case, et le serveur n'accepte aucune valeur « messages ». Ouverte, elle est un raccourci comme les autres. -#}
         {% if messages_bientot %}        <div class="tab-soon"><span>{{ crate::assets::icon("chat")|safe }}</span><span>Messages</span><small>bientôt</small></div>{% endif %}
       </div>
-      <p class="hint tab-limit" data-tab-limit>Quatre au plus : retire-en un d'abord.</p>
+      <p class="hint tab-limit" data-tab-limit>Quatre au plus : retire-en un d'abord.</p>
       <p class="sr-only" role="status" data-tab-say></p>
       <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
     </form>
