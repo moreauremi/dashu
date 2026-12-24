@@ -812,8 +812,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // ------------------------------------------------- Barre de commandes
   //
-  // « / » hors d'un champ ouvre la barre, avec « / » déjà tapé ; effacer le
-  // « / » la referme (SPEC, « Barre de commandes »). La liste des commandes
+  // Une seule barre : sans « / », elle cherche partout (« Recherche partout »,
+  // plus bas) ; avec, elle lance une commande. Le bouton « Rechercher » l'ouvre
+  // vide, « / » hors d'un champ l'ouvre avec « / » déjà tapé, et l'effacer
+  // passe à la recherche (SPEC, « Barre de commandes »). La liste des commandes
   // arrive du serveur à l'ouverture (GET /cmd/catalogue) : la complétion se
   // fait ici, sans l'attendre à chaque touche. Seules les suggestions de
   // /open (notes, fichiers) se cherchent sur le serveur (GET /cmd/suggest).
@@ -841,6 +843,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     pendingEnter: false, // Entrée pressée avant l'arrivée des commandes
     confirm: "", // ligne qui attend un second Entrée (suppression)
     remote: { q: null, items: [], timer: 0 },
+    search: { q: null, pending: null, items: [], failed: "", timer: 0 },
   };
 
   /** Minuscules sans accents, comme `fold` côté serveur. */
@@ -919,7 +922,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
             : `Commande inconnue : /${word.text}. /help les liste toutes.`,
         };
       }
-      if (found.many) return { node, path, error: `« ${word.text} » peut être : ${found.many.join(", ")}.` };
+      if (found.many) return { node, path, many: true, error: `« ${word.text} » peut être : ${found.many.join(", ")}.` };
       if (found.node.off) return { node: found.node, path, error: found.node.off };
       node = found.node;
       path.push(node.name);
@@ -997,12 +1000,22 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   function update() {
     const input = field();
     if (!input) return;
+    if (searching()) {
+      cmd.cycle = null;
+      fetchSearch(input.value.trim());
+      return showSearch();
+    }
     const a = analyse(input.value);
     if (cmd.cycle) {
       cmd.list = cmd.cycle.list;
       cmd.index = cmd.cycle.index;
     } else {
       cmd.list = cmd.help ? helpList() : suggestions(a);
+      // Aucune commande de ce nom : la barre propose de chercher ces mots.
+      const mots = input.value.slice(1).trim();
+      if (cmd.tree && !cmd.list.length && !a.node && !a.many && mots) {
+        cmd.list = [{ v: `Rechercher «\u00a0${mots}\u00a0» partout`, search: mots }];
+      }
       // La première est en surbrillance : c'est elle que Tab complète.
       cmd.index = cmd.list.length ? 0 : -1;
       cmd.chosen = false;
@@ -1018,49 +1031,67 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   function ghost(a) {
     const typed = wholeLine(a) ? a.arg.trimStart() : a.token;
     const s = !cmd.cycle && !cmd.help && cmd.list[Math.max(cmd.index, 0)];
-    return s && typed && fold(s.v).startsWith(fold(typed)) ? s.v.slice(typed.length) : "";
+    return s && !s.search && typed && fold(s.v).startsWith(fold(typed)) ? s.v.slice(typed.length) : "";
   }
 
-  /** Dessine la liste, la suite grisée et la ligne d'aide. */
-  function draw(a = analyse(field().value)) {
-    const input = field();
-    const value = input.value;
+  /** Un texte et ses mots trouvés, que le serveur met entre \u0001 et \u0002. */
+  const marked = (text) =>
+    text.split(/[\u0001\u0002]/).map((part, i) => {
+      if (i % 2 === 0) return part;
+      const mark = document.createElement("mark");
+      mark.textContent = part;
+      return mark;
+    });
 
-    // Liste
-    const ul = $("#cmd-list");
-    ul.replaceChildren(
-      ...cmd.list.map((s, i) => {
-        const li = document.createElement("li");
-        li.id = `cmd-opt-${i}`;
-        li.className = s.href ? "cmd-item is-item" : "cmd-item";
-        li.setAttribute("role", "option");
-        li.setAttribute("aria-selected", String(i === cmd.index));
-        li.dataset.index = String(i);
-        const main = document.createElement("span");
-        main.className = "cmd-main";
-        const name = document.createElement("span");
-        name.className = "cmd-name";
-        name.textContent = s.v;
-        main.append(name);
-        if (s.sub) {
-          const sub = document.createElement("span");
-          sub.className = "cmd-sub";
-          sub.textContent = s.sub;
-          main.append(sub);
-        }
-        const help = document.createElement("span");
-        help.className = "cmd-desc";
-        help.textContent = s.help || "";
-        li.append(main, help);
-        return li;
-      }),
-    );
+  /** Une ligne de la liste. */
+  function option(s, i) {
+    const li = document.createElement("li");
+    li.id = `cmd-opt-${i}`;
+    li.className = s.href || s.search ? "cmd-item is-item" : "cmd-item";
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", String(i === cmd.index));
+    li.dataset.index = String(i);
+    const main = document.createElement("span");
+    main.className = "cmd-main";
+    const name = document.createElement("span");
+    name.className = "cmd-name";
+    name.append(...marked(s.v));
+    main.append(name);
+    if (s.sub) {
+      const sub = document.createElement("span");
+      sub.className = "cmd-sub";
+      sub.append(...marked(s.sub));
+      main.append(sub);
+    }
+    const help = document.createElement("span");
+    help.className = "cmd-desc";
+    help.textContent = s.help || "";
+    li.append(main, help);
+    return li;
+  }
+
+  /** Dit au champ quelle ligne est en surbrillance, et la montre. */
+  function showActive() {
+    const input = field();
     if (cmd.index >= 0) {
       input.setAttribute("aria-activedescendant", `cmd-opt-${cmd.index}`);
       $(`#cmd-opt-${cmd.index}`)?.scrollIntoView({ block: "nearest" });
     } else {
       input.removeAttribute("aria-activedescendant");
     }
+  }
+
+  /** Dessine la liste, la suite grisée et la ligne d'aide. */
+  function draw(a) {
+    if (searching()) return drawSearch();
+    const input = field();
+    const value = input.value;
+    a ??= analyse(value);
+
+    bar().classList.remove("is-search");
+    $("#cmd-live").textContent = "";
+    $("#cmd-list").replaceChildren(...cmd.list.map(option));
+    showActive();
 
     $(".cmd-typed").textContent = value;
     $(".cmd-rest").textContent = input.scrollWidth > input.clientWidth ? "" : ghost(a);
@@ -1072,7 +1103,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     else if (!cmd.tree) hint.textContent = "Chargement des commandes…";
     else if (a.error) hint.textContent = a.error;
     else if (cmd.help) hint.textContent = "Toutes les commandes. Tab, ou ↑ ↓ puis Entrée, en reprend une.";
-    else if (a.arg === undefined && a.token && !cmd.list.length) {
+    else if (a.arg === undefined && a.token && !cmd.list.some((s) => !s.search)) {
       hint.textContent = a.path.length
         ? `« ${a.token} » n'existe pas après /${a.path.join(" ")} : ${namesOf(a.level)}.`
         : `Aucune commande ne commence par « ${a.token} ». /help les liste toutes.`;
@@ -1106,6 +1137,110 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     }, 120);
   }
 
+  // --- Recherche partout (la barre sans « / »)
+
+  const searching = () => !field().value.startsWith("/");
+  /** Le serveur ne cherche pas moins de deux lettres. */
+  const tooShort = (q) => q.replace(/[^\p{L}\p{N}]/gu, "").length < 2;
+
+  /** Cherche `q` une fois la frappe posée ; showSearch() montre la suite. */
+  function fetchSearch(q) {
+    const s = cmd.search;
+    if (s.pending === q) return;
+    clearTimeout(s.timer);
+    s.pending = null;
+    s.failed = "";
+    if (s.q === q) return;
+    if (tooShort(q)) {
+      Object.assign(s, { q: null, items: [] });
+      return;
+    }
+    s.pending = q;
+    s.timer = setTimeout(async () => {
+      let items = null;
+      let failed = "Recherche indisponible\u00a0: vérifie la connexion, puis réessaie.";
+      try {
+        const response = await fetch(`/cmd/recherche?q=${encodeURIComponent(q)}`, { headers: tabHeaders() });
+        if (response.status === 429) failed = "Beaucoup de recherches d'un coup\u00a0: attends quelques secondes.";
+        if (response.ok) {
+          items = (await response.json()).groupes.flatMap((g) =>
+            g.items.map((r) => ({
+              group: g.nom,
+              v: r.titre,
+              sub: r.extrait,
+              help: [r.espace, r.quand].filter(Boolean).join(" · "),
+              href: r.href,
+            })),
+          );
+        }
+      } catch {}
+      // La saisie a changé, ou la barre s'est rouverte entre-temps.
+      if (s.pending !== q) return;
+      Object.assign(s, { pending: null, q: items ? q : null, items: items || [], failed: items ? "" : failed });
+      if (!field() || !searching()) return;
+      showSearch();
+      if (cmd.pendingEnter) {
+        cmd.pendingEnter = false;
+        if (items) enter();
+      }
+    }, 200);
+  }
+
+  /** Les résultats connus, le premier en surbrillance. */
+  function showSearch() {
+    cmd.list = cmd.search.items;
+    cmd.index = cmd.list.length ? 0 : -1;
+    drawSearch();
+  }
+
+  /** Dessine les résultats par type, et ce qu'on peut faire s'il n'y en a pas. */
+  function drawSearch() {
+    const q = field().value.trim();
+    const s = cmd.search;
+    bar().classList.add("is-search");
+    $(".cmd-typed").textContent = "";
+    $(".cmd-rest").textContent = "";
+
+    const groups = new Map();
+    cmd.list.forEach((item, i) => {
+      if (!groups.has(item.group)) groups.set(item.group, []);
+      groups.get(item.group).push(option(item, i));
+    });
+    $("#cmd-list").replaceChildren(
+      ...[...groups].map(([name, options]) => {
+        const group = document.createElement("li");
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", name);
+        const title = document.createElement("span");
+        title.className = "cmd-group";
+        title.setAttribute("aria-hidden", "true");
+        title.textContent = name;
+        const ul = document.createElement("ul");
+        ul.setAttribute("role", "none");
+        ul.append(...options);
+        group.append(title, ul);
+        return group;
+      }),
+    );
+    showActive();
+
+    const hint = $("#cmd-hint");
+    hint.classList.toggle("is-error", !!s.failed);
+    if (s.failed) hint.textContent = s.failed;
+    else if (!q) hint.textContent = "Cherche dans tous tes espaces. Commence par «\u00a0/\u00a0» pour une commande.";
+    else if (tooShort(q)) hint.textContent = "Tape au moins deux lettres.";
+    else if (s.q !== q) hint.textContent = "Recherche…";
+    else if (!cmd.list.length) hint.textContent = `Rien pour «\u00a0${q}\u00a0». Essaie un seul mot, ou seulement son début.`;
+    else hint.textContent = "";
+
+    // Lecteur d'écran : le résultat, une fois la recherche finie.
+    const live = $("#cmd-live");
+    let say = "";
+    if (s.failed || (q && s.q === q && !cmd.list.length)) say = hint.textContent;
+    else if (q && s.q === q) say = `Résultats pour «\u00a0${q}\u00a0»\u00a0: ${[...groups].map(([name, options]) => `${name} ${options.length}`).join(", ")}.`;
+    if (live.textContent !== say) live.textContent = say;
+  }
+
   /** En-têtes d'une requête de la barre, comme celles de htmx. */
   function tabHeaders() {
     let tab = "";
@@ -1129,6 +1264,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       cmd.failed = true;
     }
     cmd.loading = false;
+    // En recherche, les commandes ne servent pas encore.
+    if (!field() || searching()) return;
     update();
     // Entrée pressée pendant le chargement : on la rejoue.
     if (cmd.pendingEnter && cmd.tree) {
@@ -1139,16 +1276,18 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // --- Ouvrir, fermer
 
-  function openBar() {
+  /** `value` : « / » pour une commande, rien pour chercher. */
+  function openBar(value) {
     const dialog = bar();
     if (!dialog || dialog.open) return;
     Object.assign(cmd, { cycle: null, history: null, help: false, chosen: false, index: -1, list: [] });
     Object.assign(cmd.remote, { q: null, pending: null, items: [] });
+    Object.assign(cmd.search, { q: null, pending: null, items: [], failed: "" });
     dialog.showModal();
     const input = field();
-    input.value = "/";
+    input.value = value;
     input.focus();
-    input.setSelectionRange(1, 1);
+    input.setSelectionRange(value.length, value.length);
     $("#cmd-msg").replaceChildren();
     cmd.pendingEnter = false;
     cmd.confirm = "";
@@ -1173,7 +1312,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   /** « / » : ouvre la barre, ou dès que la page en cours d'arrivée est là. */
   function askBar() {
     if (navigating) openAfter = true;
-    else openBar();
+    else openBar("/");
   }
 
   // Nouvelle page : ses commandes seront redemandées (note, fichier ouverts…).
@@ -1183,7 +1322,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     navigating = false;
     if (openAfter) {
       openAfter = false;
-      openBar();
+      openBar("/");
     }
   });
 
@@ -1223,7 +1362,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       return update();
     }
     if (!cmd.list.length) return;
+    if (searching()) return move(back ? -1 : 1);
     const index = Math.max(cmd.index, 0);
+    if (cmd.list[index].search) return searchFor(cmd.list[index].search);
     const base = input.value;
     const start = replaceFrom(base);
     const value = completion(base, start, cmd.list[index]);
@@ -1232,6 +1373,13 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // Une seule possibilité : on passe directement au niveau suivant.
     cmd.cycle = list.length > 1 ? { base, start, list, index, value } : null;
     setValue(value);
+    update();
+  }
+
+  /** Passe de « /mot » à la recherche de ce mot. */
+  function searchFor(words) {
+    cmd.history = null;
+    setValue(words);
     update();
   }
 
@@ -1297,7 +1445,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // --- Exécution
 
-  /** Ouvre une page comme un lien de l'application (suggestion de /open). */
+  /** Ouvre une page comme un lien de l'application (suggestion de /open, résultat). */
   function navigate(href) {
     closeBar();
     window.htmx.ajax("GET", href, {
@@ -1317,6 +1465,18 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   function enter() {
     const input = field();
+    if (searching()) {
+      const q = input.value.trim();
+      if (tooShort(q)) return;
+      if (cmd.search.q === q) {
+        // Jamais dans l'historique : il ne garde que des commandes.
+        if (cmd.list[cmd.index]) navigate(cmd.list[cmd.index].href);
+        return;
+      }
+      // Résultats pas encore arrivés : Entrée les attend.
+      cmd.pendingEnter = true;
+      return update();
+    }
     if (!cmd.tree) {
       // Commandes pas encore arrivées : Entrée attend le chargement.
       cmd.pendingEnter = !cmd.failed;
@@ -1325,6 +1485,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // Une suggestion choisie aux flèches (ou celle de /open), ou la suite
     // grisée d'un mot commencé (« dem » -> « demain ») : on la prend.
     const s = cmd.list[cmd.index];
+    if (s?.search) return searchFor(s.search);
     if (s && (cmd.chosen || s.href || ghost(analyse(input.value)))) {
       if (s.href) {
         remember(input.value.trim());
@@ -1391,16 +1552,22 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   document.addEventListener("input", (event) => {
     if (event.target !== field()) return;
     const input = field();
-    // Plus de « / » : on revient à la page.
-    if (!input.value.startsWith("/")) return closeBar();
     // La barre s'ouvre déjà sur « / » : qui tape « /add » en entier n'a pas « //add ».
     if (input.value.startsWith("//")) input.value = input.value.slice(1);
     cmd.cycle = null;
     cmd.history = null;
     cmd.help = false;
     cmd.confirm = "";
+    if (searching()) cmd.pendingEnter = false;
     $("#cmd-msg").replaceChildren();
     update();
+  });
+
+  // Clavier du téléphone ouvert : la barre s'arrête au-dessus de lui (--vue, app.css).
+  const vueSheet = new CSSStyleSheet();
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, vueSheet];
+  window.visualViewport?.addEventListener("resize", () => {
+    vueSheet.replaceSync(`:root { --vue: ${window.visualViewport.height}px; }`);
   });
 
   // Toucher ou cliquer une suggestion : comme Tab (ou ouvrir une note).
@@ -1412,6 +1579,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (!item) return;
     cmd.index = Number(item.dataset.index);
     cmd.chosen = true;
+    // Un résultat touché s'ouvre, même si la recherche suivante est en route.
+    if (searching()) return navigate(cmd.list[cmd.index].href);
     enter();
     field()?.focus();
   });
@@ -1433,7 +1602,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const target = event.target;
     if (!(target instanceof Element)) return;
 
-    if (target.closest("[data-cmd-open]")) return openBar();
+    if (target.closest("[data-cmd-open]")) return openBar("");
 
     // Clic sur le fond assombri, ou sur « Annuler » (la touche « Échap » du téléphone) : ferme la barre de commandes.
     if (target === bar() || target.closest(".cmd-cancel")) closeBar();
@@ -2353,7 +2522,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "À toi de jouer",
-      text: (t) => `${t ? "Le bouton Commandes, en bas, lance" : "La touche / ouvre la barre de commandes, qui lance"} n'importe quelle action sans chercher. Bonne découverte !`,
+      text: (t) => `${t ? "Le bouton Rechercher, dans Plus," : "Le bouton Rechercher, à gauche,"} retrouve une note, une tâche, un fichier ou un événement dans tous tes espaces. Bonne découverte !`,
       find: () => ({ el: null }),
     },
   ];

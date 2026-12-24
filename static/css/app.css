@@ -7091,6 +7091,33 @@ input.note-title::placeholder {
   color: transparent;
 }
 
+/* Recherche partout (sans « / ») : un titre par type, et la police du texte. */
+.cmdbar.is-search .cmd-line input {
+  font-family: var(--font-ui);
+}
+
+.cmd-line input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.cmd-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmd-group {
+  display: block;
+  padding: 8px 8px 4px;
+  color: var(--text-3);
+  font: 500 12px/16px var(--font-ui);
+}
+
+.cmd-hint:empty {
+  display: none;
+}
+
 /* Usage de la commande en cours, ou erreur. */
 .cmd-hint {
   flex: none;
@@ -7200,6 +7227,19 @@ input.note-title::placeholder {
 
 .cmd-keys kbd:nth-of-type(2),
 .cmd-keys kbd:nth-of-type(4) {
+  margin-left: 12px;
+}
+
+.cmdbar.is-search .cmd-keys:not(.cmd-keys-search),
+.cmdbar:not(.is-search) .cmd-keys-search {
+  display: none;
+}
+
+.cmd-keys-search kbd:nth-of-type(2) {
+  margin-left: 0;
+}
+
+.cmd-keys-search kbd:nth-of-type(3) {
   margin-left: 12px;
 }
 
@@ -13759,7 +13799,8 @@ html {
   /* La barre de commandes : une feuille haute, en police du système (la saisie et sa suite grisée gardent la même). */
   .cmdbar {
     width: calc((100vw - 20px) / var(--zoom, 1));
-    max-height: calc((100dvh - 24px - env(safe-area-inset-top, 0px)) / var(--zoom, 1));
+    /* --vue : la hauteur au-dessus du clavier (app.js). */
+    max-height: calc((min(100dvh, var(--vue, 100dvh)) - 24px - env(safe-area-inset-top, 0px)) / var(--zoom, 1));
     margin: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 8px) auto 0;
     border: 0;
     border-radius: 30px;
@@ -13830,6 +13871,32 @@ html {
     padding: 6px 12px;
     border-radius: 14px;
     font: var(--f-body);
+  }
+
+  /* Un résultat : l'espace et la date sous le titre, qui garde toute la largeur. */
+  .cmdbar.is-search .cmd-line input {
+    font-family: var(--font-sys);
+  }
+
+  .is-search .cmd-item {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .is-search .cmd-main {
+    flex: none;
+  }
+
+  .is-search .cmd-desc {
+    max-width: none;
+    text-align: left;
+  }
+
+  .cmd-group {
+    padding: 10px 12px 4px;
+    font: var(--f-sub);
   }
 
   .cmd-keys {

@@ -142,6 +142,8 @@ pub struct AppState {
     pub connexions: Arc<auth::ratelimit::Connexions>,
     /// Appels de l'API, par compte (voir `api::debit`).
     pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
+    /// Recherches de la barre, par compte (voir `commands::recherche::debit`).
+    pub debit_recherche: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// L'app iPhone : billets de l'éditeur, limites par adresse IP.
     pub porte: Arc<appli::Porte>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
@@ -226,6 +228,7 @@ impl AppState {
             devices_seen: Arc::default(),
             connexions: Arc::default(),
             debit_api: Arc::new(api::debit()),
+            debit_recherche: Arc::new(commands::recherche::debit()),
             porte: Arc::default(),
             push: Arc::new(push::Push::new()?),
         })
@@ -261,6 +264,7 @@ pub fn build_router(state: AppState) -> Router {
     let limiter = limiter_config.limiter().clone();
     let connexions = state.connexions.clone();
     let debit_api = state.debit_api.clone();
+    let debit_recherche = state.debit_recherche.clone();
     let messages = state.messages.clone();
     let porte = state.porte.clone();
     tokio::spawn(async move {
@@ -270,6 +274,7 @@ pub fn build_router(state: AppState) -> Router {
             limiter.retain_recent();
             connexions.retain_recent();
             debit_api.retain_recent();
+            debit_recherche.retain_recent();
             messages.debit.retain_recent();
             porte.retain_recent();
         }
@@ -874,6 +879,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/cmd", post(commands::run))
         .route("/cmd/catalogue", get(commands::catalogue))
         .route("/cmd/suggest", get(commands::suggest))
+        .route("/cmd/recherche", get(commands::recherche::page))
         // Réglages
         .route("/settings", get(settings::page))
         // Un menu de Réglages (compte, apparence, espaces…) ; les adresses

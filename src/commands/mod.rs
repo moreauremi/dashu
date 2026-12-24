@@ -12,8 +12,11 @@
 //! d'ambiguïté, accents et majuscules ignorés), puis [`run::run`] appelle le
 //! code des boutons existants. Seules les suggestions de `/open` (notes,
 //! fichiers) se cherchent sur le serveur, pendant la frappe (`GET /cmd/suggest`).
+//!
+//! Sans « / » en tête, la même barre cherche partout ([`recherche`]).
 
 mod catalogue;
+pub mod recherche;
 mod run;
 
 use axum::Json;

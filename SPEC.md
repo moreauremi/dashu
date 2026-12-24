@@ -701,14 +701,14 @@ Prises le 13 novembre 2026, par défaut, pour avancer sans attendre :
 
 Demandé par Rémi le 13 novembre 2026 : remplacer la palette `Ctrl+K` par des commandes tapées après `/`, comme dans le chat de Minecraft ou un terminal, avec la complétion par `Tab`. Le but : **tout faire au clavier**, sans souris ni trackpad. Proposition acceptée le jour même, avec trois choix :
 
-- l'ancienne recherche disparaît : effacer le `/` ferme la barre et rend la page ;
+- l'ancienne recherche disparaît : effacer le `/` ferme la barre et rend la page (*remplacé le 24 décembre 2026 : sans `/`, la barre cherche partout, voir « Recherche partout »*) ;
 - plus de `Ctrl+K` du tout ;
 - architecture mixte (voir « Décisions »).
 
 ## Fonctionnement
 
-- **`/` ouvre la barre**, avec `/` déjà tapé, quand le curseur n'est pas dans un champ. Dans un champ (l'éditeur de notes compris, où `/` ouvre le menu des blocs), `Échap` en sort, puis `/` ouvre la barre. Sur téléphone, le bouton « Commandes » (barre du haut ou barre de raccourcis) l'ouvre aussi.
-- **Effacer le `/`** ferme la barre. `Échap` aussi.
+- **`/` ouvre la barre**, avec `/` déjà tapé, quand le curseur n'est pas dans un champ. Dans un champ (l'éditeur de notes compris, où `/` ouvre le menu des blocs), `Échap` en sort, puis `/` ouvre la barre. Le bouton « Rechercher » (barre latérale, barre de raccourcis, page Plus) l'ouvre vide, pour chercher ; y taper `/` donne les commandes.
+- **Effacer le `/`** passe à la recherche. `Échap` ferme la barre. Un `/mot` qui n'est aucune commande propose de chercher ce mot.
 - **Grammaire** : `/commande [sous-commande] [arguments]`. Les mots sont en anglais (`/add`, `/go`), les valeurs en français comme dans l'interface (`agenda`, `ecole`), avec quelques alias (`fichiers` ou `files`). Majuscules et accents ne comptent pas. Un début de mot suffit s'il n'y a pas d'ambiguïté : `/g ag` vaut `/go agenda`. Un espace se tape par son **nom actuel** (`/space general` pour Perso renommé « Général »), jamais par l'identifiant fixé à sa création, qui reste dans les adresses (`/e/perso/`) : un nouvel espace « Perso » se tape `perso`, même si son identifiant est `perso-2`.
 - **Complétion** : les suggestions s'affichent sous la saisie, la première en gris dans la ligne. `Tab` la complète ; `Tab` encore passe à la suivante, `Maj+Tab` revient. `↑` et `↓` parcourent la liste, `Entrée` exécute. Une ligne d'aide montre l'usage de la commande en cours (`/add task <titre> [@espace]`).
 - **Erreurs en rouge**, dans la barre, sans la fermer : commande inconnue, ambiguë, argument manquant, commande qui ne s'emploie pas sur cette page.
@@ -716,6 +716,18 @@ Demandé par Rémi le 13 novembre 2026 : remplacer la palette `Ctrl+K` par des c
 - **Une suppression se confirme** par un second `Entrée`.
 - **Variables** (demandées le 13 novembre 2026) : dans un texte que l'on écrit (titre d'une tâche, d'une note, d'un espace, nom d'un agenda, tag, recherche), `#date` devient la date du jour (`13/11/2026`) et `#cours` la matière du cours qui a lieu maintenant, comme l'écrit le widget « Prochain événement » (dans Perso, le cours de n'importe quel espace). `/add note #cours du #date` crée « MATHS du 13/11/2026 ». Hors d'un cours, `#cours` est refusé avec un message. Tout autre `#mot` reste tel quel (« Exercice #3 »). La complétion propose les deux, avec ce qu'elles donneront.
 - Le résultat d'une commande s'annonce comme une action de l'interface : la page visée s'ouvre, avec le message habituel (« Tâche ajoutée »).
+
+## Recherche partout
+
+Décidée par Rémi le 24 décembre 2026. Dans la même barre, un mot sans `/` cherche dans les notes (titre et texte), les tâches (titre), les fichiers (nom) et les événements (titre et lieu) de **tous les espaces du compte**.
+
+- **Résultats groupés par type**, cinq au plus par type, avec l'espace, la date et les mots trouvés surlignés. Les notes les plus pertinentes d'abord ; les tâches à faire avant les faites ; les événements à venir avant les passés.
+- Accents et majuscules ignorés ; un début de mot suffit ; tous les mots tapés doivent s'y trouver. Deux lettres au moins.
+- **Clavier** : `↑` `↓` (ou `Tab`) choisissent, `Entrée` ouvre, `Échap` ferme. Le nombre de résultats par type est annoncé au lecteur d'écran.
+- **Ce qui ne se montre jamais**, ni en nombre : un espace que le compte ne voit pas (vue `space_access`), la corbeille, un espace supprimé, un espace archivé (comme dans les listes de Perso ; `/open` et la page de l'espace y cherchent encore), les fichiers temporaires, un module coupé. Un événement reste à son auteur. Un compte suspendu ne cherche rien.
+- **Notes chiffrées** : le même index sans contenu que la page Notes ; seules les notes montrées sont déchiffrées.
+- **Bornes** : 100 caractères lus, 200 ms d'attente après la frappe, 60 recherches d'un coup puis deux par seconde et par compte (429 au-delà), 3 000 tâches et 3 000 événements lus au plus.
+- Une recherche n'est écrite ni dans les journaux, ni dans l'historique de la barre. Les résultats s'affichent comme du texte.
 
 ## Commandes
 
@@ -767,7 +779,7 @@ Les raccourcis à une lettre (`N`, `G` puis `D`…) restent.
 
 Lot 1 :
 
-- [ ] `/` ouvre la barre hors d'un champ ; effacer le `/` la ferme ; `Ctrl+K` n'ouvre plus rien et l'ancienne recherche (`/search/palette`) n'existe plus
+- [ ] `/` ouvre la barre hors d'un champ ; effacer le `/` passe à la recherche ; `Ctrl+K` n'ouvre plus rien et l'ancienne recherche (`/search/palette`) n'existe plus
 - [ ] `Tab` complète une commande, un espace, une page ; `Tab` encore passe à la suggestion suivante
 - [ ] `/go agenda demain` ouvre l'agenda du lendemain ; `/g ag` est compris ; `/d` est refusé comme ambigu quand plusieurs commandes commencent par `d`
 - [ ] `/add task Réviser @ecole` crée la tâche dans École depuis Perso ; `/add note Idée` ouvre l'éditeur sur une note titrée « Idée »

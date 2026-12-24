@@ -72,6 +72,7 @@ const SKIP: &[&str] = &[
     "/destinations",
     "/health",
     "/cmd/suggest",
+    "/cmd/recherche",
 ];
 
 /// Attributs `data-*` qui portent une adresse d'écriture : jamais demandés.

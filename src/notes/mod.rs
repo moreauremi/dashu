@@ -32,8 +32,8 @@ pub(crate) const TITLE_MAX_CHARS: usize = 200;
 const TAG_MAX_CHARS: usize = 40;
 /// Marqueurs que SQLite place autour des mots trouvés ; remplacés par
 /// `<mark>` après échappement du texte (voir `mark_matches`).
-const MARK_OPEN: char = '\u{1}';
-const MARK_CLOSE: char = '\u{2}';
+pub(crate) const MARK_OPEN: char = '\u{1}';
+pub(crate) const MARK_CLOSE: char = '\u{2}';
 
 // ---------------------------------------------------------------------
 // Liste et recherche
@@ -800,10 +800,10 @@ pub(crate) fn plain_title(title: &str) -> String {
 /// retrouver. Le texte (chiffré) n'est lu que pour la page affichée.
 #[derive(Clone, sqlx::FromRow)]
 pub(crate) struct Ligne {
-    id: i64,
+    pub(crate) id: i64,
     pinned: bool,
-    updated: i64,
-    space_id: i64,
+    pub(crate) updated: i64,
+    pub(crate) space_id: i64,
     folder_id: Option<i64>,
     /// bm25 en millionièmes (plus petit = plus pertinent) ; 0 hors recherche.
     score: i64,
@@ -993,6 +993,17 @@ fn mots_du_texte(text: &str) -> Vec<(usize, usize)> {
 fn trouve(mot: &str, mots: &[String]) -> bool {
     let mot = crate::commands::fold(mot);
     mots.iter().any(|m| mot.starts_with(m.as_str()))
+}
+
+/// Chaque mot cherché commence-t-il un mot du texte ? La règle de `fts_query`,
+/// pour un texte sans index (titre d'une tâche, d'un événement).
+pub(crate) fn correspond(text: &str, mots: &[String]) -> bool {
+    let presents: Vec<String> = mots_du_texte(text)
+        .into_iter()
+        .map(|(a, b)| crate::commands::fold(&text[a..b]))
+        .collect();
+    mots.iter()
+        .all(|m| presents.iter().any(|p| p.starts_with(m.as_str())))
 }
 
 /// Comme `highlight()` de FTS5 (que l'index sans contenu ne peut plus
@@ -1916,6 +1927,15 @@ mod tests {
         assert_eq!(extrait("a b c", &mots, "[", "]", 2), "a b…");
         assert_eq!(extrait("a b vlan", &mots, "[", "]", 8), "a b [vlan]");
         assert_eq!(extrait("", &mots, "[", "]", 8), "");
+    }
+
+    #[test]
+    fn un_titre_correspond_par_debuts_de_mots() {
+        let trouve = |titre: &str, q: &str| correspond(titre, &mots_cherches(q));
+        assert!(trouve("Rendre le TP SQL (jointures)", "JOINTURE tp"));
+        assert!(trouve("Réviser l'électricité", "electri"));
+        assert!(!trouve("Rendre le TP SQL", "tp réseau"));
+        assert!(!trouve("Conjointure", "jointure"));
     }
 
     #[test]
