@@ -129,8 +129,8 @@ async fn le_telephone_et_l_ordinateur_ont_chacun_leur_disposition() {
 async fn un_membre_regle_aussi_le_telephone_mais_pas_un_autre_compte() {
     let app = TestApp::new().await;
     app.logged_in(ALICE).await;
-    let slug = app.share_space(ALICE, "ecole", BOB).await;
     let mut bob = app.logged_in(BOB).await;
+    let slug = app.share_space(ALICE, "ecole", BOB).await;
     bob.get(&format!("/e/{slug}/")).await;
     let regle = [("layout", "tasks:2x2"), ("ecran", "tel")];
     bob.post("/dashboard/layout", &regle).await;

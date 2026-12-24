@@ -84,7 +84,12 @@ try {
   // ---- Mois : grille continue, barres, un jour ouvre le Jour
   // Ouvert par un lien (htmx remonte la page) comme par son adresse : le mois demandé est en haut, sous la ligne des jours.
   const enHaut = async (mois) => {
-    await p.waitForFunction(() => scrollY > 0);
+    // La page se place une fois montée : on attend sa place, 5 s au plus, puis on la mesure.
+    await p.waitForFunction(() => {
+      const t = document.querySelector("[data-mois-courant] .mois-t")?.getBoundingClientRect().top;
+      const ligne = document.querySelector(".cal-strip")?.getBoundingClientRect().bottom;
+      return scrollY > 0 && t >= ligne && t < ligne + 40;
+    }, null, { timeout: 5000 }).catch(() => {});
     const [ligne, titre, texte] = await p.evaluate(() => {
       const t = document.querySelector("[data-mois-courant] .mois-t");
       return [document.querySelector(".cal-strip").getBoundingClientRect().bottom, t.getBoundingClientRect().top, t.textContent];

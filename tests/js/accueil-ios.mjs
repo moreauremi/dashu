@@ -158,8 +158,6 @@ try {
   await p.reload();
   await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
   assert.deepEqual(await titres(p), apres, "enregistré côté serveur");
-  await tel.close();
-
   // ---- « Revenir à Aujourd'hui » : la journée reprend la place des widgets, et l'ordinateur n'a pas bougé.
   await p.goto(`${s.base}/e/perso/`);
   await p.waitForSelector('.bento[data-ecran="tel"]');
@@ -168,6 +166,7 @@ try {
   await p.locator("[data-dash-reset]").tap();
   await p.waitForSelector("#jour .jour-tete");
   assert.equal(await visible(p, ".bento"), false);
+  await tel.close();
 
   // ---- Bureau : la grille, l'heure et la date en titre, rien de neuf.
   const bureau = await contexte(1280);
