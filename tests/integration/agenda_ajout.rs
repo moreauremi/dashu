@@ -2,12 +2,13 @@
 //! réponse, et chaque refus. Le site n'accepte que des adresses publiques : ce
 //! qui demande un vrai flux passe par `ajout::ajouter`, sur un serveur local.
 
-use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, captured_logs};
-use axum::http::{StatusCode, header};
+use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, captured_logs, token};
+use axum::http::{Method, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use dashu::calendar::ajout::{self, Refus};
 use dashu::time;
+use serde_json::json;
 
 const PAGE: &str = "/calendar/ajouter";
 const SECRET: &str = "jetontressecret";
@@ -136,7 +137,6 @@ async fn un_lien_qui_ne_marche_pas_dit_pourquoi_et_n_est_pas_garde() {
     let (id, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
     let origine = ecole_en_ligne().await;
     for (chemin, titre) in [
-        ("/vide.ics", "aucun cours"),
         ("/page", "une page web"),
         ("/refus", "refuse l'accès"),
         ("/absent", "ne mène plus à rien"),
@@ -241,20 +241,74 @@ async fn sans_jeton_csrf_ni_connexion_rien_n_est_ajoute() {
 }
 
 #[tokio::test]
-async fn les_essais_en_rafale_sont_freines() {
+async fn un_agenda_encore_vide_ou_fini_est_garde_et_le_dit() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (id, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
+    let url = format!("{}/vide.ics", ecole_en_ligne().await);
+    let source = ajout::ajouter(&app.state, id, ecole, &url)
+        .await
+        .unwrap()
+        .expect("un agenda vide est un vrai agenda");
+    let chemin = format!("/calendar/sources/{source}");
+    let page = alice.get(&chemin).await.body;
+    assert!(page.contains("Ton agenda est ajouté"));
+    assert!(page.contains("Aucun cours pour l'instant\u{a0}: ils arriveront tout seuls."));
+
+    // Que des cours passés.
+    sqlx::query(
+        "INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at, all_day)
+         VALUES (?, 'passe', 'DROIT', '', 1000, 2000, 0)",
+    )
+    .bind(source)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let page = alice.get(&chemin).await.body;
+    assert!(page.contains("1 cours trouvé"));
+    assert!(page.contains("Aucun cours à venir pour l'instant."));
+}
+
+#[tokio::test]
+async fn dix_liens_d_un_coup_puis_il_faut_attendre_partout() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let id = app.user_id(ALICE).await;
-    // Un droit se rend toutes les 100 ms : quelques essais suffisent.
-    let mut freine = false;
-    for _ in 0..20 {
-        while app.state.debit_api.check_key(&id).is_ok() {}
-        if refuse(&mut alice, "").await.contains("Trop d&#39;essais") {
-            freine = true;
-            break;
-        }
+    let jeton = token(&app, ALICE, "Script").await;
+    for essai in 0..10 {
+        assert!(app.state.debit_flux.check_key(&id).is_ok(), "essai {essai}");
     }
-    assert!(freine);
+
+    // La page, l'API et la barre de commandes : un seul compteur, rien n'est lu.
+    let lien = "https://campus.example.test/a.ics";
+    let page = refuse(&mut alice, lien).await;
+    assert!(page.contains("Trop d&#39;essais") && page.contains("Réessaie dans "));
+    let (status, _) = app
+        .api(
+            Method::POST,
+            "/api/v1/calendar/sources",
+            Some(json!({ "name": "Pronote", "space": "ecole", "url": lien })),
+            Some(&jeton),
+        )
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    alice
+        .command(&format!("/add agenda {lien} @ecole Pronote"), "/")
+        .await;
+    assert!(
+        alice
+            .get("/settings")
+            .await
+            .body
+            .contains("Trop d&#39;essais")
+    );
+    assert_eq!(sources(&app).await, 0);
+
+    // Une faute de copie ne fait rien partir : elle garde son propre message.
+    assert!(refuse(&mut alice, "Edt.ics").await.contains("pas de lien"));
+    // Un autre compte n'est pas freiné.
+    let bob = app.user_id(BOB).await;
+    assert!(app.state.debit_flux.check_key(&bob).is_ok());
 }
 
 #[tokio::test]

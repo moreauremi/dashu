@@ -25,6 +25,7 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::password;
+use crate::auth::ratelimit;
 use crate::auth::session::{Ctx, EPOCH, SIGNED_IN_AT, Shell};
 use crate::calendar::sync;
 use crate::messagerie::accord::Ouverture;
@@ -919,6 +920,13 @@ pub async fn add_calendar(
     let Some(space) = ctx.space_by_id(form.space_id) else {
         return Err(AppError::NotFound);
     };
+    if let Err(attente) = ratelimit::passer(&state.debit_flux, &ctx.user.id) {
+        ctx.flash_error(format!(
+            "Trop d'essais d'affilée. Réessaie dans {attente}\u{a0}s."
+        ))
+        .await?;
+        return Ok(back());
+    }
     let (id, name, url) =
         match add_source(&state.db, ctx.user.id, space.id, &form.name, &form.url).await? {
             Ok(added) => added,

@@ -5,11 +5,14 @@
 //! Le lien porte un jeton d'accès : il n'est jamais remis dans la page, ni dans
 //! une adresse, ni dans les journaux.
 
+use std::time::Duration;
+
 use askama::Template;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{Datelike, Timelike};
+use governor::DefaultKeyedRateLimiter;
 use serde::Deserialize;
 use url::Url;
 
@@ -34,7 +37,6 @@ pub enum Refus {
     /// Déjà dans cette source du compte.
     Deja(i64),
     Illisible(Echec),
-    Vide,
     TropDEssais(u64),
 }
 
@@ -58,7 +60,6 @@ impl Refus {
             Refus::Illisible(
                 Echec::Statut(_) | Echec::Delai | Echec::Injoignable | Echec::Reseau,
             ) => "Le site de ce lien ne répond pas.",
-            Refus::Vide => "Ce lien marche, mais il ne contient aucun cours.",
             Refus::TropDEssais(_) => "Trop d'essais d'affilée.",
         }
     }
@@ -73,26 +74,23 @@ impl Refus {
                 "Garde seulement celui de ton emploi du temps\u{a0}: il contient souvent «\u{a0}ical\u{a0}» ou «\u{a0}.ics\u{a0}»."
             }
             Refus::Adresse(_) => {
-                "Copie le lien en entier depuis ton outil. S'il est toujours refusé, demande à ton école un lien iCal en https://."
+                "Copie le lien en entier depuis le site de tes cours. S'il est toujours refusé, demande à ton école un lien iCal en https://."
             }
             Refus::Deja(_) => "Il se met à jour tout seul, toutes les heures.",
             Refus::Illisible(Echec::Statut(401 | 403 | 404 | 410)) => {
-                "Il a peut-être expiré ou été remplacé. Reprends un lien neuf dans ton outil, puis colle-le ici."
+                "Il a peut-être expiré ou été remplacé. Reprends un lien neuf sur le site de tes cours, puis colle-le ici."
             }
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
                 "C'est sans doute l'adresse de la page où tu lis tes cours. Il faut le lien iCal\u{a0}: «\u{a0}Où trouver mon lien\u{a0}?\u{a0}», plus bas, t'aide à le trouver."
             }
             Refus::Illisible(Echec::TropGros) => {
-                "La limite est de 5\u{a0}Mo. Choisis moins de semaines dans ton outil, ou un agenda qui ne contient que tes cours."
+                "La limite est de 5\u{a0}Mo. Choisis moins de semaines sur le site de tes cours, ou un agenda qui ne contient que tes cours."
             }
             Refus::Illisible(Echec::Redirection(_)) => {
-                "Reprends le lien iCal dans ton outil, sans passer par un lien raccourci."
+                "Reprends le lien iCal sur le site de tes cours, sans passer par un lien raccourci."
             }
             Refus::Illisible(_) => {
                 "Vérifie que le lien est entier, ou réessaie dans quelques minutes."
-            }
-            Refus::Vide => {
-                "Vérifie les semaines choisies dans ton outil. Si ton école n'a pas encore publié tes cours, reviens coller le lien quand ils y seront."
             }
             Refus::TropDEssais(attente) => return format!("Réessaie dans {attente}\u{a0}s."),
         };
@@ -124,8 +122,11 @@ struct SourcePage {
     id: i64,
     nom: String,
     space_id: i64,
-    /// « 42 cours trouvés »
+    /// « 42 cours trouvés » ; un agenda encore vide est ajouté quand même.
     bilan: String,
+    vide: bool,
+    /// Pourquoi la dernière synchro a échoué.
+    erreur: Option<String>,
     /// « Droit, lundi à 8 h 30 » ; `None` si aucun cours n'est à venir.
     prochain: Option<String>,
     agenda_href: String,
@@ -224,6 +225,12 @@ async fn deja(state: &AppState, user: i64, url: &str) -> AppResult<Option<i64>> 
     )
 }
 
+/// Liens lus à la demande d'un compte (cette page, l'API, `/add agenda`), chacun
+/// faisant partir une requête : 10 d'un coup, puis un toutes les 30 secondes.
+pub fn debit() -> DefaultKeyedRateLimiter<i64> {
+    DefaultKeyedRateLimiter::keyed(ratelimit::quota(10, Duration::from_secs(30)))
+}
+
 /// Lit le flux, puis enregistre la source et ses cours ; rien n'est gardé s'il
 /// est refusé. `url` sort de `sync::validate_url`, `space` est déjà vérifié.
 pub async fn ajouter(
@@ -235,8 +242,10 @@ pub async fn ajouter(
     if let Some(id) = deja(state, user, url).await? {
         return Ok(Err(Refus::Deja(id)));
     }
+    if let Err(attente) = ratelimit::passer(&state.debit_flux, &user) {
+        return Ok(Err(Refus::TropDEssais(attente)));
+    }
     let cours = match sync::lire(url).await {
-        Ok(cours) if cours.is_empty() => return Ok(Err(Refus::Vide)),
         Ok(cours) => cours,
         Err(echec) => return Ok(Err(Refus::Illisible(echec))),
     };
@@ -264,7 +273,7 @@ pub async fn ajouter(
     Ok(Ok(id))
 }
 
-/// L'Agenda coupé (Réglages › Modules) : ces pages n'existent pas. Masqué dans
+/// L'Agenda coupé (Réglages › Outils) : ces pages n'existent pas. Masqué dans
 /// l'espace ouvert seulement, on peut quand même ajouter ses cours.
 fn permis(ctx: &Ctx) -> AppResult<()> {
     if ctx.tools.is_cut("calendar") {
@@ -291,11 +300,7 @@ pub async fn envoyer(
     axum::Form(form): axum::Form<LienForm>,
 ) -> AppResult<Response> {
     permis(&ctx)?;
-    // Le même compteur que l'ajout par l'API.
-    let url = ratelimit::passer(&state.debit_api, &ctx.user.id)
-        .map_err(Refus::TropDEssais)
-        .and_then(|()| lien(&form.lien))
-        .and_then(|lien| sync::validate_url(&lien).map_err(Refus::Adresse));
+    let url = lien(&form.lien).and_then(|lien| sync::validate_url(&lien).map_err(Refus::Adresse));
     let ajout = match url {
         Ok(url) => ajouter(&state, ctx.user.id, espace(&ctx).id, &url).await?,
         Err(refus) => Err(refus),
@@ -320,8 +325,8 @@ pub async fn source(
 ) -> AppResult<Response> {
     permis(&ctx)?;
     let now = time::now();
-    let (nom, space_id, total): (String, i64, i64) = sqlx::query_as(
-        "SELECT name, space_id, (SELECT count(*) FROM calendar_events WHERE source_id = s.id)
+    let (nom, space_id, erreur, total): (String, i64, Option<String>, i64) = sqlx::query_as(
+        "SELECT name, space_id, last_error, (SELECT count(*) FROM calendar_events WHERE source_id = s.id)
            FROM calendar_sources s WHERE s.id = ? AND s.user_id = ?",
     )
     .bind(id)
@@ -343,10 +348,12 @@ pub async fn source(
         nom,
         space_id,
         bilan: match total {
-            0 => "Aucun cours pour l'instant".into(),
+            0 => "Ton agenda est ajouté".into(),
             1 => "1 cours trouvé".into(),
             n => format!("{n} cours trouvés"),
         },
+        vide: total == 0,
+        erreur,
         prochain: prochain.map(|(titre, debut, journee)| {
             format!("{}, {}", ical::subject(&titre), quand(debut, journee, now))
         }),

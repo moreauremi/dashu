@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, ApiUser, iso};
 use crate::AppState;
+use crate::auth::ratelimit;
 use crate::calendar::{events, sync};
 use crate::time;
 
@@ -288,6 +289,7 @@ pub(crate) async fn source_add(
     source: NewSource,
 ) -> ApiResult<SourceOut> {
     let space = user.space(&source.space)?.id;
+    ratelimit::passer(&state.debit_flux, &user.id).map_err(ApiError::trop_d_appels)?;
     let (id, _, url) =
         crate::settings::add_source(&state.db, user.id, space, &source.name, &source.url)
             .await?

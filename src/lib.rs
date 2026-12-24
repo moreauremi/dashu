@@ -146,6 +146,8 @@ pub struct AppState {
     pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Recherches de la barre, par compte (voir `commands::recherche::debit`).
     pub debit_recherche: Arc<governor::DefaultKeyedRateLimiter<i64>>,
+    /// Liens d'agenda lus à la demande, par compte (voir `calendar::ajout::debit`).
+    pub debit_flux: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// L'app iPhone : billets de l'éditeur, limites par adresse IP.
     pub porte: Arc<appli::Porte>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
@@ -232,6 +234,7 @@ impl AppState {
             oublis: Arc::default(),
             debit_api: Arc::new(api::debit()),
             debit_recherche: Arc::new(commands::recherche::debit()),
+            debit_flux: Arc::new(calendar::ajout::debit()),
             porte: Arc::default(),
             push: Arc::new(push::Push::new()?),
         })
@@ -269,6 +272,7 @@ pub fn build_router(state: AppState) -> Router {
     let oublis = state.oublis.clone();
     let debit_api = state.debit_api.clone();
     let debit_recherche = state.debit_recherche.clone();
+    let debit_flux = state.debit_flux.clone();
     let messages = state.messages.clone();
     let porte = state.porte.clone();
     tokio::spawn(async move {
@@ -280,6 +284,7 @@ pub fn build_router(state: AppState) -> Router {
             oublis.retain_recent();
             debit_api.retain_recent();
             debit_recherche.retain_recent();
+            debit_flux.retain_recent();
             messages.debit.retain_recent();
             porte.retain_recent();
         }

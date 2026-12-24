@@ -113,6 +113,7 @@ dynamique src/onelife/templates.rs 1 : numéro du document Word de référence, 
 dynamique src/tools/mod.rs 1 : tâche de conversion du compte connecté (user_id) ; ses fichiers passent par files::voir ; aucune lecture de users
 dynamique src/commands/recherche.rs 3 : recherche partout : tâches et fichiers par space_access du compte connecté, événements du compte lui-même (user_id) ; aucune lecture de users
 dynamique src/dashboard/jour.rs 5 : Accueil « Aujourd'hui » : agenda du compte connecté lui-même (user_id), notes et tâches par space_access ; aucune lecture de users
+dynamique src/calendar/ajout.rs 5 : agendas iCal du compte connecté (user_id) et leurs cours, par la source vérifiée ; aucune lecture de users
 dynamique src/calendar/courbe.rs 1 : courbe de la semaine : agenda du compte connecté (user_id), tâches par space_access ; aucune lecture de users
 dynamique src/dashboard/layout.rs 3 : dispositions du compte connecté dans un espace vérifié (Ctx, ApiUser) : deux lectures, et une écriture par space_access ; aucune lecture de users
 dynamique src/notes/live.rs 1 : note ouverte en direct, lue par space_access du compte connecté (même organisation, déclencheurs 0052) ; aucune lecture de users

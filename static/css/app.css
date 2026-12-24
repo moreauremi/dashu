@@ -1887,6 +1887,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   margin-bottom: 4px;
   font-size: 22px;
   font-weight: 600;
+  line-height: 1.25;
 }
 
 /* « Journée entière » cochée : les heures ne servent plus. */

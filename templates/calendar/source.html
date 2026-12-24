@@ -19,10 +19,13 @@
       <h2 id="edt-bilan">{{ bilan }}</h2>
       {% if let Some(p) = prochain %}
       <p>Le prochain : {{ p }}.</p>
+      {% else if vide %}
+      <p>Aucun cours pour l'instant : ils arriveront tout seuls.</p>
       {% else %}
-      <p>Rien à venir pour l'instant : les prochains cours arriveront tout seuls.</p>
+      <p>Aucun cours à venir pour l'instant.</p>
       {% endif %}
     </div>
+    {% if let Some(e) = erreur %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Dernière synchro en échec : {{ e }}.</p>{% endif %}
     <div><a class="btn btn-primary" href="{{ agenda_href }}">Voir mon agenda</a></div>
     <p class="hint">Survol relit ton emploi du temps toutes les heures.</p>
   </div>
