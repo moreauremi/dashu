@@ -63,7 +63,8 @@ async fn archiver_puis_restaurer_un_espace() {
 
     // Plus dans le sélecteur ; l'espace actif revient au premier en service.
     let home = alice.get("/").await;
-    assert!(!home.body.contains("title=\"Entreprise\""));
+    assert!(home.body.contains("name=\"slug\" value=\"ecole\""));
+    assert!(!home.body.contains("name=\"slug\" value=\"entreprise\""));
     assert!(home.body.contains("<title>Accueil · Perso"));
     // Ni dans la vue d'ensemble de Perso…
     assert!(!alice.get("/notes").await.body.contains("Compte rendu"));
