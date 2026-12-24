@@ -935,3 +935,14 @@ async fn une_note_qui_reprend_un_numero_repart_de_son_texte() {
     assert_eq!(init["version"], 0);
     silent(&mut a).await;
 }
+
+#[tokio::test]
+async fn un_identifiant_de_page_trop_long_est_ignore() {
+    let (_app, addr, alice, _bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    send(&mut a, depart(&"a".repeat(65), 0, &[step(1)])).await;
+    silent(&mut a).await;
+    send(&mut a, depart("a", 0, &[step(1)])).await;
+    assert_eq!(recv_type(&mut a, "steps").await["from"], 0);
+}

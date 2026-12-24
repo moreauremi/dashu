@@ -68,6 +68,8 @@ const MAX_DEPART: usize = MAX_MESSAGE / 2;
 /// Signe de vie et nouvelle vérification de l'accès. Cloudflare coupe une
 /// connexion muette au bout de 100 secondes.
 const HEARTBEAT: Duration = Duration::from_secs(30);
+/// L'identifiant d'une page (16 caractères), recopié à chaque étape.
+const MAX_CLIENT_ID_CHARS: usize = 64;
 /// Une position de curseur tient en quelques nombres.
 const MAX_CURSOR_CHARS: usize = 200;
 
@@ -676,7 +678,10 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 let end = doc.zip(title);
                 return relayed(state, note, conn, who, id, version, steps, end).await;
             }
-            if steps.is_empty() || steps.len() > MAX_STEPS_PER_MESSAGE {
+            if steps.is_empty()
+                || steps.len() > MAX_STEPS_PER_MESSAGE
+                || client_id.to_string().len() > MAX_CLIENT_ID_CHARS
+            {
                 return Flow::Continue;
             }
             if !has_access(&state.db, who.user_id, note).await {
