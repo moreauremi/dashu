@@ -9,7 +9,7 @@ use crate::auth::session::Ctx;
 use crate::web::AppResult;
 
 /// Où mène l'étape « Ajoute ton emploi du temps ».
-const AGENDA: &str = "/settings/agenda#agendas";
+const AGENDA: &str = "/calendar/ajouter";
 
 pub struct Etape {
     pub titre: &'static str,
@@ -55,7 +55,7 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
     if !agenda && !ctx.tools.is_cut("calendar") {
         etapes.push(Etape {
             titre: "Ajoute ton emploi du temps",
-            texte: "Colle le lien iCal d'Hyperplanning ou de Pronote\u{a0}: tes cours arrivent tout seuls.",
+            texte: "Un lien à coller, et tes cours arrivent tout seuls. On te montre où le trouver.",
             href: AGENDA,
             bouton: "Ajouter",
         });

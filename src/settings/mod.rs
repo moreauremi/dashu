@@ -34,7 +34,7 @@ use crate::tabbar::{self, Tab};
 use crate::time;
 use crate::web::{self, AppError, AppResult, local_path, see_other};
 
-const SOURCE_NAME_MAX_CHARS: usize = 60;
+pub(crate) const SOURCE_NAME_MAX_CHARS: usize = 60;
 
 /// Un menu de Réglages : son adresse (`/settings/<slug>`), son nom, ce qu'on
 /// y trouve (montré sur téléphone), son icône.
@@ -910,7 +910,8 @@ pub(crate) async fn add_source(
     Ok(Ok((id, name, url)))
 }
 
-/// `POST /settings/calendars` : ajoute une source iCal et la synchronise aussitôt.
+/// `/add agenda` : ajoute une source iCal et la synchronise aussitôt. Le site passe par
+/// `calendar::ajout`, qui lit le lien avant de l'enregistrer.
 pub async fn add_calendar(
     ctx: Ctx,
     State(state): State<AppState>,

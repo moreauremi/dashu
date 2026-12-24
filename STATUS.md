@@ -1331,3 +1331,11 @@ SPEC : « Tableaux ». Migration 0074, `src/tableaux/`, `frontend/tableau/`. Mod
 - [ ] À voir sur un vrai iPhone : dessin au doigt, clavier d'un texte et d'un post-it.
 - [ ] Dans l'app iPhone (`src/appli/tableaux.rs`, `frontend/tableau/pont.js`) : écrit avec ses tests (`app_tableaux`, `t02`, `t09`, `t10`), **pas encore compilé**. Pont seul : `tests/js/tableau-pont.mjs`. À prouver sur un iPhone : les traits gardés après un rechargement dans la même vue web, et les zones sûres.
 - [ ] À relire avant l'ouverture : les deux phrases ajoutées à la page Confidentialité.
+
+## Ajouter son emploi du temps (24 décembre 2026)
+
+SPEC : « Emploi du temps ». `src/calendar/ajout.rs`, sans migration ni requête vérifiée nouvelle.
+
+- [ ] Code et tests écrits (`tests/integration/agenda_ajout.rs`), **pas encore compilés**.
+- [x] Pages vues dans Chromium avec les vrais gabarits et le vrai CSS, clair et sombre, de 320 à 1 280 px : rien ne déborde, cibles de 44 px au téléphone.
+- [ ] À essayer avec un vrai lien d'Hyperplanning. Le pas-à-pas de Pronote reste général : aucune page officielle pour l'élève n'a pu être lue.

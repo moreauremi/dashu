@@ -54,6 +54,34 @@ async fn resolve_public(host: &str) -> Result<Vec<SocketAddr>, std::io::Error> {
     Ok(found)
 }
 
+/// Pourquoi un flux n'a pas pu être lu. Le texte est celui noté sur la source :
+/// il ne contient jamais l'URL.
+#[derive(Debug)]
+pub enum Echec {
+    /// Réponse HTTP qui n'est pas un succès.
+    Statut(u16),
+    TropGros,
+    Delai,
+    Injoignable,
+    Reseau,
+    Redirection(&'static str),
+    PasUnCalendrier(String),
+}
+
+impl std::fmt::Display for Echec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Echec::Statut(code) => write!(f, "le serveur a répondu {code}"),
+            Echec::TropGros => f.write_str("flux trop volumineux (plus de 5 Mo)"),
+            Echec::Delai => f.write_str("le serveur n'a pas répondu à temps"),
+            Echec::Injoignable => f.write_str("serveur injoignable"),
+            Echec::Reseau => f.write_str("erreur réseau pendant le téléchargement"),
+            Echec::Redirection(message) => f.write_str(message),
+            Echec::PasUnCalendrier(message) => f.write_str(message),
+        }
+    }
+}
+
 /// Client des flux iCal. Il ne suit aucune redirection tout seul : chaque
 /// destination repasse par `validate_url` dans [`fetch`], sinon un 3xx
 /// mènerait vers le réseau local (SSRF).
@@ -97,16 +125,17 @@ async fn sync_all(state: &AppState) {
     }
 }
 
+/// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
+pub async fn lire(url: &str) -> Result<Vec<ParsedEvent>, Echec> {
+    let text = fetch(&ICAL_HTTP, url).await?;
+    ical::parse(&text).map_err(Echec::PasUnCalendrier)
+}
+
 /// Synchronise une source. En cas d'échec, le cache existant est conservé et
 /// l'erreur est enregistrée sur la source pour être affichée.
 pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<usize, String> {
     let now = time::now();
-    let result = match fetch(&ICAL_HTTP, url).await {
-        Ok(text) => ical::parse(&text),
-        Err(error) => Err(error),
-    };
-
-    match result {
+    match lire(url).await {
         Ok(events) => {
             let count = events.len();
             store(&state.db, source_id, &events, now)
@@ -118,7 +147,8 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
             tracing::info!(events = count, "agenda synchronisé");
             Ok(count)
         }
-        Err(message) => {
+        Err(echec) => {
+            let message = echec.to_string();
             tracing::warn!(error = %message, "échec de synchro de l'agenda");
             let _ = sqlx::query!(
                 "UPDATE calendar_sources SET last_attempt_at = ?, last_error = ? WHERE id = ?",
@@ -188,7 +218,7 @@ fn redirection(courante: &str, location: &str) -> Result<String, &'static str> {
 /// Télécharge un flux, en suivant au plus [`MAX_REDIRECTIONS`] redirections,
 /// chacune contrôlée par [`redirection`]. Les messages d'erreur ne contiennent
 /// jamais l'URL.
-async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, String> {
+async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, Echec> {
     let mut url = url.to_string();
     let mut sauts = 0;
     let mut response = loop {
@@ -205,41 +235,38 @@ async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, String> {
             break response;
         }
         if sauts == MAX_REDIRECTIONS {
-            return Err("trop de redirections (3 au plus)".into());
+            return Err(Echec::Redirection("trop de redirections (3 au plus)"));
         }
         sauts += 1;
         let location = response
             .headers()
             .get(reqwest::header::LOCATION)
             .and_then(|value| value.to_str().ok())
-            .ok_or("redirection sans destination")?;
-        url = redirection(&url, location)?;
+            .ok_or(Echec::Redirection("redirection sans destination"))?;
+        url = redirection(&url, location).map_err(Echec::Redirection)?;
     };
     if !response.status().is_success() {
-        return Err(format!(
-            "le serveur a répondu {}",
-            response.status().as_u16()
-        ));
+        return Err(Echec::Statut(response.status().as_u16()));
     }
 
     // Lecture par morceaux pour pouvoir s'arrêter dès que la limite est dépassée.
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(describe)? {
         if body.len() + chunk.len() > MAX_BYTES {
-            return Err("flux trop volumineux (plus de 5 Mo)".into());
+            return Err(Echec::TropGros);
         }
         body.extend_from_slice(&chunk);
     }
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
-fn describe(error: reqwest::Error) -> String {
+fn describe(error: reqwest::Error) -> Echec {
     if error.is_timeout() {
-        "le serveur n'a pas répondu à temps".into()
+        Echec::Delai
     } else if error.is_connect() {
-        "serveur injoignable".into()
+        Echec::Injoignable
     } else {
-        "erreur réseau pendant le téléchargement".into()
+        Echec::Reseau
     }
 }
 

@@ -153,7 +153,7 @@ pub(crate) fn validate_in(
 
 /// Agenda de l'espace de l'événement, sur sa semaine. Depuis Perso, qui
 /// réunit les agendas de tous les espaces, on y reste.
-fn calendar_url(ctx: &Ctx, space_id: i64, date: NaiveDate) -> String {
+pub(super) fn calendar_url(ctx: &Ctx, space_id: i64, date: NaiveDate) -> String {
     let path = format!("/calendar?view=week&date={}", date.format("%Y-%m-%d"));
     if ctx.active.is_overview() {
         return path;

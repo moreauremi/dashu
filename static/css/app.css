@@ -1803,6 +1803,70 @@ select:focus-visible,
   gap: 16px;
 }
 
+/* Ajouter son emploi du temps : l'attente pendant la lecture du lien, le pas-à-pas par outil, le résultat. */
+.edt-envoi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+form:not(.htmx-request) > .edt-envoi > .edt-attente {
+  display: none;
+}
+
+.edt-guide details + details {
+  border-top: 1px solid var(--border);
+}
+
+.edt-guide summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding-block: 8px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.edt-guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.edt-guide summary > .i {
+  flex: none;
+  color: var(--text-3);
+}
+
+.edt-guide [open] > summary > .i {
+  rotate: 180deg;
+}
+
+.edt-guide ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0 8px 20px;
+  list-style: decimal;
+}
+
+.edt-guide details > p {
+  padding-bottom: 16px;
+  color: var(--text-2);
+}
+
+.form-card + .form-card {
+  margin-top: 16px;
+}
+
+.edt-bilan h2 {
+  margin-bottom: 4px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
 /* « Journée entière » cochée : les heures ne servent plus. */
 .event-form:has(input[name="all_day"]:checked) .event-times {
   display: none;
@@ -8166,6 +8230,7 @@ a.cal-allday.is-own:hover {
 }
 
 .source form {
+  display: flex;
   grid-column: 2;
   grid-row: 1 / span 3;
 }

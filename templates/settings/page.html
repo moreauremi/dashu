@@ -552,7 +552,7 @@
     <header class="card-head"><h2 id="s-calendars">Agendas iCal</h2></header>
     <div class="card-body">
       {% if sources.is_empty() %}
-      <p class="hint">Aucun agenda pour l'instant. Dans Hyperplanning ou Pronote, ouvre ton emploi du temps et copie son lien d'export iCal.</p>
+      <p class="hint">Aucun agenda pour l'instant. Colle le lien de ton emploi du temps : on te montre où le trouver.</p>
       {% else %}
       <ul class="sources" role="list">
         {% for source in sources %}
@@ -569,6 +569,7 @@
           <span class="muted">{{ source.status }}</span>
           {% endif %}
           <form method="post" action="/settings/calendars/{{ source.id }}/delete" hx-confirm="Supprimer l'agenda « {{ source.name }} » et ses événements ?">
+            <a class="icon-btn" href="/calendar/sources/{{ source.id }}" aria-label="Modifier l'agenda {{ source.name }}">{{ crate::assets::icon("pencil")|safe }}</a>
             <button class="icon-btn icon-btn-danger" type="submit" aria-label="Supprimer l'agenda {{ source.name }}">{{ crate::assets::icon("trash")|safe }}</button>
           </form>
         </li>
@@ -576,25 +577,7 @@
       </ul>
       {% endif %}
 
-      <form class="source-add" method="post" action="/settings/calendars">
-        <label class="field">
-          <span class="field-label">Nom</span>
-          <input type="text" name="name" maxlength="60" required placeholder="Pronote" autocomplete="off">
-        </label>
-        <label class="field field-grow">
-          <span class="field-label">Lien du flux iCal</span>
-          <input type="url" name="url" required placeholder="https://…/ical/Edt.ics?…" autocomplete="off" spellcheck="false">
-        </label>
-        <label class="field">
-          <span class="field-label">Espace</span>
-          <select name="space_id">
-            {% for space in shell.spaces %}
-            <option value="{{ space.id }}"{% if space.id == shell.active.id %} selected{% endif %}>{{ space.name }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <button class="btn btn-primary" type="submit">Ajouter</button>
-      </form>
+      <div><a class="btn btn-primary" href="/calendar/ajouter">Ajouter un emploi du temps</a></div>
       <p class="hint">Les agendas sont resynchronisés toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
     </div>
   </section>

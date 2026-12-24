@@ -332,34 +332,6 @@ async fn synchro_ne_suit_pas_une_redirection_vers_le_reseau_local() {
 }
 
 #[tokio::test]
-async fn ajout_d_une_source_url_validee() {
-    let app = TestApp::new().await;
-    let mut alice = app.logged_in(ALICE).await;
-    let space = app.space_id(ALICE, "ecole").await.to_string();
-
-    // Adresses locales ou non chiffrées : refusées avant tout téléchargement.
-    for url in [
-        "http://campus.example.test/a.ics",
-        "https://127.0.0.1/a.ics",
-        "https://localhost/a.ics",
-        "file:///etc/passwd",
-    ] {
-        let response = alice
-            .post(
-                "/settings/calendars",
-                &[("name", "Test"), ("url", url), ("space_id", &space)],
-            )
-            .await;
-        assert_eq!(response.status, StatusCode::SEE_OTHER, "{url}");
-    }
-    let sources: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calendar_sources")
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap();
-    assert_eq!(sources, 0, "aucune source locale ne doit être enregistrée");
-}
-
-#[tokio::test]
 async fn widget_prochains_cours() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

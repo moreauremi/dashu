@@ -1,0 +1,91 @@
+{% extends "layout.html" %}
+{% block title %}Ajouter mon emploi du temps · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{#- Un seul champ (src/calendar/ajout.rs) : le nom et l'espace se devinent, et se changent ensuite. Le lien
+    est un secret : refusé, il n'est pas remis dans le champ. -#}
+{% let ios_back_href = "/calendar" %}
+{% let ios_back_label = "Retour à l'agenda" %}
+{% let ios_title = "Emploi du temps" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <div>
+    <h1>Ajouter mon emploi du temps</h1>
+  </div>
+</header>
+
+<section class="card form-card">
+  <div class="card-body">
+    {% if let Some(r) = refus %}
+    <p id="edt-refus" class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span><strong>{{ r.titre() }}</strong> {{ r.conseil() }}</span></p>
+    {% if let Some(id) = r.deja() %}<div><a class="btn" href="/calendar/sources/{{ id }}">Voir cet emploi du temps</a></div>{% endif %}
+    {% endif %}
+    <form id="edt-lien" class="stack" method="post" action="/calendar/ajouter" hx-disabled-elt="#edt-lien button">
+      <label class="field">
+        <span class="field-label">Colle ton lien</span>
+        <input type="text" inputmode="url" name="lien" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="https://… ou webcal://…" aria-describedby="edt-aide"{% if refus.is_some() %} aria-invalid="true" aria-errormessage="edt-refus"{% endif %}>
+      </label>
+      <p id="edt-aide" class="hint">C'est le lien iCal de ton emploi du temps. Tes cours iront dans l'espace {{ espace }}, tu pourras changer après.</p>
+      <div class="edt-envoi">
+        <button class="btn btn-primary" type="submit">Ajouter mes cours</button>
+        <span class="edt-attente muted" role="status">Survol lit tes cours…</span>
+      </div>
+    </form>
+  </div>
+</section>
+
+<section class="card form-card" aria-labelledby="edt-ou">
+  <header class="card-head"><h2 id="edt-ou">Où trouver mon lien ?</h2></header>
+  <div class="card-body edt-guide">
+    <p class="hint">Choisis l'outil où tu lis tes cours.</p>
+    <div>
+      <details name="edt-outil">
+        <summary>Hyperplanning, Pronote Campus{{ crate::assets::icon("chevron-down")|safe }}</summary>
+        <ol>
+          <li>Sur le site, ouvre « Cours », puis « Emploi du temps ».</li>
+          <li>Choisis toutes les semaines sur la réglette, puis le bouton iCal, en haut à droite.</li>
+          <li>Copie l'adresse. Ne prends pas le fichier : il ne se met pas à jour.</li>
+        </ol>
+        <p>Pas de bouton iCal ? Ton école ne l'a pas activé : demande-lui.</p>
+      </details>
+      <details name="edt-outil">
+        <summary>Pronote{{ crate::assets::icon("chevron-down")|safe }}</summary>
+        <ol>
+          <li>Sur le site de Pronote, ouvre ton emploi du temps.</li>
+          <li>Cherche un bouton « iCal », puis copie le lien. Ne prends pas le fichier : il ne se met pas à jour.</li>
+        </ol>
+        <p>Pas de bouton iCal ? C'est ton école qui l'active : demande-lui.</p>
+      </details>
+      <details name="edt-outil">
+        <summary>Google Agenda{{ crate::assets::icon("chevron-down")|safe }}</summary>
+        <ol>
+          <li>Sur un ordinateur, ouvre Google Agenda, puis « Paramètres », en haut à droite.</li>
+          <li>À gauche, sous « Paramètres de mes agendas », choisis ton agenda, puis « Intégrer l'agenda ».</li>
+          <li>Copie l'« Adresse secrète au format iCal ».</li>
+        </ol>
+        <p>Tu ne la vois pas ? Avec un compte d'école, ton école peut l'avoir bloquée.</p>
+      </details>
+      <details name="edt-outil">
+        <summary>Outlook{{ crate::assets::icon("chevron-down")|safe }}</summary>
+        <ol>
+          <li>Ouvre Outlook sur le web, puis le calendrier, puis « Paramètres » (la roue dentée).</li>
+          <li>Dans « Calendriers partagés », sous « Publier un calendrier », choisis ton calendrier et ce qu'il montre, puis « Publier ».</li>
+          <li>Copie le lien ICS, pas le lien HTML.</li>
+        </ol>
+        <p>Tu ne peux pas publier ? Avec un compte d'école, ton école peut l'avoir bloqué.</p>
+      </details>
+      <details name="edt-outil">
+        <summary>Calendrier Apple{{ crate::assets::icon("chevron-down")|safe }}</summary>
+        <ol>
+          <li>Sur ton iPhone, dans l'app Calendrier, touche « Calendriers », puis le bouton Infos à côté de ton calendrier iCloud.</li>
+          <li>Active « Calendrier public ».</li>
+          <li>Touche « Envoyer le lien », puis copie-le.</li>
+        </ol>
+        <p>Qui a ce lien peut lire ce calendrier : ne le donne à personne d'autre.</p>
+      </details>
+    </div>
+    <p><strong>Un autre outil ?</strong> Cherche un lien qui finit par « .ics », souvent sous « Exporter » ou « iCal ». Sinon, demande à ton école « le lien iCal de mon emploi du temps ».</p>
+    <p class="hint">Ce lien est un secret : il ouvre ton emploi du temps à qui l'a. Survol ne l'affiche jamais en entier.</p>
+  </div>
+</section>
+{% endblock %}

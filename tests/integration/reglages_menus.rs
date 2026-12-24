@@ -152,15 +152,6 @@ async fn chaque_formulaire_revient_a_son_menu() {
             vec![("space", ecole.as_str())],
             "/settings/espaces",
         ),
-        (
-            "/settings/calendars",
-            vec![
-                ("name", "Pronote"),
-                ("url", "pas une adresse"),
-                ("space_id", ecole.as_str()),
-            ],
-            "/settings/agenda",
-        ),
     ] {
         let response = alice.post(path, &form).await;
         assert_eq!(response.status, StatusCode::SEE_OTHER, "{path}");
@@ -221,6 +212,6 @@ async fn les_liens_vers_reglages_menent_au_bon_menu() {
         "lien du compte"
     );
     let widget = alice.get("/widgets/settings").await;
-    assert!(widget.body.contains("/settings/agenda#agendas"));
+    assert!(widget.body.contains("/calendar/ajouter"));
     assert!(widget.body.contains("/settings/espaces"));
 }

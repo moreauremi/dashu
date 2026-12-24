@@ -3,7 +3,7 @@
     {% if has_sources %}
     <p class="empty-state">{{ crate::assets::icon("calendar")|safe }}<span>Aucun événement à venir.</span></p>
     {% else %}
-    <p class="empty-state">{{ crate::assets::icon("calendar")|safe }}<span>Aucun agenda.</span> <a href="/settings/agenda#agendas">Ajouter un emploi du temps</a></p>
+    <p class="empty-state">{{ crate::assets::icon("calendar")|safe }}<span>Aucun agenda.</span> <a href="/calendar/ajouter">Ajouter un emploi du temps</a></p>
     {% endif %}
   {% else %}
   <ul class="courses" data-fit role="list">

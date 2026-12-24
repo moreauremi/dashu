@@ -1,0 +1,52 @@
+{% extends "layout.html" %}
+{% block title %}{{ nom }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{#- Après l'ajout, ou depuis Réglages › Agenda : ce que Survol a trouvé, puis le nom et l'espace. -#}
+{% let ios_back_href = "/calendar" %}
+{% let ios_back_label = "Retour à l'agenda" %}
+{% let ios_title = "Emploi du temps" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <div>
+    <h1>{{ nom }}</h1>
+  </div>
+</header>
+
+<section class="card form-card" aria-labelledby="edt-bilan">
+  <div class="card-body">
+    <div class="edt-bilan">
+      <h2 id="edt-bilan">{{ bilan }}</h2>
+      {% if let Some(p) = prochain %}
+      <p>Le prochain : {{ p }}.</p>
+      {% else %}
+      <p>Rien à venir pour l'instant : les prochains cours arriveront tout seuls.</p>
+      {% endif %}
+    </div>
+    <div><a class="btn btn-primary" href="{{ agenda_href }}">Voir mon agenda</a></div>
+    <p class="hint">Survol relit ton emploi du temps toutes les heures.</p>
+  </div>
+</section>
+
+<section class="card form-card" aria-labelledby="edt-regler">
+  <header class="card-head"><h2 id="edt-regler">Nom et espace</h2></header>
+  <div class="card-body">
+    <form class="stack" method="post" action="/calendar/sources/{{ id }}">
+      <label class="field">
+        <span class="field-label">Nom</span>
+        <input type="text" name="name" value="{{ nom }}" maxlength="60" required autocomplete="off">
+      </label>
+      <label class="field">
+        <span class="field-label">Espace</span>
+        <select name="space_id">
+          {% for space in shell.spaces %}
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          {% endfor %}
+        </select>
+        <span class="hint">Tes cours prennent la couleur de cet espace. Toi seul les vois, même dans un espace partagé.</span>
+      </label>
+      <div><button class="btn" type="submit">Enregistrer</button></div>
+    </form>
+  </div>
+</section>
+{% endblock %}

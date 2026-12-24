@@ -1,5 +1,6 @@
 //! Emploi du temps : vues jour et semaine des événements importés par iCal.
 
+pub mod ajout;
 pub mod courbe;
 pub mod events;
 pub mod google;

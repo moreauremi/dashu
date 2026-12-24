@@ -861,6 +861,15 @@ pub fn build_router(state: AppState) -> Router {
         // Agenda
         .route("/calendar", get(calendar::page))
         .route("/calendar/refresh", post(calendar::refresh))
+        // Coller le lien de son emploi du temps, puis son nom et son espace.
+        .route(
+            "/calendar/ajouter",
+            get(calendar::ajout::page).post(calendar::ajout::envoyer),
+        )
+        .route(
+            "/calendar/sources/{id}",
+            get(calendar::ajout::source).post(calendar::ajout::modifier),
+        )
         // Événements créés dans dashu, copiés dans Google Agenda si relié.
         .route("/calendar/events/new", get(calendar::events::new_page))
         .route("/calendar/events", post(calendar::events::create))
@@ -1098,7 +1107,6 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/trash/{kind}/{id}/erase",
             post(trash::page::erase),
         )
-        .route("/settings/calendars", post(settings::add_calendar))
         .route(
             "/settings/calendars/{id}/delete",
             post(settings::delete_calendar),

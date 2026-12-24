@@ -8,6 +8,7 @@ mod abonnement;
 mod accueil_ios;
 mod accueil_jour;
 mod adresse;
+mod agenda_ajout;
 mod agenda_evenements;
 mod aide;
 mod annonces;

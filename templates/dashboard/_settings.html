@@ -10,7 +10,7 @@
     <li>
       {{ crate::assets::icon("calendar")|safe }}
       {% if calendars.is_empty() %}
-      <a href="/settings/agenda#agendas">Ajouter un agenda iCal</a>
+      <a href="/calendar/ajouter">Ajouter un emploi du temps</a>
       {% else %}
       <a href="/settings/agenda#agendas">{{ calendars }}</a>
       {% endif %}

@@ -225,12 +225,12 @@ async fn les_widgets_suivent_leur_taille() {
             .body
             .contains("value=\"system\" aria-pressed=\"true\"")
     );
-    assert!(settings.body.contains("Ajouter un agenda iCal"));
+    assert!(settings.body.contains("Ajouter un emploi du temps"));
     assert!(settings.body.contains("3 fichiers · "));
     // En petit carré, seulement le thème.
     let small = alice.get_fragment("/widgets/settings?w=1&h=1").await;
     assert!(small.body.contains("action=\"/settings/theme\""));
-    assert!(!small.body.contains("Ajouter un agenda iCal"));
+    assert!(!small.body.contains("Ajouter un emploi du temps"));
 }
 
 #[tokio::test]

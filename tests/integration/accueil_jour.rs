@@ -248,9 +248,7 @@ async fn sans_cours_l_etat_dit_quoi_faire() {
     // « Pour commencer » fermé : « Aujourd'hui » le dit à son tour.
     alice.post("/visite", &[]).await;
     let vide = jour(&mut alice).await;
-    assert!(
-        vide.contains("Ajoute ton emploi du temps") && vide.contains("/settings/agenda#agendas")
-    );
+    assert!(vide.contains("Ajoute ton emploi du temps") && vide.contains("/calendar/ajouter"));
 
     // Vacances : le prochain cours, avec son jour.
     let debut = cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
