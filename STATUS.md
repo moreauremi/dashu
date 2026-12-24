@@ -1295,6 +1295,11 @@ SPEC : « Annonces ». Migration 0072, `src/annonces.rs`.
 - [x] Code et tests écrits : `tests/integration/annonces.rs`. Requêtes essayées dans SQLite.
 - [ ] Compilation, clippy et suite de tests.
 
+## Élèves actifs par semaine (24 décembre 2026)
+
+- [ ] « Gérer l'école » et `dashu organisation totaux` donnent les élèves actifs au moins un jour sur chacune des 4 dernières semaines entières (jours UTC), masqués et arrondis comme les autres totaux (`ecole::masquer`). La semaine en cours n'est pas montrée : relue chaque jour, elle dirait qui vient d'ouvrir Survol. Test `les_actifs_par_semaine_sont_des_totaux_de_semaines_finies`. **À faire avant la mise en service** : la page Confidentialité énumère ce que voit l'école, et ce nombre n'y est pas.
+- Limite connue : un compte supprimé sort aussi des semaines passées ; un nombre peut alors baisser d'un pas de 5.
+
 ## Tableaux : avancement (22 décembre 2026)
 
 SPEC : « Tableaux ». Migration 0074, `src/tableaux/`, `frontend/tableau/`. Module éteint par défaut.

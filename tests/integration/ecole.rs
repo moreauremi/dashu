@@ -201,3 +201,76 @@ async fn la_confidentialite_decrit_la_page_gerer_l_ecole() {
     // Ce qui reste vrai : elle ne voit pas le contenu.
     assert!(page.contains("ne peut ni ouvrir ton compte ni lire ce qu'il contient"));
 }
+
+#[tokio::test]
+async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
+    let (app, a, _) = ecoles().await;
+    let db = &app.state.db;
+    // Mercredi 23 décembre 2026 à midi (UTC) : la dernière semaine finie part du 14.
+    let now = 1_798_027_200;
+    let lundi = now / 86_400 - 2 - 7;
+    // 12 élèves de plus dans A (15 en tout), ouverts bien avant.
+    for n in 0..12 {
+        let email = format!("autre{n}@ecole-a.test");
+        app.add_user(&email).await;
+        sqlx::query("UPDATE users SET organisation_id = ? WHERE email = ?")
+            .bind(a)
+            .bind(&email)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE users SET created_at = ? WHERE organisation_id = ?")
+        .bind(now - 60 * 86_400)
+        .bind(a)
+        .execute(db)
+        .await
+        .unwrap();
+    // 8 le lundi, 6 d'entre eux le dimanche : 8, arrondi à 10. La semaine
+    // d'avant, 4 : masqué. Encore avant, 12 sur 15 : le reste (3) masque. Celle
+    // qui n'est pas finie n'est pas montrée.
+    for (combien, jour) in [
+        (8, lundi),
+        (6, lundi + 6),
+        (4, lundi - 1),
+        (12, lundi - 14),
+        (12, lundi + 7),
+    ] {
+        sqlx::query(
+            "INSERT INTO activite_jour (user_id, jour)
+             SELECT id, ? FROM users WHERE email LIKE 'autre%' ORDER BY id LIMIT ?",
+        )
+        .bind(jour)
+        .bind(combien)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+    // L'administrateur de l'école ne compte jamais (il ferait passer 4 à 5).
+    sqlx::query(
+        "INSERT INTO activite_jour (user_id, jour) SELECT id, ? FROM users WHERE email = ?",
+    )
+    .bind(lundi - 1)
+    .bind(ADMIN_A)
+    .execute(db)
+    .await
+    .unwrap();
+    let semaines = dashu::ecole::actifs_par_semaine(db, a, now).await.unwrap();
+    let attendu = [
+        ("du 14 décembre au 20 décembre", Some(10)),
+        ("du 7 décembre au 13 décembre", None),
+        ("du 30 novembre au 6 décembre", None),
+        ("du 23 novembre au 29 novembre", None),
+    ];
+    assert_eq!(semaines, attendu.map(|(s, n)| (s.to_string(), n)));
+
+    let texte = organisations::totaux(db, now).await.unwrap();
+    assert!(
+        texte.contains("du 14 décembre au 20 décembre : environ 10\n"),
+        "{texte}"
+    );
+    assert!(texte.contains("École B") && !texte.contains('@'), "{texte}");
+    let mut admin = app.logged_in(ADMIN_A).await;
+    let page = admin.get("/ecole").await.body;
+    assert_eq!(page.matches("Semaine du ").count(), 4, "{page}");
+}

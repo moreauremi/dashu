@@ -21,6 +21,8 @@ const COHORTE_MINIMUM: i64 = 5;
 const INACTIF_JOURS: i64 = 30;
 /// Les totaux d'activité sont arrondis à ce pas (C11).
 const PAS: i64 = 5;
+/// Semaines montrées par [`actifs_par_semaine`].
+const SEMAINES: i64 = 4;
 
 /// Garde de la page : l'organisation de l'administrateur d'école, sinon 404.
 /// `org_admin` ne va jamais sans organisation (spec v3, O1) : sans elle, 404 aussi.
@@ -39,6 +41,45 @@ pub fn masquer(n: i64, cohorte: i64) -> Option<i64> {
         return None;
     }
     Some((n + PAS / 2) / PAS * PAS)
+}
+
+/// Les élèves qui se sont servis de Survol au moins un jour, pour chacune des
+/// dernières semaines entières (du lundi au dimanche, en jours UTC), la plus
+/// récente d'abord : « du 14 décembre au 20 décembre », et le nombre masqué
+/// comme les autres (parmi les comptes ouverts avant la fin de la semaine).
+///
+/// La semaine en cours n'y est pas : relue chaque jour, elle dirait qui vient
+/// d'ouvrir Survol. Des semaines qui ne se recouvrent pas ne se soustraient pas.
+pub async fn actifs_par_semaine(
+    db: &sqlx::SqlitePool,
+    ecole: i64,
+    now: i64,
+) -> sqlx::Result<Vec<(String, Option<i64>)>> {
+    let jour = now / 86_400;
+    // Le jour 0 (1er janvier 1970) est un jeudi.
+    let lundi = jour - (jour + 3) % 7;
+    let mut semaines = Vec::new();
+    for n in 1..=SEMAINES {
+        let debut = lundi - 7 * n;
+        let (eleves, actifs): (i64, i64) = sqlx::query_as(
+            "SELECT count(*),
+                    coalesce(sum(EXISTS (SELECT 1 FROM activite_jour a
+                        WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6)), 0)
+               FROM users u
+              WHERE u.organisation_id = ?2 AND u.org_admin = 0
+                AND u.created_at < (?1 + 7) * 86400",
+        )
+        .bind(debut)
+        .bind(ecole)
+        .fetch_one(db)
+        .await?;
+        let date = |jour: i64| crate::time::day_month(crate::time::paris_date(jour * 86_400));
+        semaines.push((
+            format!("du {} au {}", date(debut), date(debut + 6)),
+            masquer(actifs, eleves),
+        ));
+    }
+    Ok(semaines)
 }
 
 /// Le lien d'inscription actif : seule son empreinte est gardée, son adresse
@@ -63,6 +104,7 @@ struct EcolePage {
     anciens: i64,
     inactifs: Option<i64>,
     inactif_jours: i64,
+    semaines: Vec<(String, Option<i64>)>,
     signalements: Vec<crate::signalements::Transmis>,
 }
 
@@ -118,6 +160,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         anciens,
         inactifs: masquer(sans_activite, anciens),
         inactif_jours: INACTIF_JOURS,
+        semaines: actifs_par_semaine(&state.db, ecole, now).await?,
         signalements: crate::signalements::transmis(&state.db, ecole, ctx.user.id).await?,
         shell: ctx.shell("settings").await?,
     }))

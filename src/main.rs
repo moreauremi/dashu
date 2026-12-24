@@ -103,6 +103,7 @@ async fn main() -> anyhow::Result<()> {
   dashu allowed-emails from-env   recopie ALLOWED_EMAILS dans la base (dashu-compte basculer)
   dashu organisation creer <nom> <domaine> <adresse>   organisation du pilote et son administrateur d'école
   dashu organisation lister    organisations, domaines, comptes
+  dashu organisation totaux    élèves actifs par semaine, masqués sous 5 et arrondis à 5
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu organisation app <numéro> on|off   ouvre ou ferme l'app iPhone à l'école (fermée par défaut)
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
