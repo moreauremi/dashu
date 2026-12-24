@@ -1,9 +1,10 @@
 //! Anti-bruteforce : combien d'essais de mot de passe, et pour qui.
 //!
-//! * `/login` ([`Connexions`]) : par compte et par adresse IP. Une classe
-//!   entière passe par la même adresse : elle ne doit pas se bloquer.
+//! * `/login` et « Mot de passe oublié » ([`Connexions`], un jeu de compteurs
+//!   chacun) : par compte et par adresse IP. Une classe entière passe par la
+//!   même adresse : elle ne doit pas se bloquer.
 //! * Les autres formulaires sensibles (mot de passe redemandé, code
-//!   d'installation, liens reçus par courriel) : 5 par minute et par adresse IP.
+//!   d'installation) : 5 par minute et par adresse IP.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
@@ -46,8 +47,8 @@ pub fn passer<K: std::hash::Hash + Eq + Clone>(
     })
 }
 
-/// Les compteurs de `POST /login`. Un compte y est gardé par l'empreinte de
-/// l'adresse tapée, qu'il existe ou non.
+/// Les compteurs de `POST /login`, et ceux de `POST /mot-de-passe-oublie`. Un
+/// compte y est gardé par l'empreinte de l'adresse tapée, qu'il existe ou non.
 pub struct Connexions {
     /// Une adresse IP, tous comptes confondus : 60 d'un coup, puis 30 par minute.
     adresse: DefaultKeyedRateLimiter<IpAddr>,
@@ -135,8 +136,9 @@ pub fn adresse(headers: &HeaderMap, extensions: &Extensions) -> IpAddr {
 /// Réponse 429 : le middleware des pages d'erreur la met en forme.
 pub fn too_many_requests(error: GovernorError) -> Response {
     let message = match error {
-        GovernorError::TooManyRequests { wait_time, .. } => return trop_d_essais(wait_time),
-        _ => "Trop de tentatives de connexion. Réessaie dans une minute.".to_string(),
+        // `wait_time` est arrondi à la seconde du dessous.
+        GovernorError::TooManyRequests { wait_time, .. } => return trop_d_essais(wait_time + 1),
+        _ => "Trop de tentatives. Réessaie dans une minute.".to_string(),
     };
     refus(message)
 }
@@ -144,8 +146,14 @@ pub fn too_many_requests(error: GovernorError) -> Response {
 /// La même réponse, quand le compteur est lu par le formulaire lui-même.
 pub fn trop_d_essais(attente: u64) -> Response {
     refus(format!(
-        "Trop de tentatives de connexion. Réessaie dans {attente} secondes."
+        "Trop de tentatives. Réessaie dans {}.",
+        secondes(attente)
     ))
+}
+
+/// « 1 seconde », « 12 secondes ».
+pub fn secondes(n: u64) -> String {
+    format!("{n} seconde{}", if n > 1 { "s" } else { "" })
 }
 
 fn refus(message: String) -> Response {

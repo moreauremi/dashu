@@ -71,7 +71,7 @@ try {
   await ecarts(p, "Réglages");
   await p.close();
   const pages = {
-    compte: "Compte", apparence: "Apparence", espaces: "Espaces", modules: "Modules", agenda: "Agenda",
+    compte: "Compte", apparence: "Apparence", espaces: "Espaces", modules: "Outils", agenda: "Agenda",
     notifications: "Notifications", connexions: "Connexions", donnees: "Données",
     abonnement: "Abonnement", instance: "Instance",
   };

@@ -3882,7 +3882,20 @@ EOF
   job_ci() { sed -n "/^  $1:\$/,/^  [a-z][a-z0-9_-]*:\$/p" .github/workflows/ci.yml; }
   job_ci rust > "$T/job-rust.yml"
   [ -s "$T/job-rust.yml" ] || fail "ci.yml : job rust introuvable"
-  c="$(grep -n 'uses: dtolnay/rust-toolchain@stable' "$T/job-rust.yml" | cut -d: -f1)"
+  # Une seule version de Rust partout, celle de rust-toolchain.toml.
+  local rv f
+  rv="$(sed -n 's/^channel = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' rust-toolchain.toml)"
+  [ -n "$rv" ] || fail "rust-toolchain.toml : version exacte attendue (X.Y.Z)"
+  [ "$(grep -cF "uses: dtolnay/rust-toolchain@$rv" .github/workflows/ci.yml)" = "$(grep -c 'uses: dtolnay/rust-toolchain@' .github/workflows/ci.yml)" ] ||
+    fail "ci.yml : Rust $rv dans chaque job, comme rust-toolchain.toml"
+  grep -qxF "FROM rust:$rv-alpine AS deps" Dockerfile || fail "Dockerfile : image rust:$rv-alpine, comme rust-toolchain.toml"
+  for f in deploy/lxc/install.sh deploy/atelier/install.sh deploy/pc-ci/construire-deps.sh; do
+    if ! grep -qF "$rv" "$f" || grep -qE 'default-toolchain stable|rustup update' "$f"; then
+      fail "$f : Rust $rv, comme rust-toolchain.toml"
+    fi
+  done
+  ok "Rust : la même version dans rust-toolchain.toml, la CI, le Dockerfile et les scripts d'installation"
+  c="$(grep -nF "uses: dtolnay/rust-toolchain@$rv" "$T/job-rust.yml" | cut -d: -f1)"
   n="$(grep -n 'run: bash deploy/pc-ci/utiliser-deps.sh$' "$T/job-rust.yml" | cut -d: -f1)"
   v="$(grep -n 'run: bash deploy/pc-ci/verifier-lecture-seule.sh$' "$T/job-rust.yml" | cut -d: -f1)"
   vm="$(grep -n 'run: cargo fmt --all --check$' "$T/job-rust.yml" | cut -d: -f1)"

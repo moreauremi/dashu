@@ -11,6 +11,10 @@ use crate::web::AppResult;
 /// Où mène l'étape « Ajoute ton emploi du temps ».
 const AGENDA: &str = "/calendar/ajouter";
 
+/// L'étape « Travaille à plusieurs » : la page la remplace par la fenêtre
+/// « Nouvel espace » quand le compte peut en créer un.
+pub const GROUPE: &str = "/settings/espaces#espaces";
+
 pub struct Etape {
     pub titre: &'static str,
     pub texte: &'static str,
@@ -72,7 +76,7 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
         etapes.push(Etape {
             titre: "Travaille à plusieurs",
             texte: "Crée un espace pour ton groupe, puis invite par @nom.",
-            href: "/settings/espaces#espaces",
+            href: GROUPE,
             bouton: "Créer",
         });
     }

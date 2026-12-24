@@ -140,6 +140,8 @@ pub struct AppState {
     pub push: Arc<push::Push>,
     /// Essais de mot de passe sur `/login`, par compte et par adresse IP.
     pub connexions: Arc<auth::ratelimit::Connexions>,
+    /// Demandes de « Mot de passe oublié » : mêmes limites, comptées à part.
+    pub oublis: Arc<auth::ratelimit::Connexions>,
     /// Appels de l'API, par compte (voir `api::debit`).
     pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Recherches de la barre, par compte (voir `commands::recherche::debit`).
@@ -227,6 +229,7 @@ impl AppState {
             paiement: Arc::default(),
             devices_seen: Arc::default(),
             connexions: Arc::default(),
+            oublis: Arc::default(),
             debit_api: Arc::new(api::debit()),
             debit_recherche: Arc::new(commands::recherche::debit()),
             porte: Arc::default(),
@@ -263,6 +266,7 @@ pub fn build_router(state: AppState) -> Router {
     // Oublie régulièrement les adresses IP qui ne se sont plus présentées.
     let limiter = limiter_config.limiter().clone();
     let connexions = state.connexions.clone();
+    let oublis = state.oublis.clone();
     let debit_api = state.debit_api.clone();
     let debit_recherche = state.debit_recherche.clone();
     let messages = state.messages.clone();
@@ -273,6 +277,7 @@ pub fn build_router(state: AppState) -> Router {
             tick.tick().await;
             limiter.retain_recent();
             connexions.retain_recent();
+            oublis.retain_recent();
             debit_api.retain_recent();
             debit_recherche.retain_recent();
             messages.debit.retain_recent();
@@ -303,8 +308,9 @@ pub fn build_router(state: AppState) -> Router {
     });
     let share_limit =
         || GovernorLayer::new(share_config.clone()).error_handler(files::share::too_many_requests);
-    // Lien d'inscription d'une école et allers-retours chez Google et
-    // Microsoft (aucun mot de passe essayé) : tout un campus passe par la même
+    // Lien d'inscription d'une école, liens à usage unique reçus par courriel
+    // (impossibles à deviner) et allers-retours chez Google et Microsoft :
+    // aucun mot de passe essayé, et tout un campus passe par la même
     // adresse IP publique, donc un compteur très large (100 d'un coup, puis
     // 2 par seconde). Le vrai frein est en base : plafonds par adresse, par
     // lien et global (voir `rejoindre`).
@@ -400,7 +406,8 @@ pub fn build_router(state: AppState) -> Router {
         // Inscription par une invitation (voir `parrainage`)
         .route(
             "/invitation/confirmer",
-            get(parrainage::confirmer_page).merge(post(parrainage::confirmer).layer(login_limit())),
+            get(parrainage::confirmer_page)
+                .merge(post(parrainage::confirmer).layer(rejoindre_limit())),
         )
         .route(
             "/invitation/google",
@@ -409,11 +416,11 @@ pub fn build_router(state: AppState) -> Router {
         // Mot de passe oublié : un lien à usage unique par courriel
         .route(
             "/mot-de-passe-oublie",
-            get(reinit::demande_page).merge(post(reinit::demander).layer(login_limit())),
+            get(reinit::demande_page).post(reinit::demander),
         )
         .route(
             "/mot-de-passe/nouveau",
-            get(reinit::nouveau_page).merge(post(reinit::nouveau).layer(login_limit())),
+            get(reinit::nouveau_page).merge(post(reinit::nouveau).layer(rejoindre_limit())),
         )
         // L'app iPhone : la page qui l'autorise, et son éditeur de notes
         .route(

@@ -88,7 +88,7 @@ try {
     ["/journal/semaine", null, "/journal"],
     ["/notes/modeles", "Modèles de notes", "/notes"],
     ["/calendar/events/new", "Événement", "/calendar"],
-    ["/inviter", "Inviter quelqu'un", "/settings"],
+    ["/inviter", "Inviter sur Survol", "/settings"],
     [fiche, "Cabinet Martin", null],
     [`${fiche}/journees/new`, "Journée", null],
   ];

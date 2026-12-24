@@ -103,7 +103,7 @@
 </div>
 <ul class="upload-queue" role="list" aria-live="polite" data-upload-queue></ul>
 {% else %}
-<p class="muted files-hint">Les fichiers déposés dans l'onglet <a href="/tools">Outils</a> arrivent ici tant qu'ils ne sont pas rangés. Ils sont effacés 24 heures après leur dépôt.</p>
+<p class="muted files-hint">Les fichiers déposés dans <a href="/tools">Convertir</a> arrivent ici tant qu'ils ne sont pas rangés. Ils sont effacés 24 heures après leur dépôt.</p>
 {% endif %}
 
 {% include "files/_jobs.html" %}
@@ -144,7 +144,7 @@
   <div class="empty-state">
     {{ crate::assets::icon("folder")|safe }}
     {% if view == "temporaire" %}
-    <p>Temporaire est vide : un fichier déposé dans Outils y reste 24 heures.</p>
+    <p>Temporaire est vide : un fichier déposé dans Convertir y reste 24 heures.</p>
     {% else %}
     <p>Rien dans {{ place }} pour l'instant</p>
     {% if new_folder.is_some() %}<p class="muted">Crée un dossier, envoie un fichier ou range une note ici.</p>{% endif %}

@@ -380,7 +380,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
             temporary: true, ..
         } => keep.arg(Arg::new(Mode::Choice, "<espace>", true).values(spaces(""))),
         Opened::File { .. } => keep.off("Ce fichier est déjà rangé dans un espace."),
-        _ => keep.off("S'emploie sur un fichier de l'onglet Outils, pas encore rangé."),
+        _ => keep.off("S'emploie sur un fichier déposé dans Convertir, pas encore rangé."),
     });
     let download =
         Node::new("download", "Télécharger ce fichier", Action::Download).aliases(&["telecharger"]);

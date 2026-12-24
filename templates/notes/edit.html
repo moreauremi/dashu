@@ -152,6 +152,9 @@
     <button class="ios-row has-icon" type="button" data-pin-row hx-post="/notes/{{ id }}/pin" hx-target="#pin-btn" hx-swap="outerHTML" data-sheet-close>{{ crate::assets::icon("pin")|safe }}<span class="ios-t"><span class="ios-n" data-pin-label>{% if pinned %}Désépingler{% else %}Épingler{% endif %}</span></span></button>
     <button class="ios-row has-icon" type="button" data-share hidden>{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Partager</span></span></button>
     <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">Déplacer vers un dossier</span></span></button>
+    {% if pdf %}
+    <button class="ios-row has-icon" type="button" data-sheet-open="sheet-pdf" aria-haspopup="dialog">{{ crate::assets::icon("download")|safe }}<span class="ios-t"><span class="ios-n">Télécharger en PDF</span></span></button>
+    {% endif %}
     {% if let Some(word) = word %}
     <a class="ios-row has-icon" href="{{ word }}" hx-boost="false" data-note-export data-sheet-close>{{ crate::assets::icon("file")|safe }}<span class="ios-t"><span class="ios-n">Exporter en Word</span></span></a>
     {% endif %}
@@ -164,6 +167,29 @@
     <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
   </div>
 </dialog>
+
+{% if pdf %}
+{#- Les mêmes réglages que le menu « PDF… » de l'ordinateur. -#}
+<dialog id="sheet-pdf" class="sheet" aria-labelledby="sheet-pdf-t">
+  <form method="get" action="/notes/{{ id }}/download.pdf" hx-boost="false" data-note-export="pdf">
+    <div class="sheet-group">
+      <p class="sheet-head"><b id="sheet-pdf-t">Télécharger en PDF</b></p>
+      <label class="ios-row"><span class="ios-n">Taille du texte</span>
+        <select name="zoom">
+          {%- for zoom in zooms %}
+          <option value="{{ zoom }}"{% if *zoom == 100 %} selected{% endif %}>{{ zoom }} %</option>
+          {%- endfor %}
+        </select>
+      </label>
+      <label class="ios-row"><span class="ios-t">Garder les titres avec leur texte</span><input class="switch" type="checkbox" role="switch" name="titres" value="1" checked></label>
+      <button class="ios-row ios-centre" type="submit">Télécharger</button>
+    </div>
+  </form>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% endif %}
 
 <dialog id="sheet-supprimer" class="sheet" aria-labelledby="sheet-supprimer-t">
   <div class="sheet-group">

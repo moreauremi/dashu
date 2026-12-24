@@ -141,7 +141,7 @@ async fn les_membres_partagent_les_taches() {
 }
 
 #[tokio::test]
-async fn un_membre_modifie_le_tableau_de_bord_partage() {
+async fn un_membre_modifie_son_tableau_de_bord_pas_celui_du_proprietaire() {
     let app = TestApp::new().await;
     app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
@@ -164,8 +164,16 @@ async fn un_membre_modifie_le_tableau_de_bord_partage() {
                 .unwrap()
         }
     };
-    assert_eq!(layout(ecole).await.as_deref(), Some("notes:1x1"));
+    // Les colonnes de l'espace sont celles d'Alice.
+    assert_eq!(layout(ecole).await, None);
     assert_eq!(layout(entreprise).await, None);
+    let chez_bob: Vec<(i64, Option<String>)> =
+        sqlx::query_as("SELECT space_id, dashboard FROM space_members WHERE user_id = ?")
+            .bind(app.user_id(BOB).await)
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(chez_bob, [(ecole, Some("notes:1x1".to_string()))]);
 }
 
 #[tokio::test]

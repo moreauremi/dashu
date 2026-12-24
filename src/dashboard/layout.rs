@@ -6,6 +6,11 @@
 //! Enregistrée dans `spaces.dashboard` sous une forme courte et lisible,
 //! « courses:2x2,tasks:2x2,notes:2x1 ». NULL : la disposition par défaut. Le
 //! téléphone a la sienne, `spaces.dashboard_tel` (NULL : « Aujourd'hui »).
+//!
+//! Dans un espace partagé, chacun a les siennes : celles du propriétaire sont
+//! sur l'espace, celles d'un membre sur sa ligne de `space_members` (mêmes
+//! colonnes). Un membre qui n'a rien réglé voit celle de l'espace sur
+//! ordinateur, et « Aujourd'hui » sur téléphone.
 
 use sqlx::SqlitePool;
 
@@ -117,11 +122,11 @@ pub const KINDS: [Kind; 12] = [
     Kind {
         key: "conversions",
         title: "Conversions",
-        tool: "Outils",
+        tool: "Convertir",
         module: Some("tools"),
         icon: "convert",
         min_h: 1,
-        link: Some(("/tools", "Outils")),
+        link: Some(("/tools", "Convertir")),
     },
     // Module Portfolio : seulement pour l'administrateur, pilote réglé
     // (voir [`hidden`]).
@@ -250,21 +255,33 @@ pub async fn hidden(state: &crate::AppState, user_id: i64) -> AppResult<Vec<&'st
     Ok(hidden)
 }
 
-/// Disposition de l'espace, sans les widgets `hidden` (voir [`hidden`]).
-pub async fn load(db: &SqlitePool, space_id: i64, hidden: &[&str]) -> AppResult<Vec<Widget>> {
-    Ok(load_all(db, space_id)
+/// Disposition de ce compte dans l'espace, sans les widgets `hidden` (voir
+/// [`hidden`]).
+pub async fn load(
+    db: &SqlitePool,
+    user_id: i64,
+    space_id: i64,
+    hidden: &[&str],
+) -> AppResult<Vec<Widget>> {
+    Ok(load_all(db, user_id, space_id)
         .await?
         .into_iter()
         .filter(|w| !hidden.contains(&w.kind.key))
         .collect())
 }
 
-/// Disposition de l'ordinateur enregistrée dans l'espace, avec tous ses widgets.
-pub async fn load_all(db: &SqlitePool, space_id: i64) -> AppResult<Vec<Widget>> {
-    let saved = sqlx::query_scalar!("SELECT dashboard FROM spaces WHERE id = ?", space_id)
-        .fetch_optional(db)
-        .await?
-        .flatten();
+/// Disposition de ce compte sur ordinateur, avec tous ses widgets.
+async fn load_all(db: &SqlitePool, user_id: i64, space_id: i64) -> AppResult<Vec<Widget>> {
+    let saved = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT coalesce(m.dashboard, s.dashboard) FROM spaces s
+           LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?
+          WHERE s.id = ?",
+    )
+    .bind(user_id)
+    .bind(space_id)
+    .fetch_optional(db)
+    .await?
+    .flatten();
     // Une disposition illisible (écrite à la main dans la base ?) ne doit pas
     // casser la page d'accueil : on revient à celle par défaut.
     Ok(saved
@@ -290,60 +307,82 @@ impl Ecran {
     }
 }
 
-/// La disposition réglée pour le téléphone ; `None` : « Aujourd'hui ».
-pub async fn du_telephone(db: &SqlitePool, space_id: i64) -> AppResult<Option<Vec<Widget>>> {
-    let text: Option<String> = sqlx::query_scalar("SELECT dashboard_tel FROM spaces WHERE id = ?")
-        .bind(space_id)
-        .fetch_one(db)
-        .await?;
+/// La disposition que ce compte a réglée pour le téléphone ; `None` :
+/// « Aujourd'hui ». Un membre n'hérite jamais de celle du propriétaire.
+pub async fn du_telephone(
+    db: &SqlitePool,
+    user_id: i64,
+    space_id: i64,
+) -> AppResult<Option<Vec<Widget>>> {
+    let text: Option<String> = sqlx::query_scalar(
+        "SELECT CASE WHEN s.user_id = ?1 THEN s.dashboard_tel ELSE m.dashboard_tel END
+           FROM spaces s
+           LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?1
+          WHERE s.id = ?2",
+    )
+    .bind(user_id)
+    .bind(space_id)
+    .fetch_one(db)
+    .await?;
     Ok(text.and_then(|text| parse(&text).ok()))
 }
 
 /// Tous les widgets de cet écran. Un téléphone jamais réglé part d'une copie
 /// de l'ordinateur.
-pub async fn load_ecran(db: &SqlitePool, space_id: i64, ecran: Ecran) -> AppResult<Vec<Widget>> {
-    if ecran == Ecran::Tel
-        && let Some(widgets) = du_telephone(db, space_id).await?
-    {
-        return Ok(widgets);
-    }
-    load_all(db, space_id).await
-}
-
-/// Enregistre la disposition du téléphone ; `None` ramène « Aujourd'hui ».
-pub async fn save_tel(
+pub async fn load_ecran(
     db: &SqlitePool,
     user_id: i64,
     space_id: i64,
-    widgets: Option<&[Widget]>,
-) -> AppResult<()> {
-    sqlx::query(
-        "UPDATE spaces SET dashboard_tel = ? WHERE id = ? AND id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-    )
-    .bind(widgets.map(encode))
-    .bind(space_id)
-    .bind(user_id)
-    .execute(db)
-    .await?;
-    Ok(())
+    ecran: Ecran,
+) -> AppResult<Vec<Widget>> {
+    if ecran == Ecran::Tel
+        && let Some(widgets) = du_telephone(db, user_id, space_id).await?
+    {
+        return Ok(widgets);
+    }
+    load_all(db, user_id, space_id).await
 }
 
-/// Enregistre la disposition de l'ordinateur ; `None` revient à celle par défaut.
+/// Enregistre la disposition de ce compte dans cet espace, pour cet écran :
+/// sur l'espace pour son propriétaire, sur sa ligne pour un membre. `None`
+/// revient à celle par défaut (ordinateur) ou à « Aujourd'hui » (téléphone).
 pub async fn save(
     db: &SqlitePool,
     user_id: i64,
     space_id: i64,
+    ecran: Ecran,
     widgets: Option<&[Widget]>,
 ) -> AppResult<()> {
     let text = widgets.map(encode);
-    sqlx::query!(
-        "UPDATE spaces SET dashboard = ? WHERE id = ? AND id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-        text,
-        space_id,
-        user_id
-    )
-    .execute(db)
-    .await?;
+    // Chez un membre, NULL suit la disposition de l'espace : celle par défaut
+    // s'écrit donc en toutes lettres.
+    let du_membre = match ecran {
+        Ecran::Ordi => Some(text.clone().unwrap_or_else(|| DEFAULT.to_string())),
+        Ecran::Tel => text.clone(),
+    };
+    let (espace, membre) = match ecran {
+        Ecran::Ordi => (
+            "UPDATE spaces SET dashboard = ?1 WHERE id = ?2 AND user_id = ?3
+                AND id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
+            "UPDATE space_members SET dashboard = ?1 WHERE space_id = ?2 AND user_id = ?3
+                AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
+        ),
+        Ecran::Tel => (
+            "UPDATE spaces SET dashboard_tel = ?1 WHERE id = ?2 AND user_id = ?3
+                AND id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
+            "UPDATE space_members SET dashboard_tel = ?1 WHERE space_id = ?2 AND user_id = ?3
+                AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
+        ),
+    };
+    // Un compte est propriétaire ou membre : une seule des deux écrit.
+    for (sql, text) in [(espace, text), (membre, du_membre)] {
+        sqlx::query(sql)
+            .bind(text)
+            .bind(space_id)
+            .bind(user_id)
+            .execute(db)
+            .await?;
+    }
     Ok(())
 }
 

@@ -85,7 +85,7 @@ preparer() {
   # shellcheck disable=SC2016 # pour le shell de l'utilisateur
   en_runner bash -c 'set -euo pipefail
       if ! command -v rustup >/dev/null; then
-        curl -fsSL --proto "=https" --tlsv1.2 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable -c rustfmt -c clippy --no-modify-path
+        curl -fsSL --proto "=https" --tlsv1.2 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.101.0 -c rustfmt -c clippy --no-modify-path
       fi' || erreur "rustup ne s'installe pas."
   json="$(mktemp)"
   en_runner cargo metadata --no-deps --offline --format-version 1 --manifest-path "$TRAVAIL/Cargo.toml" >"$json" ||

@@ -593,3 +593,64 @@ async fn une_invitation_en_attente_ne_montre_que_le_nom_d_utilisateur() {
         assert!(vue.contains("Prénomcaché Nomcaché"), "{vue}");
     }
 }
+
+/// « Inviter » et « Nouvel espace » là où l'on change d'espace : l'île, la
+/// feuille du téléphone et l'Accueil. Rien pour inviter dans Perso.
+#[tokio::test]
+async fn inviter_et_creer_depuis_l_espace_ouvert() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let membres = format!(r#"hx-get="/settings/spaces/{ecole}/members""#);
+
+    let page = alice.get("/e/perso/").await.body;
+    assert!(page.contains(r#"action="/settings/spaces?next=/""#));
+    assert!(page.contains(r#"popovertarget="nouvel-espace""#));
+    assert!(!page.contains("/members\"") && !page.contains("Personne d'autre ici"));
+
+    let page = alice.get("/e/ecole/").await.body;
+    assert!(page.contains("Personne d'autre ici"));
+    // L'île, la feuille du téléphone, l'Accueil (ordinateur et téléphone).
+    assert_eq!(page.matches(&membres).count(), 4);
+    assert_eq!(
+        alice
+            .get("/e/ecole/notes")
+            .await
+            .body
+            .matches(&membres)
+            .count(),
+        2
+    );
+
+    // La fenêtre prend #membres ; l'invitation revient à la page ouverte.
+    let fenetre = alice
+        .get(&format!("/settings/spaces/{ecole}/members"))
+        .await
+        .body;
+    assert!(fenetre.contains(r#"id="membres""#));
+    let inviter = format!("/settings/spaces/{ecole}/invitations");
+    for (page, retour) in [
+        ("/notes?tag=droit", "/notes?tag=droit"),
+        ("//mal.test", "/"),
+    ] {
+        let r = alice
+            .post(&inviter, &[("membre", BOB), ("page", page)])
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER);
+        assert_eq!(r.location(), retour);
+    }
+    assert_eq!(invitations(&app).await, 1);
+    let page = alice.get("/e/ecole/").await.body;
+    assert!(page.contains("1 invitation en attente"));
+
+    // Bob accepte : chacun voit l'autre ; lui ne peut pas inviter.
+    let inv = invitation_of(&app, BOB).await;
+    let mut bob = app.logged_in(BOB).await;
+    bob.post(&format!("/settings/invitations/{inv}/accept"), &[])
+        .await;
+    let page = alice.get("/e/ecole/").await.body;
+    assert!(page.contains("<span>Avec ") && page.contains("Inviter dans"));
+    let page = bob.get("/e/ecole-2/").await.body;
+    assert!(page.contains("<span>Avec ") && page.contains("Membres de"));
+    assert!(!page.contains("Inviter dans"));
+}

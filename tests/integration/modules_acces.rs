@@ -440,6 +440,14 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
     alice
         .post("/dashboard/layout", &[("layout", "files:1x1,notes:2x1")])
         .await;
+    // « Disposition par défaut », un module coupé : tout revient, pas les seuls
+    // widgets coupés.
+    alice.post("/dashboard/layout", &[("layout", "")]).await;
+    let page = alice.get("/").await;
+    assert_eq!(widget_kinds(&page.body), ["notes", "files"]);
+    alice
+        .post("/dashboard/layout", &[("layout", "files:1x1,notes:2x1")])
+        .await;
     // L'API et le connecteur voient la même chose.
     let (_, api) = app
         .api(Method::GET, "/api/v1/spaces/perso/dashboard", None, T)

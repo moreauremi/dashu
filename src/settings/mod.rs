@@ -67,8 +67,8 @@ pub const MENUS: &[Menu] = &[
     },
     Menu {
         slug: "modules",
-        label: "Modules",
-        hint: "Activer ou couper les outils du compte",
+        label: "Outils",
+        hint: "Allumer ou éteindre tes outils",
         icon: "tools",
     },
     Menu {
@@ -220,7 +220,6 @@ struct SettingsPage {
     max_spaces: usize,
     /// « En alternance ? » : proposer l'espace Entreprise.
     entreprise: bool,
-    name_max: usize,
     /// Réglage « espace du moment » : l'espace des jours sans cours, 0 si
     /// le réglage est désactivé.
     moment_id: i64,
@@ -411,7 +410,6 @@ async fn render(
         new_icon: "",
         max_spaces: spaces::MAX_SPACES,
         entreprise: spaces::proposer_entreprise(&ctx),
-        name_max: spaces::NAME_MAX_CHARS,
         moment_id: 0,
         invitations: Vec::new(),
         shared: HashMap::new(),

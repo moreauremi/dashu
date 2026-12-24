@@ -55,6 +55,8 @@ struct DashboardPage {
     annonces: Vec<crate::annonces::Annonce>,
     /// Invitations à un espace, en attente : les mêmes que dans Réglages.
     invitations: Vec<crate::settings::InvitationRow>,
+    /// Avec qui l'espace ouvert est partagé ; `None` dans Perso.
+    personnes: Option<crate::spaces::Personnes>,
     /// Bloc « Pour commencer » d'un compte neuf (voir [`depart`]).
     depart: Option<depart::Depart>,
     /// Fenêtre de profil de la première connexion (voir [`crate::profil`]).
@@ -150,7 +152,7 @@ pub async fn rendre(
         _ => "Bonsoir",
     };
     let hidden = layout::hidden(state, ctx.user.id).await?;
-    let widgets = layout::load(&state.db, ctx.active.id, &hidden).await?;
+    let widgets = layout::load(&state.db, ctx.user.id, ctx.active.id, &hidden).await?;
     let page = DashboardPage {
         masked: masked_links(&ctx),
         widgets,
@@ -158,13 +160,14 @@ pub async fn rendre(
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
         date_short: time::date_short(time::paris_date(now)),
-        jour: layout::du_telephone(&state.db, ctx.active.id)
+        jour: layout::du_telephone(&state.db, ctx.user.id, ctx.active.id)
             .await?
             .is_none(),
         ecran: Ecran::Ordi,
         time: time::hm(now),
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
+        personnes: crate::spaces::personnes(&state.db, &ctx).await?,
         depart: depart::depart(&state.db, &ctx).await?,
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell: ctx.shell("dashboard").await?,
@@ -186,7 +189,7 @@ pub async fn grid(
     Query(EcranQuery { ecran }): Query<EcranQuery>,
 ) -> AppResult<Response> {
     let hidden = layout::hidden(&state, ctx.user.id).await?;
-    let mut widgets = layout::load_ecran(&state.db, ctx.active.id, ecran).await?;
+    let mut widgets = layout::load_ecran(&state.db, ctx.user.id, ctx.active.id, ecran).await?;
     widgets.retain(|w| !hidden.contains(&w.kind.key));
     Ok(web::html(GridFragment {
         ecran,
@@ -209,8 +212,8 @@ pub struct LayoutForm {
     ecran: Ecran,
 }
 
-/// `POST /dashboard/layout` : enregistre la disposition de l'espace actif,
-/// pour l'ordinateur ou pour le téléphone.
+/// `POST /dashboard/layout` : enregistre la disposition de ce compte dans
+/// l'espace actif, pour l'ordinateur ou pour le téléphone.
 pub async fn save_layout(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -218,16 +221,16 @@ pub async fn save_layout(
 ) -> AppResult<Response> {
     let mut widgets = layout::parse(&form.layout).map_err(AppError::BadRequest)?;
     let keep_empty = form.empty.as_deref() == Some("1");
-    if form.ecran == Ecran::Tel && widgets.is_empty() && !keep_empty {
-        layout::save_tel(&state.db, ctx.user.id, ctx.active.id, None).await?;
+    let (user, space) = (ctx.user.id, ctx.active.id);
+    if widgets.is_empty() && !keep_empty {
+        layout::save(&state.db, user, space, form.ecran, None).await?;
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
-    // Un widget que ce compte ne voit pas (Portfolio, posé par
-    // l'administrateur dans un espace partagé) reste à sa place pour les
-    // autres : sa page ne le montrait pas, il n'a pas été retiré.
+    // Un widget que ce compte ne voit pas (module coupé, Portfolio) reste
+    // enregistré : sa page ne le montrait pas, il n'a pas été retiré.
     let hidden = layout::hidden(&state, ctx.user.id).await?;
     let cut = layout::cut_kinds(&state.db, ctx.user.id).await?;
-    for kept in layout::load_ecran(&state.db, ctx.active.id, form.ecran)
+    for kept in layout::load_ecran(&state.db, user, space, form.ecran)
         .await?
         .into_iter()
         .filter(|w| {
@@ -240,11 +243,7 @@ pub async fn save_layout(
             widgets.push(kept);
         }
     }
-    let value = (!widgets.is_empty() || keep_empty).then_some(widgets.as_slice());
-    match form.ecran {
-        Ecran::Ordi => layout::save(&state.db, ctx.user.id, ctx.active.id, value).await?,
-        Ecran::Tel => layout::save_tel(&state.db, ctx.user.id, ctx.active.id, value).await?,
-    }
+    layout::save(&state.db, user, space, form.ecran, Some(&widgets)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

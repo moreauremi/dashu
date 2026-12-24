@@ -693,7 +693,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "lire_tableau_de_bord",
         title: "Lire un tableau de bord",
-        description: "La disposition du tableau de bord d'un espace : ses widgets, leur taille, et les widgets qui existent.",
+        description: "La disposition de ton tableau de bord dans un espace (chacun a la sienne dans un espace partagé) : ses widgets, leur taille, et les widgets qui existent.",
         kind: Kind::Read,
         properties: || json!({ "space": space_prop("du tableau de bord") }),
         required: &["space"],
@@ -701,7 +701,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "modifier_tableau_de_bord",
         title: "Modifier un tableau de bord",
-        description: "Remplace la disposition du tableau de bord d'un espace. Format : « calendar:2x3,tasks:2x2 » (widget:largeurxhauteur, de 1 à 4) ; chaîne vide : aucun widget ; null : la disposition par défaut.",
+        description: "Remplace la disposition de ton tableau de bord dans un espace ; les autres membres gardent la leur. Format : « calendar:2x3,tasks:2x2 » (widget:largeurxhauteur, de 1 à 4) ; chaîne vide : aucun widget ; null : la disposition par défaut.",
         kind: Kind::Write,
         properties: || {
             json!({

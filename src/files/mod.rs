@@ -812,7 +812,7 @@ async fn root_rows(
         name: "Temporaire".into(),
         href: "/files?dossier=temporaire".into(),
         summary: if waiting == 0 {
-            "Vide · les fichiers de l'onglet Outils pas encore rangés".into()
+            "Vide · les fichiers déposés dans Convertir, pas encore rangés".into()
         } else {
             format!(
                 "{} · effacés 24 heures après leur dépôt",
@@ -1537,7 +1537,7 @@ async fn finish(
 
     let mime = mime_for(name);
     let now = time::now();
-    // Onglet Outils : pas encore rangé, effacé au bout de 24 heures.
+    // Déposé dans Convertir : pas encore rangé, effacé au bout de 24 heures.
     let expires_at = for_tools.then_some(now + crate::tools::TOOLS_KEEP_SECONDS);
     let saved = async {
         // Verrou d'écriture pris d'entrée : l'usage relu ici ne peut pas
@@ -2085,7 +2085,7 @@ pub(crate) async fn origin_label(
         "/" => "Accueil".to_string(),
         "/notes" => "Notes".to_string(),
         "/calendar" => "Agenda".to_string(),
-        "/tools" => "Outils".to_string(),
+        "/tools" => "Convertir".to_string(),
         other => {
             let note = other
                 .strip_prefix("/notes/")
@@ -2263,7 +2263,7 @@ pub async fn view(
         replace_job,
         expires: row.expires_at.map(|at| {
             format!(
-                "Onglet Outils : pas encore rangé, effacé dans {}",
+                "Déposé dans Convertir : pas encore rangé, effacé dans {}",
                 crate::tools::time_left(at, time::now())
             )
         }),

@@ -415,9 +415,8 @@ async fn reserve_a_l_administrateur() {
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert!(fake.seen().is_empty(), "Bob n'a rien fait partir");
 
-    // Bob réorganise un espace sans voir le widget : il reste pour Alice.
-    // (Ici l'espace Perso d'Alice n'est pas partagé : on vérifie la règle sur
-    // celui de Bob, en y posant le widget à la main.)
+    // Bob réorganise son espace sans voir le widget : il reste enregistré
+    // (posé ici à la main).
     let bob_space = app.space_id(BOB, "perso").await;
     sqlx::query("UPDATE spaces SET dashboard = 'tasks:2x2,portfolio:2x2' WHERE id = ?")
         .bind(bob_space)
@@ -793,7 +792,7 @@ async fn reglage_dans_reglages_instance() {
     let mut alice = app.logged_in(ALICE).await;
 
     let settings = alice.get("/settings/instance").await;
-    assert!(settings.body.contains("Activer le module Portfolio"));
+    assert!(settings.body.contains("Activer le Portfolio"));
 
     // Un jeton qui n'en est pas un est refusé.
     let response = alice
