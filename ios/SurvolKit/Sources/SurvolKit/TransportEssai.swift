@@ -135,17 +135,22 @@ struct Etat {
             detail[n.id] = n
         }
         notes = detail
-        // Ici et pas dans `calendar.json`, que les tests du serveur lisent : une formation longue et deux rendez-vous, mardi.
+        // Ici et pas dans `calendar.json`, que les tests du serveur lisent : une formation longue et deux rendez-vous, mardi ;
+        // le soir, le même cours dans deux salles, dont un que le flux répète, puis un devoir à rendre (une minute, comme le serveur).
         let mardi = aujourdhui.lundi.ajouter(jours: 1)
-        func duMardi(_ titre: String, _ debut: String, _ fin: String) -> Evenement {
-            func a(_ heure: String) -> Horodatage { Horodatage(date: Paris.debut(mardi, heure: Heure(heure)!)) }
-            return Evenement(title: titre, subject: titre, details: "", location: "", start: a(debut), end: a(fin),
-                             all_day: false, space: "entreprise", event: nil)
+        func duMardi(_ titre: String, _ debut: String, _ fin: String, _ espace: String = "entreprise", salle: String = "") -> Evenement {
+            func a(_ jour: Jour, _ heure: String) -> Horodatage { Horodatage(date: Paris.debut(jour, heure: Heure(heure)!)) }
+            return Evenement(title: titre, subject: titre, details: "", location: salle, start: a(mardi, debut),
+                             end: a(fin == "00:00" ? mardi.ajouter(jours: 1) : mardi, fin), all_day: false, space: espace, event: nil)
         }
         calendrier = try lire("calendar.json", [Evenement].self, jours: semaines) + [
             duMardi("Formation sécurité des postes", "09:00", "17:30"),
             duMardi("Point avec Sofiane", "10:15", "11:00"),
             duMardi("Visite de la salle serveur", "14:00", "15:00"),
+            duMardi("Soutien en maths", "18:00", "19:00", "ecole", salle: "Salle B204"),
+            duMardi("Soutien en maths", "18:00", "19:00", "ecole", salle: "Salle A112"),
+            duMardi("Soutien en maths", "18:00", "19:00", "ecole", salle: "Salle A112"),
+            duMardi("Compte rendu à rendre", "23:59", "00:00", "ecole"),
         ]
         var evts: [Int: EvenementPerso] = [:]
         for f in (try FileManager.default.contentsOfDirectory(atPath: dossier.path)).sorted() where f.hasPrefix("event_") && f.hasSuffix(".json") {

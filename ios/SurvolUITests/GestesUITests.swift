@@ -105,6 +105,30 @@ final class GestesUITests: XCTestCase {
         XCTAssertTrue(titre.waitForNonExistence(timeout: 5))
     }
 
+    /// Mardi soir : le même cours dans deux salles se voit deux fois, pas trois ; un devoir à 23:59 ne dit qu'une heure et tient
+    /// dans la grille.
+    func testDeuxCoursEnsembleEtUnDevoirARendre() throws {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        app.versMardi()
+        let cours = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Soutien en maths'"))
+        XCTAssertTrue(cours.firstMatch.waitForExistence(timeout: 5))
+        for _ in 0..<6 { app.swipeUp() }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(cours.count, 2, app.debugDescription)
+        let (un, autre) = (cours.element(boundBy: 0), cours.element(boundBy: 1))
+        XCTAssertTrue(un.isHittable && autre.isHittable, "un des deux cours est caché")
+        XCTAssertFalse(un.frame.insetBy(dx: 1, dy: 1).intersects(autre.frame.insetBy(dx: 1, dy: 1)), "les deux cours se recouvrent")
+        let devoir = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Compte rendu'")).firstMatch
+        XCTAssertTrue(devoir.isHittable, "le devoir n'est pas dans la grille")
+        XCTAssertTrue(devoir.label.contains("à 23:59") && !devoir.label.contains("00:00"), devoir.label)
+        garder("\(theme)-Agenda-Devoir", fond: false)
+        devoir.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '00:00'")).firstMatch.exists, "la fiche dit deux heures")
+        garder("\(theme)-Devoir-Fiche", fond: false)
+    }
+
     /// « Oral blanc, de 15:00 à 16:00 » : 900 minutes.
     private func debut(_ lecture: String) throws -> Int {
         let heure = try XCTUnwrap(lecture.firstMatch(of: #/ de (\d\d):(\d\d) à /#), lecture)

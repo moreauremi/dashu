@@ -63,12 +63,7 @@ final class CapturesUITests: XCTestCase {
     /// Le mardi de cette semaine : une formation de 9 h à 17 h 30 dans l'en-tête, deux rendez-vous dans la grille.
     /// En très grand texte, une liste : le rendez-vous peut être plus bas que l'écran, donc absent.
     private func journeeAvecFormation(_ app: XCUIApplication, grille: Bool) {
-        var calendrier = Calendar(identifier: .iso8601)
-        calendrier.timeZone = TimeZone(identifier: "Europe/Paris")!
-        let lundi = calendrier.dateInterval(of: .weekOfYear, for: Date())!.start
-        let mardi = calendrier.date(byAdding: .day, value: 1, to: lundi)!
-        let numero = calendrier.component(.day, from: mardi)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "mardi \(numero == 1 ? "1er" : "\(numero)") ")).firstMatch.tap()
+        app.versMardi()
         let formation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Formation sécurité'")).firstMatch
         XCTAssertTrue(formation.waitForExistence(timeout: 5), "la formation ne s'affiche pas")
         guard grille else { return }
@@ -133,6 +128,16 @@ extension XCUIApplication {
             Thread.sleep(forTimeInterval: 0.5)
         }
         return tabBars.buttons
+    }
+
+    /// Le mardi de cette semaine, dans l'agenda.
+    func versMardi() {
+        var calendrier = Calendar(identifier: .iso8601)
+        calendrier.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let lundi = calendrier.dateInterval(of: .weekOfYear, for: Date())!.start
+        let mardi = calendrier.date(byAdding: .day, value: 1, to: lundi)!
+        let numero = calendrier.component(.day, from: mardi)
+        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "mardi \(numero == 1 ? "1er" : "\(numero)") ")).firstMatch.tap()
     }
 
     /// Touche un onglet et attend son écran (identifiant d'accessibilité `ecran-…`).
