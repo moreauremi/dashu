@@ -306,9 +306,11 @@ impl Live {
     ) -> Option<(u64, Utf8Bytes)> {
         let mut rooms = self.rooms();
         let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
-        // Session vide (minute de grâce) mais note modifiée ailleurs depuis :
-        // elle repart de la base.
-        if room.peers.is_empty() && room.revision != loaded.revision {
+        // Session vide (délai de grâce) mais note modifiée ailleurs depuis, ou
+        // effacée et son numéro repris par une autre : elle repart de la base.
+        if room.peers.is_empty()
+            && (room.revision != loaded.revision || room.saved_md != loaded.body_md)
+        {
             *room = Room::new(loaded);
         }
         if room.peers.len() >= MAX_PEERS {
