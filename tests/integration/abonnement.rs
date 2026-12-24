@@ -20,7 +20,8 @@ const JOUR: i64 = 24 * 3600;
 /// Le faux Stripe : ses objets (abonnements, pages de paiement, clients
 /// supprimés, remboursements), par identifiant. `PUT /test/objet` en pose un ;
 /// `"refuser": true` fait échouer sa résiliation ou sa fermeture,
-/// `"sans_facture": true` vide les factures payées d'un abonnement. Comme le
+/// `"sans_facture": true` vide les factures payées d'un abonnement,
+/// `"absent": true` le rend inconnu (404 partout). Comme le
 /// vrai, il refuse de fermer une page qui n'est plus ouverte, d'arrêter ou de
 /// supprimer deux fois, et de rembourser plus que payé.
 async fn faux_stripe() -> (String, Recu) {
@@ -42,6 +43,11 @@ async fn faux_stripe() -> (String, Recu) {
                 let abonnement = chemin.strip_prefix("/v1/subscriptions/");
                 let session = chemin.strip_prefix("/v1/checkout/sessions/");
                 let client = chemin.strip_prefix("/v1/customers/");
+                let vise = abonnement.or(session).or(client);
+                let vise = vise.and_then(|id| etat.get(id.trim_end_matches("/expire")));
+                if vise.is_some_and(|objet| objet["absent"] == json!(true)) {
+                    return refus(StatusCode::NOT_FOUND);
+                }
                 if let (&Method::GET, Some(id)) = (&method, abonnement.or(session).or(client)) {
                     return match etat.get(id) {
                         Some(objet) => (StatusCode::OK, axum::Json(objet.clone())),
@@ -1558,4 +1564,35 @@ async fn suppression_reprise_quand_stripe_a_deja_tout_arrete() {
         .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
         .await;
     assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
+}
+
+/// Des identifiants que Stripe ne connaît pas (mode test, puis réel) ne
+/// bloquent ni un paiement ni l'effacement du compte ; ils restent notés.
+#[tokio::test]
+async fn identifiants_inconnus_de_stripe_ne_bloquent_rien() {
+    let (app, _) = banc().await;
+    let id = app.user_id(BOB).await;
+    let mut bob = app.logged_in(BOB).await;
+    payer(&mut bob).await;
+    chez_stripe(&app, &json!({"id": "cs_test_1", "absent": true})).await;
+    assert_eq!(
+        payer(&mut bob).await,
+        "https://checkout.stripe.com/c/pay/cs_test_2"
+    );
+
+    demande(&app, id).await;
+    let objet = abonnement(id, "active", "price_pm", dashu::time::now());
+    assert_eq!(
+        evenement(&app, "evt_1", "customer.subscription.created", objet).await,
+        StatusCode::OK
+    );
+    for inconnu in ["cs_test_2", "sub_1", "cus_1"] {
+        chez_stripe(&app, &json!({"id": inconnu, "absent": true})).await;
+    }
+    let fait = bob
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
+    let liste = dashu::abonnement::orphelins(&app.state.db).await.unwrap();
+    assert!(liste.contains("cus_1  abonnement : sub_1"), "{liste}");
 }

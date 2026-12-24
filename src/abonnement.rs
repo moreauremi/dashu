@@ -967,18 +967,32 @@ pub async fn arreter_avant_suppression(
     }
     for client in &clients {
         let chemin = format!("/v1/customers/{client}");
-        effacer(state, stripe, &chemin, &format!("suppression-{client}"))
+        let connu = effacer(state, stripe, &chemin, &format!("suppression-{client}"))
             .await
             .map_err(refus)?;
-        tracing::info!("client Stripe supprimé avant la suppression du compte");
+        if connu {
+            tracing::info!("client Stripe supprimé avant la suppression du compte");
+            continue;
+        }
+        // Si la clé posée n'est pas la bonne, l'abonnement vit peut-être
+        // encore : gardé pour être vérifié à la main.
+        sqlx::query(
+            "INSERT INTO stripe_orphelins (abonnement_stripe, client_stripe, note_le) VALUES (?, ?, ?)",
+        )
+        .bind(abonnements.first().map(String::as_str))
+        .bind(client)
+        .bind(time::now())
+        .execute(&state.db)
+        .await?;
+        tracing::warn!("client inconnu de Stripe : à vérifier (dashu abonnement orphelins)");
     }
     Ok(seul)
 }
 
 /// `dashu abonnement orphelins` : les identifiants Stripe laissés par une
-/// suppression de compte paiement éteint (ou par un second abonnement dont le
-/// client n'a pas pu être supprimé), à résilier et supprimer à la main dans
-/// Stripe.
+/// suppression de compte paiement éteint ou que Stripe ne connaissait pas (ou
+/// par un second abonnement dont le client n'a pas pu être supprimé), à
+/// résilier et supprimer à la main dans Stripe.
 pub async fn orphelins(db: &SqlitePool) -> anyhow::Result<String> {
     let lignes: Vec<(Option<String>, String)> = sqlx::query_as(
         "SELECT abonnement_stripe, client_stripe FROM stripe_orphelins ORDER BY note_le",
@@ -1053,7 +1067,11 @@ async fn fermer_pages(
             .await
             .is_err()
         {
-            let session = obtenir(state, stripe, &chemin).await?;
+            let session = match obtenir(state, stripe, &chemin).await {
+                // Inconnue (mode test, puis réel) : personne ne peut la payer.
+                Err(AppError::NotFound) => serde_json::json!({"status": "expired"}),
+                lue => lue?,
+            };
             match etat_de(&session) {
                 "expired" => {}
                 "complete" => {
@@ -1195,8 +1213,9 @@ async fn portail(state: &AppState, stripe: &StripeConfig, client: &str) -> AppRe
     Ok(see_other(&adresse(&page, "https://billing.stripe.com/")?))
 }
 
-/// Appel à l'API de Stripe : le JSON de la réponse, ou `Unavailable`. Une
-/// clé d'idempotence (`cle`) rend un second envoi sans effet chez Stripe.
+/// Appel à l'API de Stripe : le JSON de la réponse, `NotFound` si Stripe ne
+/// connaît pas l'objet du chemin, sinon `Unavailable`. Une clé d'idempotence
+/// (`cle`) rend un second envoi sans effet chez Stripe.
 async fn api(
     state: &AppState,
     stripe: &StripeConfig,
@@ -1229,7 +1248,11 @@ async fn api(
     let json: serde_json::Value = reponse.json().await.unwrap_or_default();
     if !statut.is_success() {
         tracing::warn!("Stripe a refusé la requête");
-        return Err(indisponible());
+        return Err(if statut.as_u16() == 404 {
+            AppError::NotFound
+        } else {
+            indisponible()
+        });
     }
     Ok(json)
 }
@@ -1245,23 +1268,27 @@ async fn obtenir(
 
 /// Arrête un abonnement ou supprime un client chez Stripe. Une clé
 /// d'idempotence n'a pas d'effet sur `DELETE` : en cas de refus, l'objet est
-/// relu, et déjà arrêté ou supprimé vaut fait.
+/// relu, et déjà arrêté ou supprimé vaut fait. Rend faux si Stripe ne connaît
+/// pas l'objet (il vient du mode test ou d'un autre compte Stripe).
 async fn effacer(
     state: &AppState,
     stripe: &StripeConfig,
     chemin: &str,
     cle: &str,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     let methode = reqwest::Method::DELETE;
     if api(state, stripe, methode, chemin, &[], Some(cle))
         .await
         .is_ok()
     {
-        return Ok(());
+        return Ok(true);
     }
-    let objet = obtenir(state, stripe, chemin).await?;
+    let objet = match obtenir(state, stripe, chemin).await {
+        Err(AppError::NotFound) => return Ok(false),
+        lu => lu?,
+    };
     if objet["deleted"].as_bool() == Some(true) || fini(etat_de(&objet)) {
-        Ok(())
+        Ok(true)
     } else {
         Err(indisponible())
     }
