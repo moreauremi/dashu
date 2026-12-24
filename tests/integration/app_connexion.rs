@@ -1565,8 +1565,8 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
     executer(
         &app,
         &format!(
-            "UPDATE spaces SET slug = 'clubb' WHERE slug = 'entreprise'
-                AND user_id = (SELECT id FROM users WHERE email = '{B1}')"
+            "INSERT INTO spaces (user_id, slug, name, color, icon, position)
+             SELECT id, 'clubb', 'Club', 'blue', 'home', 9 FROM users WHERE email = '{B1}'"
         ),
     )
     .await;

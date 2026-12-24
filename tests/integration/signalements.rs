@@ -1045,8 +1045,13 @@ async fn eteint_aucune_entree_et_404_partout() {
     let id = note(&mut a1, "ecole", "Exposé", "texte").await;
     let slug = app.share_space(A1, "ecole", A2).await;
     let espace = app.space_id(A1, "ecole").await;
+    sqlx::query("INSERT INTO spaces (user_id, slug, name, color, icon, position) VALUES (?, 'projet', 'Projet', 'blue', 'home', 9)")
+        .bind(id1)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     sqlx::query("INSERT INTO space_invitations (space_id, user_id, invited_by, created_at) VALUES (?, ?, ?, 0)")
-        .bind(app.space_id(A1, "entreprise").await)
+        .bind(app.space_id(A1, "projet").await)
         .bind(id2)
         .bind(id1)
         .execute(&app.state.db)

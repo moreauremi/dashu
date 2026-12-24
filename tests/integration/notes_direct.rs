@@ -757,13 +757,16 @@ async fn les_derniers_mots_d_une_page_partie_sont_recales_par_une_autre() {
     .await;
     assert_eq!(recv_type(&mut b, "steps").await["from"], 1);
     send(&mut b, recale(&relay, &[step(18), step(19)], "Faux")).await;
-    let again = recv_type(&mut b, "relay").await;
+    // Une page à la fois : c'est la dernière à les avoir reçus qui les refait.
+    recv_type(&mut c, "steps").await;
+    send(&mut c, recale(&relay, &[step(18), step(19)], "Faux")).await;
+    let again = recv_type(&mut c, "relay").await;
     assert_eq!(again["steps"], json!([step(1), step(2)]));
 
     // Recalées sur la dernière version, elles passent sous le nom de leur
     // auteur, et la note est enregistrée.
     send(
-        &mut b,
+        &mut c,
         recale(&again, &[step(28), step(29)], "Bonjour à tous"),
     )
     .await;
@@ -778,9 +781,9 @@ async fn les_derniers_mots_d_une_page_partie_sont_recales_par_une_autre() {
     recv_type(&mut c, "saved").await;
     let late = json!({ "type": "steps", "relay": relay["id"], "version": 4, "steps": [step(28)],
                        "clientID": "a", "doc": "Deux fois", "title": "Projet" });
-    send(&mut c, late).await;
-    silent(&mut c).await;
+    send(&mut b, late).await;
     silent(&mut b).await;
+    silent(&mut c).await;
     assert_eq!(app.note_text(note).await.1, "Bonjour à tous");
 }
 

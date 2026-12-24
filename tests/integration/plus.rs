@@ -179,9 +179,9 @@ async fn l_onglet_plus_ferme_la_barre_et_s_allume_sur_sa_page() {
         plus.body
             .contains(r#"class="tab tab-plus" href="/plus" aria-current="page""#)
     );
-    // Une page sans raccourci dans la barre (Tâches, par défaut) s'ouvre depuis Plus : il s'allume aussi.
-    let taches = alice.get("/e/perso/tasks").await;
-    let barre = between(&taches.body, r#"class="tabbar glass""#, "</nav>").unwrap();
+    // Une page sans raccourci dans la barre (Fichiers, par défaut) s'ouvre depuis Plus : il s'allume aussi.
+    let fichiers = alice.get("/e/perso/files").await;
+    let barre = between(&fichiers.body, r#"class="tabbar glass""#, "</nav>").unwrap();
     assert!(barre.contains(r#"href="/plus" aria-current="page""#));
     assert_eq!(barre.matches("aria-current").count(), 1);
     // Un seul onglet est courant.

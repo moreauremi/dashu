@@ -496,8 +496,12 @@ async fn nom_et_logo_dashu() {
     );
 
     // Les morceaux du logo viennent du même fichier, avec empreinte.
-    let hash = crate::common::between(&page.body, "<use href=\"/static/logo.", "#aile\"")
-        .expect("logo sur la page de connexion");
+    let hash = page
+        .body
+        .split_once("#aile\"")
+        .and_then(|(avant, _)| avant.rsplit_once("<use href=\"/static/logo."))
+        .expect("logo sur la page de connexion")
+        .1;
     let logo = format!("/static/logo.{hash}");
     assert!(
         logo.ends_with(".svg") && logo != "/static/logo.svg",
