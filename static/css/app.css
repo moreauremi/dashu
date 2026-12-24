@@ -5354,25 +5354,45 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 /* Le titre est le haut de la page, comme dans Notion : grand, sans cadre,
    aligné sur le texte. ([type] : plus précis que la règle des 16 px des
    écrans tactiles, que le titre dépasse de toute façon.) */
-input.note-title[type="text"] {
+input.note-title[type="text"],
+.app textarea.note-title {
   width: 100%;
   text-overflow: ellipsis;
   height: auto;
-  padding: 40px 0 12px;
   border: 0;
   border-radius: 0;
   background: transparent;
-  font-size: 48px;
   font-weight: 500;
-  letter-spacing: -0.055em;
-  line-height: 52px;
 }
 
-input.note-title:focus-visible {
+/* Ordinateur : un <textarea> (frontend/editor.js), sur deux lignes au plus ; au-delà, il défile.
+   raccourci : sans field-sizing (Safari avant 26.2), il garde une seule ligne. */
+@media (min-width: 861px) {
+  input.note-title[type="text"],
+  .app textarea.note-title {
+    display: block;
+    margin: 40px 0 14px;
+    padding: 0;
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 40px;
+  }
+
+  .app textarea.note-title {
+    field-sizing: content;
+    max-height: 80px;
+    overflow-y: auto;
+    resize: none;
+    scrollbar-width: none;
+    text-wrap: balance;
+  }}
+
+.note-title:focus-visible {
   outline: none;
 }
 
-input.note-title::placeholder {
+.note-title::placeholder {
   color: var(--text-3);
   opacity: 0.6;
 }
@@ -5585,6 +5605,26 @@ input.note-title::placeholder {
   margin-inline: auto;
   padding-inline: 48px;
 }
+
+/* Ordinateur : une colonne de lecture de 76 signes, quelle que soit la largeur de l'écran. */
+@media (min-width: 861px) {
+  .note-sheet {
+    max-width: calc(568px + 96px);
+  }
+
+  .note-sheet .prose {
+    font-size: 16px;
+    line-height: 1.625;
+  }}
+
+@media (min-width: 1680px) {
+  .note-sheet {
+    max-width: calc(604px + 96px);
+  }
+
+  .note-sheet .prose {
+    font-size: 17px;
+  }}
 
 .editor {
   min-width: 0;
@@ -5833,6 +5873,11 @@ input.note-title::placeholder {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+@media (min-width: 861px) {
+  .note-body.ProseMirror .li-check {
+    top: calc((1.625em - 16px) / 2);
+  }}
 
 .note-body li[data-checked="true"] > .li-body > p:first-child {
   color: var(--text-3);
@@ -10055,7 +10100,8 @@ ol.setup-hint {
     padding-inline: 16px;
   }
 
-  input.note-title[type="text"] {
+  input.note-title[type="text"],
+  .app textarea.note-title {
     padding: 20px 0 4px;
     font-size: 32px;
     letter-spacing: -0.02em;

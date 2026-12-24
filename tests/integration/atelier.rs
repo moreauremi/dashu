@@ -182,9 +182,23 @@ fn les_notes_suivent_le_langage_atelier() {
     assert!(actions.contains("@media (hover: hover)"));
     let link = between(&css, "\n.prose a {", "}").expect("lien du texte");
     assert!(link.contains("1px dotted"));
-    let title = between(&css, "input.note-title[type=\"text\"] {", "}").expect("titre");
-    assert!(title.contains("font-size: 48px") && title.contains("letter-spacing: -0.055em"));
-    assert!(title.contains("text-overflow: ellipsis"));
+    let title = between(
+        &css,
+        "\n  .app textarea.note-title {\n    display: block;",
+        "}",
+    )
+    .expect("titre");
+    assert!(title.contains("font-size: 34px") && title.contains("letter-spacing: -0.022em"));
+    let title = between(
+        &css,
+        "input.note-title[type=\"text\"],\n.app textarea.note-title {",
+        "}",
+    );
+    assert!(
+        title
+            .expect("titre commun")
+            .contains("text-overflow: ellipsis")
+    );
 }
 
 /// Page Fichiers : lignes de 44 px, actions au survol seulement, titre d'un

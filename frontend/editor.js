@@ -110,6 +110,31 @@ function parsePastedText(text, $context, plain) {
   return new Slice(content, open(content.firstChild), open(content.lastChild));
 }
 
+/** Le champ du titre. Sur ordinateur, un <textarea> prend la place de l'<input> : un titre long y passe à la ligne ;
+ *  l'app iPhone a déjà le sien (templates/appli/note.html). Le téléphone garde l'<input> et ses points de suspension. */
+function champTitre(form) {
+  let title = form.querySelector("[name=title]");
+  if (title?.matches("input") && matchMedia("(min-width: 861px)").matches) {
+    const long = document.createElement("textarea");
+    for (const { name, value } of title.attributes) if (!["type", "value"].includes(name)) long.setAttribute(name, value);
+    long.rows = 1;
+    long.value = title.value;
+    const actif = document.activeElement === title;
+    title.replaceWith(long);
+    if (actif) long.focus();
+    title = long;
+  }
+  // Jamais de retour à la ligne dedans : collé, il devient une espace. Avant les autres écouteurs, qui envoient le titre.
+  title?.addEventListener("input", () => {
+    const uneLigne = (texte) => texte.replace(/\s*[\r\n]+\s*/g, " ");
+    if (uneLigne(title.value) === title.value) return;
+    const fin = uneLigne(title.value.slice(0, title.selectionEnd)).length;
+    title.value = uneLigne(title.value);
+    title.setSelectionRange(fin, fin);
+  });
+  return title;
+}
+
 function initEditor() {
   const host = document.getElementById("editor");
   const spell = host?.dataset.spellcheck !== "off";
@@ -118,7 +143,7 @@ function initEditor() {
   if (!host || !form || !page || host.pmView || host.dataset.starting) return;
 
   const textarea = form.querySelector("textarea[name=body_md]");
-  const title = form.querySelector("[name=title]");
+  const title = champTitre(form);
   const revisionField = form.querySelector("input[name=revision]");
   const status = document.getElementById("save-status");
   setSprite(host.dataset.icons);
