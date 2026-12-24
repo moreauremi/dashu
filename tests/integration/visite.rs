@@ -1,8 +1,16 @@
-//! Visite guidée de la première connexion (SPEC, « dashu — Visite guidée »).
+//! Premier écran d'un compte neuf : « Pour commencer », l'invitation en haut de
+//! l'Accueil, l'espace Entreprise proposé, et la visite guidée relancée depuis
+//! l'Aide (SPEC, « dashu — Premier écran »).
 
 use crate::common::{ALICE, BOB, Client, TestApp};
+use crate::organisations::{A1, deux_ecoles};
 use axum::http::StatusCode;
-use sqlx::sqlite::SqlitePoolOptions;
+
+const BLOC: &str = "id=\"depart-titre\"";
+const AGENDA: &str = "Ajoute ton emploi du temps";
+const NOTE: &str = "Écris ta première note";
+const GROUPE: &str = "Travaille à plusieurs";
+const INVITATION: &str = "class=\"invite\"";
 
 async fn vue_le(app: &TestApp, email: &str) -> Option<i64> {
     sqlx::query_scalar("SELECT visite_vue_le FROM users WHERE email = ?")
@@ -12,49 +20,84 @@ async fn vue_le(app: &TestApp, email: &str) -> Option<i64> {
         .unwrap()
 }
 
-/// La fenêtre de profil passe avant la visite (src/profil.rs) : on la remplit.
-async fn profil_rempli(client: &mut Client, nom: &str) {
-    let response = client
-        .post(
-            "/profil/premiere",
-            &[("first_name", ""), ("last_name", ""), ("username", nom)],
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
+async fn accueil(client: &mut Client) -> String {
+    client.get("/").await.body
+}
+
+/// Une invitation d'Alice (« École ») à Bob, posée en base. Rend son numéro.
+async fn inviter_bob(app: &TestApp) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO space_invitations (space_id, user_id, invited_by, created_at)
+         VALUES (?, ?, ?, 0) RETURNING id",
+    )
+    .bind(app.space_id(ALICE, "ecole").await)
+    .bind(app.user_id(BOB).await)
+    .bind(app.user_id(ALICE).await)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap()
+}
+
+/// Les espaces que ce compte possède, dans l'ordre.
+async fn espaces(app: &TestApp, email: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT s.slug FROM spaces s JOIN users u ON u.id = s.user_id
+         WHERE u.email = ? AND s.trash_of IS NULL ORDER BY s.position",
+    )
+    .bind(email)
+    .fetch_all(&app.state.db)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
-async fn un_compte_neuf_recoit_la_visite_jusqu_a_ce_qu_il_la_termine() {
+async fn chaque_etape_disparait_une_fois_faite() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    assert!(
-        !alice.get("/").await.body.contains("data-tour"),
-        "avant le profil"
-    );
-    profil_rempli(&mut alice, "alice.v").await;
-    let page = alice.get("/").await;
-    assert!(page.body.contains("data-tour"), "déclencheur absent");
-    // Le balisage de la bulle : dialogue modal relié à son titre et son texte.
-    assert!(page.body.contains("role=\"dialog\" aria-modal=\"true\""));
+    let page = accueil(&mut alice).await;
+    for texte in [BLOC, "Ton compte est prêt", AGENDA, NOTE, GROUPE] {
+        assert!(page.contains(texte), "{texte}");
+    }
+    // Un compte personnel garde ses trois espaces de départ.
+    assert!(!page.contains("En alternance"));
+    assert_eq!(espaces(&app, ALICE).await, ["perso", "ecole", "entreprise"]);
 
-    let response = alice.post("/visite", &[]).await;
-    assert_eq!(response.status, StatusCode::NO_CONTENT);
-    assert!(vue_le(&app, ALICE).await.is_some());
-    assert!(!alice.get("/").await.body.contains("data-tour"));
-    assert!(!alice.get("/notes").await.body.contains("data-tour"));
+    alice.post("/notes", &[]).await;
+    let page = accueil(&mut alice).await;
+    assert!(!page.contains(NOTE) && page.contains(AGENDA) && page.contains(GROUPE));
 
-    // La visite est propre à chaque compte.
+    sqlx::query(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
+         VALUES (?, ?, 'Cours', 'https://exemple.test/agenda.ics', 0)",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(app.space_id(ALICE, "ecole").await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let page = accueil(&mut alice).await;
+    assert!(!page.contains(AGENDA) && page.contains(GROUPE));
+
+    // Tout est fait : le bloc part, sans que personne l'ait fermé.
+    inviter_bob(&app).await;
+    assert!(!accueil(&mut alice).await.contains(BLOC));
+    assert_eq!(vue_le(&app, ALICE).await, None);
+}
+
+#[tokio::test]
+async fn ferme_a_la_main_le_bloc_ne_revient_pas() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ferme = alice.post("/visite", &[]).await;
+    assert_eq!(ferme.status, StatusCode::SEE_OTHER);
+    assert_eq!(ferme.location(), "/");
+    assert!(!accueil(&mut alice).await.contains(BLOC));
+    let mut encore = app.logged_in(ALICE).await;
+    assert!(!accueil(&mut encore).await.contains(BLOC));
+
+    // Propre à chaque compte, et la date d'origine est gardée.
     let mut bob = app.logged_in(BOB).await;
-    profil_rempli(&mut bob, "bob.v").await;
-    assert!(bob.get("/").await.body.contains("data-tour"));
-    assert_eq!(vue_le(&app, BOB).await, None);
-}
-
-#[tokio::test]
-async fn la_date_d_origine_est_gardee() {
-    let app = TestApp::new().await;
-    let mut alice = app.logged_in(ALICE).await;
-    alice.post("/visite", &[]).await;
+    assert!(accueil(&mut bob).await.contains(BLOC));
     sqlx::query("UPDATE users SET visite_vue_le = 42 WHERE email = ?")
         .bind(ALICE)
         .execute(&app.state.db)
@@ -65,63 +108,134 @@ async fn la_date_d_origine_est_gardee() {
 }
 
 #[tokio::test]
-async fn sans_jeton_csrf_rien_n_est_marque() {
+async fn sans_jeton_csrf_ou_sans_connexion_rien_n_est_marque() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    profil_rempli(&mut alice, "alice.v").await;
     let response = alice.post_without_csrf("/visite", &[]).await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
+    app.client().post("/visite", &[]).await;
     assert_eq!(vue_le(&app, ALICE).await, None);
-    assert!(alice.get("/").await.body.contains("data-tour"));
 }
 
+/// La visite ne part plus seule ; l'Aide la relance, même le bloc fermé.
 #[tokio::test]
-async fn sans_connexion_la_route_renvoie_a_la_connexion() {
-    let app = TestApp::new().await;
-    let mut anonyme = app.client();
-    let response = anonyme.post("/visite", &[]).await;
-    assert_ne!(response.status, StatusCode::NO_CONTENT);
-}
-
-/// La migration ne marque personne : un compte d'avant la voit aussi, une fois.
-#[tokio::test]
-async fn les_comptes_existants_a_la_migration_voient_la_visite_une_fois() {
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::query("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO users (email) VALUES ('ancien@example.test')")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::raw_sql(include_str!("../../migrations/0039_visite_guidee.sql"))
-        .execute(&pool)
-        .await
-        .unwrap();
-    let vue: Option<i64> = sqlx::query_scalar("SELECT visite_vue_le FROM users")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(vue, None);
-}
-
-/// Un compte qui existait avant la migration (colonne remise à vide) reçoit
-/// la visite à sa prochaine page, puis plus rien après le POST.
-#[tokio::test]
-async fn un_compte_d_avant_recoit_la_visite_puis_plus() {
+async fn la_visite_ne_part_que_depuis_l_aide() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    profil_rempli(&mut alice, "alice.v").await;
-    sqlx::query("UPDATE users SET visite_vue_le = NULL")
+    assert!(!accueil(&mut alice).await.contains("data-tour"));
+    assert!(!alice.get("/notes").await.body.contains("data-tour"));
+
+    let aide = alice.get("/aide").await.body;
+    assert!(aide.contains("href=\"/?visite=1\""));
+    alice.post("/visite", &[]).await;
+    let page = alice.get("/?visite=1").await.body;
+    assert!(page.contains("data-tour"));
+    // Le balisage de la bulle : dialogue modal relié à son titre et son texte.
+    assert!(page.contains("role=\"dialog\" aria-modal=\"true\""));
+    assert!(!alice.get("/?visite=10").await.body.contains("data-tour"));
+
+    // « Espace du moment » renvoie l'ouverture ailleurs, sauf pour la visite.
+    let ecole = app.space_id(ALICE, "ecole").await;
+    sqlx::query("UPDATE users SET moment_space = ? WHERE email = ?")
+        .bind(ecole)
+        .bind(ALICE)
         .execute(&app.state.db)
         .await
         .unwrap();
-    assert!(alice.get("/notes").await.body.contains("data-tour"));
-    alice.post("/visite", &[]).await;
-    assert!(!alice.get("/notes").await.body.contains("data-tour"));
+    assert_eq!(alice.get("/").await.status, StatusCode::SEE_OTHER);
+    assert!(alice.get("/?visite=1").await.body.contains("data-tour"));
+}
+
+#[tokio::test]
+async fn l_invitation_est_en_haut_de_l_accueil_et_y_ramene() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let page = accueil(&mut bob).await;
+    assert!(!page.contains(INVITATION) && !page.contains(" data-invitations"));
+
+    let inv = inviter_bob(&app).await;
+    let page = accueil(&mut bob).await;
+    assert!(page.contains(INVITATION) && page.contains("Refuser"));
+    // Avant « Pour commencer », et jamais l'adresse de qui invite.
+    assert!(page.find(INVITATION) < page.find(BLOC));
+    assert!(!page.contains(ALICE));
+    // La pastille : sur Plus (data-invitations), et sur Réglages dans la barre
+    // latérale et dans la page Plus.
+    assert!(page.contains(" data-invitations"));
+    let plus = bob.get("/plus").await.body;
+    assert_eq!(plus.matches(" invitation en attente</span>").count(), 2);
+
+    // L'invitation d'un autre compte reste introuvable.
+    let vole = alice
+        .post(&format!("/settings/invitations/{inv}/accept?next=/"), &[])
+        .await;
+    assert_eq!(vole.status, StatusCode::NOT_FOUND);
+
+    let refus = bob
+        .post(&format!("/settings/invitations/{inv}/decline?next=/"), &[])
+        .await;
+    assert_eq!(refus.location(), "/");
+    let inv = inviter_bob(&app).await;
+    // Jamais vers un autre site.
+    let accepte = bob
+        .post(
+            &format!("/settings/invitations/{inv}/accept?next=//ailleurs.test"),
+            &[],
+        )
+        .await;
+    assert_eq!(accepte.location(), "/");
+    let page = accueil(&mut bob).await;
+    assert!(!page.contains(INVITATION) && !page.contains(" data-invitations"));
+    // Membre d'un espace partagé : l'étape « à plusieurs » est faite.
+    assert!(page.contains(BLOC) && !page.contains(GROUPE));
+}
+
+#[tokio::test]
+async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_en_un_geste() {
+    let (app, _, _) = deux_ecoles().await;
+    let mut eleve = app.logged_in(A1).await;
+    assert_eq!(espaces(&app, A1).await, ["perso", "ecole"]);
+    assert_eq!(
+        eleve.get("/e/entreprise/").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(accueil(&mut eleve).await.contains("En alternance"));
+    let reglages = eleve.get("/settings/espaces").await.body;
+    assert!(reglages.contains("En alternance"));
+
+    let ajout = eleve
+        .post(
+            "/settings/spaces?next=/",
+            &[("name", "Entreprise"), ("color", "green"), ("icon", "work")],
+        )
+        .await;
+    assert_eq!(ajout.location(), "/e/entreprise/");
+    assert_eq!(espaces(&app, A1).await, ["perso", "ecole", "entreprise"]);
+    // Ajouté : plus proposé, et une nouvelle connexion n'y change rien.
+    assert!(!accueil(&mut eleve).await.contains("En alternance"));
+    let reglages = eleve.get("/settings/espaces").await.body;
+    assert!(!reglages.contains("En alternance"));
+    app.logged_in(A1).await;
+    assert_eq!(espaces(&app, A1).await.len(), 3);
+}
+
+/// Un compte d'école d'avant, né avec trois espaces, les garde.
+#[tokio::test]
+async fn un_compte_d_ecole_existant_garde_ses_trois_espaces() {
+    let (app, _, _) = deux_ecoles().await;
+    let eleve = app.user_id(A1).await;
+    sqlx::query(
+        "INSERT INTO spaces (user_id, slug, name, color, icon, position) VALUES
+         (?1, 'perso', 'Perso', 'orange', 'home', 0),
+         (?1, 'ecole', 'École', 'blue', 'school', 1),
+         (?1, 'entreprise', 'Entreprise', 'green', 'work', 2)",
+    )
+    .bind(eleve)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let mut client = app.logged_in(A1).await;
+    assert_eq!(espaces(&app, A1).await, ["perso", "ecole", "entreprise"]);
+    assert!(!accueil(&mut client).await.contains("En alternance"));
 }

@@ -455,6 +455,10 @@
       </ul>
       {% endif %}
 
+      {% if entreprise %}
+      {% let entreprise_next = "/settings/espaces" %}
+      {% include "_entreprise.html" %}
+      {% endif %}
       {% if shell.spaces.len() < max_spaces %}
       <details class="space-new">
         <summary class="btn">{{ crate::assets::icon("plus")|safe }}Nouvel espace</summary>

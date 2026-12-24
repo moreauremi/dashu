@@ -1,6 +1,6 @@
 //! Fenêtre de profil de la première connexion (src/profil.rs) : quand elle
-//! s'ouvre, ce qu'elle enregistre, ce qu'un refus laisse intact, et la visite
-//! guidée qui ne part qu'après.
+//! s'ouvre (jamais pour un compte qui a déjà son nom d'utilisateur), ce qu'elle
+//! enregistre et ce qu'un refus laisse intact.
 
 use crate::common::{ALICE, BOB, TestApp};
 use crate::organisations::{A1, deux_ecoles};
@@ -33,7 +33,7 @@ async fn regler(app: &TestApp, email: &str, nom: Option<&str>, visite_vue: bool)
 }
 
 #[tokio::test]
-async fn sans_nom_la_fenetre_s_ouvre_et_la_visite_attend() {
+async fn sans_nom_la_fenetre_s_ouvre() {
     let app = TestApp::new().await;
     regler(&app, ALICE, None, false).await;
     let mut alice = app.logged_in(ALICE).await;
@@ -44,9 +44,6 @@ async fn sans_nom_la_fenetre_s_ouvre_et_la_visite_attend() {
     assert!(page.contains("à tes proches de t'ajouter"));
     assert!(page.contains("value=\"alice\""));
     assert!(page.contains("autofocus"));
-    // La visite guidée ne part pas en même temps, ni sur une autre page.
-    assert!(!page.contains("data-tour"));
-    assert!(!alice.get("/notes").await.body.contains("data-tour"));
     // L'ancien bandeau n'existe plus.
     assert!(!page.contains("Choisir mon nom"));
 }
@@ -62,7 +59,7 @@ async fn un_compte_d_ecole_voit_camarades() {
 }
 
 #[tokio::test]
-async fn enregistrer_pose_le_nom_les_prenoms_puis_la_visite_part() {
+async fn enregistrer_pose_le_nom_et_les_prenoms() {
     let app = TestApp::new().await;
     regler(&app, ALICE, None, false).await;
     let mut alice = app.logged_in(ALICE).await;
@@ -92,10 +89,8 @@ async fn enregistrer_pose_le_nom_les_prenoms_puis_la_visite_part() {
     assert_eq!(horloge, None);
     let page = alice.get("/").await.body;
     assert!(!page.contains("data-profil"));
-    assert!(page.contains("data-tour"), "la visite doit partir ensuite");
-    alice.post("/visite", &[]).await;
-    let page = alice.get("/").await.body;
-    assert!(!page.contains("data-profil") && !page.contains("data-tour"));
+    // « Pour commencer » montre le nom choisi ; rien ne part tout seul.
+    assert!(page.contains("@lea.martin") && !page.contains("data-tour"));
 }
 
 #[tokio::test]
@@ -125,7 +120,6 @@ async fn un_nom_pris_rouvre_la_fenetre_et_n_ecrit_rien() {
         colonnes(&app, ALICE).await,
         (None, String::new(), String::new())
     );
-    assert!(!alice.get("/").await.body.contains("data-tour"));
 }
 
 #[tokio::test]
@@ -170,40 +164,18 @@ async fn un_prenom_trop_long_est_refuse_sans_rien_ecrire() {
     );
 }
 
+/// Le nom choisi à l'inscription n'est pas redemandé, bloc de départ fermé ou
+/// non, à cette connexion ou à la suivante.
 #[tokio::test]
-async fn un_compte_deja_nomme_voit_la_fenetre_une_fois_avant_la_visite() {
+async fn un_compte_deja_nomme_ne_voit_jamais_la_fenetre() {
     let app = TestApp::new().await;
-    regler(&app, ALICE, Some("alice.a"), false).await;
-    let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/").await.body;
-    assert!(page.contains("data-profil"));
-    assert!(page.contains("value=\"alice.a\""));
-    assert!(!page.contains("data-tour"));
-    assert!(!alice.get("/notes").await.body.contains("data-tour"));
-    // Même nom confirmé : accepté, rien ne change côté délai.
-    let response = alice
-        .post(
-            "/profil/premiere",
-            &[
-                ("first_name", "Alice"),
-                ("last_name", ""),
-                ("username", "alice.a"),
-            ],
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(colonnes(&app, ALICE).await.1, "Alice");
-    let page = alice.get("/").await.body;
-    assert!(!page.contains("data-profil") && page.contains("data-tour"));
-}
-
-#[tokio::test]
-async fn nom_et_visite_deja_faits_pas_de_fenetre() {
-    let app = TestApp::new().await;
-    regler(&app, ALICE, Some("alice.a"), true).await;
-    let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/").await.body;
-    assert!(!page.contains("data-profil") && !page.contains("data-tour"));
+    for depart_ferme in [false, true] {
+        regler(&app, ALICE, Some("alice.a"), depart_ferme).await;
+        let mut alice = app.logged_in(ALICE).await;
+        let page = alice.get("/").await.body;
+        assert!(!page.contains("data-profil"), "{depart_ferme}");
+        assert_eq!(page.contains("@alice.a"), !depart_ferme);
+    }
 }
 
 #[tokio::test]
@@ -222,8 +194,7 @@ async fn visite_faite_mais_sans_nom_la_fenetre_s_ouvre() {
             ],
         )
         .await;
-    let page = alice.get("/").await.body;
-    assert!(!page.contains("data-profil") && !page.contains("data-tour"));
+    assert!(!alice.get("/").await.body.contains("data-profil"));
 }
 
 #[tokio::test]

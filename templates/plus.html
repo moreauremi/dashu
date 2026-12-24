@@ -65,10 +65,13 @@
     {% let row_title = "Mon école" %}
     {% include "_ios_ligne.html" %}
     {% endif %}
-    {% let row_href = "/settings" %}
-    {% let row_icon = "settings" %}
-    {% let row_title = "Réglages" %}
-    {% include "_ios_ligne.html" %}
+    {#- Comme _ios_ligne.html, avec le nombre d'invitations en attente. -#}
+    <a class="ios-row has-icon" href="/settings">
+      {{ crate::assets::icon("settings")|safe }}
+      <span class="ios-t"><span class="ios-n">Réglages</span></span>
+      {% if shell.invitations > 0 %}<b class="nav-n">{{ shell.invitations }}<span class="sr-only"> invitation{% if shell.invitations > 1 %}s{% endif %} en attente</span></b>{% endif %}
+      {{ crate::assets::icon("chevron-right")|safe }}
+    </a>
     {% let row_href = "/aide" %}
     {% let row_icon = "info" %}
     {% let row_title = "Aide" %}

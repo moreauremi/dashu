@@ -9,6 +9,7 @@
 //! taille pour n'afficher que ce qui tient : un widget lent ou en erreur ne
 //! retarde pas les autres.
 
+pub mod depart;
 pub mod layout;
 
 use askama::Template;
@@ -46,6 +47,10 @@ struct DashboardPage {
     masked: Vec<&'static str>,
     /// Annonces de l'administrateur (voir [`crate::annonces`]).
     annonces: Vec<crate::annonces::Annonce>,
+    /// Invitations à un espace, en attente : les mêmes que dans Réglages.
+    invitations: Vec<crate::settings::InvitationRow>,
+    /// Bloc « Pour commencer » d'un compte neuf (voir [`depart`]).
+    depart: Option<depart::Depart>,
     /// Fenêtre de profil de la première connexion (voir [`crate::profil`]).
     profil: Option<crate::profil::Fenetre>,
 }
@@ -109,6 +114,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
     // le réglage « espace du moment » choisit l'espace.
     if ctx.launch
         && !ctx.from_url
+        && !ctx.visite_demandee()
         && !ctx.tools.is_cut("calendar")
         && let Some(fallback) = ctx.user.moment_space
     {
@@ -147,6 +153,8 @@ pub async fn rendre(
         date_short: time::date_short(time::paris_date(now)),
         time: time::hm(now),
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
+        invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
+        depart: depart::depart(&state.db, &ctx).await?,
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell: ctx.shell("dashboard").await?,
     };

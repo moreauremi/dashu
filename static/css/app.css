@@ -8276,6 +8276,174 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
+/* Invitation à un espace, en haut de l'Accueil (dashboard/_invitations.html) :
+   un bloc aux couleurs inversées, le seul de la page. */
+.invite {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.invite-k {
+  margin: 0 0 4px;
+  font-size: 0.8125rem;
+}
+
+.invite h2 {
+  margin: 0 0 12px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.invite .btn,
+.invite .btn:hover {
+  min-height: 44px;
+  border-color: currentColor;
+  background: transparent;
+  color: var(--bg);
+}
+
+.invite .btn-primary,
+.invite .btn-primary:hover {
+  border-color: var(--bg);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.invite .btn:focus-visible {
+  outline-color: var(--bg);
+}
+
+/* « Pour commencer » d'un compte neuf (dashboard/_depart.html). */
+.depart {
+  margin-bottom: 24px;
+}
+
+.depart-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.depart-tete h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.depart-tete .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.depart-carte {
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.depart-carte ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* « En alternance ? » : aussi dans Réglages › Espaces. */
+.depart-etape,
+.en-alternance {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.depart-etape + .depart-etape,
+.depart-carte .en-alternance {
+  border-top: 1px solid var(--border);
+}
+
+.depart-n {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.is-faite .depart-n {
+  background: transparent;
+  color: var(--ok);
+}
+
+.depart-t,
+.en-alternance p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.depart-t h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.depart-t p,
+.en-alternance p {
+  color: var(--text-2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.depart-t p {
+  margin: 2px 0 0;
+}
+
+.depart-etape .btn,
+.en-alternance .btn {
+  flex: none;
+  min-height: 44px;
+}
+
+@media (max-width: 860px) {
+  .invite,
+  .depart-carte {
+    border: 0;
+    border-radius: 25px;
+  }
+
+  .depart-carte {
+    background: var(--group);
+  }
+
+  .depart-tete {
+    padding-left: 4px;
+  }
+
+  .depart-tete h2 {
+    font: 700 1.2em/1.25 var(--font-sys);
+  }
+}
+
 /* Réglages › Instance */
 .instance-title {
   margin: 8px 0 0;
@@ -11179,7 +11347,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   font-weight: 500;
 }
 
-/* ---------- Visite guidée (première connexion, app.js « Visite guidée ») ----------
+/* ---------- Visite guidée (depuis l'Aide, app.js « Visite guidée ») ----------
    Le fond assombri est l'ombre d'une « découpe » (.tour-hole) posée sur
    l'élément présenté ; sa position et celle de la bulle viennent d'une
    feuille construite en JavaScript (la CSP refuse les styles en ligne).
@@ -15408,6 +15576,25 @@ html {
   background: var(--accent);
   content: "";
   content: "" / "messages à lire";
+}
+
+/* Une invitation à un espace : le même point sur Réglages, ou sur Plus sans lui. */
+.app[data-invitations] .tab[href="/settings"] .ico,
+.app[data-invitations] .tabbar:not(:has([href="/settings"])) .tab-plus .ico {
+  position: relative;
+}
+
+.app[data-invitations] .tab[href="/settings"] .ico::after,
+.app[data-invitations] .tabbar:not(:has([href="/settings"])) .tab-plus .ico::after {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+  content: "" / "invitation en attente";
 }
 
 .msg {

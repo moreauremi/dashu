@@ -304,9 +304,10 @@ pub async fn set_sidebar(
     Ok(see_other(local_path(form.next.as_deref())))
 }
 
-/// `POST /visite` : la visite guidée est terminée ou passée. Sans effet si
-/// elle l'était déjà (la date d'origine reste).
-pub async fn visite_vue(ctx: Ctx, State(state): State<AppState>) -> AppResult<StatusCode> {
+/// `POST /visite` : « Pour commencer » (`dashboard::depart`) est fermé à la
+/// main et ne revient plus. La date est celle de l'ancienne visite guidée : un
+/// compte qui l'avait vue n'a pas le bloc. Déjà fermé, la date d'origine reste.
+pub async fn visite_vue(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     let now = crate::time::now();
     sqlx::query!(
         "UPDATE users SET visite_vue_le = ? WHERE id = ? AND visite_vue_le IS NULL",
@@ -315,7 +316,7 @@ pub async fn visite_vue(ctx: Ctx, State(state): State<AppState>) -> AppResult<St
     )
     .execute(&state.db)
     .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(see_other("/"))
 }
 
 #[cfg(test)]

@@ -168,8 +168,8 @@ async function contexte(theme, largeur, sans) {
     await p.fill("input[name=email]", EMAIL);
     await p.fill("input[name=password]", MDP);
     await Promise.all([p.waitForNavigation(), p.click("button[type=submit]")]);
-    // La visite guidée recouvre la page à la première ouverture : on la passe, comme le ferait quelqu'un d'habitué.
-    await p.waitForSelector("text=Passer la visite", { timeout: 5000 }).then(() => p.click("text=Passer la visite")).catch(() => {});
+    // « Pour commencer » occupe le haut de l'Accueil d'un compte neuf : on le ferme, comme le ferait quelqu'un d'habitué.
+    await p.click("form[action='/visite'] button", { timeout: 5000 }).catch(() => {});
     await attendre(500);
     sessions[theme] = await c.storageState();
     await c.close();

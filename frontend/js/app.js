@@ -2267,8 +2267,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // ------------------------------------------------------- Visite guidée
 
-  // Première connexion d'un compte : le serveur pose `data-tour` (layout.html,
-  // SPEC « Visite guidée »). Le fond est assombri par l'ombre d'une « découpe »
+  // Relancée depuis l'Aide (`/?visite=1`) : le serveur pose `data-tour`
+  // (layout.html, SPEC « Visite guidée »). Le fond est assombri par l'ombre d'une « découpe »
   // posée sur l'élément présenté ; une bulle explique à côté. La position de
   // l'une et de l'autre passe par une feuille construite (la CSP refuse tout
   // style en ligne), recalculée au redimensionnement et au défilement.
@@ -2312,7 +2312,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "Tes espaces",
-      text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche la pastille de couleur, en haut à droite," : "Clique sur un nom"} pour en changer.`,
+      text: (t) => `Perso, École… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche la pastille de couleur, en haut à droite," : "Clique sur un nom"} pour en changer.`,
       find: () => {
         const pill = $$("[data-sheet-open='sheet-espaces']").find(onScreen);
         if (pill) return { el: pill };
@@ -2369,6 +2369,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   function tourPage() {
     const root = $("[data-tour]");
     if (!root) return;
+    // Recharger la page ne relance pas la visite.
+    history.replaceState(history.state, "", location.pathname);
     if (tour.done) {
       root.hidden = true;
       return;
@@ -2446,14 +2448,12 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     );
   }
 
-  /** Fin ou abandon : le serveur note la visite comme vue, le focus revient. */
+  /** Fin ou abandon : le focus revient. */
   function tourEnd() {
     const { root, opener } = tour;
     tour.done = true;
     if (!root) return;
     root.hidden = true;
-    // htmx envoie POST /visite (jeton CSRF repris de #app).
-    root.dispatchEvent(new Event("tour-done"));
     tourSheet.replaceSync("");
     const back = opener?.isConnected && opener !== document.body ? opener : $("#main");
     back?.focus({ preventScroll: true });

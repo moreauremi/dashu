@@ -84,7 +84,7 @@ pub struct User {
     pub trash_days: i64,
     /// Génération des sessions du compte (voir [`EPOCH`]).
     pub session_epoch: i64,
-    /// La visite guidée n'a pas encore été terminée ni passée.
+    /// « Pour commencer » (Accueil) n'a pas été fermé, ni l'ancienne visite vue.
     pub visite_a_voir: bool,
     /// Organisation (école) du compte, `None` sans organisation. Relue en
     /// base à chaque requête, jamais gardée dans la session : une sortie ou
@@ -174,15 +174,14 @@ pub struct Ctx {
     pub jobs: (i64, bool, Option<i64>),
     /// Outils de l'espace actif : réglables et affichés (voir `registry`).
     pub tools: registry::Shown,
-    /// La fenêtre de profil attend ce compte : la visite guidée ne part pas
-    /// avant (voir `profil`). Vrai seulement tant que la visite est à venir.
-    pub profil_avant_visite: bool,
     /// L'annuaire « Mon école » est ouvert pour l'école de ce compte (voir
     /// `annuaire`). Faux sans école.
     pub annuaire: bool,
     /// La messagerie est ouverte à ce compte : messages non lus et invitations
     /// (0 pour un fragment). `None` : éteinte, ou compte sans école.
     pub messages: Option<i64>,
+    /// Invitations à un espace, en attente de réponse (0 pour un fragment).
+    pub invitations: i64,
     /// Signaler et bloquer sont en service (`SIGNALEMENT_ACTIF`).
     pub signalement: bool,
 }
@@ -224,8 +223,7 @@ pub struct Shell {
     pub launch: bool,
     /// Pas d'animation, réglé sur le compte (`data-motion` sur `#app`).
     pub reduce_motion: bool,
-    /// Lancer la visite guidée (`data-tour`, app.js) : première connexion du
-    /// compte, jamais dans la démo statique (rien à enregistrer).
+    /// Lancer la visite guidée (`data-tour`, app.js) : demandée depuis l'Aide.
     pub tour: bool,
     /// Largeur (`normal`, `wide`) et police (`sans`, `serif`, `mono`) des notes.
     pub note_width: String,
@@ -245,6 +243,8 @@ pub struct Shell {
     pub has_ecole: bool,
     /// L'entrée « Messages » et sa pastille (voir [`Ctx::messages`]).
     pub messages: Option<i64>,
+    /// Pastille de Réglages et de Plus (voir [`Ctx::invitations`]).
+    pub invitations: i64,
     /// Les entrées « Signaler » et « Bloquer » (`SIGNALEMENT_ACTIF`).
     pub signalement: bool,
 }
@@ -300,7 +300,7 @@ impl Ctx {
             tools: self.tools.visible().collect(),
             launch: self.launch && self.user.launch_screen && !self.user.reduce_motion,
             reduce_motion: self.user.reduce_motion,
-            tour: self.user.visite_a_voir && !self.profil_avant_visite && !crate::DEMO,
+            tour: nav == "dashboard" && self.visite_demandee(),
             note_width: self.user.note_width.clone(),
             note_font: self.user.note_font.clone(),
             spellcheck: self.user.spellcheck,
@@ -309,8 +309,16 @@ impl Ctx {
             jobs_href: crate::tools::jobs_link(self.jobs.1, self.jobs.2, &self.all_spaces()),
             has_ecole: self.annuaire,
             messages: self.messages,
+            invitations: self.invitations,
             signalement: self.signalement,
         })
+    }
+
+    /// « Revoir la visite » de l'Aide : `/?visite=1`.
+    pub fn visite_demandee(&self) -> bool {
+        self.path
+            .split_once('?')
+            .is_some_and(|(_, query)| query.split('&').any(|p| p == "visite=1"))
     }
 
     pub async fn flash_ok(&self, text: impl Into<String>) -> AppResult<()> {
@@ -443,7 +451,7 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
     session.remove::<String>(ACTIVE_SPACE).await?;
     csrf::rotate(session).await?;
     session.set_expiry(Some(Expiry::OnInactivity(Duration::days(LOGGED_IN_DAYS))));
-    // Les trois espaces existent dès la première connexion.
+    // Les espaces de départ existent dès la première connexion.
     spaces::ensure_defaults(&state.db, user_id).await?;
     Ok(())
 }
@@ -754,10 +762,6 @@ impl FromRequestParts<AppState> for Ctx {
         }
 
         let csrf = csrf::token(&session).await.map_err(internal)?;
-        let profil_avant_visite = user.visite_a_voir
-            && crate::profil::a_remplir(&state.db, &session, user.id, true)
-                .await
-                .map_err(internal)?;
         let annuaire = match user.organisation_id {
             Some(ecole) => crate::annuaire::ouvert(&state.db, ecole)
                 .await
@@ -777,6 +781,15 @@ impl FromRequestParts<AppState> for Ctx {
                     .await
                     .map_err(|e| internal(e.into()))?,
             ),
+        };
+        let invitations: i64 = if web::is_fragment_request(&parts.headers) {
+            0
+        } else {
+            sqlx::query_scalar("SELECT count(*) FROM space_invitations WHERE user_id = ?")
+                .bind(user.id)
+                .fetch_one(&state.db)
+                .await
+                .map_err(|e| internal(e.into()))?
         };
         let path = parts
             .uri
@@ -822,11 +835,11 @@ impl FromRequestParts<AppState> for Ctx {
             launch,
             jobs,
             tools,
-            profil_avant_visite,
             essai,
             lecture_seule,
             annuaire,
             messages,
+            invitations,
             signalement: state.config.signalement,
         })
     }

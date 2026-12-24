@@ -1,0 +1,32 @@
+{#- « Pour commencer » (src/dashboard/depart.rs). Variables : depart, csrf. -#}
+{% if let Some(d) = depart %}
+<section class="depart" aria-labelledby="depart-titre">
+  <header class="depart-tete">
+    <h2 id="depart-titre">Pour commencer</h2>
+    <form method="post" action="/visite">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="icon-btn" type="submit" aria-label="Fermer « Pour commencer »" title="Fermer">{{ crate::assets::icon("x")|safe }}</button>
+    </form>
+  </header>
+  <div class="depart-carte">
+    <ol role="list">
+      <li class="depart-etape is-faite">
+        <span class="depart-n">{{ crate::assets::icon("check")|safe }}<span class="sr-only">Fait :</span></span>
+        <div class="depart-t"><h3>Ton compte est prêt</h3>{% if !d.compte.is_empty() %}<p>{{ d.compte }}</p>{% endif %}</div>
+        <a class="btn" href="/settings/compte" aria-label="Profil : prénom, nom et photo">Profil</a>
+      </li>
+      {% for e in d.etapes %}
+      <li class="depart-etape">
+        <span class="depart-n" aria-hidden="true">{{ loop.index + 1 }}</span>
+        <div class="depart-t"><h3>{{ e.titre }}</h3><p>{{ e.texte }}</p></div>
+        <a class="btn{% if loop.first %} btn-primary{% endif %}" href="{{ e.href }}" aria-label="{{ e.bouton }} : {{ e.titre }}">{{ e.bouton }}</a>
+      </li>
+      {% endfor %}
+    </ol>
+    {% if d.entreprise %}
+    {% let entreprise_next = "/" %}
+    {% include "_entreprise.html" %}
+    {% endif %}
+  </div>
+</section>
+{% endif %}

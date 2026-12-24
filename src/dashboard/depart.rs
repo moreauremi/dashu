@@ -1,0 +1,89 @@
+//! Bloc « Pour commencer » de l'Accueil d'un compte neuf : ce qu'il reste à
+//! faire, lu dans les vraies données. Une étape faite disparaît ; toutes faites,
+//! ou le bloc fermé à la main (`POST /visite`, `users.visite_vue_le`), il ne se
+//! montre plus. Il remplace la visite guidée, que l'Aide relance.
+
+use sqlx::SqlitePool;
+
+use crate::auth::session::Ctx;
+use crate::web::AppResult;
+
+pub struct Etape {
+    pub titre: &'static str,
+    pub texte: &'static str,
+    pub href: &'static str,
+    pub bouton: &'static str,
+}
+
+pub struct Depart {
+    /// « @ines.morel · Campus Demo » ; vide sans nom d'utilisateur ni école.
+    pub compte: String,
+    /// Ce qu'il reste à faire, dans l'ordre ; jamais vide.
+    pub etapes: Vec<Etape>,
+    /// Proposer l'espace Entreprise (voir `spaces::proposer_entreprise`).
+    pub entreprise: bool,
+}
+
+/// Agenda, note et travail à plusieurs : ce que le compte a déjà fait.
+type Fait = (Option<String>, Option<String>, bool, bool, bool);
+
+/// Le bloc à montrer, s'il reste une étape. Jamais dans la démo statique ni en
+/// lecture seule, où rien ne peut être créé.
+pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
+    if crate::DEMO || ctx.lecture_seule || !ctx.user.visite_a_voir {
+        return Ok(None);
+    }
+    let (nom, ecole, agenda, note, groupe): Fait = sqlx::query_as(
+        "SELECT u.username,
+                (SELECT o.nom FROM organisations o WHERE o.id = u.organisation_id),
+                EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = u.id),
+                EXISTS (SELECT 1 FROM notes WHERE user_id = u.id),
+                EXISTS (SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id
+                         WHERE m.user_id = u.id OR s.user_id = u.id)
+                OR EXISTS (SELECT 1 FROM space_invitations i JOIN spaces s ON s.id = i.space_id
+                            WHERE s.user_id = u.id)
+           FROM users u WHERE u.id = ?",
+    )
+    .bind(ctx.user.id)
+    .fetch_one(db)
+    .await?;
+
+    let mut etapes = Vec::new();
+    if !agenda && !ctx.tools.is_cut("calendar") {
+        etapes.push(Etape {
+            titre: "Ajoute ton emploi du temps",
+            texte: "Colle le lien iCal d'Hyperplanning ou de Pronote\u{a0}: tes cours arrivent tout seuls.",
+            href: "/settings/agenda#agendas",
+            bouton: "Ajouter",
+        });
+    }
+    if !note && ctx.tools.is_shown("notes") {
+        etapes.push(Etape {
+            titre: "Écris ta première note",
+            texte: "Elle s'enregistre toute seule.",
+            href: "/notes/new",
+            bouton: "Écrire",
+        });
+    }
+    if !groupe {
+        etapes.push(Etape {
+            titre: "Travaille à plusieurs",
+            texte: "Crée un espace pour ton groupe, puis invite par @nom.",
+            href: "/settings/espaces#espaces",
+            bouton: "Créer",
+        });
+    }
+    if etapes.is_empty() {
+        return Ok(None);
+    }
+    let compte: Vec<String> = nom
+        .map(|nom| format!("@{nom}"))
+        .into_iter()
+        .chain(ecole)
+        .collect();
+    Ok(Some(Depart {
+        compte: compte.join(" · "),
+        etapes,
+        entreprise: crate::spaces::proposer_entreprise(ctx),
+    }))
+}

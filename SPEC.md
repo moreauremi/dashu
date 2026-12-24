@@ -3994,30 +3994,41 @@ Proposées puis validées par Rémi le 12 décembre 2026 :
 
 Décidée le 13 décembre 2026, **retirée le 16 décembre 2026** : il n'y a plus qu'un compte Claude (`compte1`, forfait Max). Plus de bouton « Passer à », de `POST /memoire/bascule`, de `dashu-validation bascule-lire` ni `bascule-resultat`, d'`atelier-bascule`, ni de lecture par `dashu-valideur`. La table `bascules` (migration `0038`, gardée car sqlx vérifie les migrations déjà appliquées) est supprimée par `0041`. Le détail de l'ancienne conception reste dans l'historique git.
 
-# dashu — Visite guidée
+# dashu — Premier écran
 
-Dec 14, 2026 · @Rémi Moreau
+Dec 24, 2026 · @Rémi Moreau
 
-## Contexte
+Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la visite guidée (14 décembre 2026).
 
-Au premier lancement d'un compte, rien n'explique l'interface : espaces, outils, réglages. Rémi demande une visite guidée : tout est assombri sauf l'élément présenté, une bulle explique pas à pas, et on peut la passer.
+## « Pour commencer »
 
-## Déclenchement
+- En haut de l'Accueil, sur téléphone et ordinateur (`src/dashboard/depart.rs`, `dashboard/_depart.html`) : « Ton compte est prêt » (coché, avec le `@nom`, l'école et un lien vers le profil), puis ce qu'il reste à faire : ajouter son emploi du temps, écrire sa première note, travailler à plusieurs.
+- Une étape disparaît une fois faite, d'après les données : un agenda, une note, un espace partagé ou une invitation envoyée. Celle d'un module coupé ne se montre pas. Toutes faites : plus de bloc.
+- La croix (`POST /visite`, jeton CSRF, retour à l'Accueil) le ferme pour de bon. La date va dans `users.visite_vue_le` (migration `0039`), qui retenait la visite faite : un compte qui l'avait vue n'a pas le bloc. Pas de migration.
+- Jamais dans la démo statique, ni pour un compte en lecture seule.
 
-- Un compte porte `users.visite_vue_le` (migration `0039`) : vide tant que la visite n'a pas été terminée ou passée, sinon la date (secondes Unix). Un compte, neuf ou ancien, part avec la colonne vide.
-- La migration ne marque **aucun** compte : décision de Rémi du 14 décembre 2026, tous les comptes, ceux qui existent déjà compris, voient la visite une fois, à leur prochaine page.
-- Le serveur ajoute `data-tour` à la page (`layout.html`) tant que la colonne est vide ; jamais dans la démo statique. `app.js` lance la visite dans `onPage`, une fois l'écran de lancement effacé.
-- `POST /visite` (session et jeton CSRF, comme les autres formulaires) range la date et répond 204. Le client l'envoie à la fin **et** quand on passe. Fermer l'onglet en cours de route ne marque rien : la visite repart à la page suivante.
+## Invitation à un espace
 
-## Fenêtre de profil avant la visite
+- En haut de l'Accueil (`dashboard/_invitations.html`), une carte par invitation, avec les mêmes informations et les mêmes routes que Réglages › Espaces ; `?next=/` ramène à l'Accueil (chemin local seulement).
+- Une pastille sur Réglages (barre latérale, page Plus) et un point sur l'onglet Plus, ou sur l'onglet Réglages s'il est dans la barre du bas.
 
-Décision de Rémi du 20 décembre 2026 : à la première connexion, une fenêtre « Bienvenue sur Survol » (`src/profil.rs`, gabarit `dashboard/page.html`) demande, sur le tableau de bord, la photo (facultative), le prénom et le nom (facultatifs) et le **nom d'utilisateur (obligatoire)**. Elle remplace le bandeau « Choisis ton nom d'utilisateur ».
+## Espaces de départ
 
-- **Quand** : le compte n'a pas de nom d'utilisateur (même si la visite est faite), ou la visite est à venir et la fenêtre n'a pas encore été remplie dans cette session. Un compte créé par lien d'école ou par Microsoft a déjà son nom : il voit quand même la fenêtre, une fois, pour ses prénom, nom et photo. Jamais dans la démo statique.
-- **Ordre** : la visite guidée ne part (`data-tour`) qu'une fois la fenêtre remplie ; tant qu'elle attend, aucune page ne lance la visite. « Fenêtre remplie » vit dans la session (clé `profil_vu`), sans colonne : un compte qui se reconnecte avant d'avoir terminé la visite revoit la fenêtre, déjà remplie.
-- **Texte** : « Dis-nous comment t'appeler. Ton nom d'utilisateur permet à tes camarades (compte d'école) ou à tes proches (les autres) de t'ajouter à un espace. » Nom proposé d'après l'adresse (`noms::proposer`) quand il n'y en a pas. Aucune mention « rempli avec ton compte Microsoft » : rien ne vient du fournisseur à la création (la photo et les prénom et nom de Google ou Microsoft ne sont pas lus).
+- Compte d'école : Perso et École. Les autres : Perso, École et Entreprise. Les comptes existants ne changent pas.
+- « En alternance ? Ajoute un espace Entreprise » : un geste, dans « Pour commencer » et dans Réglages › Espaces, tant que le compte d'école n'a pas cet espace.
+
+## Fenêtre de profil
+
+Décision du 20 décembre 2026, revue le 24 : une fenêtre « Bienvenue sur Survol » (`src/profil.rs`, gabarit `dashboard/page.html`) demande, sur le tableau de bord, la photo, le prénom et le nom (facultatifs) et le **nom d'utilisateur (obligatoire)**.
+
+- **Quand** : seulement tant que le compte n'a pas de nom d'utilisateur. Un compte qui l'a choisi à l'inscription (lien d'école, Microsoft, invitation) ne la voit jamais : ses prénom, nom et photo sont dans Réglages › Compte. Jamais dans la démo statique.
+- **Texte** : « Dis-nous comment t'appeler. Ton nom d'utilisateur permet à tes camarades (compte d'école) ou à tes proches (les autres) de t'ajouter à un espace. » Un nom est proposé.
 - **Enregistrement** (`POST /profil/premiere`, jeton CSRF en en-tête ou dans le champ `_csrf`) : le nom d'utilisateur d'abord, par `noms::choisir` (mêmes règles et mêmes limites que les Réglages : 60 essais par heure, un seul texte de refus, premier choix libre) ; refusé, rien n'est écrit et la page revient avec la fenêtre rouverte et la saisie. Puis prénom et nom (mêmes règles que les Réglages). La photo part dès qu'elle est choisie (`POST /settings/avatar`, comme dans les Réglages) ; l'aperçu change sans recharger la page. Quand le compte a déjà une photo (celle d'un fournisseur peut arriver sans que la personne l'ait choisie), la fenêtre la montre avec « Changer la photo » et « Retirer » (`POST /profil/photo/retirer`, même suppression que les Réglages ; la fenêtre revient avec ce qui était tapé).
 - **Accessibilité** : `<dialog>` modal ouvert par `app.js`, Échap sans effet, pas de croix ; le focus va au nom d'utilisateur (`autofocus`). Sans JavaScript, la fenêtre est livrée `open` et le formulaire part tel quel (formulaire sans htmx).
+
+# dashu — Visite guidée
+
+Une visite en bulles : tout est assombri sauf l'élément présenté, et on peut la passer. Elle ne part plus seule : l'Aide la relance (`/?visite=1`). Le serveur ajoute alors `data-tour` à l'Accueil ; `app.js` la lance une fois l'écran de lancement effacé et retire `?visite=1` de l'adresse. Rien n'est enregistré à la fin.
 
 ## Étapes
 
@@ -4041,14 +4052,15 @@ La bulle porte le titre, une ou deux phrases, « Précédent », « Suivant » (
 
 ## Hors périmètre
 
-Bouton « revoir la visite » dans les réglages, visite par espace ou par page, statistiques.
+Visite par espace ou par page, statistiques.
 
 ## Critères d'acceptation
 
-- [ ] Un compte neuf reçoit `data-tour` dans la page ; après `POST /visite`, plus.
-- [ ] `POST /visite` sans jeton CSRF est refusé et ne marque rien.
-- [ ] Un compte qui existait avant la migration la reçoit aussi à sa prochaine page, puis plus après `POST /visite`.
-- [ ] La fenêtre de profil passe avant la visite : sans nom d'utilisateur, ou avant la première visite, le tableau de bord la montre et aucune page ne lance la visite ; un nom pris ou refusé ne laisse rien d'écrit et rouvre la fenêtre avec la saisie ; `POST /profil/premiere` sans jeton est refusé.
+- [ ] « Pour commencer » : chaque étape disparaît une fois faite ; fermé, le bloc ne revient pas ; `POST /visite` sans jeton CSRF est refusé et ne marque rien.
+- [ ] Une invitation est en haut de l'Accueil, se traite sur place, et sa pastille part avec elle.
+- [ ] Un compte d'école neuf a Perso et École, et ajoute Entreprise en un geste ; un compte existant garde ses espaces.
+- [ ] La fenêtre de profil ne s'ouvre que sans nom d'utilisateur ; un nom pris ou refusé ne laisse rien d'écrit et rouvre la fenêtre avec la saisie ; `POST /profil/premiere` sans jeton est refusé.
+- [ ] La visite ne part que depuis l'Aide.
 - [ ] La démo statique ne la lance pas.
 - [ ] Fond assombri sauf l'élément présenté, bulle à côté, numéro d'étape, Précédent, Suivant, Passer.
 - [ ] Échap passe ; flèches changent d'étape ; focus dans la bulle puis rendu.

@@ -61,7 +61,7 @@ export async function demarrer({ bin, port, staticDir, racine = process.cwd(), e
     return r.status === 204 ? null : r.json();
   };
 
-  // Session : connexion une fois, puis passage de la première visite.
+  // Session : connexion une fois, puis fermeture de « Pour commencer ».
   const nav = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium-headless-shell",
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
@@ -75,7 +75,7 @@ export async function demarrer({ bin, port, staticDir, racine = process.cwd(), e
   await lp.fill("input[name=first_name]", "Camille").catch(() => {});
   await lp.click("button:has-text('Continuer')", { timeout: 4000 }).catch(() => {});
   await attendre(1500);
-  await lp.waitForSelector("text=Passer la visite", { timeout: 5000 }).then(() => lp.click("text=Passer la visite")).catch(() => {});
+  await lp.click("form[action='/visite'] button", { timeout: 5000 }).catch(() => {});
   await attendre(800);
   const etat = await connexion.storageState();
   await connexion.close();

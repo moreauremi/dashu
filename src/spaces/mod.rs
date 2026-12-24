@@ -1,7 +1,8 @@
 //! Espaces. Tout contenu (notes, tâches, agendas, fichiers) appartient à un
 //! espace ; l'espace actif est gardé en session et filtre toutes les pages.
 //!
-//! Un compte naît avec Perso, École et Entreprise. On peut ensuite en créer, en
+//! Un compte naît avec Perso, École et Entreprise ; un compte d'école, avec Perso
+//! et École (Entreprise lui est proposée). On peut ensuite en créer, en
 //! modifier (nom, couleur, icône) et en supprimer depuis les réglages. Le
 //! slug, identifiant court utilisé par l'API et la session, ne change pas
 //! quand on renomme un espace.
@@ -139,6 +140,7 @@ fn back_leaving(
 }
 
 /// (slug, nom, couleur, icône) des espaces d'un nouveau compte, dans l'ordre.
+/// Entreprise reste la dernière : un compte d'école naît sans elle.
 const DEFAULTS: [(&str, &str, &str, &str); 3] = [
     ("perso", "Perso", "orange", "home"),
     ("ecole", "École", "blue", "school"),
@@ -154,7 +156,13 @@ pub async fn ensure_defaults(db: &SqlitePool, user_id: i64) -> AppResult<()> {
     if count > 0 {
         return Ok(());
     }
-    for (position, (slug, name, color, icon)) in (0_i64..).zip(DEFAULTS) {
+    let ecole: bool =
+        sqlx::query_scalar("SELECT organisation_id IS NOT NULL FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_one(db)
+            .await?;
+    let nombre = if ecole { 2 } else { DEFAULTS.len() };
+    for (position, (slug, name, color, icon)) in (0_i64..).zip(DEFAULTS).take(nombre) {
         // OR IGNORE : deux premières connexions simultanées ne se gênent pas.
         sqlx::query!(
             "INSERT OR IGNORE INTO spaces (user_id, slug, name, color, icon, position) VALUES (?, ?, ?, ?, ?, ?)",
@@ -169,6 +177,33 @@ pub async fn ensure_defaults(db: &SqlitePool, user_id: i64) -> AppResult<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Proposer l'espace Entreprise (alternance) : compte d'école qui ne l'a pas,
+/// archivé compris, et qui a encore de la place.
+pub(crate) fn proposer_entreprise(ctx: &Ctx) -> bool {
+    ctx.user.organisation_id.is_some()
+        && ctx.spaces.len() < MAX_SPACES
+        && !ctx
+            .all_spaces()
+            .iter()
+            .any(|s| s.slug == "entreprise" || s.name.to_lowercase() == "entreprise")
+}
+
+/// Page d'où vient une action aussi proposée sur l'Accueil (`?next=/`).
+#[derive(Deserialize)]
+pub struct Retour {
+    next: Option<String>,
+}
+
+impl Retour {
+    /// La page où revenir ; Réglages › Espaces sans précision.
+    fn page(&self) -> &str {
+        match self.next.as_deref() {
+            Some(next) => local_path(Some(next)),
+            None => BACK,
+        }
+    }
 }
 
 /// Espaces auxquels un compte a accès, dans l'ordre de son île : les siens,
@@ -463,6 +498,7 @@ pub(crate) async fn create_space(
 pub async fn create(
     ctx: Ctx,
     State(state): State<AppState>,
+    Query(retour): Query<Retour>,
     headers: HeaderMap,
     axum::Form(form): axum::Form<SpaceForm>,
 ) -> AppResult<Response> {
@@ -471,11 +507,11 @@ pub async fn create(
             ctx.session.insert(ACTIVE_SPACE, &slug).await?;
             ctx.flash_ok(format!("Espace « {name} » créé")).await?;
             // L'onglet passe sur le nouvel espace (pas seulement la session).
-            url::go_to(&headers, BACK, &slug)
+            url::go_to(&headers, retour.page(), &slug)
         }
         Err(message) => {
             ctx.flash_error(message).await?;
-            Ok(see_other(BACK))
+            Ok(see_other(retour.page()))
         }
     }
 }
@@ -1734,6 +1770,7 @@ pub async fn accept_invitation(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(inv): Path<i64>,
+    Query(retour): Query<Retour>,
 ) -> AppResult<Response> {
     match accept_for(&state.db, ctx.user.id, &ctx.all_spaces(), inv).await? {
         Ok((space_id, name)) => {
@@ -1764,7 +1801,7 @@ pub async fn accept_invitation(
         }
         Err(message) => ctx.flash_error(message).await?,
     }
-    Ok(see_other(BACK))
+    Ok(see_other(retour.page()))
 }
 
 /// L'invité refuse (404 pour l'invitation d'un autre compte). Aussi pour l'API.
@@ -1788,10 +1825,11 @@ pub async fn decline_invitation(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(inv): Path<i64>,
+    Query(retour): Query<Retour>,
 ) -> AppResult<Response> {
     decline_for(&state.db, ctx.user.id, inv).await?;
     ctx.flash_ok("Invitation refusée").await?;
-    Ok(see_other(BACK))
+    Ok(see_other(retour.page()))
 }
 
 #[cfg(test)]

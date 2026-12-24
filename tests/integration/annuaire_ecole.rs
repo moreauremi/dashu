@@ -532,11 +532,13 @@ async fn on_peut_decocher_sa_photo_meme_quand_l_annuaire_est_ferme() {
 async fn le_selecteur_n_offre_pas_les_espaces_archives() {
     let (app, _, _) = annuaire().await;
     let mut eleve = app.logged_in(A1).await;
-    let entreprise = app.space_id(A1, "entreprise").await;
-    let option = format!(r#"<option value="{entreprise}">"#);
+    let sport = [("name", "Sport"), ("color", "rose"), ("icon", "dumbbell")];
+    eleve.post("/settings/spaces", &sport).await;
+    let sport = app.space_id(A1, "sport").await;
+    let option = format!(r#"<option value="{sport}">"#);
     assert!(eleve.get("/mon-ecole").await.body.contains(&option));
     let response = eleve
-        .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
+        .post(&format!("/settings/spaces/{sport}/archive"), &[])
         .await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     let page = eleve.get("/mon-ecole").await.body;

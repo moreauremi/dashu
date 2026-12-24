@@ -30,7 +30,7 @@
     « reduced » coupe les animations (et la View Transition des changements
     de page) ; data-note-width et data-note-font, la largeur et la police
     des notes. -#}
-<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-compte="{{ shell.compte }}" data-espace="{{ shell.active.color }}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.messages.unwrap_or(0) > 0 %} data-messages{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
+<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-compte="{{ shell.compte }}" data-espace="{{ shell.active.color }}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.messages.unwrap_or(0) > 0 %} data-messages{% endif %}{% if shell.invitations > 0 %} data-invitations{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
   <a class="skip-link" href="#main">Aller au contenu</a>
   {#- Démo statique de survol.dev/demo (feature `demo`, src/demo) : rappel
       permanent que rien n'est réel, retour au site, remise à zéro (demo.js). -#}
@@ -104,7 +104,7 @@
       <ul class="nav" role="list">
         {% if let Some(n) = shell.messages %}<li><a href="/messages"{% if shell.nav == "messages" %} aria-current="page"{% endif %}>{{ crate::assets::icon("chat")|safe }}<span>Messages</span><b class="nav-n" data-non-lus{% if *n == 0 %} hidden{% endif %}><span data-n>{{ n }}</span><span class="sr-only"> à lire</span></b></a></li>{% endif %}
         {% if shell.has_ecole %}<li><a href="/mon-ecole"{% if shell.nav == "mon-ecole" %} aria-current="page"{% endif %}>{{ crate::assets::icon("school")|safe }}<span>Mon école</span></a></li>{% endif %}
-        <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span></a></li>
+        <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span>{% if shell.invitations > 0 %}<b class="nav-n">{{ shell.invitations }}<span class="sr-only"> invitation{% if shell.invitations > 1 %}s{% endif %} en attente</span></b>{% endif %}</a></li>
         <li><a href="/aide">{{ crate::assets::icon("info")|safe }}<span>Aide</span></a></li>
       </ul>
       <div class="account">
@@ -203,13 +203,11 @@
   </dialog>
   {% endif %}
 
-  {#- Visite guidée de la première connexion (app.js, « Visite guidée »).
-      Le serveur ne fait que la déclencher (`data-tour`) ; le texte des
-      étapes, la découpe et la bulle viennent de app.js. À la fin ou en
-      passant, `tour-done` fait envoyer POST /visite par htmx (jeton CSRF
-      repris de #app). -#}
+  {#- Visite guidée, relancée depuis l'Aide (`/?visite=1` ; app.js, « Visite
+      guidée »). Le serveur ne fait que la déclencher (`data-tour`) ; le texte
+      des étapes, la découpe et la bulle viennent de app.js. -#}
   {% if shell.tour %}
-  <div id="tour" class="tour" data-tour hidden hx-post="/visite" hx-trigger="tour-done" hx-swap="none">
+  <div id="tour" class="tour" data-tour hidden>
     <div class="tour-hole"></div>
     <div class="tour-bubble" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" tabindex="-1">
       <p class="tour-count"></p>
