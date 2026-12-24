@@ -2087,13 +2087,14 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   });
 
   // Fenêtre « Ranger » (#picker, layout.html) : un bouton data-picker l'ouvre
-  // (popovertarget) et y charge les choix de son élément (hx-get). Ses choix
-  // arrivés, le premier possible prend le focus ; fermée, elle se vide, pour
+  // (popovertarget) et y charge les choix de son élément (hx-get), ou les
+  // membres de l'espace ouvert. Son contenu arrivé, le champ « Inviter
+  // quelqu'un » ou le premier choix possible prend le focus ; fermée, elle se vide, pour
   // ne jamais montrer les choix d'un autre élément pendant le chargement
   // suivant.
   document.addEventListener("htmx:afterSwap", (event) => {
     if (event.detail.target?.id !== "picker-body") return;
-    const choice = $("#picker-body button:not([disabled])");
+    const choice = $("#picker-body [name=membre]") || $("#picker-body .dest:not([disabled])");
     choice?.focus({ preventScroll: true });
     choice?.scrollIntoView({ block: "nearest" });
   });

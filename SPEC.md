@@ -968,6 +968,8 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de l'accès : elle garde l'**auteur**. Les tags gardent le compte qui les a créés, mais s'affichent et se filtrent par nom. Les agendas, Temporaire, les envois en cours et les conversions restent filtrés par compte.
 
+**Créer et inviter sans passer par les Réglages** (24 décembre 2026) : l'île (ordinateur) et la feuille des espaces (téléphone) portent « Nouvel espace » et, dans l'espace ouvert, « Inviter dans « … » » (« Membres de « … » » pour qui n'en est pas propriétaire). L'Accueil d'un espace dit avec qui il est partagé, ou « Personne d'autre ici », avec « Inviter ». Mêmes formulaires, routes et droits que Réglages › Espaces et la page Membres ; après l'invitation, on reste sur la page ouverte. Perso et un espace archivé ne proposent rien.
+
 ## Sécurité
 
 - Toute requête de contenu passe de « c'est à moi » (`user_id = moi`) à « j'ai accès à son espace » (`space_id` dans `space_access`). Un élément d'un espace où l'on n'est pas répond 404, comme avant.

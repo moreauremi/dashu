@@ -258,6 +258,23 @@ impl Shell {
         self.nav == "settings"
     }
 
+    /// Couleur et icône proposées par « Nouvel espace », là où l'on change
+    /// d'espace. `None` : le compte ne peut pas en créer.
+    pub fn nouvel_espace(&self) -> Option<(&'static str, &'static str)> {
+        (!self.lecture_seule && self.spaces.len() < crate::spaces::MAX_SPACES)
+            .then(|| crate::spaces::suggestion(&self.spaces))
+    }
+
+    /// L'espace ouvert a des membres (ni Perso, ni un espace archivé).
+    pub fn a_des_membres(&self) -> bool {
+        !self.active.is_overview() && !self.active.archived
+    }
+
+    /// Le compte peut inviter dans l'espace ouvert.
+    pub fn peut_inviter(&self) -> bool {
+        self.a_des_membres() && self.active.mine && !self.lecture_seule
+    }
+
     /// L'outil est affiché dans l'espace actif.
     pub fn has_tool(&self, id: &str) -> bool {
         self.tools.iter().any(|t| t.id == id)

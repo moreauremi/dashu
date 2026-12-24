@@ -1234,6 +1234,25 @@ pub(crate) struct Roster {
     pub(crate) pending: Vec<(i64, Person)>,
 }
 
+impl Roster {
+    /// « Inès, Sami et 2 autres » : les personnes de l'espace, sans `moi`.
+    /// Vide si `moi` y est sans personne d'autre.
+    pub(crate) fn avec(&self, moi: i64) -> String {
+        let noms: Vec<&str> = std::iter::once(&self.owner)
+            .chain(&self.members)
+            .filter(|p| p.id != moi)
+            .map(|p| p.name.as_str())
+            .collect();
+        match noms.as_slice() {
+            [] => String::new(),
+            [a] => (*a).to_string(),
+            [a, b] => format!("{a} et {b}"),
+            [a, b, c] => format!("{a}, {b} et {c}"),
+            [a, b, reste @ ..] => format!("{a}, {b} et {} autres", reste.len()),
+        }
+    }
+}
+
 /// Un compte tel que `roster` le lit : numéro, adresse, prénom, nom, nom
 /// d'utilisateur.
 type Ligne = (i64, String, String, String, Option<String>);
@@ -1312,6 +1331,26 @@ pub(crate) async fn roster(db: &SqlitePool, space: &Space, viewer: i64) -> AppRe
     })
 }
 
+/// Avec qui l'espace ouvert est partagé, sur son Accueil.
+pub(crate) struct Personnes {
+    /// « Inès et Sami », sans le compte connecté ; vide s'il n'y a personne.
+    pub(crate) avec: String,
+    /// Invitations en attente (vues du propriétaire seulement).
+    pub(crate) attente: usize,
+}
+
+/// `None` dans Perso et dans un espace archivé, où l'on n'invite personne.
+pub(crate) async fn personnes(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Personnes>> {
+    if ctx.active.is_overview() || ctx.active.archived {
+        return Ok(None);
+    }
+    let roster = roster(db, &ctx.active, ctx.user.id).await?;
+    Ok(Some(Personnes {
+        avec: roster.avec(ctx.user.id),
+        attente: roster.pending.len(),
+    }))
+}
+
 /// `GET /settings/spaces/{id}/members` : le propriétaire, les membres et les
 /// invitations en attente. Perso n'a pas de page Membres.
 pub async fn members_page(
@@ -1387,17 +1426,15 @@ pub async fn search(
     }))
 }
 
-/// Refus d'une invitation : le message s'affiche sur la page Membres.
-async fn refuse(ctx: &Ctx, id: i64, message: impl Into<String>) -> AppResult<Response> {
-    ctx.flash_error(message).await?;
-    Ok(see_other(&members_url(id)))
-}
-
 #[derive(Deserialize)]
 pub struct InviteForm {
     /// Une adresse ou un `@nom` (le champ s'appelait `email`).
     #[serde(alias = "email")]
     pub membre: String,
+    /// La page ouverte derrière la fenêtre « Inviter », pour y revenir ; la
+    /// page Membres sans précision.
+    #[serde(default)]
+    pub page: Option<String>,
 }
 
 /// Le propriétaire invite un compte existant, par son adresse ou par son
@@ -1545,12 +1582,16 @@ pub async fn invite(
     axum::Form(form): axum::Form<InviteForm>,
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
+    let retour = match form.page.as_deref() {
+        Some(page) => local_path(Some(page)).to_string(),
+        None => members_url(id),
+    };
     match invite_to(&state, ctx.user.id, space, &form.membre).await? {
         // Compte d'organisation, ou invitation par nom : la même réponse,
         // invitation faite ou non.
         Err(message) if message == INVITATION_NEUTRE || message == noms::INVITATION_PAR_NOM => {
             ctx.flash_ok(message).await?;
-            Ok(see_other(&members_url(id)))
+            Ok(see_other(&retour))
         }
         Ok((invitation, email)) => {
             let invited = sqlx::query_scalar!(
@@ -1587,14 +1628,17 @@ pub async fn invite(
                 ctx.flash_ok(format!("Invitation envoyée à {email}"))
                     .await?;
             }
-            Ok(see_other(&members_url(id)))
+            Ok(see_other(&retour))
         }
         // Perso n'a pas de page Membres : le message s'affiche dans les réglages.
         Err(message) if space.is_overview() => {
             ctx.flash_error(message).await?;
             Ok(see_other(BACK))
         }
-        Err(message) => refuse(&ctx, id, message).await,
+        Err(message) => {
+            ctx.flash_error(message).await?;
+            Ok(see_other(&retour))
+        }
     }
 }
 
@@ -1835,6 +1879,33 @@ pub async fn decline_invitation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_personnes_d_un_espace_sans_soi() {
+        let p = |id: i64, nom: &str| Person {
+            id,
+            name: nom.into(),
+            username: None,
+            email: None,
+        };
+        let noms = ["Inès", "Sami", "Léo", "Zoé"];
+        let avec = |n: usize| {
+            Roster {
+                owner: p(1, "Moi"),
+                members: (2..)
+                    .zip(noms.iter().take(n))
+                    .map(|(id, nom)| p(id, nom))
+                    .collect(),
+                pending: Vec::new(),
+            }
+            .avec(1)
+        };
+        assert_eq!(avec(0), "");
+        assert_eq!(avec(1), "Inès");
+        assert_eq!(avec(2), "Inès et Sami");
+        assert_eq!(avec(3), "Inès, Sami et Léo");
+        assert_eq!(avec(4), "Inès, Sami et 2 autres");
+    }
 
     #[test]
     fn slug_tire_du_nom() {

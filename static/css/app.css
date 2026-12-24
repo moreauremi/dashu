@@ -571,6 +571,28 @@ html {
   opacity: 1;
 }
 
+/* « Inviter » et « Nouvel espace », après les espaces : hors du balayage. */
+.isl-plus {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+@media (hover: hover) {
+.isl-plus:hover {
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  color: var(--text);
+}
+}
+
 /* Barre de raccourcis : téléphone seulement (voir la section petits écrans). */
 .tabbar {
   display: none;
@@ -1994,6 +2016,38 @@ select:focus-visible,
   margin-right: 12px;
   vertical-align: middle;
   background: var(--text-3);
+}
+
+/* « Avec Inès et Sami · Inviter », sous la date. */
+.personnes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-2);
+  font: 400 var(--fs-label)/1.3 var(--font-ui);
+}
+
+.personnes > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personnes > button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: 500 var(--fs-label)/1.3 var(--font-ui);
+  cursor: pointer;
+}
+
+.personnes > button:hover {
+  text-decoration: underline;
 }
 
 .dash-head h1 {
@@ -6509,6 +6563,17 @@ input.note-title::placeholder {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* « Nouvel espace », et les membres de l'espace ouvert dans #picker : leur
+   titre ne se montre que là (la page Membres a le sien). */
+.pop-dialog .space-form {
+  max-width: none;
+  padding: 0;
+}
+
+.card #membres > .pop-dialog-title {
+  display: none;
 }
 
 /* Les choix de « Ranger » : les espaces, puis leurs dossiers en retrait. */
