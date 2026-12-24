@@ -19,7 +19,7 @@ globalThis.window = ecouteurs;
 
 /** Le serveur : une session, une page. `muet` : les messages reçus attendent `traiter()` ; `perdre` : enregistrements ignorés. */
 const serveur = {};
-const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, sauve: 0, envois: 0, base: 0, photo: "", complet: false });
+const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, sauve: 0, envois: 0, base: 0, photo: "", complet: false, epoch: "e", md: "" });
 
 globalThis.WebSocket = class {
   static OPEN = 1;
@@ -33,7 +33,7 @@ globalThis.WebSocket = class {
         this.dire({ type: "full" });
         return this.close();
       }
-      this.dire({ type: "init", epoch: "e", version: serveur.etapes.length, saved: serveur.sauve, base: serveur.base, photo: serveur.photo, doc: "", steps: serveur.etapes.slice(serveur.base), clientIDs: serveur.ids.slice(serveur.base), title: serveur.titreEnDirect, revision: 0, me: 1, peers: [] });
+      this.dire({ type: "init", epoch: serveur.epoch, version: serveur.etapes.length, saved: serveur.sauve, base: serveur.base, photo: serveur.photo, doc: serveur.md, steps: serveur.etapes.slice(serveur.base), clientIDs: serveur.ids.slice(serveur.base), title: serveur.titreEnDirect, revision: 0, me: 1, peers: [] });
     }, 1);
   }
   dire(message) {
@@ -86,7 +86,7 @@ function traiter() {
   }
 }
 
-function ouvrir(reglages) {
+function ouvrir(reglages, crochets = {}) {
   vider();
   Object.assign(serveur, reglages);
   const titre = { value: "", addEventListener: (_, f) => (titre.saisie = f), removeEventListener() {} };
@@ -100,7 +100,7 @@ function ouvrir(reglages) {
     title: titre,
     setStatus: (etat, texte) => Object.assign(p, { etat, texte }),
     toMarkdown,
-    buildDoc: (_, etapes, photo) => etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, photo ? schema.nodeFromJSON(JSON.parse(photo)) : vide()),
+    buildDoc: (md, etapes, photo) => etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, photo ? schema.nodeFromJSON(JSON.parse(photo)) : md ? parseMarkdown(md) : vide()),
     createState: (doc, version, clientID) => EditorState.create({ doc, plugins: [collab({ version, clientID }), liveCursors()] }),
     ready: (state) => {
       p.vue = {
@@ -113,7 +113,8 @@ function ouvrir(reglages) {
       return p.vue;
     },
     fallback: () => assert.fail("repli inattendu"),
-    readOnly: () => (serveur.complet ? (p.lecture = true) : assert.fail("lecture seule inattendue")),
+    readOnly: () => (serveur.complet || crochets.direct ? (p.lecture = true) : assert.fail("lecture seule inattendue")),
+    ...crochets,
   });
   mock.timers.tick(5);
   p.taper = (texte) => {
@@ -370,6 +371,41 @@ for (const attendre of [true, false]) {
   serveur.ws.close();
   for (let i = 0; i < 15; i += 1) mock.timers.tick(1000);
   assert.equal(serveur.note.trim(), "Zut");
+  p.live.close();
+}
+
+// ---- App, après un redémarrage du serveur : la reprise remet tout le texte de la page. Si un autre a écrit avant
+// qu'elle n'arrive, elle n'efface pas ses mots : la page s'arrête, son texte reste à l'écran (brouillon de l'app).
+for (const autre of [false, true]) {
+  const attendre = (pas, fois) => {
+    for (let i = 0; i < fois; i += 1) mock.timers.tick(pas);
+  };
+  const p = ouvrir({}, { direct: true, sonder: () => Promise.resolve(null) });
+  p.taper("abc");
+  attendre(1, 20);
+  attendre(100, 30);
+  assert.equal(serveur.note.trim(), "abc");
+  // « d » est confirmé mais pas encore enregistré quand le serveur redémarre : la session neuve part de « abc ».
+  p.taper("d");
+  attendre(1, 20);
+  assert.deepEqual([serveur.etapes.length, serveur.note.trim()], [4, "abc"]);
+  Object.assign(serveur, { epoch: "f", md: serveur.note, etapes: [], ids: [], sauve: 0, muet: true, attente: [] });
+  serveur.ws.close();
+  attendre(100, 12);
+  attendre(1, 10);
+  assert.ok(serveur.attente.some((m) => m.type === "steps"), "la reprise est partie");
+  if (autre) {
+    recevoir([insertion("Z", 1)], "autre");
+    attendre(1, 10);
+  }
+  serveur.muet = false;
+  traiter();
+  attendre(1, 20);
+  attendre(1000, 10);
+  const texte = serveur.etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, parseMarkdown(serveur.md)).textContent;
+  assert.equal(texte, autre ? "Zabc" : "abcd");
+  assert.equal(Boolean(p.lecture), autre);
+  assert.equal(p.vue.state.doc.textContent, "abcd");
   p.live.close();
 }
 

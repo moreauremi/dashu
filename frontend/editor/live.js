@@ -196,6 +196,7 @@ export function startLive(hooks) {
   let writers = new Set(); // les pages qui ont écrit depuis le dernier enregistrement
   let crowd = 0; // combien d'autres écrivaient avant lui
   let savedMd = null; // le dernier Markdown enregistré que l'on connaisse
+  let whole = false; // notre reprise remplace tout le texte, et n'est pas encore confirmée (app)
   let hiddenAt = Infinity;
   const timers = {};
 
@@ -361,7 +362,10 @@ export function startLive(hooks) {
     me = message.me;
     const { base } = message; // la version d'où partent `steps`
     sent = null;
-    if (message.epoch !== epoch) ownVersion = 0;
+    if (message.epoch !== epoch) {
+      ownVersion = 0;
+      whole = false;
+    }
     if (!view) {
       let doc;
       try {
@@ -468,7 +472,10 @@ export function startLive(hooks) {
       const tr = state.tr;
       if (confirmed.eq(base)) for (const { step } of waiting) tr.step(step);
       // Personne n'a rien écrit depuis notre dernier enregistrement.
-      else if (!message.version && message.doc === savedMd) tr.replaceWith(0, base.content.size, mine.content);
+      else if (!message.version && message.doc === savedMd) {
+        tr.replaceWith(0, base.content.size, mine.content);
+        whole = true;
+      }
       else return false;
       const size = tr.doc.content.size;
       tr.setSelection(TextSelection.between(tr.doc.resolve(Math.min(anchor, size)), tr.doc.resolve(Math.min(head, size))));
@@ -500,6 +507,12 @@ export function startLive(hooks) {
 
   function apply(json, clientIDs) {
     if (!json.length) return true;
+    // Un autre a écrit avant que notre reprise n'arrive : recalée, elle effacerait ses mots.
+    if (whole && clientIDs[0] !== clientID) {
+      giveUp();
+      return false;
+    }
+    whole = false;
     const own = clientIDs.lastIndexOf(clientID);
     if (own >= 0) ownVersion = getVersion(view.state) + own + 1;
     for (const id of clientIDs) if (id !== clientID) writers.add(id);
@@ -703,7 +716,8 @@ export function startLive(hooks) {
      *  faux si le canal est fermé : à l'appelant d'enregistrer autrement. */
     leaving() {
       if (!view) return true;
-      if (!open()) return !dirty;
+      // Une reprise pas confirmée ne se confie à personne : recalée par une autre page, elle effacerait aussi.
+      if (!open() || whole) return !dirty;
       const sendable = sendableSteps(view.state);
       if (!sendable && !dirty && !behind()) return true;
       if (titlePending) sendTitle();
