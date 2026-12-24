@@ -19,7 +19,7 @@
     {% if space.mine %}
     <form class="stack form-narrow" method="post" action="/settings/spaces/{{ space.id }}/invitations">
       <label class="field">
-        <span class="field-label">Inviter quelqu'un</span>
+        <span class="field-label">Inviter dans cet espace</span>
         <input type="text" name="membre" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@nom ou adresse@exemple.fr" aria-describedby="invite-hint"
                hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">
         <span id="invite-hint" class="hint">Tape le nom d'utilisateur de la personne (3 signes au moins) ou son adresse. Elle doit déjà s'être connectée une fois, et accepte l'invitation depuis son Accueil.</span>

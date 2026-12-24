@@ -477,7 +477,8 @@ async fn l_entree_est_dans_le_menu_de_tout_le_monde() {
         let mut client = banc.app.logged_in(email).await;
         let menu = client.get("/settings").await.body;
         assert!(menu.contains("href=\"/inviter\""), "{email}");
-        assert!(menu.contains("Inviter quelqu'un"));
+        // Un compte Survol, pas une place dans un espace : le libellé le dit.
+        assert!(menu.contains("Inviter sur Survol") && !menu.contains("Inviter quelqu'un"));
     }
 }
 
