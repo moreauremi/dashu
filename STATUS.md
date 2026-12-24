@@ -1218,7 +1218,7 @@ Spec : « dashu — Journal d'alternance » (`SPEC.md`). Migration `0045`. Cases
 - **Un commit pour toute l'application**, puis un par lot (tests, déploiement et documentation), au lieu d'un commit par étape : les sept étapes ont été écrites d'un seul tenant avant la première compilation. Les évolutions suivantes passent chacune par une PR.
 - **Versions** : sqlx 0.8 et reqwest 0.12 plutôt que les dernières, pour rester compatibles avec `tower-sessions-sqlx-store` et `openidconnect`. Une crate hors liste, `syntect`, colore le code des notes côté serveur.
 - **Colonnes ajoutées au modèle** pour des comportements demandés : `tasks.done_at` (une tâche cochée reste visible jusqu'à minuit), `calendar_sources.last_error` et `last_attempt_at` (afficher l'échec de synchro), `users.theme`, `users.mobile_tabs`, `calendar_events.all_day`, `spaces.icon`, `spaces.dashboard` et le profil (`users.first_name`, `last_name`, `avatar`, `avatar_color`, `avatar_version`, `ui_size`, `sidebar_floating`).
-- **Récurrences iCal (`RRULE`) non développées** : Pronote n'en produit pas.
+- **Récurrences iCal (`RRULE`, `RDATE`)** : les règles rares non comprises n'affichent que la première date (README, limites connues).
 
 Les autres limites connues sont dans le README.
 
