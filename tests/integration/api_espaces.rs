@@ -570,7 +570,7 @@ async fn tableau_de_bord_d_un_espace() {
         .await;
     assert_eq!(kept["layout"], "tasks:2x2,notes:1x3");
 
-    // Le tableau de bord d'un espace partagé est commun.
+    // Dans un espace partagé, chacun a le sien.
     share_ecole(&app, &alice, &bob).await;
     let (status, shared) = app
         .api(
@@ -581,10 +581,11 @@ async fn tableau_de_bord_d_un_espace() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{shared}");
+    assert_eq!(shared["layout"], "calendar:2x2");
     let (_, seen) = app
         .api(Method::GET, "/api/v1/spaces/ecole/dashboard", None, a)
         .await;
-    assert_eq!(seen["layout"], "calendar:2x2");
+    assert_eq!(seen["layout"], "tasks:2x2,notes:1x3");
 
     // Vide : aucun widget. null : la disposition par défaut.
     let (_, empty) = app

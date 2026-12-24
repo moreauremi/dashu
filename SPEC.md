@@ -1007,7 +1007,7 @@ Par défaut, pour avancer :
 - **Invitations visibles dans Réglages** seulement, sans notification ni e-mail.
 - **Garde-fou de version** sur les notes plutôt que l'édition à plusieurs en direct, qui demanderait un serveur temps réel (WebSocket) et un éditeur collaboratif.
 - **Pas de rôle « lecture seule »**, et pas d'affichage de l'auteur dans les listes : à voir à l'usage.
-- **Le tableau de bord d'un espace partagé** (disposition des widgets) est commun, et tout membre peut le modifier.
+- **Le tableau de bord d'un espace partagé** (disposition des widgets) est propre à chaque membre depuis le 24 décembre 2026, sur ordinateur et sur téléphone. Tant qu'il n'a rien réglé, un membre voit celle du propriétaire sur ordinateur, et « Aujourd'hui » sur téléphone.
 
 # dashu — Notes en temps réel
 

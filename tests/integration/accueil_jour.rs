@@ -126,34 +126,84 @@ async fn le_telephone_et_l_ordinateur_ont_chacun_leur_disposition() {
 }
 
 #[tokio::test]
-async fn un_membre_regle_aussi_le_telephone_mais_pas_un_autre_compte() {
+async fn chacun_son_accueil_dans_un_espace_partage() {
+    use dashu::dashboard::layout::{self, Ecran};
     let app = TestApp::new().await;
-    app.logged_in(ALICE).await;
+    let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     let slug = app.share_space(ALICE, "ecole", BOB).await;
-    bob.get(&format!("/e/{slug}/")).await;
-    let regle = [("layout", "tasks:2x2"), ("ecran", "tel")];
-    bob.post("/dashboard/layout", &regle).await;
-    let lue = |espace: i64| {
-        let db = app.state.db.clone();
-        async move {
-            sqlx::query_scalar::<_, Option<String>>("SELECT dashboard_tel FROM spaces WHERE id = ?")
-                .bind(espace)
-                .fetch_one(&db)
-                .await
-                .unwrap()
-        }
-    };
-    let ecole = app.space_id(ALICE, "ecole").await;
-    assert_eq!(lue(ecole).await.as_deref(), Some("tasks:2x2"));
+    let chez_bob = format!("/e/{slug}/");
+    let tel = "/dashboard/grid?ecran=tel";
+    let jour_visible = r#"<div id="jour" class="jour">"#;
 
-    let perso = app.space_id(ALICE, "perso").await;
-    let bob_id = app.user_id(BOB).await;
-    let widgets = dashu::dashboard::layout::parse("notes:2x1").unwrap();
-    dashu::dashboard::layout::save_tel(&app.state.db, bob_id, perso, Some(&widgets))
+    // Alice règle ses deux écrans. Bob n'a rien réglé : la disposition de
+    // l'espace sur ordinateur, « Aujourd'hui » sur téléphone.
+    alice.get("/e/ecole/").await;
+    for (disposition, ecran) in [("notes:2x1,tasks:2x2", "ordi"), ("files:2x1", "tel")] {
+        let form = [("layout", disposition), ("ecran", ecran)];
+        alice.post("/dashboard/layout", &form).await;
+    }
+    let page = bob.get(&chez_bob).await.body;
+    assert_eq!(ordre(&page), ["notes", "tasks"]);
+    assert!(page.contains(jour_visible));
+    assert_eq!(ordre(&bob.get_fragment(tel).await.body), ["notes", "tasks"]);
+
+    // Bob règle les siens : ceux d'Alice ne bougent pas, ni l'inverse.
+    for (disposition, ecran) in [("tasks:1x1", "ordi"), ("notes:1x1", "tel")] {
+        let form = [("layout", disposition), ("ecran", ecran)];
+        let r = bob.post("/dashboard/layout", &form).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT);
+    }
+    let page = bob.get(&chez_bob).await.body;
+    assert_eq!(ordre(&page), ["tasks"]);
+    assert!(!page.contains(jour_visible));
+    assert_eq!(ordre(&bob.get_fragment(tel).await.body), ["notes"]);
+    assert_eq!(
+        ordre(&alice.get("/e/ecole/").await.body),
+        ["notes", "tasks"]
+    );
+    assert_eq!(ordre(&alice.get_fragment(tel).await.body), ["files"]);
+    alice
+        .post("/dashboard/layout", &[("layout", "files:1x1")])
+        .await;
+    assert_eq!(ordre(&bob.get(&chez_bob).await.body), ["tasks"]);
+
+    // « Disposition par défaut » : celle de Survol, pas celle d'Alice.
+    bob.post("/dashboard/layout", &[("layout", "")]).await;
+    assert_eq!(
+        ordre(&bob.get(&chez_bob).await.body),
+        ["calendar", "courses", "tasks", "notes", "files"]
+    );
+    let retour = [("layout", ""), ("ecran", "tel")];
+    bob.post("/dashboard/layout", &retour).await;
+    assert!(bob.get(&chez_bob).await.body.contains(jour_visible));
+
+    // Parti puis revenu : rien n'est resté.
+    let (ecole, bob_id) = (app.space_id(ALICE, "ecole").await, app.user_id(BOB).await);
+    sqlx::query("DELETE FROM space_members WHERE space_id = ? AND user_id = ?")
+        .bind(ecole)
+        .bind(bob_id)
+        .execute(&app.state.db)
         .await
         .unwrap();
-    assert_eq!(lue(perso).await, None);
+    app.share_space(ALICE, "ecole", BOB).await;
+    assert_eq!(ordre(&bob.get(&chez_bob).await.body), ["files"]);
+
+    // Un espace où il n'est pas : rien n'est écrit.
+    let perso = app.space_id(ALICE, "perso").await;
+    let widgets = layout::parse("notes:2x1").unwrap();
+    for ecran in [Ecran::Ordi, Ecran::Tel] {
+        layout::save(&app.state.db, bob_id, perso, ecran, Some(&widgets))
+            .await
+            .unwrap();
+    }
+    let lu: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT dashboard, dashboard_tel FROM spaces WHERE id = ?")
+            .bind(perso)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(lu, (None, None));
 }
 
 #[tokio::test]
