@@ -934,6 +934,21 @@ async fn une_note_qui_reprend_un_numero_repart_de_son_texte() {
     assert_eq!(init["doc"], "Autre");
     assert_eq!(init["version"], 0);
     silent(&mut a).await;
+    a.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Même texte, même révision : la date de création suffit à les distinguer.
+    let mut b = alice_part(addr, &alice, &alice, note).await;
+    b.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    sqlx::query("UPDATE notes SET created_at = created_at + 1 WHERE id = ?")
+        .bind(note)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    assert_eq!(recv(&mut a).await["version"], 0);
+    silent(&mut a).await;
 }
 
 #[tokio::test]

@@ -129,6 +129,8 @@ struct Room {
     title: String,
     /// `notes.revision` après le dernier enregistrement de la session.
     revision: i64,
+    /// Création de la note en base ([`Loaded::created_at`]).
+    created_at: i64,
     /// La version de ce qui est en base, `saved_md`.
     saved_version: usize,
     saved_md: String,
@@ -162,6 +164,7 @@ impl Room {
             steps_weight: 0,
             title: note.title.clone(),
             revision: note.revision,
+            created_at: note.created_at,
             saved_version: 0,
             saved_md: note.body_md.clone(),
             saved_title: note.title.clone(),
@@ -466,6 +469,8 @@ struct Loaded {
     title: String,
     body_md: String,
     revision: i64,
+    /// Distingue une note effacée de celle qui reprend son numéro.
+    created_at: i64,
 }
 
 /// Messages envoyés par l'éditeur.
@@ -525,7 +530,9 @@ impl Live {
         // Session vide (délai de grâce) mais note modifiée ailleurs depuis, ou
         // effacée et son numéro repris par une autre : elle repart de la base.
         if room.peers.is_empty()
-            && (room.revision != loaded.revision || room.saved_md != loaded.body_md)
+            && (room.created_at != loaded.created_at
+                || room.revision != loaded.revision
+                || room.saved_md != loaded.body_md)
         {
             *room = Room::new(loaded);
         }
@@ -760,20 +767,21 @@ fn host_of(url: &str) -> Option<String> {
 }
 
 async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> {
-    sqlx::query!(
-        r#"SELECT title, body_md, revision AS "revision!: i64" FROM notes
-           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
-        id,
-        user
+    let row: Option<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT title, body_md, revision, created_at FROM notes
+         WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
     )
+    .bind(id)
+    .bind(user)
     .fetch_optional(db)
-    .await?
-    .map(|row| {
+    .await?;
+    row.map(|(title, body_md, revision, created_at)| {
         let cle = super::cle::cle();
         Ok(Loaded {
-            title: cle.titre(id, &row.title)?,
-            body_md: cle.texte(id, &row.body_md)?,
-            revision: row.revision,
+            title: cle.titre(id, &title)?,
+            body_md: cle.texte(id, &body_md)?,
+            revision,
+            created_at,
         })
     })
     .transpose()
@@ -1215,6 +1223,7 @@ mod tests {
             title: String::new(),
             body_md: String::new(),
             revision: 0,
+            created_at: 0,
         })
     }
 
@@ -1259,6 +1268,7 @@ mod tests {
             title: String::new(),
             body_md: "Bonjour".into(),
             revision: 0,
+            created_at: 0,
         };
         let (conn, init) = live.join(note, &who(photos), file, &loaded)?;
         Some((conn, serde_json::from_str(init.as_str()).unwrap(), rx))

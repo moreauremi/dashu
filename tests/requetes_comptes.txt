@@ -115,3 +115,4 @@ dynamique src/commands/recherche.rs 3 : recherche partout : tâches et fichiers 
 dynamique src/dashboard/jour.rs 5 : Accueil « Aujourd'hui » : agenda du compte connecté lui-même (user_id), notes et tâches par space_access ; aucune lecture de users
 dynamique src/calendar/courbe.rs 1 : courbe de la semaine : agenda du compte connecté (user_id), tâches par space_access ; aucune lecture de users
 dynamique src/dashboard/layout.rs 2 : disposition du téléphone de l'espace actif (vérifié par Ctx) : lecture, et écriture par space_access
+dynamique src/notes/live.rs 1 : note ouverte en direct, lue par space_access du compte connecté (même organisation, déclencheurs 0052) ; aucune lecture de users
