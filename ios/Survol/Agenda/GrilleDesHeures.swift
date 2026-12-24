@@ -404,8 +404,8 @@ private struct DepotDansLaGrille: DropDelegate {
 }
 
 extension Evenement {
-    /// « 10:00 – 12:00 », ou « Journée entière ».
-    var horaire: String { all_day ? "Journée entière" : "\(start.heure) – \(end.heure)" }
+    /// « 10:00 – 12:00 », « 23:59 » pour un devoir à rendre, ou « Journée entière ».
+    var horaire: String { all_day ? "Journée entière" : sansDuree ? "\(start.heure)" : "\(start.heure) – \(end.heure)" }
 
     /// Le jour ou les jours, puis les heures à la ligne.
     var quand: String {
@@ -421,6 +421,8 @@ extension Evenement {
     func lecture(_ espaces: EspaceActif) -> String {
         let quand = if all_day {
             "journée entière"
+        } else if sansDuree {
+            "à \(start.heure)"
         } else if jours().count > 1 {
             "du \(start.jour.nomDuJour) \(start.jour.jourEtMois) à \(start.heure) au \(end.jour.nomDuJour) \(end.jour.jourEtMois) à \(end.heure)"
         } else {

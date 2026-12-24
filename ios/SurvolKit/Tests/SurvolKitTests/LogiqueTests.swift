@@ -126,6 +126,24 @@ import Testing
         #expect(p.map(\.colonnes) == [2, 2])
     }
 
+    /// Ce que rend `GET /calendar` pour un devoir Moodle à 23:59 : une minute, donc une fin le lendemain.
+    @Test func unDevoirARendreDitUneSeuleHeureEtResteDansLaGrille() {
+        let devoir = evt("Rapport", "2026-11-10T23:59:00+01:00", "2026-11-11T00:00:00+01:00")
+        #expect(devoir.jours() == [j("2026-11-10")])
+        #expect(devoir.heures(le: j("2026-11-10")) == "23:59")
+        let journee = Agenda.journee(j("2026-11-10"), parmi: [devoir])
+        #expect((journee.horaires[0].debut, journee.horaires[0].fin) == (1425, 1440))
+        #expect(journee.plage.upperBound == 24)
+    }
+
+    @Test func deuxGroupesALaMemeHeureRestentDeuxCours() {
+        let un = evt("Maths", "2026-11-10T08:00:00+01:00", "2026-11-10T10:00:00+01:00")
+        var autreSalle = un, autreEspace = un
+        autreSalle.location = "B204"
+        autreEspace.space = "perso"
+        #expect(Agenda.sansDoublon([un, autreSalle, un, autreEspace]) == [un, autreSalle, autreEspace])
+    }
+
     @Test func evenementQuiPasseMinuitEstCoupeAuxBornes() {
         let liste = [evt("nuit", "2026-11-10T22:00:00+01:00", "2026-11-11T02:00:00+01:00")]
         let veille = Agenda.journee(j("2026-11-10"), parmi: liste).horaires

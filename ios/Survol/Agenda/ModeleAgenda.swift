@@ -75,7 +75,7 @@ final class ModeleAgenda {
 
     private nonisolated static func ranger(_ evenements: [Evenement]) -> [Jour: [Evenement]] {
         var parJour: [Jour: [Evenement]] = [:]
-        for evenement in evenements.sorted(by: { ($0.all_day ? 0 : 1, $0.start) < ($1.all_day ? 0 : 1, $1.start) }) {
+        for evenement in Agenda.sansDoublon(evenements).sorted(by: { ($0.all_day ? 0 : 1, $0.start) < ($1.all_day ? 0 : 1, $1.start) }) {
             for jour in evenement.jours() { parJour[jour, default: []].append(evenement) }
         }
         return parJour

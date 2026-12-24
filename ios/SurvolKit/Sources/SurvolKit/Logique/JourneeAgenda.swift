@@ -19,12 +19,15 @@ extension Evenement {
     /// plusieurs jours, sans le dire « journée entière ». Ce n'est pas ce qui vient « ensuite ».
     public var occupeLaJournee: Bool { all_day || end.instant - start.instant >= 20 * 3600 }
 
+    /// Un devoir à rendre : le serveur donne une minute à ce qui n'a pas de durée (`INSTANT_SECONDS`, src/time.rs).
+    public var sansDuree: Bool { !all_day && end.instant - start.instant <= 60 }
+
     /// Ses heures, vues d'un des jours qu'il couvre : « 09:00 – 17:30 », « dès 09:00 » s'il continue le lendemain,
     /// « jusqu’à 17:00 » le dernier jour. Rien s'il prend toute la journée.
     public func heures(le jour: Jour) -> String? {
         guard !all_day else { return nil }
         switch (start.jour < jour, (jours().last ?? jour) > jour) {
-        case (false, false): return "\(start.heure) – \(end.heure)"
+        case (false, false): return sansDuree ? "\(start.heure)" : "\(start.heure) – \(end.heure)"
         case (false, true): return "dès \(start.heure)"
         case (true, false): return "jusqu’à \(end.heure)"
         case (true, true): return nil
@@ -69,12 +72,20 @@ public enum Agenda {
     static let heuresParDefaut = 8...18
     static let heuresMin = 6
 
+    /// Le même cours lu deux fois (deux mois voisins, un flux qui le répète) ne compte qu'une fois : une liste veut des
+    /// identifiants uniques.
+    public static func sansDoublon(_ evenements: [Evenement]) -> [Evenement] {
+        var vus = Set<String>()
+        return evenements.filter { vus.insert($0.id).inserted }
+    }
+
     public static func journee(_ jour: Jour, parmi evenements: [Evenement]) -> JourneeAgenda {
         let duJour = evenements.filter { $0.couvre(jour) }
         let longs = duJour.filter { !$0.all_day && $0.dureeAffichee >= dureeEnTete }
         let horaires = duJour.filter { !$0.all_day && $0.dureeAffichee < dureeEnTete }
             .map { e -> (Evenement, Int, Int) in
-                let debut = e.start.jour < jour ? 0 : e.start.heure.minutes
+                // Un devoir à rendre à 23:59 garde son quart d'heure dans la grille, au lieu de dépasser sous minuit.
+                let debut = e.start.jour < jour ? 0 : min(e.start.heure.minutes, 1440 - dureeMin)
                 // Une fin à minuit pile du jour suivant est dans le jour suivant : elle vaut 1440.
                 let fin = e.end.jour > jour ? 1440 : e.end.heure.minutes
                 return (e, debut, max(fin, debut + dureeMin))

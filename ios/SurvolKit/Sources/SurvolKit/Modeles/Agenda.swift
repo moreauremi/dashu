@@ -22,8 +22,9 @@ public struct Evenement: Codable, Sendable, Hashable {
 
 extension Evenement: Identifiable {
     /// Un événement de Survol garde le sien quand il change d'heure : il se déplace à l'écran, il n'est pas remplacé.
-    /// Le serveur n'en donne pas aux cours des flux : début, fin et titre les distinguent.
-    public var id: String { event.map { "evenement-\($0)" } ?? "\(start)|\(end)|\(title)" }
+    /// Le serveur n'en donne pas aux cours des flux. L'espace et la salle comptent aussi : deux groupes ont le même cours à la
+    /// même heure.
+    public var id: String { event.map { "evenement-\($0)" } ?? "\(start)|\(end)|\(title)|\(space)|\(location)" }
 }
 
 extension Evenement {

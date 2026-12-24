@@ -20,7 +20,6 @@ extension ClientAPI {
 
     /// L'agenda des deux semaines qui viennent, sans doublon entre deux mois.
     nonisolated func agendaProche(depuis jour: Jour) async throws -> (evenements: [Evenement], horsLigne: Bool) {
-        var vus = Set<String>()
         var evenements: [Evenement] = []
         var horsLigne = false
         for grille in Agenda.grilles(depuis: jour) {
@@ -28,9 +27,9 @@ extension ClientAPI {
                 "/calendar", ["from": grille.debut.description, "to": grille.fin.description]
             )
             horsLigne = horsLigne || lu.horsLigne
-            evenements += lu.valeur.filter { vus.insert($0.id).inserted }
+            evenements += lu.valeur
         }
-        return (evenements, horsLigne)
+        return (Agenda.sansDoublon(evenements), horsLigne)
     }
 
     /// Les espaces archivés : l'API rend encore leurs cours et leurs tâches, l'app les cache.
