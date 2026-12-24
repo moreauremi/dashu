@@ -154,9 +154,9 @@ pub async fn rendre(
     let hidden = layout::hidden(state, ctx.user.id).await?;
     let reglee = layout::reglee(&state.db, ctx.user.id, ctx.active.id).await?;
     let mut shell = ctx.shell("dashboard").await?;
-    // Une grille réglée garde sa largeur : le rail arrive replié.
+    // Une grille réglée garde sa largeur : le rail arrive replié, sauf choix du compte.
     if let Some(rail) = &mut shell.rail {
-        rail.replie = reglee.is_some();
+        rail.replie = ctx.user.rail_replie.unwrap_or(reglee.is_some());
     }
     let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
     widgets.retain(|w| !hidden.contains(&w.kind.key));

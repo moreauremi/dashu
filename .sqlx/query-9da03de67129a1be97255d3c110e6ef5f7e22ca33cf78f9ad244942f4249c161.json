@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\",\n                      done_tasks, cal_start_hour, cal_end_hour, cal_week,\n                      trash_days, session_epoch,\n                      visite_vue_le IS NULL AS \"visite_a_voir!: bool\",\n                      organisation_id, org_admin AS \"org_admin!: bool\",\n                      coalesce((SELECT o.closed_at IS NOT NULL FROM organisations o\n                                WHERE o.id = users.organisation_id), 0)\n                          AS \"organisation_fermee!: bool\"\n               FROM users WHERE id = ?",
+  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      rail_replie AS \"rail_replie: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\",\n                      done_tasks, cal_start_hour, cal_end_hour, cal_week,\n                      trash_days, session_epoch,\n                      visite_vue_le IS NULL AS \"visite_a_voir!: bool\",\n                      organisation_id, org_admin AS \"org_admin!: bool\",\n                      coalesce((SELECT o.closed_at IS NOT NULL FROM organisations o\n                                WHERE o.id = users.organisation_id), 0)\n                          AS \"organisation_fermee!: bool\"\n               FROM users WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -69,83 +69,88 @@
         "type_info": "Bool"
       },
       {
-        "name": "moment_space",
+        "name": "rail_replie: bool",
         "ordinal": 13,
-        "type_info": "Integer"
+        "type_info": "Bool"
       },
       {
-        "name": "reduce_motion!: bool",
+        "name": "moment_space",
         "ordinal": 14,
         "type_info": "Integer"
       },
       {
-        "name": "launch_screen!: bool",
+        "name": "reduce_motion!: bool",
         "ordinal": 15,
         "type_info": "Integer"
       },
       {
-        "name": "note_width",
+        "name": "launch_screen!: bool",
         "ordinal": 16,
-        "type_info": "Text"
+        "type_info": "Integer"
       },
       {
-        "name": "note_font",
+        "name": "note_width",
         "ordinal": 17,
         "type_info": "Text"
       },
       {
-        "name": "spellcheck!: bool",
+        "name": "note_font",
         "ordinal": 18,
+        "type_info": "Text"
+      },
+      {
+        "name": "spellcheck!: bool",
+        "ordinal": 19,
         "type_info": "Integer"
       },
       {
         "name": "done_tasks",
-        "ordinal": 19,
+        "ordinal": 20,
         "type_info": "Text"
       },
       {
         "name": "cal_start_hour",
-        "ordinal": 20,
-        "type_info": "Integer"
-      },
-      {
-        "name": "cal_end_hour",
         "ordinal": 21,
         "type_info": "Integer"
       },
       {
-        "name": "cal_week",
+        "name": "cal_end_hour",
         "ordinal": 22,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cal_week",
+        "ordinal": 23,
         "type_info": "Text"
       },
       {
         "name": "trash_days",
-        "ordinal": 23,
-        "type_info": "Integer"
-      },
-      {
-        "name": "session_epoch",
         "ordinal": 24,
         "type_info": "Integer"
       },
       {
-        "name": "visite_a_voir!: bool",
+        "name": "session_epoch",
         "ordinal": 25,
         "type_info": "Integer"
       },
       {
-        "name": "organisation_id",
+        "name": "visite_a_voir!: bool",
         "ordinal": 26,
         "type_info": "Integer"
       },
       {
-        "name": "org_admin!: bool",
+        "name": "organisation_id",
         "ordinal": 27,
         "type_info": "Integer"
       },
       {
-        "name": "organisation_fermee!: bool",
+        "name": "org_admin!: bool",
         "ordinal": 28,
+        "type_info": "Integer"
+      },
+      {
+        "name": "organisation_fermee!: bool",
+        "ordinal": 29,
         "type_info": "Integer"
       }
     ],
@@ -167,6 +172,7 @@
       true,
       false,
       true,
+      true,
       false,
       false,
       false,
@@ -184,5 +190,5 @@
       false
     ]
   },
-  "hash": "9b0393b7056b3f4276533b487d99b187f98b975a1a4baa021ba0c2581d1e3615"
+  "hash": "9da03de67129a1be97255d3c110e6ef5f7e22ca33cf78f9ad244942f4249c161"
 }

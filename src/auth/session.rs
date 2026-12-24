@@ -65,6 +65,8 @@ pub struct User {
     /// `small`, `large`, ou `None` pour la taille normale.
     pub ui_size: Option<String>,
     pub sidebar_floating: bool,
+    /// Rail du jour replié ou ouvert ; `None` : selon la page.
+    pub rail_replie: Option<bool>,
     /// « Espace du moment » à l'ouverture : l'espace des jours sans cours,
     /// `None` si le réglage est désactivé.
     pub moment_space: Option<i64>,
@@ -573,6 +575,7 @@ async fn regles(
                       mobile_tabs, first_name, last_name, avatar_color,
                       avatar IS NOT NULL AS "has_avatar!: bool", avatar_version,
                       ui_size, sidebar_floating AS "sidebar_floating!: bool",
+                      rail_replie AS "rail_replie: bool",
                       moment_space,
                       reduce_motion AS "reduce_motion!: bool",
                       launch_screen AS "launch_screen!: bool",
@@ -836,7 +839,7 @@ impl FromRequestParts<AppState> for Ctx {
         };
 
         // Le cadre du rail ne sert qu'à une page entière.
-        let rail = match rail::cadre(parts.uri.path(), &tools) {
+        let rail = match rail::cadre(parts.uri.path(), &tools, user.rail_replie) {
             Some(cadre)
                 if !web::is_fragment_request(&parts.headers)
                     && !rail::compte_neuf(&state.db, &user)

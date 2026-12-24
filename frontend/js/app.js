@@ -114,6 +114,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     }
     syncThemeColor();
     initVerre();
+    initRail();
 
     // Feuille « … » d'une note : « Partager » n'existe que si le navigateur
     // a la feuille de partage du système (iPhone).
@@ -1728,8 +1729,91 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // ------------------------------------------------------ Rail du jour
   //
-  // À droite de l'Accueil, sur ordinateur (templates/layout.html,
-  // dashboard/_rail.html).
+  // À droite des pages, sur ordinateur (templates/layout.html,
+  // dashboard/_rail.html). Assez de place : il pousse la page, et le choix
+  // (ouvert ou replié) est gardé sur le compte. Sinon il s'ouvre par-dessus la
+  // page (.is-ouvert) et rien n'est enregistré. Les largeurs sont celles de
+  // app.css.
+  const rail = () => $("#rail");
+  const railParDessus = () => !!rail()?.classList.contains("is-ouvert");
+
+  /** Le rail a la place de pousser la page. */
+  const railPousse = () =>
+    matchMedia($("#app")?.hasAttribute("data-rail-large") ? "(min-width: 1440px)" : "(min-width: 1200px)").matches;
+
+  function direRail() {
+    const pousse = railPousse();
+    if (pousse) rail()?.classList.remove("is-ouvert");
+    const ouvert = pousse ? $("#app").dataset.rail === "ouvert" : railParDessus();
+    $("#rail-btn")?.setAttribute("aria-expanded", String(ouvert));
+  }
+
+  /** Ouvre ou replie le rail (le bouton, ou la touche J). */
+  function basculerRail() {
+    const app = $("#app");
+    const bouton = $("#rail-btn");
+    if (!bouton?.getClientRects().length) return;
+    const dedans = rail().contains(document.activeElement);
+    if (railPousse()) {
+      const replie = app.dataset.rail === "ouvert";
+      app.dataset.rail = replie ? "replie" : "ouvert";
+      // Le focus était dans ce qui vient de se cacher.
+      if (replie && dedans) bouton.focus();
+      fetch("/settings/rail", {
+        method: "POST",
+        headers: { "X-CSRF-Token": JSON.parse(app.getAttribute("hx-headers"))["X-CSRF-Token"] },
+        body: new URLSearchParams({ replie: replie ? "1" : "0" }),
+      })
+        .then((reponse) => reponse.ok || Promise.reject())
+        .catch(() => showToast("Le choix n'a pas été enregistré", "error"));
+    } else if (railParDessus()) {
+      fermerRail();
+    } else {
+      rail().classList.add("is-ouvert");
+      $("#rail-panneau")?.focus();
+    }
+    direRail();
+  }
+
+  /** Referme le rail ouvert par-dessus la page ; le focus revient au bouton s'il y était. */
+  function fermerRail() {
+    const dedans = rail().contains(document.activeElement);
+    rail().classList.remove("is-ouvert");
+    if (dedans) $("#rail-btn").focus();
+    direRail();
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("#rail-btn")) basculerRail();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (railParDessus() && !rail().contains(event.target)) fermerRail();
+  });
+  for (const largeur of [1200, 1440]) matchMedia(`(min-width: ${largeur}px)`).addEventListener("change", direRail);
+
+  // À la souris, la bande repliée s'ouvre au survol (0,3 s) et se referme
+  // après (0,4 s) ; jamais bouton enfoncé, on glisse peut-être quelque chose.
+  let survolRail = 0;
+  function initRail() {
+    clearTimeout(survolRail);
+    const r = rail();
+    if (!r) return;
+    direRail();
+    r.addEventListener("pointerenter", (event) => {
+      clearTimeout(survolRail);
+      const replie = !$("#rail-panneau")?.getClientRects().length;
+      if (event.pointerType !== "mouse" || event.buttons || !replie) return;
+      survolRail = setTimeout(() => {
+        r.classList.add("is-ouvert");
+        $("#rail-btn").setAttribute("aria-expanded", "true");
+      }, 300);
+    });
+    r.addEventListener("pointerleave", () => {
+      clearTimeout(survolRail);
+      if (!railParDessus() || r.contains(document.activeElement)) return;
+      survolRail = setTimeout(fermerRail, 400);
+    });
+  }
 
   /** Fait avancer l'heure du rail ; au début et à la fin du cours en tête, recharge le tout. */
   function avancerRail() {
@@ -1787,6 +1871,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       // dans une fenêtre ou un menu, que la touche referme.
       const el = event.composedPath()[0];
       if (isTyping(event) && !event.defaultPrevented && !el.closest("dialog, [popover]")) el.blur();
+      if (railParDessus() && !$("dialog[open], [popover]:popover-open")) fermerRail();
       return;
     }
 
@@ -1812,6 +1897,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     } else if (key === "n") {
       event.preventDefault();
       go("n");
+    } else if (key === "j" && !$("dialog[open]")) {
+      basculerRail();
     }
   });
 

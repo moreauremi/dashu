@@ -304,6 +304,34 @@ pub async fn set_sidebar(
     Ok(see_other(local_path(form.next.as_deref())))
 }
 
+#[derive(Deserialize)]
+pub struct RailForm {
+    /// `1` : replié ; `0` : ouvert.
+    replie: String,
+}
+
+/// `POST /settings/rail` : le rail du jour, replié ou ouvert (app.js, qui l'a
+/// déjà montré : rien à renvoyer).
+pub async fn set_rail(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<RailForm>,
+) -> AppResult<Response> {
+    let replie = match form.replie.as_str() {
+        "1" => true,
+        "0" => false,
+        _ => return Err(AppError::BadRequest("Choix inconnu.".into())),
+    };
+    sqlx::query!(
+        "UPDATE users SET rail_replie = ? WHERE id = ?",
+        replie,
+        ctx.user.id
+    )
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 /// `POST /visite` : « Pour commencer » (`dashboard::depart`) est fermé à la
 /// main et ne revient plus. La date est celle de l'ancienne visite guidée : un
 /// compte qui l'avait vue n'a pas le bloc. Déjà fermé, la date d'origine reste.

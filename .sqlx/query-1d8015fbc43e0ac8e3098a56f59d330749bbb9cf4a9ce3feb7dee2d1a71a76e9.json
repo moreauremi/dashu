@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET rail_replie = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1d8015fbc43e0ac8e3098a56f59d330749bbb9cf4a9ce3feb7dee2d1a71a76e9"
+}

@@ -74,6 +74,7 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/theme",
         "/settings/size",
         "/settings/sidebar",
+        "/settings/rail",
         "/settings/tabs",
         // Connecter l'app iPhone (`appli::connexion`).
         "/app/connexion",

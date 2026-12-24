@@ -60,7 +60,7 @@ impl Page {
 pub struct Cadre {
     /// D'où vient son contenu.
     pub src: String,
-    /// Replié au départ : une grille réglée garde sa largeur.
+    /// Replié au départ : le choix du compte, sinon celui de la page.
     pub replie: bool,
     /// Page large (Agenda, Tâches) : il ne la pousse qu'à partir de 1440 px.
     pub large: bool,
@@ -68,20 +68,26 @@ pub struct Cadre {
 
 /// Le rail de cette adresse (sans le préfixe d'espace). `None` : cette page
 /// n'en a pas, ou les modules coupés ne lui laissent rien à dire.
-pub fn cadre(chemin: &str, tools: &crate::registry::Shown) -> Option<Cadre> {
+pub fn cadre(chemin: &str, tools: &crate::registry::Shown, choix: Option<bool>) -> Option<Cadre> {
     let (page, note) = page_de(chemin)?;
     if tools.is_cut("calendar") && (tools.is_cut("tasks") || page == Page::Taches) {
         return None;
     }
     Some(Cadre {
         src: page.adresse(note),
-        replie: false,
+        replie: choix.unwrap_or(false),
         large: matches!(page, Page::Agenda | Page::Taches),
     })
 }
 
 fn page_de(chemin: &str) -> Option<(Page, Option<i64>)> {
-    (chemin == "/").then_some((Page::Accueil, None))
+    match chemin {
+        "/" => Some((Page::Accueil, None)),
+        _ => {
+            let id = chemin.strip_prefix("/notes/")?.parse().ok()?;
+            Some((Page::Note, Some(id)))
+        }
+    }
 }
 
 /// Ni agenda, ni événement, ni tâche, et « Pour commencer » pas encore fermé :
@@ -828,6 +834,7 @@ mod tests {
     #[test]
     fn chaque_page_a_son_rail_ou_aucun() {
         assert_eq!(page_de("/"), Some((Page::Accueil, None)));
+        assert_eq!(page_de("/notes/12"), Some((Page::Note, Some(12))));
         for sans in [
             "/settings",
             "/messages",

@@ -162,9 +162,11 @@
 
   {#- Le rail du jour (ordinateur, src/dashboard/jour/rail.rs) : à droite de la
       page, ou replié en une bande de 44 px. Son contenu arrive après la page ;
-      `intersect` : le téléphone, où il est caché, ne le demande pas. -#}
+      `intersect` : le téléphone, où il est caché, ne le demande pas. app.js
+      (« Rail du jour ») l'ouvre et le replie. -#}
   {% if let Some(rail) = shell.rail %}
   <aside id="rail" class="rail" aria-label="Aujourd'hui">
+    <button id="rail-btn" class="icon-btn" type="button" aria-controls="rail" aria-expanded="{{ !rail.replie }}" aria-keyshortcuts="J" aria-label="Aujourd'hui" aria-labelledby="rail-dit rail-n-dit" title="Aujourd'hui (touche J)">{{ crate::assets::icon("panel-pin")|safe }}</button>
     <div id="rail-corps" hx-get="{{ rail.src }}" hx-trigger="intersect once" hx-swap="outerHTML">
       <div class="skeleton" role="status" aria-label="Chargement de ta journée"></div>
     </div>

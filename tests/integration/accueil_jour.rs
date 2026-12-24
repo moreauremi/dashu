@@ -423,7 +423,7 @@ fn titre_de_cours(matiere: &str, jours: i64) -> String {
 }
 
 #[tokio::test]
-async fn une_grille_reglee_replie_le_rail() {
+async fn une_grille_reglee_replie_le_rail_sauf_choix_du_compte() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     tache(&app, "Fiche E5", Some(0)).await;
@@ -432,7 +432,7 @@ async fn une_grille_reglee_replie_le_rail() {
     assert_eq!(etat(&page).as_deref(), Some("ouvert"));
     assert_eq!(ordre(&page), ["notes", "month", "files", "quick-note"]);
 
-    // Réglée : elle ne bouge pas, et le rail arrive replié.
+    // Réglée : elle ne bouge pas, et le rail arrive replié sur l'Accueil seulement.
     let regle = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
     alice.post("/dashboard/layout", &[("layout", regle)]).await;
     let page = alice.get("/e/ecole/").await.body;
@@ -441,6 +441,89 @@ async fn une_grille_reglee_replie_le_rail() {
         ordre(&page),
         ["calendar", "courses", "tasks", "notes", "files"]
     );
+    let note = format!(
+        "/e/ecole/notes/{}",
+        note(&app, ALICE, "ecole", "Fiches").await
+    );
+    assert_eq!(
+        etat(&alice.get(&note).await.body).as_deref(),
+        Some("ouvert")
+    );
+
+    // Le choix du compte vaut partout, avec le jeton CSRF seulement.
+    let sans_jeton = alice
+        .post_without_csrf("/settings/rail", &[("replie", "0")])
+        .await;
+    assert_eq!(sans_jeton.status, StatusCode::FORBIDDEN);
+    let r = alice.post("/settings/rail", &[("replie", "0")]).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        etat(&alice.get("/e/ecole/").await.body).as_deref(),
+        Some("ouvert")
+    );
+    alice.post("/settings/rail", &[("replie", "1")]).await;
+    assert_eq!(
+        etat(&alice.get(&note).await.body).as_deref(),
+        Some("replie")
+    );
+    let r = alice
+        .post("/settings/rail", &[("replie", "peut-être")])
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn dans_la_note_d_un_cours_le_rail_parle_de_ce_cours() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    cours(&app, "ecole", "RESEAUX - MARTIN P.", -600, 600).await;
+    cours(
+        &app,
+        "ecole",
+        "RESEAUX - MARTIN P.",
+        86_400 * 9,
+        86_400 * 9 + 60,
+    )
+    .await;
+    cours(&app, "ecole", "CEJM", 86_400 * 8, 86_400 * 8 + 60).await;
+    tache(&app, "Fiche E5", Some(-1)).await;
+    tache(&app, "Exposé", Some(3)).await;
+    // Le cours en cours a pu commencer hier, juste après minuit.
+    let debut = time::paris_date(time::now() - 600);
+    let hier = (debut - time::paris_date(time::now())).num_days();
+    let en_cours = note(&app, ALICE, "ecole", &titre_de_cours("RESEAUX", hier)).await;
+    let avant = note(&app, ALICE, "ecole", &titre_de_cours("RESEAUX", -7)).await;
+    let cejm = note(&app, ALICE, "ecole", &titre_de_cours("CEJM", -2)).await;
+    let libre = note(&app, ALICE, "ecole", "RESEAUX : mes fiches").await;
+
+    let r = rail(&mut alice, &format!("/e/ecole/notes/{en_cours}"))
+        .await
+        .unwrap();
+    assert!(r.contains("Tu écris la note de ce cours.") && !r.contains("Prendre des notes"));
+    assert!(r.contains("Séances d'avant de ce cours"));
+    assert!(r.contains(&format!(r#"href="/notes/{avant}""#)));
+    assert!(!r.contains(&format!(r#"href="/notes/{cejm}""#)));
+    let prochain = between(&r, "Prochain cours", "</section>").expect("prochain cours");
+    let dans_9_jours = time::paris_date(time::now() + 86_400 * 9);
+    assert!(prochain.contains(&time::weekday_day_month(dans_9_jours)));
+    assert!(prochain.contains("B204"));
+    // En retard et aujourd'hui seulement ; le reste est compté.
+    assert!(r.contains("Fiche E5") && !r.contains("Exposé"));
+    assert!(r.contains("Voir l'autre tâche"));
+
+    // La note d'un autre cours : « Maintenant » en une ligne.
+    let r = rail(&mut alice, &format!("/e/ecole/notes/{cejm}"))
+        .await
+        .unwrap();
+    assert!(r.contains("rail-min is-now") && r.contains("Ma note"));
+    assert!(!r.contains("Autres séances") && r.contains("Prochain cours"));
+
+    // Renommée, ou sans cours : le rail complet.
+    let r = rail(&mut alice, &format!("/e/ecole/notes/{libre}"))
+        .await
+        .unwrap();
+    assert!(r.contains("Ouvrir ma note") && r.contains("Exposé"));
+    assert!(!r.contains("Prochain cours"));
 }
 
 #[tokio::test]
