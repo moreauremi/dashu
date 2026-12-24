@@ -4073,6 +4073,7 @@ Visite par espace ou par page, statistiques.
 - [ ] Une invitation est en haut de l'Accueil, se traite sur place, et sa pastille part avec elle.
 - [ ] Un compte d'école neuf a Perso et École, et ajoute Entreprise en un geste ; un compte existant garde ses espaces.
 - [ ] La fenêtre de profil ne s'ouvre que sans nom d'utilisateur ; un nom pris ou refusé ne laisse rien d'écrit et rouvre la fenêtre avec la saisie ; `POST /profil/premiere` sans jeton est refusé.
+- [ ] Un compte dont le prénom, le nom ou la photo viennent de Google ou de Microsoft le lit dans Réglages › Compte (« Rempli avec ton compte Microsoft, tu peux le modifier. »), même s'il n'a jamais vu la fenêtre de profil.
 - [ ] La visite ne part que depuis l'Aide.
 - [ ] La démo statique ne la lance pas.
 - [ ] Fond assombri sauf l'élément présenté, bulle à côté, numéro d'étape, Précédent, Suivant, Passer.
