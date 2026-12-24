@@ -41,7 +41,7 @@
   {% include "dashboard/_depart.html" %}
 
   <div class="dash-bar" role="toolbar" aria-label="Modifier l'Accueil de {{ shell.active.name }}">
-    <p class="hint">Glisse un widget par {{ crate::assets::icon("move")|safe }} pour le déplacer, et son coin pour l'agrandir. La disposition est propre à cet espace.</p>
+    <p class="hint">Glisse un widget par {{ crate::assets::icon("move")|safe }} pour le déplacer, et son coin pour l'agrandir. La disposition est propre à cet espace, et à ton compte s'il est partagé.</p>
     <span class="dash-status muted" data-dash-status role="status"></span>
     <button class="btn" type="button" data-dash-add>{{ crate::assets::icon("plus")|safe }}Ajouter un widget</button>
     <button class="btn" type="button" data-dash-reset>{{ crate::assets::icon("refresh")|safe }}<span class="dash-si-ordi">Disposition par défaut</span><span class="dash-si-tel">Revenir à Aujourd'hui</span></button>

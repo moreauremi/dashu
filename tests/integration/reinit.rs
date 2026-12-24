@@ -200,6 +200,97 @@ async fn plafonds_par_adresse_dix_minutes_et_trois_par_jour() {
     pas_plus_de(&faux, 3).await;
 }
 
+/// Envoie `n` demandes depuis une seule adresse IP ; rend les réponses.
+async fn demandes(app: &TestApp, n: usize, email: impl Fn(usize) -> String) -> Vec<TestResponse> {
+    let mut c = app.client();
+    let csrf = csrf_de(&c.get("/mot-de-passe-oublie").await);
+    let mut reponses = Vec::new();
+    for k in 0..n {
+        let email = email(k);
+        let form = [("_csrf", csrf.as_str()), ("email", email.as_str())];
+        reponses.push(c.post_without_csrf("/mot-de-passe-oublie", &form).await);
+    }
+    reponses
+}
+
+/// Une classe derrière une seule adresse IP, le premier jour : quarante
+/// demandes, puis quarante mots de passe choisis, sans personne de bloqué.
+#[tokio::test]
+async fn quarante_personnes_derriere_la_meme_adresse() {
+    let (app, _faux) = app().await;
+    for r in demandes(&app, 40, |k| format!("eleve{k}@ecole.test")).await {
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    let alice = app.user_id(ALICE).await;
+    let now = dashu::time::now();
+    let mut dernier = String::new();
+    for _ in 0..40 {
+        // Un jeton neuf remplace le précédent de la même adresse.
+        dernier = jetons::creer(&app.state.db, Genre::Reinit, ALICE, Some(alice), None, now)
+            .await
+            .unwrap();
+        let mut c = app.client();
+        c.ip = "198.51.100.40".into();
+        // Deux mots de passe différents : refusé sans calcul ni jeton consommé.
+        let r = changer(&mut c, &dernier, NOUVEAU, PASSWORD).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    }
+    let mut c = app.client();
+    c.ip = "198.51.100.40".into();
+    let r = changer(&mut c, &dernier, NOUVEAU, NOUVEAU).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+}
+
+/// Insister sur une personne : freiné après cinq demandes, un seul courriel, et
+/// la même suite de réponses pour une adresse sans compte.
+#[tokio::test]
+async fn insister_sur_une_adresse_est_freine_sans_dire_si_le_compte_existe() {
+    let (app, faux) = app().await;
+    for email in [ALICE, INCONNU] {
+        let reponses = demandes(&app, 6, |_| email.to_string()).await;
+        for r in &reponses[..5] {
+            assert_eq!(r.status, StatusCode::OK, "{email}");
+        }
+        assert_eq!(reponses[5].status, StatusCode::TOO_MANY_REQUESTS, "{email}");
+        assert!(reponses[5].body.contains("Réessaie dans "));
+    }
+    attendre(&faux, 1).await;
+    pas_plus_de(&faux, 1).await;
+}
+
+/// Une adresse IP qui balaie des adresses ou des jetons finit freinée aussi.
+#[tokio::test]
+async fn balayer_depuis_une_adresse_ip_est_freine() {
+    let (app, _faux) = app().await;
+    let refus = |reponses: &[TestResponse]| {
+        reponses
+            .iter()
+            .filter(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
+            .count()
+    };
+    // 60 d'un coup, puis une toutes les 2 secondes.
+    let reponses = demandes(&app, 150, |k| format!("eleve{k}@ecole.test")).await;
+    assert!(refus(&reponses) > 0);
+    assert!(refus(&reponses[..60]) == 0);
+
+    // Jetons inventés : 100 d'un coup, puis 2 par seconde.
+    let mut c = app.client();
+    let csrf = csrf_de(&c.get("/mot-de-passe-oublie").await);
+    let mut reponses = Vec::new();
+    for k in 0..400 {
+        let jeton = format!("{k:064x}");
+        let form = [
+            ("_csrf", csrf.as_str()),
+            ("t", jeton.as_str()),
+            ("password", NOUVEAU),
+            ("password2", NOUVEAU),
+        ];
+        reponses.push(c.post_without_csrf("/mot-de-passe/nouveau", &form).await);
+    }
+    assert_eq!(reponses[0].status, StatusCode::NOT_FOUND);
+    assert!(refus(&reponses) > 0);
+}
+
 /// B2 : un compte suspendu garde ce chemin vers ses données, et rien d'autre.
 #[tokio::test]
 async fn un_compte_suspendu_retrouve_son_mot_de_passe_pour_partir() {

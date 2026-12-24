@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, ApiUser, contenu};
 use crate::AppState;
-use crate::dashboard::layout;
+use crate::dashboard::layout::{self, Ecran};
 use crate::registry;
 use crate::settings::{self, agenda, display, donnees, profile};
 use crate::spaces::{self, Person, Space, SpaceForm};
@@ -350,7 +350,7 @@ pub(crate) async fn dashboard_read(
 ) -> ApiResult<DashboardOut> {
     let space = user.space_at(slug)?;
     let hidden = layout::hidden(state, user.id).await?;
-    let widgets = layout::load(&state.db, space.id, &hidden).await?;
+    let widgets = layout::load(&state.db, user.id, space.id, &hidden).await?;
     Ok(DashboardOut {
         space: space.slug.clone(),
         layout: layout::encode(&widgets),
@@ -403,9 +403,9 @@ pub(crate) async fn dashboard_write(
     match wanted {
         Some(text) => {
             let widgets = layout::parse(&text).map_err(ApiError::bad_request)?;
-            layout::save(&state.db, user.id, space.id, Some(&widgets)).await?;
+            layout::save(&state.db, user.id, space.id, Ecran::Ordi, Some(&widgets)).await?;
         }
-        None => layout::save(&state.db, user.id, space.id, None).await?,
+        None => layout::save(&state.db, user.id, space.id, Ecran::Ordi, None).await?,
     }
     dashboard_read(state, user, slug).await
 }

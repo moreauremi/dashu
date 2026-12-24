@@ -5,6 +5,8 @@
 //!    existe ou non ; le courriel part en tâche de fond, après la réponse,
 //!    pour que le délai ne dise rien non plus. Les plafonds par adresse
 //!    (1 par 10 minutes, 3 par jour) et global sont ceux de `courrier_envois`.
+//!    Les demandes elles-mêmes sont comptées par adresse tapée et par adresse
+//!    IP (`AppState::oublis`), avant de savoir si un compte existe.
 //! 3. `GET /mot-de-passe/nouveau?t=` : vérifie le jeton **sans le consommer**
 //!    (les messageries ouvrent les liens avant la personne).
 //! 4. `POST /mot-de-passe/nouveau` : consomme le jeton (genre `reinit`, 1 heure,
@@ -21,8 +23,8 @@ use serde::Deserialize;
 use tower_sessions::Session;
 
 use crate::AppState;
-use crate::auth::password;
 use crate::auth::session::sign_in;
+use crate::auth::{password, ratelimit};
 use crate::courrier::jetons::{self, Genre};
 use crate::rejoindre::{message, prive};
 use crate::time;
@@ -65,10 +67,15 @@ pub struct DemandeForm {
 /// `POST /mot-de-passe-oublie`.
 pub async fn demander(
     State(state): State<AppState>,
+    parts: axum::http::request::Parts,
     axum::Form(form): axum::Form<DemandeForm>,
 ) -> AppResult<Response> {
+    let email = form.email.trim().to_lowercase();
+    let ip = ratelimit::adresse(&parts.headers, &parts.extensions);
+    if let Err(attente) = state.oublis.essai(ip, &email) {
+        return Ok(ratelimit::trop_d_essais(attente));
+    }
     if form.site.trim().is_empty() {
-        let email = form.email.trim().to_lowercase();
         let now = time::now();
         tokio::spawn(async move { envoyer(&state, &email, now).await });
     }

@@ -285,21 +285,25 @@ filtre_seccomp() {
 # Rust sous atelier : chaîne d'outils dans /home/atelier (hors d'atteinte du
 # bac à sable), registre de Cargo dans /srv/atelier/cache/cargo (voir
 # atelier-serveur). rustup vient de son script officiel, comme Tailscale.
+# La version est celle de rust-toolchain.toml : le bac à sable ne peut pas
+# l'installer lui-même.
 # À vérifier sur place : cargo avec CARGO_HOME=/srv/atelier/cache/cargo et les
 # proxys de rustup dans /home/atelier/.cargo/bin.
 installer_rust() {
-  say "Rust (rustup, sous atelier)"
+  local version=1.101.0
+  say "Rust $version (rustup, sous atelier)"
   local env_rust=(env -i HOME=/home/atelier USER=atelier PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin
     RUSTUP_HOME=/home/atelier/.rustup CARGO_HOME=/home/atelier/.cargo LANG=C.UTF-8)
   if [ -x /home/atelier/.cargo/bin/rustup ]; then
-    runuser -u atelier -- "${env_rust[@]}" rustup update stable >/dev/null 2>&1 ||
-      warn "rustup update n'a pas abouti."
+    { runuser -u atelier -- "${env_rust[@]}" rustup toolchain install "$version" --profile minimal -c clippy -c rustfmt &&
+      runuser -u atelier -- "${env_rust[@]}" rustup default "$version"; } >/dev/null 2>&1 ||
+      warn "Rust $version ne s'installe pas."
   else
     curl -fsSL --proto '=https' --tlsv1.2 https://sh.rustup.rs -o "$TRAVAIL/rustup-init.sh" ||
       die "Script d'installation de Rust introuvable (sh.rustup.rs)."
     chmod 755 "$TRAVAIL" "$TRAVAIL/rustup-init.sh"
     runuser -u atelier -- "${env_rust[@]}" sh "$TRAVAIL/rustup-init.sh" -y --no-modify-path \
-      --profile minimal --default-toolchain stable -c clippy -c rustfmt >/dev/null
+      --profile minimal --default-toolchain "$version" -c clippy -c rustfmt >/dev/null
   fi
   info "$(runuser -u atelier -- "${env_rust[@]}" rustc --version 2>/dev/null || echo 'rustc introuvable')"
 }
