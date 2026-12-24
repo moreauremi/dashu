@@ -64,7 +64,13 @@
           body,
         }),
       )
-      .then((response) => (response.ok ? status("Enregistré") : echec("Pas enregistré : recharge la page")))
+      .then((response) => {
+        if (!response.ok) return echec("Pas enregistré : recharge la page");
+        status("Enregistré");
+        // Téléphone : « Aujourd'hui » vaut pour la disposition par défaut ; réglée, elle laisse la place aux widgets.
+        const jour = $("#jour");
+        if (jour) jour.hidden = !!(value || empty);
+      })
       .catch(() => echec("Pas enregistré : connexion perdue"));
     return queue;
   }
@@ -121,13 +127,36 @@
     // grille. À l'entrée, ce qui dépasse de sa case est retiré (fit) ; à la sortie, chacun recharge sa liste
     // entière (app.css, « Accueil sur téléphone »).
     if (window.matchMedia("(max-width: 860px)").matches) {
-      if (on) for (const body of document.querySelectorAll(".dw .widget-body:not(.widget-cal)")) body.hasAttribute("hx-get") || fit(body);
+      // Un widget caché derrière « Aujourd'hui » n'a encore rien chargé : c'est le moment.
+      if (on) for (const widget of widgets()) {
+        const body = $(".widget-body", widget);
+        if (body?.hasAttribute("hx-get")) reloadBody(widget);
+        else if (body && !body.matches(".widget-cal")) fit(body);
+      }
       else widgets().forEach(reloadBody);
     }
     status("");
     if (on) $('[data-dw="move"]', grid())?.focus();
     else [...document.querySelectorAll("[data-dash-edit]")].find((button) => button.getClientRects().length)?.focus();
   }
+
+  // --- Téléphone : « Aujourd'hui » (src/dashboard/jour.rs) à la place des widgets -----
+
+  // Les widgets cachés derrière ne se chargent pas.
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const { elt } = event.detail;
+    if (elt.matches(".dw > .widget-body") && !elt.getClientRects().length) event.preventDefault();
+  });
+
+  /** Remet la journée à l'heure (cours en cours, notes, tâches), sauf si on est en train de s'en servir. */
+  function refreshJour() {
+    const corps = $("#jour-corps");
+    if (document.hidden || !corps?.getClientRects().length || corps.hasAttribute("hx-get")) return;
+    if (corps.contains(document.activeElement) || $("dialog[open]", corps)) return;
+    htmx.ajax("GET", "/widgets/aujourdhui", { source: "#jour-corps", target: "#jour-corps", swap: "outerHTML" });
+  }
+  setInterval(refreshJour, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", refreshJour);
 
   // --- Clics -------------------------------------------------------------
 

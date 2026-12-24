@@ -1,0 +1,28 @@
+{#- « À rendre » de l'Accueil du téléphone : aussi la réponse d'une tâche cochée (POST /tasks/ID/toggle?vue=jour). -#}
+<section id="jour-taches" class="dw" aria-labelledby="jour-taches-t">
+  <header class="card-head">
+    <h2 id="jour-taches-t">À rendre</h2>
+    {% if outil %}<a class="card-link" href="/tasks"><span>Tâches</span></a>{% endif %}
+  </header>
+  <div class="widget-body">
+    {% if taches.is_empty() %}
+    <p class="empty-state"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg><span>Rien à rendre cette semaine.</span></p>
+    {% else %}
+    <ul class="tasks" role="list">
+      {% for t in taches %}
+      <li class="task{% if t.done %} is-done{% endif %}">
+        <button class="check" type="button" role="checkbox" aria-checked="{{ t.done }}" aria-label="{{ t.title }}, {{ t.quand }}"
+                hx-post="/tasks/{{ t.id }}/toggle?vue=jour" hx-target="#jour-taches" hx-swap="outerHTML">{{ crate::assets::icon("check")|safe }}</button>
+        <span class="task-main">
+          <span class="task-title"><span class="task-text">{{ t.title }}</span></span>
+          <span class="jour-date{% if t.retard %} is-late{% else if t.aujourdhui && !t.done %} is-today{% endif %}">{{ t.quand }}</span>
+        </span>
+        {% if let Some(space) = t.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if reste > 0 %}<p class="jour-pied"><a href="/tasks">Voir {% if reste == 1 %}l'autre tâche{% else %}les {{ reste }} autres tâches{% endif %}</a></p>{% endif %}
+    {% if bouclee %}<p class="jour-pied day-done"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>C'est tout pour aujourd'hui.</p>{% endif %}
+    {% endif %}
+  </div>
+</section>

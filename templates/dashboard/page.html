@@ -7,18 +7,17 @@
   {#- Téléphone : en-tête de verre. « Modifier » entre dans le mode d'édition, « OK » en sort (les mêmes
       attributs que les boutons du bureau, que dashboard.js écoute) ; « + » rond, en bas, ouvre le catalogue. -#}
   <div class="ios-head">
-    <header class="mnav" data-mini data-rond>
+    <header class="mnav" data-mini>
       <div class="mnav-l">
         <button class="gbtn gbtn-txt glass dash-ios-edit" type="button" data-dash-edit>Modifier</button>
         <button class="gbtn gbtn-txt gbtn-prom glass dash-ios-done" type="button" data-dash-done>OK</button>
       </div>
-      <div class="mnav-t" data-fixe>
-        <h1>Accueil</h1>
-        <span class="cap-first">{{ date_short }}</span>
-      </div>
+      {#- La date en grand est le titre de la page, juste dessous ; ce rappel la relaie après le défilement. -#}
+      <div class="mnav-t" aria-hidden="true"><span class="cap-first">{{ date_short }}</span></div>
       <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
     </header>
     <i class="mnav-s" aria-hidden="true"></i>
+    <h1 class="dash-ios-date cap-first">{{ date }}</h1>
   </div>
   <header class="page-head dash-head">
     {#- La date fait le titre ; la salutation (demandée par la spec) passe en
@@ -45,6 +44,15 @@
     <button class="btn" type="button" data-dash-add>{{ crate::assets::icon("plus")|safe }}Ajouter un widget</button>
     <button class="btn" type="button" data-dash-reset>{{ crate::assets::icon("refresh")|safe }}Disposition par défaut</button>
     <button class="btn btn-primary" type="button" data-dash-done>{{ crate::assets::icon("check")|safe }}Terminé</button>
+  </div>
+
+  {#- Téléphone : « Aujourd'hui » (src/dashboard/jour.rs) à la place des widgets, tant que la disposition est celle
+      par défaut ; dashboard.js pose ou retire `hidden` quand on la règle. `intersect` : l'ordinateur, où la
+      section est cachée, ne la demande pas. -#}
+  <div id="jour" class="jour"{% if !jour %} hidden{% endif %}>
+    <div id="jour-corps" hx-get="/widgets/aujourdhui" hx-trigger="intersect once" hx-swap="outerHTML">
+      <div class="skeleton" role="status" aria-label="Chargement de ta journée"></div>
+    </div>
   </div>
 
   {% include "dashboard/_grid.html" %}

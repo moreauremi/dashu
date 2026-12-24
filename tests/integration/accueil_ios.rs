@@ -1,22 +1,31 @@
 //! Accueil du téléphone (étape 3 de la refonte iOS). Les widgets restent ceux de
 //! l'ordinateur : mêmes fragments, même ordre, même cochage avec son CSRF. Le
-//! gabarit ajoute l'en-tête de verre « Accueil », et le CSS (sous 861 px,
+//! gabarit ajoute l'en-tête de verre et la date en titre, et le CSS (sous 861 px,
 //! hors mode « Modifier ») fait des widgets des sections de listes groupées.
 //! Le rendu lui-même se voit dans `tests/js/accueil-ios.mjs` (un vrai navigateur).
 
 use crate::common::{ALICE, TestApp, between};
 
 #[tokio::test]
-async fn l_en_tete_de_verre_dit_accueil_et_la_date_reste_le_titre_du_bureau() {
+async fn la_date_est_le_titre_du_telephone_et_du_bureau() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
     let page = alice.get("/").await;
-    // Deux titres : celui du verre (téléphone) et celui du bureau, que le CSS cache sous 861 px.
+    // Deux titres : celui du téléphone et celui du bureau, que le CSS cache sous 861 px.
     assert_eq!(page.body.matches("<h1").count(), 2);
     let verre =
         between(&page.body, r#"<header class="mnav""#, "</header>").expect("en-tête de verre");
-    assert!(verre.contains("<h1>Accueil</h1>"));
+    let titre = between(
+        &page.body,
+        r#"<h1 class="dash-ios-date cap-first">"#,
+        "</h1>",
+    )
+    .expect("titre du téléphone");
+    assert_eq!(
+        titre,
+        dashu::time::weekday_day_month(dashu::time::paris_date(dashu::time::now()))
+    );
     let h1 = between(&page.body, r#"<h1 class="cap-first">"#, "</h1>").expect("titre du bureau");
     let date = between(h1, r#"<span class="dash-date">"#, "</span>").expect("date");
     assert!(
