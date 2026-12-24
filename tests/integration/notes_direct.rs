@@ -1010,3 +1010,57 @@ async fn une_photo_demandee_sert_de_depart_aux_suivants() {
     assert_eq!(init["photo"], "photo 2");
     assert_eq!(init["steps"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn un_enregistrement_en_retard_passe_sans_jamais_reculer() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    assert_eq!(recv(&mut a).await["saved"], 0);
+    for version in 0..3 {
+        send(
+            &mut a,
+            json!({ "type": "steps", "version": version, "steps": [step(1)], "clientID": "a" }),
+        )
+        .await;
+        recv_type(&mut a, "steps").await;
+    }
+    let enregistrer = |version: usize, doc: &str| json!({ "type": "save", "version": version, "doc": doc, "title": "Projet" });
+    // La version 3 existe déjà : la 2 s'enregistre quand même.
+    send(&mut a, enregistrer(2, "deux")).await;
+    assert_eq!(recv_type(&mut a, "saved").await["version"], 2);
+    assert_eq!(note_row(&app, note).await.1, "deux");
+    // Plus ancienne, la même refaite, ou pas encore vue : ignorées.
+    for (version, doc) in [(1, "un"), (2, "autre"), (4, "quatre")] {
+        send(&mut a, enregistrer(version, doc)).await;
+    }
+    silent(&mut a).await;
+    assert_eq!(note_row(&app, note).await.1, "deux");
+    // La page suivante sait que la fin n'est pas enregistrée, et l'enregistre.
+    drop(a);
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    let init = recv(&mut b).await;
+    assert_eq!((&init["version"], &init["saved"]), (&json!(3), &json!(2)));
+    send(&mut b, enregistrer(3, "trois")).await;
+    assert_eq!(recv_type(&mut b, "saved").await["version"], 3);
+    assert_eq!(note_row(&app, note).await.1, "trois");
+}
+
+#[tokio::test]
+async fn des_mots_recales_trop_tard_attendent_avant_d_etre_confies_de_nouveau() {
+    let (_app, addr, alice, bob, note) = setup().await;
+    let mut b = alice_part(addr, &alice, &bob, note).await;
+    let relay = recv_type(&mut b, "relay").await;
+    // Bob écrit avant de répondre : sa réponse est sur une version dépassée.
+    let version = relay["steps"].as_array().unwrap().len();
+    send(
+        &mut b,
+        json!({ "type": "steps", "version": version, "steps": [step(9)], "clientID": "b" }),
+    )
+    .await;
+    recv_type(&mut b, "steps").await;
+    send(&mut b, recale(&relay, &[step(3)], "Vieux")).await;
+    silent(&mut b).await;
+    let encore = recv_type(&mut b, "relay").await;
+    assert_eq!(encore["id"], relay["id"]);
+    assert_eq!(encore["steps"].as_array().unwrap().len(), version + 1);
+}

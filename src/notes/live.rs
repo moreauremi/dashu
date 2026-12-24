@@ -11,8 +11,9 @@
 //!
 //! Le serveur ne lit jamais le contenu des étapes. Le Markdown reste la seule
 //! vérité : la page qui vient d'écrire envoie le Markdown de la note à une
-//! version confirmée, et on l'enregistre si cette version est toujours la
-//! dernière, avec le même garde-fou de version (`notes.revision`) que
+//! version confirmée, et on l'enregistre si cette version est plus récente que
+//! la dernière enregistrée (d'autres peuvent écrire entre-temps : la suite part
+//! avec l'enregistrement suivant), avec le même garde-fou de version (`notes.revision`) que
 //! l'enregistrement classique.
 //!
 //! Une page qui se ferme envoie ses derniers mots sans attendre de réponse. Si
@@ -81,6 +82,8 @@ const MAX_HELD: usize = 32 * 1024 * 1024;
 /// Taille gardée des dernières étapes d'une page : recalées, elles doivent
 /// tenir dans un message.
 const MAX_DEPART: usize = MAX_MESSAGE / 2;
+/// Avant de confier de nouveau des mots recalés sur une version dépassée.
+const RELAY_PAUSE: Duration = Duration::from_secs(1);
 /// Signe de vie et nouvelle vérification de l'accès. Cloudflare coupe une
 /// connexion muette au bout de 100 secondes.
 const HEARTBEAT: Duration = Duration::from_secs(30);
@@ -126,11 +129,15 @@ struct Room {
     title: String,
     /// `notes.revision` après le dernier enregistrement de la session.
     revision: i64,
+    /// La version de ce qui est en base, `saved_md`.
+    saved_version: usize,
     saved_md: String,
     saved_title: String,
     peers: HashMap<u64, Peer>,
     /// Derniers mots de pages parties, à recaler, par ancienne connexion.
     departs: BTreeMap<u64, Depart>,
+    /// La dernière page à qui ils ont été confiés.
+    offered_to: u64,
     /// Change à chaque arrivée et à chaque départ : la minute de grâce ne
     /// ferme la session que si personne n'est revenu entre-temps.
     generation: u64,
@@ -155,10 +162,12 @@ impl Room {
             steps_weight: 0,
             title: note.title.clone(),
             revision: note.revision,
+            saved_version: 0,
             saved_md: note.body_md.clone(),
             saved_title: note.title.clone(),
             peers: HashMap::new(),
             departs: BTreeMap::new(),
+            offered_to: 0,
             generation: 0,
             save_lock: Arc::default(),
         }
@@ -174,9 +183,10 @@ impl Room {
         self.client_ids.get(version.checked_sub(self.base)?..)
     }
 
-    /// Personne, mais des mots en attente.
+    /// Personne, mais des mots en attente, ou des étapes que leur auteur, parti
+    /// d'un coup, n'a pas enregistrées : la prochaine page le fera.
     fn waiting(&self) -> bool {
-        self.peers.is_empty() && !self.departs.is_empty()
+        self.peers.is_empty() && (!self.departs.is_empty() || self.saved_version < self.version())
     }
 
     /// La mémoire qu'elle prend, à peu près.
@@ -355,7 +365,7 @@ impl Room {
     /// Confie à la page `conn` les plus anciens mots en attente. Une page qui ne
     /// connaît pas ce message l'ignore : une autre le recevra. Seule la
     /// première réponse compte (`relayed`).
-    fn offer(&self, conn: u64) {
+    fn offer(&mut self, conn: u64) {
         if let Some((id, depart)) = self.departs.first_key_value()
             && let Some(peer) = self.peers.get(&conn)
             && (self.base == 0 || peer.photos)
@@ -368,6 +378,7 @@ impl Room {
                 depart.steps.join(","),
             );
             peer.file.envoyer(message.into());
+            self.offered_to = conn;
         }
     }
 }
@@ -538,9 +549,10 @@ impl Live {
         let peers = room.peers_json();
         room.send_others(conn, &json!({ "type": "peers", "peers": peers }));
         let init = format!(
-            r#"{{"type":"init","epoch":"{}","version":{},{},"title":{},"revision":{},"me":{conn},"peers":{peers}}}"#,
+            r#"{{"type":"init","epoch":"{}","version":{},"saved":{},{},"title":{},"revision":{},"me":{conn},"peers":{peers}}}"#,
             room.epoch,
             room.version(),
+            room.saved_version,
             room.start_json(),
             Value::from(room.title.as_str()),
             room.revision,
@@ -598,8 +610,8 @@ impl Live {
         if !room.peers.is_empty() {
             let peers = room.peers_json();
             room.send_all(&json!({ "type": "peers", "peers": peers }));
-            if let Some(last) = room.peers.keys().max() {
-                room.offer(*last);
+            if let Some(last) = room.peers.keys().max().copied() {
+                room.offer(last);
             }
             return;
         }
@@ -619,9 +631,23 @@ impl Live {
     }
 
     fn offer(&self, note: i64, conn: u64) {
-        if let Some(room) = self.rooms().get(&note) {
+        if let Some(room) = self.rooms().get_mut(&note) {
             room.offer(conn);
         }
+    }
+
+    /// Les confie de nouveau à `conn` un peu plus tard, sauf si une autre page
+    /// les a reçus entre-temps : une seule essaie à la fois.
+    fn offer_again(self: &Arc<Self>, note: i64, conn: u64) {
+        let live = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(RELAY_PAUSE).await;
+            if let Some(room) = live.rooms().get_mut(&note)
+                && room.offered_to == conn
+            {
+                room.offer(conn);
+            }
+        });
     }
 
     /// Ferme la session pour tout le monde après lui avoir envoyé `message`.
@@ -1027,7 +1053,11 @@ async fn relayed(
         let accepted = depart
             .filter(|_| allowed && !steps.is_empty())
             .map(|d| room.append(texts(&steps), &d.client_id));
-        room.offer(conn);
+        if ready {
+            room.offer(conn);
+        } else {
+            state.live.offer_again(note, conn);
+        }
         accepted
     };
     match (accepted, end) {
@@ -1048,8 +1078,8 @@ fn gone(state: &AppState, note: i64, conn: u64) -> Flow {
     Flow::Close
 }
 
-/// Enregistre le Markdown de la note à la version `version`, si c'est
-/// toujours la dernière. Tout le monde reçoit « saved ».
+/// Enregistre le Markdown de la note à la version `version`, si aucune plus
+/// récente ne l'est déjà. Tout le monde reçoit « saved ».
 async fn save(
     state: &AppState,
     note: i64,
@@ -1077,13 +1107,15 @@ async fn save(
         let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) else {
             return Flow::Close;
         };
-        if version != room.version() {
-            // Une version plus récente existe : son auteur l'enregistrera.
+        if version != room.version() && !(room.saved_version + 1..room.version()).contains(&version)
+        {
+            // Deux enregistrements se sont croisés : le plus récent reste.
             return Flow::Continue;
         }
         if doc == room.saved_md && title == room.saved_title {
             // Rien à écrire (un mot tapé puis effacé), mais l'éditeur attend sa
             // réponse : sans elle, il reste sur « Enregistrement… ».
+            room.saved_version = version;
             room.send_all(&json!({
                 "type": "saved",
                 "version": version,
@@ -1124,6 +1156,7 @@ async fn save(
             let mut rooms = state.live.rooms();
             if let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) {
                 room.revision = revision;
+                room.saved_version = version;
                 room.saved_md = doc;
                 room.saved_title.clone_from(&title);
                 room.send_all(&json!({
@@ -1189,6 +1222,7 @@ mod tests {
     fn room(size: usize, waits: bool) -> Room {
         let mut room = empty_room();
         room.append(vec!["0".repeat(size)], &json!("a"));
+        room.saved_version = room.version();
         if waits {
             room.departs.insert(1, depart(0));
         }
@@ -1245,6 +1279,9 @@ mod tests {
         let mut rooms = HashMap::from([(1, room(1000, true)), (2, room(1000, false))]);
         assert_eq!(grace_for(&rooms, 1), GRACE_DEPARTS);
         assert_eq!(grace_for(&rooms, 2), GRACE);
+        // Des étapes que personne n'a enregistrées attendent aussi.
+        rooms.get_mut(&2).unwrap().saved_version = 0;
+        assert_eq!(grace_for(&rooms, 2), GRACE_DEPARTS);
         // Une longue séance d'écriture prend trop de place, seule ou avec d'autres.
         rooms.insert(3, room(MAX_HELD, true));
         assert_eq!(grace_for(&rooms, 3), GRACE);

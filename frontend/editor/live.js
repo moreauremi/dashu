@@ -8,8 +8,10 @@
 //     l'enregistrement classique quand le direct n'est pas possible ;
 //   * l'envoi des étapes (une seule fois par version, renvoi si rien ne
 //     revient), la réception de celles des autres ;
-//   * l'enregistrement : une seconde après une modification confirmée, le
-//     Markdown de la note à sa version confirmée part au serveur ;
+//   * l'enregistrement : une seconde après une modification confirmée (ou
+//     toutes les 4 secondes sans pause), le Markdown de la note à sa version
+//     confirmée part au serveur. Une page suffit pour tout le monde : les
+//     autres s'en passent dès que leurs mots y sont ;
 //   * le titre, les présents et les curseurs des autres ;
 //   * les derniers mots d'une page fermée pendant qu'un autre écrivait : le
 //     serveur les confie à une page ouverte, qui les recale (`relay`) ;
@@ -33,6 +35,9 @@ const REMOTE = "collab$";
 export const isRemote = (tr) => Boolean(tr.getMeta(REMOTE));
 
 const SAVE_DELAY = 1000; // enregistrement, après la dernière modification confirmée
+const SAVE_MAX = 4000; // le même, si la frappe ne s'arrête pas
+const SAVE_BACKUP = 10000; // les mots d'un autre, si lui ne les enregistre pas
+const SAVE_SPREAD = 600; // au hasard, par autre personne qui écrit : une page passe avant les autres
 const CURSOR_DELAY = 80; // envoi de la position du curseur
 const TITLE_DELAY = 250; // envoi du titre pendant la frappe
 const FIRST_TIMEOUT = 4000; // sans réponse : enregistrement classique
@@ -184,6 +189,12 @@ export function startLive(hooks) {
   let lastCursor = "";
   let titlePending = false; // titre tapé, pas encore envoyé
   let silence = 0; // renvois depuis le dernier message reçu
+  let ownVersion = 0; // la version qui contient nos derniers mots confirmés
+  let savedVersion = 0; // la dernière version enregistrée, par n'importe qui
+  let sent = null; // le dernier enregistrement envoyé (app)
+  let others = 0; // autres présents
+  let writers = new Set(); // les pages qui ont écrit depuis le dernier enregistrement
+  let crowd = 0; // combien d'autres écrivaient avant lui
   let savedMd = null; // le dernier Markdown enregistré que l'on connaisse
   let hiddenAt = Infinity;
   const timers = {};
@@ -197,6 +208,27 @@ export function startLive(hooks) {
     timers[name] = setTimeout(fn, delay);
   };
   const clearTimers = () => Object.values(timers).forEach(clearTimeout);
+
+  /** Prévoit l'enregistrement : le nôtre, ou celui des mots d'un autre. Seul
+   *  « save » recule à chaque frappe. */
+  function planSave(own) {
+    const spread = Math.random() * SAVE_SPREAD * (own ? Math.max(crowd, writers.size) : others);
+    const once = (name, delay) => {
+      timers[name] ??= setTimeout(saveNow, delay + spread);
+    };
+    if (own) {
+      later("save", SAVE_DELAY + spread, saveNow);
+      once("max", SAVE_MAX);
+    } else once("backup", SAVE_BACKUP);
+  }
+  function unplanSave() {
+    for (const name of ["save", "max", "backup"]) {
+      clearTimeout(timers[name]);
+      delete timers[name];
+    }
+  }
+  /** Des étapes confirmées, de n'importe qui, ne sont pas enregistrées. */
+  const behind = () => getVersion(view.state) > savedVersion;
 
   function connect() {
     if (ended) return;
@@ -328,6 +360,8 @@ export function startLive(hooks) {
     attempts = 0;
     me = message.me;
     const { base } = message; // la version d'où partent `steps`
+    sent = null;
+    if (message.epoch !== epoch) ownVersion = 0;
     if (!view) {
       let doc;
       try {
@@ -369,6 +403,7 @@ export function startLive(hooks) {
       giveUp();
       return;
     }
+    savedVersion = message.saved;
     setRevision(message.revision);
     if (!message.version) savedMd = message.doc;
     // Un titre tapé pendant l'attente ou la coupure n'est pas écrasé.
@@ -377,7 +412,7 @@ export function startLive(hooks) {
     onPeers(message.peers);
     maybeSend();
     sendCursor();
-    if (dirty) later("save", SAVE_DELAY, saveNow);
+    if (dirty || behind()) planSave(dirty);
   }
 
   /** Reconnexion : applique ce qui a manqué. Un passage écrit ici pendant la
@@ -458,13 +493,16 @@ export function startLive(hooks) {
     if (!apply(message.steps.slice(skip), ids)) return;
     inflight = null;
     clearTimeout(timers.resend);
-    if (ids.includes(clientID)) later("save", SAVE_DELAY, saveNow);
+    planSave(ids.includes(clientID));
     maybeSend();
     later("cursor", CURSOR_DELAY, sendCursor);
   }
 
   function apply(json, clientIDs) {
     if (!json.length) return true;
+    const own = clientIDs.lastIndexOf(clientID);
+    if (own >= 0) ownVersion = getVersion(view.state) + own + 1;
+    for (const id of clientIDs) if (id !== clientID) writers.add(id);
     try {
       const steps = json.map((s) => Step.fromJSON(schema, s));
       receiveSteps(view.state, steps, clientIDs, clientID, (_, tr) => {
@@ -505,7 +543,7 @@ export function startLive(hooks) {
       // Trop long d'un coup : les étapes seules, puis l'enregistrement habituel.
       delete answer.doc;
       dirty = true;
-      later("save", SAVE_DELAY, saveNow);
+      planSave(true);
     }
     send(answer);
   }
@@ -516,13 +554,14 @@ export function startLive(hooks) {
   }
 
   function onPeers(peers) {
-    const others = (peers || []).filter((p) => p.id !== me);
-    if (view) view.dispatch(view.state.tr.setMeta(cursorsKey, { peers: others }));
-    hooks.onPeers?.(others);
+    const list = (peers || []).filter((p) => p.id !== me);
+    others = list.length;
+    if (view) view.dispatch(view.state.tr.setMeta(cursorsKey, { peers: list }));
+    hooks.onPeers?.(list);
     const box = hooks.peersBox;
     if (!box) return;
     box.replaceChildren(
-      ...others.map((p) => {
+      ...list.map((p) => {
         const avatar = document.createElement("span");
         avatar.className = "avatar";
         avatar.dataset.accent = p.color;
@@ -531,19 +570,28 @@ export function startLive(hooks) {
         return avatar;
       }),
     );
-    box.hidden = others.length === 0;
-    box.setAttribute("aria-label", others.length ? `Sur la note : ${others.map((p) => p.name).join(", ")}` : "");
+    box.hidden = list.length === 0;
+    box.setAttribute("aria-label", list.length ? `Sur la note : ${list.map((p) => p.name).join(", ")}` : "");
   }
 
   function onSaved(message) {
     setRevision(message.revision);
     clearTimeout(timers.answer);
     if (!view) return;
-    const current = message.version === getVersion(view.state) && !sendableSteps(view.state);
-    savedMd = direct && current ? hooks.toMarkdown(view.state.doc) : null;
+    savedVersion = message.version;
+    const idle = !sendableSteps(view.state);
+    if (direct) {
+      if (sent?.version === message.version) savedMd = sent.doc;
+      else savedMd = idle && !behind() ? hooks.toMarkdown(view.state.doc) : null;
+    }
     // Le titre enregistré peut être celui d'un autre, d'avant le nôtre : on enregistrera encore.
     const sameTitle = message.title === undefined || message.title === title.value.trim();
-    if (current && !titlePending && sameTitle) dirty = false;
+    // D'autres écrivent peut-être encore : seuls nos mots comptent ici.
+    if (idle && message.version >= ownVersion && !titlePending && sameTitle) dirty = false;
+    crowd = writers.size;
+    writers = new Set();
+    unplanSave();
+    if (dirty || behind()) planSave(dirty);
     if (!dirty) setStatus("saved", `Enregistré à ${message.at}`);
   }
 
@@ -570,15 +618,14 @@ export function startLive(hooks) {
     });
   }
 
-  /** Enregistre le Markdown de la version confirmée (rien en attente). */
+  /** Enregistre le Markdown de la version confirmée ; ce qui n'est pas encore
+   *  confirmé suivra. */
   function saveNow() {
-    if (!view || !open() || !dirty) return;
-    if (sendableSteps(view.state)) {
-      later("save", SAVE_DELAY, saveNow);
-      return;
-    }
-    send({ type: "save", version: getVersion(view.state), doc: hooks.toMarkdown(view.state.doc), title: title.value });
-    setStatus("saving", "Enregistrement…");
+    unplanSave();
+    if (!view || !open() || !(dirty || behind())) return;
+    sent = { version: getVersion(view.state), doc: hooks.toMarkdown(confirmedDoc()) };
+    send({ type: "save", ...sent, title: title.value });
+    if (dirty) setStatus("saving", "Enregistrement…");
     // Refusé sans un mot (version dépassée, base occupée) : on recommence.
     later("answer", SAVE_TIMEOUT, direct ? cut : saveNow);
   }
@@ -604,7 +651,7 @@ export function startLive(hooks) {
     setStatus("dirty", "Modifications en cours…");
     titlePending = true;
     later("title", TITLE_DELAY, sendTitle);
-    later("save", SAVE_DELAY, saveNow);
+    planSave(true);
   };
   // Retour sur l'onglet, réseau revenu : on n'attend pas le prochain essai.
   const onWake = (event) => {
@@ -658,7 +705,7 @@ export function startLive(hooks) {
       if (!view) return true;
       if (!open()) return !dirty;
       const sendable = sendableSteps(view.state);
-      if (!sendable && !dirty) return true;
+      if (!sendable && !dirty && !behind()) return true;
       if (titlePending) sendTitle();
       const end = { doc: hooks.toMarkdown(view.state.doc), title: title.value };
       const steps = sendable ? sendable.steps.map((s) => s.toJSON()) : [];
