@@ -13834,8 +13834,17 @@ html {
 }
 
 .dash-ios-date,
-.jour {
+.jour,
+.dash-tel,
+.dash-si-tel {
   display: none;
+}
+
+/* Une grille par écran : celle de l'autre ne se voit pas, le temps que dashboard.js la remplace. */
+@media (min-width: 861px) {
+  .bento[data-ecran="tel"] {
+    display: none;
+  }
 }
 
 @media (max-width: 860px) {
@@ -16453,12 +16462,24 @@ li > .msg-boutons {
     display: block;
   }
 
+  .dash[data-dash] .bento[data-ecran="ordi"],
+  .dash-si-ordi {
+    display: none;
+  }
+
+  .dash-tel:has(~ .bento[data-ecran="ordi"]) {
+    display: block;
+  }
+
+  .dash-si-tel {
+    display: inline;
+  }
+
   .dash:not(.editing) .jour:not([hidden]) ~ .bento {
     display: none;
   }
 
-  .jour > .widget-body,
-  .jour .skeleton {
+  :is(.jour, .dash-tel) .skeleton {
     height: 180px;
     margin-top: 16px;
     border-radius: 22px;

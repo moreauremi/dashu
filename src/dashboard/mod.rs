@@ -28,7 +28,7 @@ use crate::files;
 use crate::spaces::Space;
 use crate::time;
 use crate::web::{self, AppError, AppResult};
-use layout::{Kind, SizeQuery, Widget};
+use layout::{Ecran, Kind, SizeQuery, Widget};
 
 const TASK_MAX_CHARS: usize = 200;
 
@@ -41,9 +41,11 @@ struct DashboardPage {
     /// « mar. 22 déc. » : en haut du téléphone, une fois la page défilée.
     date_short: String,
     time: String,
-    /// Disposition par défaut : le téléphone montre « Aujourd'hui » (voir
-    /// [`jour`]) à la place des widgets.
+    /// Le téléphone montre « Aujourd'hui » (voir [`jour`]) ; sinon il demande
+    /// sa propre grille.
     jour: bool,
+    /// L'écran de la grille de la page : l'ordinateur.
+    ecran: Ecran,
     widgets: Vec<Widget>,
     /// Widgets qu'on peut ajouter (tous, sauf Fichiers s'il n'est pas activé).
     catalog: Vec<&'static Kind>,
@@ -62,6 +64,7 @@ struct DashboardPage {
 #[derive(Template)]
 #[template(path = "dashboard/_grid.html")]
 struct GridFragment {
+    ecran: Ecran,
     widgets: Vec<Widget>,
     masked: Vec<&'static str>,
 }
@@ -155,7 +158,10 @@ pub async fn rendre(
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
         date_short: time::date_short(time::paris_date(now)),
-        jour: layout::par_defaut(&state.db, ctx.active.id).await?,
+        jour: layout::du_telephone(&state.db, ctx.active.id)
+            .await?
+            .is_none(),
+        ecran: Ecran::Ordi,
         time: time::hm(now),
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
@@ -166,11 +172,24 @@ pub async fn rendre(
     Ok(web::html(page))
 }
 
-/// `GET /dashboard/grid` : la grille seule, rechargée après l'ajout d'un widget.
-pub async fn grid(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+#[derive(Deserialize)]
+pub struct EcranQuery {
+    #[serde(default)]
+    ecran: Ecran,
+}
+
+/// `GET /dashboard/grid?ecran=tel` : la grille seule d'un écran, rechargée
+/// après l'ajout d'un widget ; le téléphone y prend la sienne.
+pub async fn grid(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(EcranQuery { ecran }): Query<EcranQuery>,
+) -> AppResult<Response> {
     let hidden = layout::hidden(&state, ctx.user.id).await?;
-    let widgets = layout::load(&state.db, ctx.active.id, &hidden).await?;
+    let mut widgets = layout::load_ecran(&state.db, ctx.active.id, ecran).await?;
+    widgets.retain(|w| !hidden.contains(&w.kind.key));
     Ok(web::html(GridFragment {
+        ecran,
         masked: masked_links(&ctx),
         widgets,
     }))
@@ -185,21 +204,30 @@ pub struct LayoutForm {
     /// retour à celle par défaut.
     #[serde(default)]
     empty: Option<String>,
+    /// L'écran réglé : l'autre ne change pas.
+    #[serde(default)]
+    ecran: Ecran,
 }
 
-/// `POST /dashboard/layout` : enregistre la disposition de l'espace actif.
+/// `POST /dashboard/layout` : enregistre la disposition de l'espace actif,
+/// pour l'ordinateur ou pour le téléphone.
 pub async fn save_layout(
     ctx: Ctx,
     State(state): State<AppState>,
     axum::Form(form): axum::Form<LayoutForm>,
 ) -> AppResult<Response> {
     let mut widgets = layout::parse(&form.layout).map_err(AppError::BadRequest)?;
+    let keep_empty = form.empty.as_deref() == Some("1");
+    if form.ecran == Ecran::Tel && widgets.is_empty() && !keep_empty {
+        layout::save_tel(&state.db, ctx.user.id, ctx.active.id, None).await?;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     // Un widget que ce compte ne voit pas (Portfolio, posé par
     // l'administrateur dans un espace partagé) reste à sa place pour les
     // autres : sa page ne le montrait pas, il n'a pas été retiré.
     let hidden = layout::hidden(&state, ctx.user.id).await?;
     let cut = layout::cut_kinds(&state.db, ctx.user.id).await?;
-    for kept in layout::load_all(&state.db, ctx.active.id)
+    for kept in layout::load_ecran(&state.db, ctx.active.id, form.ecran)
         .await?
         .into_iter()
         .filter(|w| {
@@ -212,9 +240,11 @@ pub async fn save_layout(
             widgets.push(kept);
         }
     }
-    let keep_empty = form.empty.as_deref() == Some("1");
     let value = (!widgets.is_empty() || keep_empty).then_some(widgets.as_slice());
-    layout::save(&state.db, ctx.user.id, ctx.active.id, value).await?;
+    match form.ecran {
+        Ecran::Ordi => layout::save(&state.db, ctx.user.id, ctx.active.id, value).await?,
+        Ecran::Tel => layout::save_tel(&state.db, ctx.user.id, ctx.active.id, value).await?,
+    }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

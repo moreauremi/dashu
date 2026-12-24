@@ -65,24 +65,93 @@ async fn tache(app: &TestApp, titre: &str, jours: Option<i64>) {
     .unwrap();
 }
 
+/// L'ordre des widgets d'une grille.
+fn ordre(corps: &str) -> Vec<String> {
+    corps
+        .split(r#"class="card widget dw "#)
+        .skip(1)
+        .map(|w| {
+            between(w, r#"data-kind=""#, "\"")
+                .expect("type")
+                .to_string()
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn les_widgets_regles_gardent_leur_place() {
+async fn le_telephone_et_l_ordinateur_ont_chacun_leur_disposition() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let visible = r#"<div id="jour" class="jour">"#;
-    let cache = r#"<div id="jour" class="jour" hidden>"#;
-    assert!(alice.get("/e/ecole/").await.body.contains(visible));
-
+    let jour_visible = r#"<div id="jour" class="jour">"#;
+    let sa_grille = r#"hx-get="/dashboard/grid?ecran=tel""#;
     alice.get("/e/ecole/").await;
     alice
-        .post("/dashboard/layout", &[("layout", "notes:2x1")])
+        .post("/dashboard/layout", &[("layout", "notes:2x1,tasks:2x2")])
         .await;
-    assert!(alice.get("/e/ecole/").await.body.contains(cache));
-    // Propre à l'espace ; « Disposition par défaut » ramène la journée.
-    assert!(alice.get("/e/perso/").await.body.contains(visible));
+
+    // Un ordinateur réglé ne change rien au téléphone, qui part de sa copie.
+    let page = alice.get("/e/ecole/").await.body;
+    assert!(page.contains(jour_visible) && !page.contains(sa_grille));
+    assert_eq!(ordre(&page), ["notes", "tasks"]);
+    let copie = alice.get_fragment("/dashboard/grid?ecran=tel").await.body;
+    assert!(copie.contains(r#"data-ecran="tel""#));
+    assert_eq!(ordre(&copie), ["notes", "tasks"]);
+
+    // Régler le téléphone ne touche pas l'ordinateur, ni l'inverse.
+    let regle = [("layout", "tasks:2x2"), ("ecran", "tel")];
+    let r = alice.post("/dashboard/layout", &regle).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let page = alice.get("/e/ecole/").await.body;
+    assert!(!page.contains(jour_visible) && page.contains(sa_grille));
+    assert_eq!(ordre(&page), ["notes", "tasks"]);
+    alice
+        .post("/dashboard/layout", &[("layout", "files:2x1")])
+        .await;
+    let tel = alice.get_fragment("/dashboard/grid?ecran=tel").await.body;
+    assert_eq!(ordre(&tel), ["tasks"]);
+    // Propre à l'espace.
+    assert!(alice.get("/e/perso/").await.body.contains(jour_visible));
+
+    // Tout retiré reste vide ; « Revenir à Aujourd'hui » vide le réglage.
     alice.get("/e/ecole/").await;
-    alice.post("/dashboard/layout", &[("layout", "")]).await;
-    assert!(alice.get("/e/ecole/").await.body.contains(visible));
+    let vide = [("layout", ""), ("empty", "1"), ("ecran", "tel")];
+    alice.post("/dashboard/layout", &vide).await;
+    assert!(alice.get("/e/ecole/").await.body.contains(sa_grille));
+    let retour = [("layout", ""), ("ecran", "tel")];
+    alice.post("/dashboard/layout", &retour).await;
+    let page = alice.get("/e/ecole/").await.body;
+    assert!(page.contains(jour_visible));
+    assert_eq!(ordre(&page), ["files"]);
+}
+
+#[tokio::test]
+async fn un_membre_regle_aussi_le_telephone_mais_pas_un_autre_compte() {
+    let app = TestApp::new().await;
+    let slug = app.share_space(ALICE, "ecole", BOB).await;
+    let mut bob = app.logged_in(BOB).await;
+    bob.get(&format!("/e/{slug}/")).await;
+    let regle = [("layout", "tasks:2x2"), ("ecran", "tel")];
+    bob.post("/dashboard/layout", &regle).await;
+    let lue = |espace: i64| {
+        let db = app.state.db.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT dashboard_tel FROM spaces WHERE id = ?")
+                .bind(espace)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+    let ecole = app.space_id(ALICE, "ecole").await;
+    assert_eq!(lue(ecole).await.as_deref(), Some("tasks:2x2"));
+
+    let perso = app.space_id(ALICE, "perso").await;
+    let bob_id = app.user_id(BOB).await;
+    let widgets = dashu::dashboard::layout::parse("notes:2x1").unwrap();
+    dashu::dashboard::layout::save_tel(&app.state.db, bob_id, perso, Some(&widgets))
+        .await
+        .unwrap();
+    assert_eq!(lue(perso).await, None);
 }
 
 #[tokio::test]

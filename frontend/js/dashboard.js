@@ -19,6 +19,9 @@
   const grid = () => $("[data-dash-grid]");
   const editing = () => !!dash()?.classList.contains("editing");
   const widgets = () => [...(grid()?.querySelectorAll(".dw") ?? [])];
+  // Chaque écran a sa disposition : le téléphone (sous 861 px) règle la sienne, jamais celle de l'ordinateur.
+  const telephone = window.matchMedia("(max-width: 860px)");
+  const ecran = () => (telephone.matches ? "tel" : "ordi");
   const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
   /** En-têtes de la page : jeton CSRF et espace de l'onglet (la disposition
@@ -53,7 +56,11 @@
   // Les envois partent l'un après l'autre : le dernier arrivé gagne toujours.
   let queue = Promise.resolve();
   function send(value, empty) {
-    const body = new URLSearchParams({ layout: value });
+    if (grid()?.dataset.ecran !== ecran()) {
+      echec("Pas enregistré : recharge la page");
+      return queue;
+    }
+    const body = new URLSearchParams({ layout: value, ecran: ecran() });
     if (empty) body.set("empty", "1");
     status("Enregistrement…");
     queue = queue
@@ -67,9 +74,9 @@
       .then((response) => {
         if (!response.ok) return echec("Pas enregistré : recharge la page");
         status("Enregistré");
-        // Téléphone : « Aujourd'hui » vaut pour la disposition par défaut ; réglée, elle laisse la place aux widgets.
+        // Téléphone : réglé, « Aujourd'hui » laisse la place aux widgets.
         const jour = $("#jour");
-        if (jour) jour.hidden = !!(value || empty);
+        if (jour && body.get("ecran") === "tel") jour.hidden = !!(value || empty);
       })
       .catch(() => echec("Pas enregistré : connexion perdue"));
     return queue;
@@ -77,11 +84,11 @@
 
   const save = () => send(layout(), widgets().length === 0);
 
-  /** Recharge la grille (après un ajout ou un retour à la disposition par
-   *  défaut), une fois les envois en cours arrivés. */
+  /** Recharge la grille de cet écran (après un ajout ou un retour à la
+   *  disposition par défaut), une fois les envois en cours arrivés. */
   async function reloadGrid() {
     await queue;
-    await htmx.ajax("GET", "/dashboard/grid", { target: "[data-dash-grid]", swap: "outerHTML" });
+    await htmx.ajax("GET", `/dashboard/grid?ecran=${ecran()}`, { target: "[data-dash-grid]", swap: "outerHTML" });
     syncCatalog();
   }
 
@@ -121,12 +128,20 @@
     }
   }
 
-  function setEditing(on) {
+  async function setEditing(on) {
     dash()?.classList.toggle("editing", on);
+    // Téléphone jamais réglé : on part de sa grille, une copie de celle de l'ordinateur que le serveur prépare.
+    if (on && grid()?.dataset.ecran !== ecran()) {
+      await reloadGrid();
+      if (grid()?.dataset.ecran !== ecran()) {
+        dash()?.classList.remove("editing");
+        return echec("Pas chargé : recharge la page");
+      }
+    }
     // Téléphone : hors du mode, les widgets sont des listes à hauteur libre ; dans le mode, des cases de la
     // grille. À l'entrée, ce qui dépasse de sa case est retiré (fit) ; à la sortie, chacun recharge sa liste
     // entière (app.css, « Accueil sur téléphone »).
-    if (window.matchMedia("(max-width: 860px)").matches) {
+    if (telephone.matches) {
       // Un widget caché derrière « Aujourd'hui » n'a encore rien chargé : c'est le moment.
       if (on) for (const widget of widgets()) {
         const body = $(".widget-body", widget);
@@ -169,15 +184,17 @@
     if (target.matches("[data-dash-edit]")) return setEditing(true);
     if (target.matches("[data-dash-done]")) return setEditing(false);
     if (target.matches("[data-dash-add]")) {
-      setEditing(true);
+      await setEditing(true);
       syncCatalog();
       return $("[data-dash-catalog]")?.showModal();
     }
     if (target.matches("[data-dash-close]")) return $("[data-dash-catalog]")?.close();
     if (target.matches("[data-dash-reset]")) {
-      if (!confirm("Revenir à la disposition par défaut pour cet espace ?")) return;
+      const tel = telephone.matches;
+      if (!confirm(tel ? "Revenir à Aujourd'hui ? Les widgets choisis pour le téléphone sont retirés." : "Revenir à la disposition par défaut pour cet espace ?")) return;
       await send("", false);
-      return reloadGrid();
+      await reloadGrid();
+      return tel ? setEditing(false) : undefined;
     }
     if (target.matches("[data-dash-pick]")) {
       const { kind, w, h } = target.dataset;
@@ -382,6 +399,13 @@
     }
   }
   document.addEventListener("htmx:afterSettle", settle);
+
+  // De l'ordinateur au téléphone, ou l'inverse (tablette tournée, fenêtre étroite) : la grille de l'autre écran.
+  telephone.addEventListener("change", () => {
+    if (!dash()) return;
+    dash().classList.remove("editing");
+    reloadGrid();
+  });
 
   // La fenêtre change de taille : chaque widget recharge son contenu, qui
   // s'ajustera à sa nouvelle place (ce qui avait été retiré peut revenir).

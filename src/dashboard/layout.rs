@@ -4,7 +4,8 @@
 //! (`grid-auto-flow: dense`) : l'ordre et les tailles suffisent.
 //!
 //! Enregistrée dans `spaces.dashboard` sous une forme courte et lisible,
-//! « courses:2x2,tasks:2x2,notes:2x1 ». NULL : la disposition par défaut.
+//! « courses:2x2,tasks:2x2,notes:2x1 ». NULL : la disposition par défaut. Le
+//! téléphone a la sienne, `spaces.dashboard_tel` (NULL : « Aujourd'hui »).
 
 use sqlx::SqlitePool;
 
@@ -258,7 +259,7 @@ pub async fn load(db: &SqlitePool, space_id: i64, hidden: &[&str]) -> AppResult<
         .collect())
 }
 
-/// Disposition enregistrée de l'espace, avec tous ses widgets.
+/// Disposition de l'ordinateur enregistrée dans l'espace, avec tous ses widgets.
 pub async fn load_all(db: &SqlitePool, space_id: i64) -> AppResult<Vec<Widget>> {
     let saved = sqlx::query_scalar!("SELECT dashboard FROM spaces WHERE id = ?", space_id)
         .fetch_optional(db)
@@ -271,17 +272,63 @@ pub async fn load_all(db: &SqlitePool, space_id: i64) -> AppResult<Vec<Widget>> 
         .unwrap_or_else(|| parse(DEFAULT).expect("disposition par défaut valide")))
 }
 
-/// L'espace garde la disposition par défaut : personne ne l'a réglée.
-pub async fn par_defaut(db: &SqlitePool, space_id: i64) -> AppResult<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT dashboard IS NULL FROM spaces WHERE id = ?")
-            .bind(space_id)
-            .fetch_one(db)
-            .await?,
-    )
+/// L'écran dont on lit ou règle la disposition : chacun a la sienne.
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ecran {
+    #[default]
+    Ordi,
+    Tel,
 }
 
-/// Enregistre la disposition d'un espace ; `None` revient à celle par défaut.
+impl Ecran {
+    pub fn cle(self) -> &'static str {
+        match self {
+            Self::Ordi => "ordi",
+            Self::Tel => "tel",
+        }
+    }
+}
+
+/// La disposition réglée pour le téléphone ; `None` : « Aujourd'hui ».
+pub async fn du_telephone(db: &SqlitePool, space_id: i64) -> AppResult<Option<Vec<Widget>>> {
+    let text: Option<String> = sqlx::query_scalar("SELECT dashboard_tel FROM spaces WHERE id = ?")
+        .bind(space_id)
+        .fetch_one(db)
+        .await?;
+    Ok(text.and_then(|text| parse(&text).ok()))
+}
+
+/// Tous les widgets de cet écran. Un téléphone jamais réglé part d'une copie
+/// de l'ordinateur.
+pub async fn load_ecran(db: &SqlitePool, space_id: i64, ecran: Ecran) -> AppResult<Vec<Widget>> {
+    if ecran == Ecran::Tel
+        && let Some(widgets) = du_telephone(db, space_id).await?
+    {
+        return Ok(widgets);
+    }
+    load_all(db, space_id).await
+}
+
+/// Enregistre la disposition du téléphone ; `None` ramène « Aujourd'hui ».
+pub async fn save_tel(
+    db: &SqlitePool,
+    user_id: i64,
+    space_id: i64,
+    widgets: Option<&[Widget]>,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE spaces SET dashboard_tel = ? WHERE id = ? AND id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+    )
+    .bind(widgets.map(encode))
+    .bind(space_id)
+    .bind(user_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Enregistre la disposition de l'ordinateur ; `None` revient à celle par défaut.
 pub async fn save(
     db: &SqlitePool,
     user_id: i64,

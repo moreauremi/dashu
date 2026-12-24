@@ -24,7 +24,7 @@ try {
     p.on("pageerror", (e) => erreurs.push(String(e)));
     await p.goto(`${s.base}/e/perso/`);
     await p.addStyleTag({ content: calme });
-    await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
+    await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
     return p;
   };
   const visible = (p, sel) => p.locator(sel).first().isVisible();
@@ -36,13 +36,13 @@ try {
   let p = await ouvrir(tel);
   const csrf = await p.evaluate(() => JSON.parse(document.querySelector("#app").getAttribute("hx-headers")));
   const envoi = await p.evaluate(
-    async (h) => (await fetch("/dashboard/layout", { method: "POST", headers: h, body: new URLSearchParams({ layout: "notes:2x1,tasks:2x2,courses:2x1" }) })).status,
+    async (h) => (await fetch("/dashboard/layout", { method: "POST", headers: h, body: new URLSearchParams({ layout: "notes:2x1,tasks:2x2,courses:2x1", ecran: "tel" }) })).status,
     csrf,
   );
   assert.equal(envoi, 204);
   await p.reload();
   await p.addStyleTag({ content: calme });
-  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
+  await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
 
   assert.match((await p.locator(".dash-ios-date").innerText()).trim(), /\d/, "la date est le titre");
   assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date de l'en-tête est entière");
@@ -59,7 +59,7 @@ try {
   assert.ok(await visible(p, ".mnav-t h1"), "le titre d'une autre page est visible");
   await p.goto(`${s.base}/e/perso/`);
   await p.addStyleTag({ content: calme });
-  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
+  await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
   assert.deepEqual(await titres(p), ["Notes", "Tâches du jour", "Prochain événement"], "l'ordre du compte");
   // Empilées l'une sous l'autre, chacune dans un bloc arrondi (et plus dans la grille).
   assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "block");
@@ -92,7 +92,7 @@ try {
   // ---- « Modifier » : « − », poignée, « OK » ; « + » ouvre le catalogue (une feuille) ; l'ordre se règle et s'enregistre.
   await p.tap("[data-dash-edit]");
   await p.waitForSelector(".dash.editing");
-  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"));
+  await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length));
   assert.equal(await visible(p, "[data-dash-edit]"), false, "« Modifier » laisse la place à « OK »");
   assert.ok(await visible(p, "[data-dash-done]"), "« OK »");
   assert.ok(await visible(p, ".dash-ios-add"), "le « + »");
@@ -152,13 +152,22 @@ try {
   await p.waitForFunction((n) => document.querySelectorAll(".dw").length === n - 1, avantRetrait);
   await p.tap("[data-dash-done]");
   await p.waitForFunction(() => !document.querySelector(".dash.editing"));
-  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"));
+  await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length));
   assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "block");
   assert.deepEqual(await titres(p), apres, "l'ordre choisi est gardé, le widget ajouté puis retiré a disparu");
   await p.reload();
-  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
+  await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
   assert.deepEqual(await titres(p), apres, "enregistré côté serveur");
   await tel.close();
+
+  // ---- « Revenir à Aujourd'hui » : la journée reprend la place des widgets, et l'ordinateur n'a pas bougé.
+  await p.goto(`${s.base}/e/perso/`);
+  await p.waitForSelector('.bento[data-ecran="tel"]');
+  await p.tap("[data-dash-edit]");
+  p.once("dialog", (d) => d.accept());
+  await p.locator("[data-dash-reset]").tap();
+  await p.waitForSelector("#jour .jour-tete");
+  assert.equal(await visible(p, ".bento"), false);
 
   // ---- Bureau : la grille, l'heure et la date en titre, rien de neuf.
   const bureau = await contexte(1280);
