@@ -81,7 +81,7 @@ async function iphone(id, { mode = "ok", attendre = true } = {}) {
   });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => erreurs.push(String(e)));
-  if (mode !== "ok") await ctx.routeWebSocket(/\/live$/, (ws) => ws.close());
+  if (mode !== "ok") await ctx.routeWebSocket(/\/live(\?|$)/, (ws) => ws.close());
   // Le billet part avec la première requête seulement ; ensuite, la session de l'éditeur suffit.
   await page.setExtraHTTPHeaders({ "x-survol-billet": await billet(id) });
   const reponse = await page.goto(`${r.base}/app/notes/${id}`);
