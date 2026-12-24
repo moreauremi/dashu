@@ -27,6 +27,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
+use crate::files;
 use crate::registry;
 use crate::spaces::Space;
 use crate::time;
@@ -684,12 +685,11 @@ struct FichePage {
 
 /// Les fichiers du compte qu'on peut joindre (récents d'abord, hors corbeille).
 async fn proposables(db: &SqlitePool, user: i64) -> Result<Vec<Joint>, sqlx::Error> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT f.id, f.name FROM files f
-         WHERE f.deleted_at IS NULL
-           AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
-         ORDER BY f.updated_at DESC LIMIT 100",
-    )
+    let rows: Vec<(i64, String)> = sqlx::query_as(concat!(
+        "SELECT id, name FROM files WHERE deleted_at IS NULL AND ",
+        files::fichier_visible!(),
+        " ORDER BY updated_at DESC LIMIT 100"
+    ))
     .bind(user)
     .fetch_all(db)
     .await?;
@@ -700,14 +700,14 @@ async fn proposables(db: &SqlitePool, user: i64) -> Result<Vec<Joint>, sqlx::Err
 }
 
 async fn joints(db: &SqlitePool, user: i64, id: i64) -> Result<Vec<Joint>, sqlx::Error> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(
+    let rows: Vec<(i64, String)> = sqlx::query_as(concat!(
         "SELECT f.id, f.name FROM cand_fichiers cf JOIN files f ON f.id = cf.file_id
-         WHERE cf.candidature_id = ? AND f.deleted_at IS NULL
-           AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
-         ORDER BY f.name",
-    )
-    .bind(id)
+         WHERE cf.candidature_id = ?2 AND f.deleted_at IS NULL AND ",
+        files::fichier_visible!(),
+        " ORDER BY f.name"
+    ))
     .bind(user)
+    .bind(id)
     .fetch_all(db)
     .await?;
     Ok(rows
@@ -890,7 +890,7 @@ pub struct FichierForm {
 }
 
 /// `POST /candidatures/{id}/fichiers` : joint un fichier de Fichiers (CV,
-/// lettre). Seulement un fichier d'un espace que le compte voit.
+/// lettre). Seulement un fichier que le compte voit.
 pub async fn joindre(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -899,17 +899,9 @@ pub async fn joindre(
 ) -> AppResult<Response> {
     ouvert(&state.db, ctx.user.id, "files").await?;
     possedee(&state.db, ctx.user.id, id).await?;
-    let visible: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM files WHERE id = ? AND deleted_at IS NULL
-           AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-    )
-    .bind(form.file_id)
-    .bind(ctx.user.id)
-    .fetch_one(&state.db)
-    .await?;
-    if visible == 0 {
-        return Err(AppError::NotFound);
-    }
+    files::voir(&state.db, ctx.user.id, form.file_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let deja: i64 =
         sqlx::query_scalar("SELECT count(*) FROM cand_fichiers WHERE candidature_id = ?")
             .bind(id)
