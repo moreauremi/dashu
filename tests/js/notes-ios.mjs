@@ -107,7 +107,7 @@ try {
   await p.tap("[data-sheet-open=sheet-note]");
   await p.waitForSelector("#sheet-note[open]");
   const lignes = await p.locator("#sheet-note .ios-n").allInnerTexts();
-  assert.deepEqual(lignes, ["Désépingler", "Partager", "Déplacer vers un dossier", "Exporter en Word", "Supprimer"]);
+  assert.deepEqual(lignes, ["Désépingler", "Partager", "Déplacer vers un dossier", "Télécharger en PDF", "Exporter en Word", "Supprimer"]);
   // Partager : la feuille de partage reçoit le titre et le Markdown.
   await p.tap("#sheet-note [data-share]");
   const partage = await p.evaluate(() => window.__partage);
