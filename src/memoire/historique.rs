@@ -228,7 +228,7 @@ impl Tokens {
     /// quand il n'y a pas d'entrée du tout.
     pub fn taux_cache(&self) -> Option<f64> {
         let entree_totale = self.entree + self.cache_ecrit + self.cache_lu;
-        (entree_totale > 0).then(|| self.cache_lu as f64 / entree_totale as f64)
+        (entree_totale > 0).then_some(self.cache_lu as f64 / entree_totale as f64)
     }
 
     /// Le taux de cache en « 87,3 % », « – » sans entrée.
@@ -256,7 +256,7 @@ pub struct Cartes {
 impl Cartes {
     /// Part des runs en échec, de 0 à 1 ; rien sans run.
     pub fn part_echecs(&self) -> Option<f64> {
-        (self.runs > 0).then(|| self.echecs as f64 / self.runs as f64)
+        (self.runs > 0).then_some(self.echecs as f64 / self.runs as f64)
     }
 
     pub fn echecs_texte(&self) -> String {
