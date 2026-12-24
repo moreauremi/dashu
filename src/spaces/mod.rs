@@ -191,7 +191,7 @@ pub(crate) fn proposer_entreprise(ctx: &Ctx) -> bool {
 }
 
 /// Page d'où vient une action aussi proposée sur l'Accueil (`?next=/`).
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Retour {
     next: Option<String>,
 }

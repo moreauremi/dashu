@@ -389,6 +389,7 @@ async fn add_space(ctx: Ctx, state: AppState, name: String, here: &str) -> AppRe
     let response = spaces::create(
         ctx,
         State(state),
+        axum::extract::Query(spaces::Retour::default()),
         axum::http::HeaderMap::new(),
         axum::Form(form),
     )

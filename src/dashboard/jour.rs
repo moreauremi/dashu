@@ -337,8 +337,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             .map(|e| ligne(&ctx, &toutes, e, now))
             .collect()
     };
-    let deja_propose =
-        agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
+    let deja_propose = agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
     Ok(web::html(Aujourdhui {
         deja_propose,
         resume: if sources {
