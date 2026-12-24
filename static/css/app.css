@@ -12620,26 +12620,32 @@ html {
     white-space: nowrap;
   }
 
+  /* Entre le retour et les boutons. Faute de place (petit écran, grande taille), le mot passe à la ligne,
+     hors du cadre : jamais un mot coupé. */
   .save-status[data-state="saved"] + .note-a-jour {
     display: flex;
     flex: 1;
-    gap: 4px;
-    align-items: center;
-    justify-content: center;
+    flex-wrap: wrap;
     align-self: flex-start;
+    justify-content: center;
     min-width: 0;
     height: 44px;
     overflow: hidden;
+  }
+
+  .note-a-jour::before {
+    content: "";
+    height: 44px;
+  }
+
+  .note-a-jour > span {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    height: 44px;
     color: var(--accent-text);
     font: 600 13px/18px var(--font-sys);
     white-space: nowrap;
-  }
-
-  /* Trois boutons et le retour : plus de place pour un mot. */
-  @media (max-width: 359px) {
-    .save-status[data-state="saved"] + .note-a-jour {
-      display: none;
-    }
   }
 
   .editor-head > .save-status[data-state="error"] {
