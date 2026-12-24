@@ -19,7 +19,7 @@ globalThis.window = ecouteurs;
 
 /** Le serveur : une session, une page. `muet` : les messages reçus attendent `traiter()` ; `perdre` : enregistrements ignorés. */
 const serveur = {};
-const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0 });
+const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, base: 0, photo: "", complet: false });
 
 globalThis.WebSocket = class {
   static OPEN = 1;
@@ -29,7 +29,11 @@ globalThis.WebSocket = class {
       if (serveur.ferme) return this.close();
       this.readyState = 1;
       serveur.ws = this;
-      this.dire({ type: "init", epoch: "e", version: serveur.etapes.length, doc: "", steps: serveur.etapes, clientIDs: serveur.ids, title: serveur.titreEnDirect, revision: 0, me: 1, peers: [] });
+      if (serveur.complet) {
+        this.dire({ type: "full" });
+        return this.close();
+      }
+      this.dire({ type: "init", epoch: "e", version: serveur.etapes.length, base: serveur.base, photo: serveur.photo, doc: "", steps: serveur.etapes.slice(serveur.base), clientIDs: serveur.ids.slice(serveur.base), title: serveur.titreEnDirect, revision: 0, me: 1, peers: [] });
     }, 1);
   }
   dire(message) {
@@ -59,6 +63,7 @@ function recevoir(steps, clientID) {
 
 function traiter() {
   for (const m of serveur.attente.splice(0)) {
+    if (m.type === "photo") serveur.recue = m;
     if (m.type === "title") serveur.titreEnDirect = m.title;
     if (m.type === "steps") {
       const connues = serveur.ids.slice(m.version);
@@ -77,8 +82,9 @@ function traiter() {
   }
 }
 
-function ouvrir() {
+function ouvrir(reglages) {
   vider();
+  Object.assign(serveur, reglages);
   const titre = { value: "", addEventListener: (_, f) => (titre.saisie = f), removeEventListener() {} };
   const p = { titre, etat: "", vue: null };
   const vide = () => {
@@ -88,9 +94,9 @@ function ouvrir() {
   p.live = startLive({
     url: "/notes/1/live",
     title: titre,
-    setStatus: (etat) => (p.etat = etat),
+    setStatus: (etat, texte) => Object.assign(p, { etat, texte }),
     toMarkdown,
-    buildDoc: (_, etapes) => etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, vide()),
+    buildDoc: (_, etapes, photo) => etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, photo ? schema.nodeFromJSON(JSON.parse(photo)) : vide()),
     createState: (doc, version, clientID) => EditorState.create({ doc, plugins: [collab({ version, clientID }), liveCursors()] }),
     ready: (state) => {
       p.vue = {
@@ -103,7 +109,7 @@ function ouvrir() {
       return p.vue;
     },
     fallback: () => assert.fail("repli inattendu"),
-    readOnly: () => assert.fail("lecture seule inattendue"),
+    readOnly: () => (serveur.complet ? (p.lecture = true) : assert.fail("lecture seule inattendue")),
   });
   mock.timers.tick(5);
   p.taper = (texte) => {
@@ -179,7 +185,7 @@ const insertion = (texte, pos) => ({ stepType: "replace", from: pos, to: pos, sl
 function confier(version, last) {
   serveur.muet = true;
   serveur.attente = [];
-  serveur.ws.dire({ type: "relay", id: 7, doc: "", steps: serveur.etapes, clientIDs: serveur.ids, version, clientID: "partie", last });
+  serveur.ws.dire({ type: "relay", id: 7, base: serveur.base, photo: serveur.photo, doc: "", steps: serveur.etapes.slice(serveur.base), clientIDs: serveur.ids.slice(serveur.base), version, clientID: "partie", last });
   return serveur.attente.pop();
 }
 {
@@ -257,6 +263,55 @@ for (const suite of ["", "cd"]) {
   for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
   assert.equal(serveur.note.trim(), "cours");
   assert.equal(p.etat, "saved");
+  p.live.close();
+}
+
+// ---- La photo : le document confirmé, sans ce qui n'est pas parti ; les suivants en repartent sans rien perdre
+{
+  const p = ouvrir();
+  p.taper("abc");
+  mock.timers.tick(10);
+  serveur.muet = true;
+  p.taper("def");
+  serveur.ws.dire({ type: "photo" });
+  serveur.attente = serveur.attente.filter((m) => m.type !== "photo" || !(serveur.recue = m));
+  assert.equal(serveur.recue.version, serveur.etapes.length);
+  assert.equal(schema.nodeFromJSON(JSON.parse(serveur.recue.doc)).textContent, session());
+  assert.notEqual(session(), "abcdef");
+  // Le serveur oublie les étapes d'avant ; la page est coupée, puis revient avec ce qui n'était pas parti.
+  Object.assign(serveur, { base: serveur.recue.version, photo: serveur.recue.doc, muet: false, attente: [] });
+  serveur.ws.close();
+  for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
+  assert.equal(session(), "abcdef");
+  assert.equal(serveur.note.trim(), "abcdef");
+  // Une page partie avait écrit après la photo : ses mots se recalent aussi.
+  const version = serveur.etapes.length;
+  recevoir([insertion("Z", 1)], "autre");
+  mock.timers.tick(5);
+  const r = confier(version, [insertion("g", 7)]);
+  assert.deepEqual([r.version, r.doc.trim()], [version + 1, "Zabcdefg"]);
+  p.live.close();
+}
+
+// ---- Note complète : la page la lit, sans repli (qui fermerait le direct des autres)
+{
+  const p = ouvrir({ complet: true });
+  assert.equal(p.lecture, true);
+  assert.match(p.texte, /40 personnes/);
+  for (let i = 0; i < 5; i += 1) mock.timers.tick(1000);
+  assert.equal(serveur.attente.length, 0);
+}
+// La place prise pendant une coupure : le texte reste, et part quand elle se libère.
+{
+  const p = ouvrir();
+  serveur.complet = true;
+  serveur.ws.close();
+  p.taper("cours");
+  for (let i = 0; i < 5; i += 1) mock.timers.tick(1000);
+  assert.ok(p.live.unsaved() && !p.lecture);
+  serveur.complet = false;
+  for (let i = 0; i < 30; i += 1) mock.timers.tick(1000);
+  assert.equal(serveur.note.trim(), "cours");
   p.live.close();
 }
 

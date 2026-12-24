@@ -333,6 +333,15 @@ Demandé par Rémi le 16 novembre 2026, cahier des charges dans `SPEC.md` (« Es
 
 Demandé par Rémi le 16 novembre 2026, cahier des charges dans `SPEC.md` (« Notes en temps réel »). Le serveur est vérifié par les tests d'intégration (`tests/integration/notes_direct.rs`, 8 tests sur un vrai serveur local avec un vrai client WebSocket, et un test de l'origine dans `src/notes/live.rs`). L'éditeur a été essayé dans le navigateur, sur une instance locale, avec la même note ouverte dans deux onglets. En service sur le serveur (version 61c8738), **pas encore essayé** à travers le tunnel Cloudflare et Tailscale.
 
+**Quarante personnes par note et par tableau (24 décembre 2026).** `MAX_PEERS` et `PAGES_MAX` passent de 20 à 40. Chiffres calculés d'après le code, pas mesurés avec 40 vraies pages :
+
+- **Mémoire d'une note** : une étape (un caractère tapé) prend environ 170 octets au lieu de 2 Ko, parce qu'elle est gardée en texte. Une photo du document tous les 1 Mio (environ 6 000 caractères tapés) borne l'historique à 2 Mio environ. Plafonds : 8 Mio par note, 48 Mio pour toutes. Avec les 48 Mio des tableaux et les 38 Mio de deux calculs de mot de passe : 134 Mio au pire sur 256, sans compter la base, les envois d'ouverture et la lecture des messages.
+- **Trafic des curseurs** : une page envoie sa position 12,5 fois par seconde au plus. À 40 : 500 messages reçus et 40 × 39 × 12,5 = 19 500 envoyés par seconde, d'environ 70 octets, soit 11 Mbit/s sortants au pire. Si une page lit trop lentement, ses curseurs se perdent d'abord.
+- **Trafic du texte** : 10 personnes qui tapent 5 caractères par seconde devant 40 pages font 2 000 envois par seconde, environ 3 Mbit/s ; les 40 à la fois, 8 000 et 11 Mbit/s.
+- **Ouverture simultanée** : chaque page reçoit la note et ses étapes (jusqu'à 2 à 3 Mio au pire) ; 40 ouvertures d'un tableau de 2 Mio font 80 Mio d'envois en cours pendant quelques secondes. C'est le point à surveiller.
+- **Connexion d'une classe** : 40 connexions par mot de passe tiennent dans les 60 essais d'un coup par adresse (120 en deux minutes) ; 40 inscriptions font environ 160 à 200 requêtes, pour 100 d'un coup et 340 en deux minutes ; 120 demandes par heure et par lien. Rien à changer. « Mot de passe oublié » reste à 5 d'un coup, puis 5 par minute, pour toute l'adresse.
+- Tests : `quarante_personnes_sur_une_note_pas_quarante_et_une`, `deux_photos_liberent_les_etapes_d_avant_la_premiere`, `la_note_la_plus_lourde_repart_les_autres_restent`, `une_page_qui_ne_lit_plus_est_coupee_sans_perdre_ses_mots` (unitaires), `la_quarante_et_unieme_page_lit_la_note_sans_y_ecrire`, `une_photo_demandee_sert_de_depart_aux_suivants` (intégration), `tests/js/direct.mjs`.
+
 - [x] Ce qu'un onglet tape apparaît dans l'autre dans la seconde. Vu dans le navigateur. Deux ajouts au même endroit au même moment (l'envoi du premier retardé exprès de 1,5 s) : les deux onglets finissent avec le même texte, les deux ajouts gardés, et la base l'enregistre. Tests `les_etapes_sont_numerotees_et_diffusees` (numérotation, version dépassée ignorée, page arrivée en retard).
 - [x] Le curseur de l'autre s'affiche avec son prénom et sa couleur, et suit le texte ; ses avatars sont en haut de la note. Vu dans le navigateur. Le nom et la couleur viennent du profil, jamais de la page. Test `curseurs_titre_et_presents_viennent_du_serveur`.
 - [x] Le titre suit en direct. Test `curseurs_titre_et_presents_viennent_du_serveur`.
@@ -1290,6 +1299,11 @@ SPEC : « Annonces ». Migration 0072, `src/annonces.rs`.
 
 - [x] Code et tests écrits : `tests/integration/annonces.rs`. Requêtes essayées dans SQLite.
 - [ ] Compilation, clippy et suite de tests.
+
+## Élèves actifs par semaine (24 décembre 2026)
+
+- [ ] « Gérer l'école » et `dashu organisation totaux` donnent les élèves actifs au moins un jour sur chacune des 4 dernières semaines entières (jours UTC), masqués et arrondis comme les autres totaux (`ecole::masquer`). La semaine en cours n'est pas montrée : relue chaque jour, elle dirait qui vient d'ouvrir Survol. Test `les_actifs_par_semaine_sont_des_totaux_de_semaines_finies`. **À faire avant la mise en service** : la page Confidentialité énumère ce que voit l'école, et ce nombre n'y est pas.
+- Limite connue : un compte supprimé sort aussi des semaines passées ; un nombre peut alors baisser d'un pas de 5.
 
 ## Tableaux : avancement (22 décembre 2026)
 

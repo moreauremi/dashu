@@ -488,6 +488,7 @@ pub async fn consentement(
 const USAGE: &str = "usage :
   dashu organisation creer <nom> <domaine> <adresse de l'administrateur d'école>
   dashu organisation lister
+  dashu organisation totaux
   dashu organisation fermer <numéro> [--confirmer]
   dashu organisation plafond <numéro> <nombre de comptes>
   dashu organisation lien creer <numéro> [--jours N] [--par-jour N]
@@ -533,6 +534,14 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                 .await
                 .context("ouverture de la base")?;
             let result = lister(&db).await;
+            db.close().await;
+            result?
+        }
+        ["totaux"] => {
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = totaux(&db, crate::time::now()).await;
             db.close().await;
             result?
         }
@@ -917,6 +926,30 @@ pub async fn lister(db: &SqlitePool) -> anyhow::Result<String> {
             )
         })
         .collect())
+}
+
+/// Les élèves actifs par semaine de chaque organisation ouverte, comme sur
+/// « Gérer l'école » : masqués sous 5 personnes, arrondis à 5.
+pub async fn totaux(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
+    let ecoles: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, nom FROM organisations WHERE closed_at IS NULL ORDER BY id")
+            .fetch_all(db)
+            .await?;
+    if ecoles.is_empty() {
+        return Ok("Aucune organisation.\n".into());
+    }
+    let mut texte = String::new();
+    for (id, nom) in ecoles {
+        texte += &format!("{id} · {nom} · élèves actifs par semaine\n");
+        for (semaine, actifs) in crate::ecole::actifs_par_semaine(db, id, now).await? {
+            let nombre = match actifs {
+                Some(n) => format!("environ {n}"),
+                None => "masqué (moins de 5 personnes, ou presque toutes)".into(),
+            };
+            texte += &format!("  {semaine} : {nombre}\n");
+        }
+    }
+    Ok(texte)
 }
 
 /// Clôture : l'organisation est marquée fermée (ses comptes ne se connectent

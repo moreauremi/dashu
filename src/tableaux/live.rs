@@ -46,7 +46,7 @@ const LOT_MAX: usize = 500;
 /// Une position de curseur tient en deux nombres.
 const CURSEUR_MAX: usize = 200;
 /// Pages au plus sur un même tableau.
-const PAGES_MAX: usize = 20;
+const PAGES_MAX: usize = 40;
 /// Pages au plus par compte, tous tableaux réunis, et sur un même tableau.
 const PAGES_PAR_COMPTE: usize = 8;
 const PAGES_PAR_TABLEAU: usize = 4;
@@ -109,25 +109,44 @@ struct Page {
     recu: u64,
 }
 
-/// Les messages en attente vers une page.
-struct File {
+/// Les messages en attente vers une page (les notes en direct aussi).
+pub(crate) struct File {
     tx: mpsc::Sender<Utf8Bytes>,
     /// Leurs octets ; la page les retranche une fois le message parti.
     octets: Arc<AtomicUsize>,
 }
 
 impl File {
-    fn new() -> (Self, mpsc::Receiver<Utf8Bytes>) {
-        let (tx, rx) = mpsc::channel(FILE);
+    /// `places` : messages en attente au plus.
+    pub(crate) fn new(places: usize) -> (Self, mpsc::Receiver<Utf8Bytes>) {
+        let (tx, rx) = mpsc::channel(places);
         let octets = Arc::default();
         (Self { tx, octets }, rx)
     }
 
+    /// Le compteur d'octets, pour la boucle qui vide la file.
+    pub(crate) fn octets(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.octets)
+    }
+
+    pub(crate) fn en_attente(&self) -> usize {
+        self.octets.load(Ordering::Relaxed)
+    }
+
+    /// Assez de place pour un message qui peut se perdre.
+    pub(crate) fn moitie_libre(&self) -> bool {
+        self.tx.capacity() > self.tx.max_capacity() / 2
+    }
+
     /// Faux : la file est pleine.
-    fn envoyer(&self, message: Utf8Bytes) -> bool {
+    pub(crate) fn envoyer(&self, message: Utf8Bytes) -> bool {
         let taille = message.as_str().len();
-        self.octets.fetch_add(taille, Ordering::Relaxed) + taille <= FILE_OCTETS
-            && self.tx.try_send(message).is_ok()
+        let parti = self.octets.fetch_add(taille, Ordering::Relaxed) + taille <= FILE_OCTETS
+            && self.tx.try_send(message).is_ok();
+        if !parti {
+            self.octets.fetch_sub(taille, Ordering::Relaxed);
+        }
+        parti
     }
 }
 
@@ -271,7 +290,7 @@ impl Salle {
         let message = json!({ "type": "curseur", "page": page, "x": x, "y": y });
         let message = Utf8Bytes::from(message.to_string());
         for (id, p) in &self.pages {
-            if *id != page && p.file.tx.capacity() > FILE / 2 {
+            if *id != page && p.file.moitie_libre() {
                 p.file.envoyer(message.clone());
             }
         }
@@ -625,8 +644,8 @@ async fn suivre(mut socket: WebSocket, state: AppState, tableau: i64, qui: Qui) 
             return;
         }
     };
-    let (file, mut rx) = File::new();
-    let octets = Arc::clone(&file.octets);
+    let (file, mut rx) = File::new(FILE);
+    let octets = file.octets();
     let entree = state.tableaux.entrer(tableau, &qui, file, titre, &contenu);
     drop(contenu);
     drop(seule);
@@ -650,7 +669,7 @@ async fn suivre(mut socket: WebSocket, state: AppState, tableau: i64, qui: Qui) 
 }
 
 /// Faux : la page est partie, ou ne lit plus.
-async fn partir(socket: &mut WebSocket, message: Message) -> bool {
+pub(crate) async fn partir(socket: &mut WebSocket, message: Message) -> bool {
     matches!(
         tokio::time::timeout(LECTURE, socket.send(message)).await,
         Ok(Ok(()))
@@ -810,7 +829,7 @@ mod tests {
     const UN_OBJET: &str = r#"[{"id":"a","type":"ellipse","version":1,"versionNonce":1,"x":0,"y":0,"width":1,"height":1}]"#;
 
     fn entrer(live: &Live, tableau: i64, user: i64) -> Option<(u64, mpsc::Receiver<Utf8Bytes>)> {
-        let (file, rx) = File::new();
+        let (file, rx) = File::new(FILE);
         let (page, _) = live.entrer(tableau, &qui(user), file, String::new(), UN_OBJET)?;
         Some((page, rx))
     }
@@ -977,7 +996,7 @@ mod tests {
         }
         assert!(!salle.pages.contains_key(&lente));
         // En octets aussi, bien avant le nombre de messages.
-        let (file, _rx) = File::new();
+        let (file, _rx) = File::new(FILE);
         assert!(file.envoyer("x".repeat(FILE_OCTETS - 1).into()));
         assert!(file.envoyer("x".into()));
         assert!(!file.envoyer("x".into()));

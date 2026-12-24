@@ -946,3 +946,67 @@ async fn un_identifiant_de_page_trop_long_est_ignore() {
     send(&mut a, depart("a", 0, &[step(1)])).await;
     assert_eq!(recv_type(&mut a, "steps").await["from"], 0);
 }
+
+#[tokio::test]
+async fn la_quarante_et_unieme_page_lit_la_note_sans_y_ecrire() {
+    let (_app, addr, alice, mut bob, note) = setup().await;
+    let mut ouvertes = Vec::new();
+    for _ in 0..40 {
+        let mut ws = open(addr, &alice, note, None).await.unwrap();
+        assert_eq!(recv(&mut ws).await["type"], "init");
+        ouvertes.push(ws);
+    }
+    let mut de_trop = open(addr, &bob, note, None).await.unwrap();
+    assert_eq!(recv(&mut de_trop).await["type"], "full");
+    let page = bob.get(&format!("/notes/{note}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("Bonjour"));
+}
+
+#[tokio::test]
+async fn une_photo_demandee_sert_de_depart_aux_suivants() {
+    let (_app, addr, alice, bob, note) = setup().await;
+    // La même adresse que la page, avec sa capacité.
+    let ouvrir = |client: &Client| {
+        let mut request = format!("ws://{addr}/notes/{note}/live?photos=1")
+            .into_client_request()
+            .unwrap();
+        let headers = request.headers_mut();
+        headers.insert("cookie", client.cookie_header().parse().unwrap());
+        headers.insert("origin", format!("http://{addr}").parse().unwrap());
+        tokio_tungstenite::connect_async(request)
+    };
+    let (mut a, _) = ouvrir(&alice).await.unwrap();
+    assert_eq!(recv(&mut a).await["base"], 0);
+    // Deux photos : la première devient le départ à l'arrivée de la seconde.
+    let grosse = json!({ "stepType": "replace", "texte": "x".repeat(600 * 1024) });
+    for version in 0..4 {
+        send(
+            &mut a,
+            json!({ "type": "steps", "version": version, "steps": [grosse], "clientID": "a" }),
+        )
+        .await;
+        assert_eq!(recv_type(&mut a, "steps").await["from"], version);
+        if version % 2 == 1 {
+            assert_eq!(recv(&mut a).await["type"], "photo");
+            let doc = format!("photo {}", version + 1);
+            send(
+                &mut a,
+                json!({ "type": "photo", "version": version + 1, "doc": doc }),
+            )
+            .await;
+        }
+    }
+    // Un enregistrement sans changement répond « saved » : la photo est traitée.
+    send(
+        &mut a,
+        json!({ "type": "save", "version": 4, "doc": "Bonjour", "title": "Projet" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut a, "saved").await["version"], 4);
+    let (mut b, _) = ouvrir(&bob).await.unwrap();
+    let init = recv(&mut b).await;
+    assert_eq!((&init["base"], &init["version"]), (&json!(2), &json!(4)));
+    assert_eq!(init["photo"], "photo 2");
+    assert_eq!(init["steps"].as_array().unwrap().len(), 2);
+}

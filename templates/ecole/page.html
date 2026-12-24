@@ -40,6 +40,21 @@
     </div>
   </section>
 
+  <section class="card" aria-labelledby="e-semaines">
+    <header class="card-head"><h2 id="e-semaines">Élèves actifs par semaine</h2></header>
+    <div class="card-body">
+      <ul class="ecole-liens" role="list">
+        {% for (semaine, actifs) in semaines %}
+        <li>
+          <strong>{% if let Some(n) = actifs %}environ {{ n }}{% else %}Pas montré{% endif %}</strong>
+          <span class="muted">Semaine {{ semaine }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="hint">Les élèves qui se sont servis de Survol au moins un jour dans la semaine. Seules les semaines finies sont là, avec les mêmes règles : arrondi à 5, et rien quand le nombre, ou le reste des élèves, porte sur moins de 5 personnes.</p>
+    </div>
+  </section>
+
   <section class="card" aria-labelledby="e-liens">
     <header class="card-head"><h2 id="e-liens">Lien d'inscription</h2></header>
     <div class="card-body">

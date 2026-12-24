@@ -200,9 +200,9 @@ mod tests {
     #[test]
     fn essais_comptes_par_compte_et_par_adresse() {
         let ip = |n: u8| IpAddr::V4(Ipv4Addr::new(203, 0, 113, n));
-        // Trente comptes derrière une adresse : tous passent.
+        // Une classe de quarante derrière une adresse : tous passent.
         let c = Connexions::default();
-        assert!((0..30).all(|n| c.essai(ip(1), &format!("eleve{n}")).is_ok()));
+        assert!((0..40).all(|n| c.essai(ip(1), &format!("eleve{n}")).is_ok()));
         // Un compte depuis une adresse : cinq, sans gêner une autre adresse.
         let c = Connexions::default();
         let passes = (0..30).filter(|_| c.essai(ip(1), "alice").is_ok()).count();

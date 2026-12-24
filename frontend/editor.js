@@ -337,8 +337,9 @@ function initEditor() {
       toMarkdown,
       sonder: session.sonder,
       ...pont?.direct,
-      buildDoc(markdown, steps) {
-        let doc = docOf(markdown);
+      buildDoc(markdown, steps, photo) {
+        let doc = photo ? schema.nodeFromJSON(JSON.parse(photo)) : docOf(markdown);
+        if (photo) doc.check();
         for (const json of steps) {
           const result = Step.fromJSON(schema, json).apply(doc);
           if (result.failed) throw new Error(result.failed);
@@ -371,7 +372,9 @@ function initEditor() {
       },
       readOnly: () => {
         readOnly = true;
-        view?.setProps({ editable: () => false });
+        if (title) title.readOnly = true;
+        if (!view) createView(classicState(docOf(textarea.value)));
+        view.setProps({ editable: () => false });
       },
     });
   } else {

@@ -20,6 +20,10 @@
 //! leur auteur n'est plus là pour les recaler : la session les garde (`Depart`)
 //! et les confie à une page encore ouverte, qui les recale à sa place.
 //!
+//! Les étapes s'accumulent : passé [`PHOTO`], une page présente envoie son
+//! document à une version confirmée (une « photo »). Les étapes d'avant
+//! l'avant-dernière photo quittent la mémoire, sans déranger personne.
+//!
 //! Une session vit tant que quelqu'un a la note ouverte, plus une minute de
 //! grâce (une reconnexion la retrouve). Rien n'est écrit sur le disque en
 //! dehors du Markdown.
@@ -30,19 +34,19 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tokio::sync::mpsc;
 use tower_sessions::session::Id;
 
 use super::{TITLE_MAX_CHARS, normalize_newlines};
 use crate::AppState;
 use crate::appli::editeur::{Cible, canal_ouvert};
 use crate::auth::session::{self, Ctx};
+use crate::tableaux::live::{File, partir};
 use crate::time;
 use crate::web::{AppError, AppResult};
 
@@ -50,10 +54,22 @@ use crate::web::{AppError, AppResult};
 const MAX_MESSAGE: usize = 1 << 20;
 /// Étapes au plus par envoi.
 const MAX_STEPS_PER_MESSAGE: usize = 1000;
-/// Au-delà, la session repart de la version enregistrée.
-const MAX_STEPS: usize = 100_000;
-/// Personnes au plus sur une même note.
-const MAX_PEERS: usize = 20;
+/// Personnes au plus sur une même note : une classe.
+const MAX_PEERS: usize = 40;
+/// Mémoire des étapes reçues entre deux photos du document.
+const PHOTO: usize = 1024 * 1024;
+/// Une page n'a pas répondu : une autre est sollicitée après autant d'étapes.
+const PHOTO_RELANCE: usize = 64 * 1024;
+/// Mémoire d'une note ouverte, au plus : deux textes, deux photos et leurs
+/// étapes y tiennent. Au-delà (aucune page n'envoie de photo), la session
+/// repart de la version enregistrée.
+const MAX_ROOM: usize = 8 * 1024 * 1024;
+/// Mémoire de toutes les notes ouvertes, `MAX_HELD` compris (le service a
+/// 256 Mo). Au-delà, la plus lourde repart de sa version enregistrée.
+const MAX_OPEN: usize = 48 * 1024 * 1024;
+/// Messages en attente au plus vers une page ; au-delà elle est coupée, et
+/// rattrape ce qui lui manque en revenant.
+const FILE: usize = 256;
 /// Durée de vie d'une session après le départ de la dernière personne.
 const GRACE: Duration = Duration::from_secs(60);
 /// La même, quand des mots d'une page partie attendent encore quelqu'un pour les
@@ -86,12 +102,27 @@ struct Room {
     /// retrouve la même (et peut renvoyer ce qui n'était pas parti).
     epoch: String,
     /// Le Markdown de la note à l'ouverture de la session : la version 0.
+    /// Vide dès que `photo` le remplace.
     base_md: String,
-    /// Étapes depuis la version 0, au format JSON de ProseMirror. La version
-    /// courante est leur nombre.
-    steps: Vec<Value>,
+    /// La version d'où partent `steps`, et le document (JSON de ProseMirror) à
+    /// cette version si ce n'est pas 0.
+    base: usize,
+    photo: String,
+    /// La photo suivante. Elle ne sert de départ qu'à l'arrivée d'une autre :
+    /// une page en retard trouve encore les étapes qui lui manquent.
+    next_photo: Option<(usize, String)>,
+    /// La page à qui une photo est demandée.
+    asked: Option<u64>,
+    /// Mémoire des étapes reçues depuis `next_photo`, et à partir de combien
+    /// demander la prochaine.
+    fresh: usize,
+    ask_at: usize,
+    /// Étapes depuis `base`, au format JSON de ProseMirror.
+    steps: Vec<String>,
     /// Identifiant de la page qui a envoyé chaque étape.
     client_ids: Vec<Value>,
+    /// Mémoire de `steps` et `client_ids`.
+    steps_weight: usize,
     title: String,
     /// `notes.revision` après le dernier enregistrement de la session.
     revision: i64,
@@ -113,8 +144,15 @@ impl Room {
         Self {
             epoch: epoch(),
             base_md: note.body_md.clone(),
+            base: 0,
+            photo: String::new(),
+            next_photo: None,
+            asked: None,
+            fresh: 0,
+            ask_at: PHOTO,
             steps: Vec::new(),
             client_ids: Vec::new(),
+            steps_weight: 0,
             title: note.title.clone(),
             revision: note.revision,
             saved_md: note.body_md.clone(),
@@ -127,7 +165,13 @@ impl Room {
     }
 
     fn version(&self) -> usize {
-        self.steps.len()
+        self.base + self.steps.len()
+    }
+
+    /// Les auteurs des étapes depuis `version` ; `None` : elle n'existe pas
+    /// encore, ou n'est plus en mémoire.
+    fn authors_since(&self, version: usize) -> Option<&[Value]> {
+        self.client_ids.get(version.checked_sub(self.base)?..)
     }
 
     /// Personne, mais des mots en attente.
@@ -137,9 +181,90 @@ impl Room {
 
     /// La mémoire qu'elle prend, à peu près.
     fn weight(&self) -> usize {
-        let departs = self.departs.values().flat_map(|d| &d.steps);
-        let values = self.steps.iter().chain(&self.client_ids).chain(departs);
-        self.base_md.len() + self.saved_md.len() + values.map(weight).sum::<usize>()
+        let leaving = self.peers.values().filter_map(|p| p.depart.as_ref());
+        let departs = self.departs.values().chain(leaving);
+        self.base_md.len()
+            + self.saved_md.len()
+            + self.photo.len()
+            + self.next_photo.as_ref().map_or(0, |(_, doc)| doc.len())
+            + self.steps_weight
+            + departs
+                .flat_map(|d| &d.steps)
+                .map(|step| step_weight(step))
+                .sum::<usize>()
+    }
+
+    /// La même, avec les messages en attente. Les pages d'une note partagent
+    /// les mêmes : la file la plus longue compte.
+    fn weight_with_queue(&self) -> usize {
+        let queues = self.peers.values().map(|p| p.file.en_attente());
+        self.weight() + queues.max().unwrap_or(0)
+    }
+
+    /// Trop d'étapes depuis la dernière photo : en demande une, à une page
+    /// différente à chaque fois.
+    fn ask_photo(&mut self) {
+        if self.fresh < self.ask_at {
+            return;
+        }
+        let mut able: Vec<u64> = self
+            .peers
+            .iter()
+            .filter(|(_, p)| p.photos)
+            .map(|(id, _)| *id)
+            .collect();
+        able.sort_unstable();
+        if able.is_empty() {
+            return;
+        }
+        let conn = able[self.version() % able.len()];
+        self.ask_at = self.fresh + PHOTO_RELANCE;
+        self.asked = Some(conn);
+        if let Some(peer) = self.peers.get(&conn) {
+            peer.file.envoyer(r#"{"type":"photo"}"#.into());
+        }
+    }
+
+    /// Range la photo de la page `conn`, si elle lui était demandée. Les
+    /// étapes d'avant la précédente ne servent plus, sauf à des mots en attente.
+    fn take_photo(&mut self, conn: u64, version: usize, doc: String) {
+        let from = self.next_photo.as_ref().map_or(self.base, |(v, _)| *v);
+        if self.asked != Some(conn) || version <= from || version > self.version() {
+            return;
+        }
+        let leaving = self.peers.values().filter_map(|p| p.depart.as_ref());
+        if self
+            .departs
+            .values()
+            .chain(leaving)
+            .any(|d| d.version < from)
+        {
+            return;
+        }
+        self.asked = None;
+        if let Some((base, photo)) = self.next_photo.replace((version, doc)) {
+            self.steps.drain(..base - self.base);
+            self.client_ids.drain(..base - self.base);
+            self.base = base;
+            self.photo = photo;
+            self.base_md = String::new();
+            self.steps_weight = steps_weight(&self.steps, &self.client_ids);
+        }
+        let after = version - self.base;
+        self.fresh = steps_weight(&self.steps[after..], &self.client_ids[after..]);
+        self.ask_at = PHOTO;
+    }
+
+    /// Les champs dont une page part pour refaire le document.
+    fn start_json(&self) -> String {
+        format!(
+            r#""base":{},"photo":{},"doc":{},"steps":[{}],"clientIDs":{}"#,
+            self.base,
+            Value::from(self.photo.as_str()),
+            Value::from(self.base_md.as_str()),
+            self.steps.join(","),
+            json!(self.client_ids),
+        )
     }
 
     /// Les présents, tels que les pages les affichent.
@@ -162,25 +287,55 @@ impl Room {
         )
     }
 
-    fn send_all(&self, message: &Value) {
+    /// Envoie à toutes les pages sauf `except`. Une file pleine coupe la page :
+    /// sa boucle voit sa file fermée et sort (`Live::leave`).
+    fn send(&mut self, except: Option<u64>, message: String) {
+        let text = Utf8Bytes::from(message);
+        let departs = &mut self.departs;
+        self.peers.retain(|id, peer| {
+            let sent = Some(*id) == except || peer.file.envoyer(text.clone());
+            if !sent && let Some(depart) = peer.depart.take() {
+                departs.insert(*id, depart);
+            }
+            sent
+        });
+    }
+
+    fn send_all(&mut self, message: &Value) {
+        self.send(None, message.to_string());
+    }
+
+    fn send_others(&mut self, conn: u64, message: &Value) {
+        self.send(Some(conn), message.to_string());
+    }
+
+    /// Un curseur se perd sans dommage : il ne prend que la moitié d'une file.
+    fn send_cursor(&self, conn: u64, cursor: &Value) {
+        let message = json!({ "type": "cursor", "peer": conn, "cursor": cursor });
         let text = Utf8Bytes::from(message.to_string());
-        for peer in self.peers.values() {
-            let _ = peer.tx.send(text.clone());
+        for (id, peer) in &self.peers {
+            if *id != conn && peer.file.moitie_libre() {
+                peer.file.envoyer(text.clone());
+            }
         }
     }
 
     /// Ajoute des étapes à la suite et les diffuse. Rend la nouvelle version.
-    fn append(&mut self, steps: &[Value], client_id: &Value) -> usize {
+    fn append(&mut self, steps: Vec<String>, client_id: &Value) -> usize {
         let from = self.version();
         let ids = vec![client_id.clone(); steps.len()];
-        self.steps.extend_from_slice(steps);
-        self.client_ids.extend_from_slice(&ids);
-        self.send_all(&json!({
-            "type": "steps",
-            "from": from,
-            "steps": steps,
-            "clientIDs": ids,
-        }));
+        let message = format!(
+            r#"{{"type":"steps","from":{from},"steps":[{}],"clientIDs":{}}}"#,
+            steps.join(","),
+            json!(ids),
+        );
+        let weight = steps_weight(&steps, &ids);
+        self.steps_weight += weight;
+        self.fresh += weight;
+        self.steps.extend(steps);
+        self.client_ids.extend(ids);
+        self.send(None, message);
+        self.ask_photo();
         self.version()
     }
 
@@ -190,43 +345,35 @@ impl Room {
     fn offer(&self, conn: u64) {
         if let Some((id, depart)) = self.departs.first_key_value()
             && let Some(peer) = self.peers.get(&conn)
+            && (self.base == 0 || peer.photos)
         {
-            let message = json!({
-                "type": "relay",
-                "id": id,
-                "doc": self.base_md,
-                "steps": self.steps,
-                "clientIDs": self.client_ids,
-                "version": depart.version,
-                "clientID": depart.client_id,
-                "last": depart.steps,
-            });
-            let _ = peer.tx.send(Utf8Bytes::from(message.to_string()));
-        }
-    }
-
-    fn send_others(&self, conn: u64, message: &Value) {
-        let text = Utf8Bytes::from(message.to_string());
-        for (id, peer) in &self.peers {
-            if *id != conn {
-                let _ = peer.tx.send(text.clone());
-            }
+            let message = format!(
+                r#"{{"type":"relay","id":{id},{},"version":{},"clientID":{},"last":[{}]}}"#,
+                self.start_json(),
+                depart.version,
+                depart.client_id,
+                depart.steps.join(","),
+            );
+            peer.file.envoyer(message.into());
         }
     }
 }
 
-/// Une valeur JSON en mémoire : un objet, même petit, réserve onze places.
-fn weight(value: &Value) -> usize {
-    let content = match value {
-        Value::String(text) => text.len(),
-        Value::Array(list) => list.iter().map(weight).sum::<usize>(),
-        Value::Object(map) => {
-            let fields = map.iter().map(|(k, v)| k.len() + weight(v));
-            map.len().max(11) * size_of::<(String, Value)>() + fields.sum::<usize>()
-        }
-        _ => 0,
-    };
-    size_of::<Value>() + content
+/// Une étape, en mémoire.
+fn step_weight(step: &str) -> usize {
+    size_of::<String>() + step.len()
+}
+
+/// Des étapes et leurs auteurs, en mémoire.
+fn steps_weight(steps: &[String], client_ids: &[Value]) -> usize {
+    let ids = client_ids
+        .iter()
+        .map(|id| size_of::<Value>() + id.as_str().map_or(0, str::len));
+    steps.iter().map(|step| step_weight(step)).sum::<usize>() + ids.sum::<usize>()
+}
+
+fn texts(steps: &[Value]) -> Vec<String> {
+    steps.iter().map(Value::to_string).collect()
 }
 
 /// Combien de temps garder la session `note`, que tout le monde a quittée.
@@ -249,7 +396,9 @@ struct Peer {
     name: String,
     initials: String,
     color: String,
-    tx: mpsc::UnboundedSender<Utf8Bytes>,
+    file: File,
+    /// Elle sait envoyer une photo, et partir d'une photo.
+    photos: bool,
     cursor: Option<Value>,
     /// Ce qu'elle a envoyé en partant, si une étape d'un autre l'a devancée.
     depart: Option<Depart>,
@@ -260,7 +409,7 @@ struct Depart {
     user_id: i64,
     version: usize,
     client_id: Value,
-    steps: Vec<Value>,
+    steps: Vec<String>,
     size: usize,
     /// La suite arrive dans le message suivant.
     more: bool,
@@ -268,9 +417,9 @@ struct Depart {
 
 impl Depart {
     /// Au-delà de `MAX_DEPART`, le début est gardé : il se tient seul.
-    fn extend(&mut self, steps: Vec<Value>, more: bool) {
+    fn extend(&mut self, steps: Vec<String>, more: bool) {
         self.more = more;
-        self.size += steps.iter().map(|s| s.to_string().len()).sum::<usize>();
+        self.size += steps.iter().map(String::len).sum::<usize>();
         if self.size <= MAX_DEPART {
             self.steps.extend(steps);
         }
@@ -285,6 +434,7 @@ struct Who {
     name: String,
     initials: String,
     color: String,
+    photos: bool,
 }
 
 /// La note telle qu'elle est en base.
@@ -323,6 +473,8 @@ enum Incoming {
         doc: String,
         title: String,
     },
+    /// Le document (JSON de ProseMirror, en texte) à la version `version`.
+    Photo { version: usize, doc: String },
 }
 
 /// Suite de la connexion après un message.
@@ -341,14 +493,9 @@ impl Live {
 
     /// Entre dans la session de la note (créée au besoin). Renvoie
     /// l'identifiant de la connexion et le message `init`, ou `None` si la
-    /// note a déjà trop de monde.
-    fn join(
-        &self,
-        note: i64,
-        who: &Who,
-        tx: mpsc::UnboundedSender<Utf8Bytes>,
-        loaded: &Loaded,
-    ) -> Option<(u64, Utf8Bytes)> {
+    /// note a déjà trop de monde, ou part d'une photo que cette page, chargée
+    /// avant une mise à jour de dashu, ne saurait pas lire.
+    fn join(&self, note: i64, who: &Who, file: File, loaded: &Loaded) -> Option<(u64, Utf8Bytes)> {
         let mut rooms = self.rooms();
         let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
         // Session vide (délai de grâce) mais note modifiée ailleurs depuis, ou
@@ -358,7 +505,7 @@ impl Live {
         {
             *room = Room::new(loaded);
         }
-        if room.peers.len() >= MAX_PEERS {
+        if room.peers.len() >= MAX_PEERS || (room.base > 0 && !who.photos) {
             return None;
         }
         let conn = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
@@ -368,7 +515,8 @@ impl Live {
                 name: who.name.clone(),
                 initials: who.initials.clone(),
                 color: who.color.clone(),
-                tx,
+                file,
+                photos: who.photos,
                 cursor: None,
                 depart: None,
             },
@@ -376,20 +524,47 @@ impl Live {
         room.generation += 1;
         let peers = room.peers_json();
         room.send_others(conn, &json!({ "type": "peers", "peers": peers }));
-        let init = json!({
-            "type": "init",
-            "epoch": room.epoch,
-            "version": room.version(),
-            "doc": room.base_md,
-            "steps": room.steps,
-            "clientIDs": room.client_ids,
-            "title": room.title,
-            "revision": room.revision,
-            "me": conn,
-            "peers": peers,
-        });
+        let init = format!(
+            r#"{{"type":"init","epoch":"{}","version":{},{},"title":{},"revision":{},"me":{conn},"peers":{peers}}}"#,
+            room.epoch,
+            room.version(),
+            room.start_json(),
+            Value::from(room.title.as_str()),
+            room.revision,
+        );
         room.offer(conn);
-        Some((conn, Utf8Bytes::from(init.to_string())))
+        self.trim(&mut rooms, note);
+        Some((conn, init.into()))
+    }
+
+    /// Tient les plafonds de mémoire, après un ajout à la note `note`. Ce qui
+    /// dépasse part de la mémoire ; le Markdown enregistré, lui, reste.
+    fn trim(&self, rooms: &mut HashMap<i64, Room>, note: i64) {
+        let reset = |room: Option<Room>| {
+            if let Some(mut room) = room {
+                tracing::warn!("notes en direct : session trop lourde, elle repart");
+                room.send_all(&json!({ "type": "reset" }));
+            }
+        };
+        if rooms.get(&note).is_some_and(|r| r.weight() > MAX_ROOM) {
+            reset(rooms.remove(&note));
+        }
+        let mut total: usize = rooms.values().map(Room::weight_with_queue).sum();
+        if total <= MAX_OPEN {
+            return;
+        }
+        // D'abord celles que plus personne ne regarde et qui n'ont rien à dire.
+        rooms.retain(|_, r| !r.peers.is_empty() || r.waiting());
+        total = rooms.values().map(Room::weight_with_queue).sum();
+        while total > MAX_OPEN
+            && let Some((weight, heaviest)) = rooms
+                .iter()
+                .map(|(id, r)| (r.weight_with_queue(), *id))
+                .max()
+        {
+            total -= weight;
+            reset(rooms.remove(&heaviest));
+        }
     }
 
     /// Quitte la session. La dernière personne partie, la session reste une
@@ -399,10 +574,8 @@ impl Live {
         let Some(room) = rooms.get_mut(&note) else {
             return;
         };
-        let Some(peer) = room.peers.remove(&conn) else {
-            return;
-        };
-        if let Some(depart) = peer.depart {
+        // Déjà retirée si sa file était pleine.
+        if let Some(depart) = room.peers.remove(&conn).and_then(|p| p.depart) {
             room.departs.insert(conn, depart);
             if room.departs.len() > MAX_PEERS {
                 room.departs.pop_first();
@@ -443,7 +616,7 @@ impl Live {
     fn close_room(&self, note: i64, epoch: &str, message: &Value) {
         let mut rooms = self.rooms();
         if rooms.get(&note).is_some_and(|r| r.epoch == epoch)
-            && let Some(room) = rooms.remove(&note)
+            && let Some(mut room) = rooms.remove(&note)
         {
             room.send_all(message);
         }
@@ -455,11 +628,18 @@ impl Live {
     }
 }
 
+/// `?photos=1` : la page sait envoyer et lire une photo du document.
+#[derive(Deserialize)]
+pub struct Capacites {
+    photos: Option<u8>,
+}
+
 /// `GET /notes/{id}/live` : ouvre le canal en direct de la note.
 pub async fn socket(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(capacites): Query<Capacites>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> AppResult<Response> {
@@ -481,6 +661,7 @@ pub async fn socket(
         name: nom_vu(&state, &ctx).await?,
         initials: ctx.user.initials(),
         color: ctx.user.avatar_color.clone(),
+        photos: capacites.photos == Some(1),
     };
     Ok(ws
         .max_message_size(MAX_MESSAGE)
@@ -589,12 +770,13 @@ fn text(message: &Value) -> Message {
 }
 
 async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded: Loaded) {
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let Some((conn, init)) = state.live.join(note, &who, tx, &loaded) else {
+    let (file, mut rx) = File::new(FILE);
+    let octets = file.octets();
+    let Some((conn, init)) = state.live.join(note, &who, file, &loaded) else {
         let _ = socket.send(text(&json!({ "type": "full" }))).await;
         return;
     };
-    if socket.send(Message::Text(init)).await.is_ok() {
+    if partir(&mut socket, Message::Text(init)).await {
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         heartbeat.tick().await;
         // Un iPhone entré dans un tunnel ne ferme rien : sans signe de vie entre
@@ -611,10 +793,14 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                             if flow == Flow::Close {
                                 // Laisse partir ce que la session a encore à dire.
                                 while let Ok(pending) = rx.try_recv() {
-                                    let _ = socket.send(Message::Text(pending)).await;
+                                    if !partir(&mut socket, Message::Text(pending)).await {
+                                        break;
+                                    }
                                 }
                                 break;
                             }
+                            let live = &state.live;
+                            live.trim(&mut live.rooms(), note);
                         }
                         Message::Close(_) => break,
                         _ => {}
@@ -624,9 +810,11 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                     // `None` : la session a été fermée (conflit, note
                     // supprimée), après avoir envoyé son dernier message.
                     let Some(body) = outgoing else { break };
-                    if socket.send(Message::Text(body)).await.is_err() {
+                    let size = body.as_str().len();
+                    if !partir(&mut socket, Message::Text(body)).await {
                         break;
                     }
+                    octets.fetch_sub(size, Ordering::Relaxed);
                 }
                 _ = heartbeat.tick() => {
                     if !std::mem::replace(&mut alive, false) {
@@ -697,12 +885,12 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 if let Some(depart) = peer.and_then(|p| p.depart.as_mut())
                     && depart.more
                 {
-                    depart.extend(steps, more);
+                    depart.extend(texts(&steps), more);
                     return Flow::Continue;
                 }
                 // Un envoi refait (réponse lente, page qu'on quitte) reprend les
                 // étapes déjà reçues de cette page : elles ne comptent qu'une fois.
-                let known = room.client_ids.get(version..).filter(|ids| {
+                let known = room.authors_since(version).filter(|ids| {
                     ids.len() <= steps.len() && ids.iter().all(|id| *id == client_id)
                 });
                 let Some(known) = known.map(<[Value]>::len) else {
@@ -718,7 +906,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                             size: 0,
                             more,
                         };
-                        depart.extend(steps, more);
+                        depart.extend(texts(&steps), more);
                         if let Some(peer) = room.peers.get_mut(&conn) {
                             peer.depart = Some(depart);
                         }
@@ -731,15 +919,8 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 let steps = &steps[known..];
                 if steps.is_empty() {
                     room.version()
-                } else if room.steps.len() + steps.len() > MAX_STEPS {
-                    let epoch = room.epoch.clone();
-                    drop(rooms);
-                    state
-                        .live
-                        .close_room(note, &epoch, &json!({ "type": "reset" }));
-                    return Flow::Continue;
                 } else {
-                    room.append(steps, &client_id)
+                    room.append(texts(steps), &client_id)
                 }
             };
             match doc {
@@ -759,10 +940,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 if let Some(peer) = room.peers.get_mut(&conn) {
                     peer.cursor = Some(cursor.clone());
                 }
-                room.send_others(
-                    conn,
-                    &json!({ "type": "cursor", "peer": conn, "cursor": cursor }),
-                );
+                room.send_cursor(conn, &cursor);
             }
             Flow::Continue
         }
@@ -783,6 +961,15 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             doc,
             title,
         } => save(state, note, conn, who, version, doc, title).await,
+        Incoming::Photo { version, doc } => {
+            if !has_access(&state.db, who.user_id, note).await {
+                return gone(state, note, conn);
+            }
+            if let Some(room) = state.live.rooms().get_mut(&note) {
+                room.take_photo(conn, version, doc);
+            }
+            Flow::Continue
+        }
     }
 }
 
@@ -829,7 +1016,7 @@ async fn relayed(
         };
         let accepted = depart
             .filter(|_| allowed && !steps.is_empty())
-            .map(|d| room.append(&steps, &d.client_id));
+            .map(|d| room.append(texts(&steps), &d.client_id));
         room.offer(conn);
         accepted
     };
@@ -845,9 +1032,8 @@ async fn relayed(
 fn gone(state: &AppState, note: i64, conn: u64) -> Flow {
     let rooms = state.live.rooms();
     if let Some(peer) = rooms.get(&note).and_then(|r| r.peers.get(&conn)) {
-        let _ = peer
-            .tx
-            .send(Utf8Bytes::from(json!({ "type": "gone" }).to_string()));
+        peer.file
+            .envoyer(json!({ "type": "gone" }).to_string().into());
     }
     Flow::Close
 }
@@ -877,8 +1063,8 @@ async fn save(
     let _saving = save_lock.lock().await;
 
     let expected = {
-        let rooms = state.live.rooms();
-        let Some(room) = rooms.get(&note).filter(|r| r.epoch == epoch) else {
+        let mut rooms = state.live.rooms();
+        let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) else {
             return Flow::Close;
         };
         if version != room.version() {
@@ -981,39 +1167,173 @@ mod tests {
         map
     }
 
+    fn empty_room() -> Room {
+        Room::new(&Loaded {
+            title: String::new(),
+            body_md: String::new(),
+            revision: 0,
+        })
+    }
+
+    /// Une session de `size` octets d'étapes ; `waits` : avec des mots en attente.
+    fn room(size: usize, waits: bool) -> Room {
+        let mut room = empty_room();
+        room.append(vec!["0".repeat(size)], &json!("a"));
+        if waits {
+            room.departs.insert(1, depart(0));
+        }
+        room
+    }
+
+    fn depart(version: usize) -> Depart {
+        Depart {
+            user_id: 1,
+            version,
+            client_id: json!("b"),
+            steps: vec!["{}".into()],
+            size: 2,
+            more: false,
+        }
+    }
+
+    fn who(photos: bool) -> Who {
+        Who {
+            user_id: 1,
+            session: None,
+            name: String::new(),
+            initials: String::new(),
+            color: String::new(),
+            photos,
+        }
+    }
+
+    type Messages = tokio::sync::mpsc::Receiver<Utf8Bytes>;
+
+    fn join(live: &Live, note: i64, photos: bool) -> Option<(u64, Value, Messages)> {
+        let (file, rx) = File::new(FILE);
+        let loaded = Loaded {
+            title: String::new(),
+            body_md: "Bonjour".into(),
+            revision: 0,
+        };
+        let (conn, init) = live.join(note, &who(photos), file, &loaded)?;
+        Some((conn, serde_json::from_str(init.as_str()).unwrap(), rx))
+    }
+
+    /// Les types des messages arrivés.
+    fn kinds(rx: &mut Messages) -> Vec<String> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|text| {
+                let message: Value = serde_json::from_str(text.as_str()).unwrap();
+                message["type"].as_str().unwrap().to_string()
+            })
+            .collect()
+    }
+
     #[test]
     fn les_mots_en_attente_ne_prennent_pas_toute_la_memoire() {
-        let room = |steps: usize, departs: u64| {
-            let mut room = Room::new(&Loaded {
-                title: String::new(),
-                body_md: String::new(),
-                revision: 0,
-            });
-            let step = json!({ "stepType": "replace", "from": 1, "to": 1,
-                               "slice": { "content": [{ "type": "text", "text": "a" }] } });
-            room.append(&vec![step.clone(); steps], &json!("a"));
-            for id in 0..departs {
-                let mut depart = Depart {
-                    user_id: 1,
-                    version: 0,
-                    client_id: json!("b"),
-                    steps: Vec::new(),
-                    size: 0,
-                    more: false,
-                };
-                depart.extend(vec![step.clone()], false);
-                room.departs.insert(id, depart);
-            }
-            room
-        };
-        let mut rooms = HashMap::from([(1, room(1000, 1)), (2, room(1000, 0))]);
+        let mut rooms = HashMap::from([(1, room(1000, true)), (2, room(1000, false))]);
         assert_eq!(grace_for(&rooms, 1), GRACE_DEPARTS);
         assert_eq!(grace_for(&rooms, 2), GRACE);
         // Une longue séance d'écriture prend trop de place, seule ou avec d'autres.
-        rooms.insert(3, room(20_000, 1));
+        rooms.insert(3, room(MAX_HELD, true));
         assert_eq!(grace_for(&rooms, 3), GRACE);
         rooms.remove(&3);
         assert_eq!(grace_for(&rooms, 1), GRACE_DEPARTS);
+    }
+
+    #[test]
+    fn quarante_personnes_sur_une_note_pas_quarante_et_une() {
+        let live = Live::default();
+        let peers: Vec<_> = (0..MAX_PEERS).map(|_| join(&live, 1, true)).collect();
+        assert!(peers.iter().all(Option::is_some));
+        assert!(join(&live, 1, true).is_none());
+        assert!(join(&live, 2, true).is_some());
+    }
+
+    #[test]
+    fn deux_photos_liberent_les_etapes_d_avant_la_premiere() {
+        let live = Live::default();
+        let (conn, _, mut rx) = join(&live, 1, true).unwrap();
+        let mut rooms = live.rooms();
+        let room = rooms.get_mut(&1).unwrap();
+        // Une photo que personne n'a demandée ne compte pas.
+        room.append(vec!["1".into()], &json!("a"));
+        room.take_photo(conn, 1, "faux".into());
+        assert!(room.next_photo.is_none());
+
+        let longue = || vec![json!("x".repeat(PHOTO)).to_string()];
+        room.append(longue(), &json!("a"));
+        assert_eq!(kinds(&mut rx), ["steps", "steps", "photo"]);
+        room.take_photo(conn, 2, "P2".into());
+        // Rien ne part encore : une page en retard peut avoir besoin de tout.
+        assert_eq!((room.base, room.steps.len()), (0, 2));
+
+        room.append(longue(), &json!("b"));
+        // Des mots d'avant la photo attendent : leurs étapes restent.
+        room.departs.insert(9, depart(1));
+        room.take_photo(conn, 3, "P3".into());
+        assert_eq!(room.base, 0);
+        room.departs.clear();
+        room.take_photo(conn, 3, "P3".into());
+        assert_eq!((room.base, room.steps.len(), room.version()), (2, 1, 3));
+        assert_eq!(
+            room.steps_weight,
+            steps_weight(&room.steps, &room.client_ids)
+        );
+        assert!(room.weight() < 2 * PHOTO);
+        assert_eq!(room.authors_since(2), Some(&[json!("b")][..]));
+        assert_eq!(room.authors_since(1), None);
+        assert_eq!(room.authors_since(4), None);
+        drop(rooms);
+
+        // Un nouveau venu part de la photo ; une page d'avant la mise à jour, non.
+        let (_, init, _rx) = join(&live, 1, true).unwrap();
+        assert_eq!((&init["base"], &init["version"]), (&json!(2), &json!(3)));
+        assert_eq!((&init["photo"], &init["doc"]), (&json!("P2"), &json!("")));
+        assert_eq!(init["steps"].as_array().unwrap().len(), 1);
+        assert!(join(&live, 1, false).is_none());
+    }
+
+    #[test]
+    fn la_note_la_plus_lourde_repart_les_autres_restent() {
+        let live = Live::default();
+        let (_, _, mut normale) = join(&live, 1, true).unwrap();
+        let mut lourdes: Vec<_> = (2..9).map(|n| join(&live, n, true).unwrap().2).collect();
+        let mut rooms = live.rooms();
+        // Une note seule au-dessus de son plafond.
+        rooms.insert(20, room(MAX_ROOM, false));
+        live.trim(&mut rooms, 20);
+        assert!(!rooms.contains_key(&20));
+        // Toutes ensemble : 7 × 7 Mio, plus une que personne ne regarde.
+        for n in 2..9 {
+            let room = rooms.get_mut(&n).unwrap();
+            room.saved_md = "x".repeat(7 * 1024 * 1024 + n as usize);
+        }
+        rooms.insert(21, room(10, false));
+        live.trim(&mut rooms, 1);
+        assert!(!rooms.contains_key(&21) && !rooms.contains_key(&8));
+        assert_eq!(rooms.len(), 7);
+        assert_eq!(kinds(&mut lourdes[6]), ["reset"]);
+        assert!(kinds(&mut lourdes[0]).is_empty() && kinds(&mut normale).is_empty());
+    }
+
+    #[test]
+    fn une_page_qui_ne_lit_plus_est_coupee_sans_perdre_ses_mots() {
+        let live = Live::default();
+        let (lente, _, _rx) = join(&live, 1, true).unwrap();
+        let mut rooms = live.rooms();
+        let room = rooms.get_mut(&1).unwrap();
+        room.peers.get_mut(&lente).unwrap().depart = Some(depart(0));
+        // Les curseurs se perdent, sans la couper.
+        for _ in 0..2 * FILE {
+            room.send_cursor(0, &json!({}));
+        }
+        assert!(room.peers.contains_key(&lente));
+        for _ in 0..FILE {
+            room.send_all(&json!({ "type": "title" }));
+        }
+        assert!(!room.peers.contains_key(&lente) && room.departs.contains_key(&lente));
     }
 
     #[test]
