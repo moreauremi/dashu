@@ -532,7 +532,7 @@ async fn une_liste_d_adresses_fixee_par_l_environnement_ferme_les_invitations() 
 /// « Invitations en attente : N », tel que la page le dit (0 si absent).
 fn en_attente(page: &TestResponse) -> i64 {
     page.body
-        .split("Invitations en attente : ")
+        .split("Invitations en attente\u{a0}: ")
         .nth(1)
         .and_then(|reste| reste.split('.').next())
         .map_or(0, |n| n.parse().unwrap())

@@ -445,7 +445,7 @@ async fn la_liste_montre_la_prochaine_journee_et_les_fichiers() {
     assert!(row.contains("2 fichiers"), "{row}");
     let monday = dashu::time::weekday_day_month(next_monday());
     assert!(
-        row.contains(&format!("Prochaine journée : {monday}, 9 h – 17 h")),
+        row.contains(&format!("Prochaine journée\u{a0}: {monday}, 9 h – 17 h")),
         "{row}"
     );
     let row = between(&page.body, "Client Exemple</span>", "</a>").unwrap();
@@ -889,7 +889,7 @@ async fn la_prochaine_journee_donne_la_date_les_horaires_et_le_delai() {
     let body = alice.get(&fiche).await.body;
     assert!(
         body.contains(&format!(
-            "Prochaine journée : <strong>{}, 9 h – 17 h (dans 7 jours)</strong>",
+            "Prochaine journée\u{a0}: <strong>{}, 9 h – 17 h (dans 7 jours)</strong>",
             label(in_seven)
         )),
         "{}",
@@ -898,7 +898,7 @@ async fn la_prochaine_journee_donne_la_date_les_horaires_et_le_delai() {
     let tomorrow = today + Duration::days(1);
     insert_day(&app, ALICE, id, at(tomorrow, 13, 30), at(tomorrow, 17, 0)).await;
     assert!(alice.get(&fiche).await.body.contains(&format!(
-        "Prochaine journée : <strong>{}, 13 h 30 – 17 h (demain)</strong>",
+        "Prochaine journée\u{a0}: <strong>{}, 13 h 30 – 17 h (demain)</strong>",
         label(tomorrow)
     )));
     insert_day(&app, ALICE, id, now - 60, now + 3600).await;

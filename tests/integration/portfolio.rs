@@ -621,7 +621,7 @@ async fn ecrire_et_publier_une_synthese() {
         .await;
     assert_eq!(response.location(), "/portfolio/brouillon/publier");
     let confirm = alice.follow(response).await;
-    assert!(confirm.body.contains("Publier la synthèse ?"));
+    assert!(confirm.body.contains("Publier la synthèse\u{a0}?"));
     assert!(
         confirm
             .body

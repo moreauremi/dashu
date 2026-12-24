@@ -195,7 +195,7 @@ async fn la_confidentialite_decrit_la_page_gerer_l_ecole() {
         !page.contains("aucun accès</strong> à ton compte"),
         "ancienne phrase"
     );
-    assert!(page.contains("page « Gérer l'école » qui ne montre que des"));
+    assert!(page.contains("page «\u{a0}Gérer l'école\u{a0}» qui ne montre que des"));
     assert!(page.contains("Jamais un nom, une adresse ou ce que fait une personne."));
     assert!(page.contains("sur moins de 5 personnes"));
     // Ce qui reste vrai : elle ne voit pas le contenu.

@@ -1403,7 +1403,7 @@ async fn compte_supprime_signe_exporte_avant_et_paire_liberee() {
         assert!(!csv.contains("réponse de Bruno"), "pas ceux des autres");
     }
     let page = aline.get("/settings/donnees/supprimer").await.body;
-    assert!(page.contains("signés « Compte supprimé », 12 mois au plus"));
+    assert!(page.contains("signés «\u{a0}Compte supprimé\u{a0}», 12 mois au plus"));
     supprimer_compte(&mut aline).await;
     let vue = lire(&mut bruno, c).await;
     assert_eq!(vue["title"], "Compte supprimé");

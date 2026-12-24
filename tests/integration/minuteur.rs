@@ -165,7 +165,7 @@ async fn une_seance_de_bout_en_bout_pause_prolongation_fait() {
     assert!((1..=300).contains(&reste(&apres)));
     assert_eq!(lignes(&app, ALICE).await, [("pause".to_string(), 1500)]);
     let page = alice.get("/minuteur").await;
-    assert!(page.body.contains("Séance terminée") && page.body.contains("Fait ?"));
+    assert!(page.body.contains("Séance terminée") && page.body.contains("Fait\u{a0}?"));
 
     // « Fait ? » coche la tâche ; la prolongation reprend le travail.
     let r = alice.post("/minuteur/fait", &[]).await;
@@ -354,7 +354,7 @@ async fn une_tache_supprimee_pendant_la_seance_ne_l_arrete_pas() {
 
     // Elle finit : plus de « Fait ? » (la tâche n'existe plus) ; si on insiste, un message.
     reculer(&app, 1600).await;
-    assert!(!alice.get("/minuteur").await.body.contains("Fait ?"));
+    assert!(!alice.get("/minuteur").await.body.contains("Fait\u{a0}?"));
     let r = alice.post("/minuteur/fait", &[]).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     let page = alice.follow(r).await;

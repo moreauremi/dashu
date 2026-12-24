@@ -326,7 +326,7 @@ async fn espace_vide_et_perso_protege() {
         )
         .await;
     let page = alice.follow(refused).await;
-    assert!(page.body.contains("« Perso » ne se supprime pas"));
+    assert!(page.body.contains("«\u{a0}Perso\u{a0}» ne se supprime pas"));
     assert_eq!(spaces_of(&app, ALICE).await.len(), 3);
 
     // Un espace vide : pas d'alerte, rien à transférer.
@@ -357,7 +357,7 @@ async fn espace_vide_et_perso_protege() {
         )
         .await;
     let page = alice.follow(refused).await;
-    assert!(page.body.contains("« Maison » ne se supprime pas"));
+    assert!(page.body.contains("«\u{a0}Maison\u{a0}» ne se supprime pas"));
     assert_eq!(
         spaces_of(&app, ALICE).await,
         [row("perso", "Maison", "orange", "home")]

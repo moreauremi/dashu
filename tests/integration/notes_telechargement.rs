@@ -100,7 +100,7 @@ async fn l_editeur_propose_markdown_et_pdf() {
             "{zoom}"
         );
     }
-    assert!(options.contains(r#"<option value="100" selected>100 %</option>"#));
+    assert!(options.contains("<option value=\"100\" selected>100\u{a0}%</option>"));
     // Titres gardés avec leur texte : coché par défaut.
     assert!(options.contains(r#"<input type="checkbox" name="titres" value="1" checked>"#));
 }

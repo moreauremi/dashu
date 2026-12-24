@@ -356,11 +356,11 @@ async fn la_carte_modules_montre_l_etat_reel_a_l_administrateur_seul() {
     assert!(telechargeur.contains("Installé") && !telechargeur.contains("Pour l'installer"));
     let memoire = bloc(&page, "Mémoire (outil)");
     assert!(memoire.contains("Absent") && memoire.contains("dashu.env"));
-    assert!(memoire.contains("Accès : Comptes autorisés"));
+    assert!(memoire.contains("Accès\u{a0}: Comptes autorisés"));
     let portfolio = bloc(&page, "Portfolio");
-    assert!(portfolio.contains("Absent") && portfolio.contains("Accès : Administrateur"));
+    assert!(portfolio.contains("Absent") && portfolio.contains("Accès\u{a0}: Administrateur"));
     assert!(bloc(&page, "1Life").contains("ANTHROPIC_API_KEY"));
-    assert!(bloc(&page, "Connecteur Claude").contains("Accès : Tous les comptes"));
+    assert!(bloc(&page, "Connecteur Claude").contains("Accès\u{a0}: Tous les comptes"));
     assert!(bloc(&page, "Recherche par le sens").contains("Dans le service mémoire"));
 
     // Sans téléchargeur : absent, et la commande du README.
