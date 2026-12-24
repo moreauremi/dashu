@@ -1,6 +1,6 @@
 # Paiement par Stripe (mode test)
 
-Survol vend son abonnement par **Stripe Checkout** (page de paiement hébergée), le **portail client** de Stripe (carte, palier, factures, résiliation) et un **webhook signé**. Aucune donnée de carte ne passe par Survol. Code : `src/abonnement.rs`, migration `0061_abonnement.sql`.
+Survol vend son abonnement par **Stripe Checkout** (page de paiement hébergée), le **portail client** de Stripe (carte, palier, factures, résiliation) et un **webhook signé**. Aucune donnée de carte ne passe par Survol. Code : `src/abonnement.rs`, migrations `0061_abonnement.sql` et `0081_page_de_paiement.sql`.
 
 Le paiement reste **éteint** tant que les deux conditions ne sont pas réunies : `STRIPE_SECRET_KEY` posée **et** `PAIEMENT_ACTIF=1`. Éteint, la page Réglages › Abonnement montre l'état (essai, lecture seule) sans bouton, et `/stripe/webhook` répond 404. On reste en **mode test** (clés `sk_test_…`) jusqu'au SIREN et aux CGV.
 
@@ -80,9 +80,15 @@ Rien ne change pour une école, sauf si elle a signé l'avenant : `dashu organis
 
 ## Suppression d'un compte
 
-Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la fermeture d'une organisation), Survol arrête son abonnement actif chez Stripe (`DELETE /v1/subscriptions/…`), puis supprime son client Stripe (`DELETE /v1/customers/…` : la carte et l'adresse ne restent pas), avec des clés d'idempotence. Si Stripe ne répond pas, la suppression est refusée avec un message ; rien n'est touché.
+Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la fermeture d'une organisation), Survol ferme sa page de paiement encore ouverte, arrête son abonnement chez Stripe (`DELETE /v1/subscriptions/…`, même s'il vient d'être payé et n'est pas encore annoncé), puis supprime son client Stripe (`DELETE /v1/customers/…` : la carte et l'adresse ne restent pas). Si Stripe ne répond pas, la suppression est refusée avec un message ; un nouvel essai reprend, et ce qui est déjà arrêté chez Stripe ne la bloque pas. Un client que Stripe ne connaît pas (créé en mode test, avant le passage en réel) ne la bloque pas non plus : `dashu abonnement orphelins` le garde, à vérifier.
 
-**Paiement éteint** alors que le compte a un client Stripe : la suppression n'est **pas** bloquée (droit à l'effacement). Ses identifiants Stripe (abonnement, client ; rien d'autre) sont gardés, et le journal le signale. `dashu abonnement orphelins` les liste : les résilier et supprimer à la main dans le tableau de bord Stripe (Clients). Stripe ne connaît pas le numéro du compte, seulement un jeton aléatoire par passage vers Checkout (`client_reference_id`, métadonnée `ref`), effacé avec le compte : un nouveau compte qui reprend le même numéro ne reçoit jamais l'abonnement d'un autre.
+**Paiement éteint** alors que le compte a un client Stripe : la suppression n'est **pas** bloquée (droit à l'effacement). Ses identifiants Stripe (abonnement, client, page de paiement pas encore connue comme fermée ; rien d'autre) sont gardés, et le journal le signale. `dashu abonnement orphelins` les liste : les résilier et supprimer à la main dans le tableau de bord Stripe (Clients). Stripe ne connaît pas le numéro du compte, seulement un jeton aléatoire par passage vers Checkout (`client_reference_id`, métadonnée `ref`), effacé avec le compte : un nouveau compte qui reprend le même numéro ne reçoit jamais l'abonnement d'un autre.
+
+## Un seul abonnement par compte
+
+- **Une seule page de paiement payable.** Avant d'en ouvrir une, Survol ferme la précédente chez Stripe (`POST /v1/checkout/sessions/{id}/expire`). Si elle vient d'être payée, pas de seconde page : un message le dit, et l'abonnement est noté tout de suite, même si le webhook s'est perdu. Si Stripe ne répond pas, pas de nouvelle page. Un abonnement `unpaid` est arrêté avant d'en ouvrir un autre.
+- **Filet.** Si deux abonnements actifs du même compte apparaissent malgré tout, les deux sont relus chez Stripe : le plus ancien (`start_date`) reste ; le second est remboursé en entier (`POST /v1/refunds`, motif `duplicate`), puis arrêté, et son client Stripe supprimé s'il est différent. Le journal le signale (« second abonnement Stripe »). Tant que Stripe échoue, ou que l'argent n'est pas encore encaissé, le webhook répond 500 et Stripe renvoie l'événement, trois jours au plus : après, c'est à faire à la main.
+- **Conseil** : n'activer que la carte dans **Paramètres › Moyens de paiement**. Un prélèvement bancaire rend l'abonnement actif avant que l'argent arrive.
 
 ## Ordre des événements
 
