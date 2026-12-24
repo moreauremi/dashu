@@ -10,17 +10,19 @@
 //     revient), la réception de celles des autres ;
 //   * l'enregistrement : une seconde après une modification confirmée, le
 //     Markdown de la note à sa version confirmée part au serveur ;
-//   * le titre, les présents et les curseurs des autres.
+//   * le titre, les présents et les curseurs des autres ;
+//   * les derniers mots d'une page fermée pendant qu'un autre écrivait : le
+//     serveur les confie à une page ouverte, qui les recale (`relay`).
 //
 // Le serveur ne lit pas les étapes et sert d'arbitre (src/notes/live.rs).
 
-import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { Step } from "prosemirror-transform";
-import { receiveTransaction, sendableSteps, getVersion } from "prosemirror-collab";
+import { collab, receiveTransaction, sendableSteps, getVersion } from "prosemirror-collab";
 
 import { schema } from "./format.js";
-import { TOTAL } from "./total.js";
+import { TOTAL, totaux } from "./total.js";
 
 /** Méta que prosemirror-collab pose sur une transaction venue du serveur. */
 const REMOTE = "collab$";
@@ -35,6 +37,7 @@ const FIRST_TIMEOUT = 4000; // sans réponse : enregistrement classique
 const RESEND_DELAY = 2500; // étapes envoyées sans retour : renvoi
 const MAX_RETRY_DELAY = 15000; // reconnexion : 1 s, 2 s, 4 s… jusqu'à 15 s
 const MAX_STEPS = 1000; // étapes par envoi : au-delà, le serveur les ignore (MAX_STEPS_PER_MESSAGE)
+const MAX_MESSAGE = 1 << 20; // taille d'un envoi : au-delà, le serveur coupe
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 // App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
 const INIT_TIMEOUT = 10000; // connexion sans réponse : on recommence
@@ -117,6 +120,26 @@ function caret(peer) {
   label.textContent = peer.name;
   el.append(label);
   return el;
+}
+
+// ------------------------------------------------------------- Étapes reçues
+
+/** Applique des étapes du serveur à `state` ; `apply(state, tr)` rend l'état
+ *  suivant. Celles de `clientID` peuvent suivre celles d'un autre, si une page
+ *  les a recalées pour nous (`relay`) : on y va alors en plusieurs fois, pour les
+ *  reconnaître. Lève une erreur si ce ne sont pas celles qu'on avait en attente. */
+function receiveSteps(state, steps, clientIDs, clientID, apply) {
+  const key = (step) => JSON.stringify(step.toJSON());
+  for (let from = 0, to = 0; from < steps.length; from = to) {
+    while (to < steps.length && clientIDs[to] === clientID) to += 1;
+    const waiting = state[REMOTE].unconfirmed;
+    for (let i = from; i < to; i += 1) {
+      if (!waiting[i - from] || key(waiting[i - from].step) !== key(steps[i])) throw new Error("étapes inattendues");
+    }
+    while (to < steps.length && clientIDs[to] !== clientID) to += 1;
+    state = apply(state, receiveTransaction(state, steps.slice(from, to), clientIDs.slice(from, to), { mapSelectionBackward: true }));
+  }
+  return state;
 }
 
 // ------------------------------------------------------------- Session
@@ -267,6 +290,8 @@ export function startLive(hooks) {
         return onInit(message);
       case "steps":
         return onSteps(message);
+      case "relay":
+        return relay(message);
       case "cursor":
         if (view) view.dispatch(view.state.tr.setMeta(cursorsKey, { cursor: { id: message.peer, ...message.cursor } }));
         return;
@@ -354,8 +379,7 @@ export function startLive(hooks) {
     const doc = view.state.doc;
     const waiting = unconfirmed();
     if (!apply(steps, clientIDs)) return false;
-    let ours = 0;
-    while (ours < clientIDs.length && clientIDs[ours] === clientID) ours += 1;
+    const ours = clientIDs.filter((id) => id === clientID).length;
     // Un total se recalcule : ni une perte, ni de quoi en cacher une.
     const written = (list) => list.filter((step) => !step.origin.getMeta(TOTAL)).length;
     if (written(waiting.slice(ours)) > written(unconfirmed())) hooks.perdu?.(title.value, hooks.toMarkdown(doc));
@@ -424,7 +448,10 @@ export function startLive(hooks) {
     if (!json.length) return true;
     try {
       const steps = json.map((s) => Step.fromJSON(schema, s));
-      view.dispatch(receiveTransaction(view.state, steps, clientIDs, { mapSelectionBackward: true }));
+      receiveSteps(view.state, steps, clientIDs, clientID, (_, tr) => {
+        view.dispatch(tr);
+        return view.state;
+      });
       badSteps = 0;
       return true;
     } catch {
@@ -433,6 +460,35 @@ export function startLive(hooks) {
       else resync();
       return false;
     }
+  }
+
+  /** Les derniers mots `last` d'une page partie, faits sur `version` sans
+   *  connaître la suite : on refait ici ce qu'elle aurait fait en restant. Ce qui
+   *  n'a plus de place dans le texte est abandonné. */
+  function relay({ id, doc, steps, clientIDs, version, clientID: author, last }) {
+    const read = (list) => list.map((s) => Step.fromJSON(schema, s));
+    const answer = { type: "steps", relay: id, version: steps.length, steps: [], clientID: author };
+    try {
+      let state = EditorState.create({ doc: hooks.buildDoc(doc, steps.slice(0, version)), plugins: [collab({ version, clientID: author }), totaux()] });
+      const tr = state.tr;
+      for (const step of read(last)) tr.step(step);
+      state = receiveSteps(state.apply(tr), read(steps.slice(version)), clientIDs.slice(version), author, (s, received) => s.apply(received));
+      const left = sendableSteps(state);
+      if (left) {
+        answer.steps = left.steps.map((s) => s.toJSON());
+        answer.doc = hooks.toMarkdown(state.doc);
+        answer.title = title.value;
+      }
+    } catch {
+      // Déjà revenue et passée autrement, ou illisible : rien à ajouter.
+    }
+    if (answer.doc && new Blob([JSON.stringify(answer)]).size > MAX_MESSAGE) {
+      // Trop long d'un coup : les étapes seules, puis l'enregistrement habituel.
+      delete answer.doc;
+      dirty = true;
+      later("save", SAVE_DELAY, saveNow);
+    }
+    send(answer);
   }
 
   /** Recommence la connexion : le message init rattrape ce qui manque. */
@@ -590,7 +646,7 @@ export function startLive(hooks) {
       let version = getVersion(view.state);
       // Depuis la dernière version confirmée : le serveur reconnaît celles qu'il a déjà.
       for (; steps.length > MAX_STEPS; version += MAX_STEPS) {
-        send({ type: "steps", version, steps: steps.splice(0, MAX_STEPS), clientID });
+        send({ type: "steps", version, steps: steps.splice(0, MAX_STEPS), clientID, more: true });
       }
       if (steps.length) send({ type: "steps", version, steps, clientID, ...end });
       else send({ type: "save", version, ...end });
