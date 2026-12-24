@@ -2178,8 +2178,15 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 .dash-head-end {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
 }
+
+/* À côté de la date même quand le rail est ouvert : la phrase de la semaine passe à la ligne avant ce groupe. */
+@media (min-width: 861px) {
+  .dash-head > :first-child {
+    flex: 1 1 300px;
+    min-width: 0;
+  }}
 
 /* Dashboard en bento : 4 colonnes, des rangées de 140 px. Chaque widget
    couvre w colonnes et h rangées (classes w1…w4, h1…h4) ; « dense » comble
