@@ -945,7 +945,7 @@ pub(crate) async fn delete_space(
     owner_only(space)?;
     if space.is_overview() {
         return Ok(Err(format!(
-            "« {} » ne se supprime pas : son agenda réunit ceux de tous les espaces.",
+            "«\u{a0}{}\u{a0}» ne se supprime pas\u{a0}: son agenda réunit ceux de tous les espaces.",
             space.name
         )));
     }
