@@ -1,5 +1,6 @@
 //! Emploi du temps : vues jour et semaine des événements importés par iCal.
 
+pub mod courbe;
 pub mod events;
 pub mod google;
 pub mod ical;
@@ -55,8 +56,8 @@ struct CalendarPage {
     /// Téléphone : titre en deux lignes (« 21 décembre » / « lundi · semaine 52 »).
     title_main: String,
     title_sub: String,
-    /// Téléphone, vue Jour : les sept jours de la semaine du jour affiché.
-    strip: Vec<StripDay>,
+    /// Téléphone, vue Jour : la semaine du jour affiché.
+    courbe: Option<courbe::Courbe>,
     /// Téléphone, vue Mois : les mois affichés, et de quoi en voir d'autres.
     months: Vec<MonthBlock>,
     earlier_href: String,
@@ -79,16 +80,6 @@ struct CalendarPage {
     /// « Synchronisé il y a 12 min »
     sync_label: String,
     issues: Vec<SourceIssue>,
-}
-
-/// Un jour de la frise du téléphone (L M M J V S D).
-struct StripDay {
-    iso: String,
-    letter: &'static str,
-    day: u32,
-    label: String,
-    is_today: bool,
-    is_selected: bool,
 }
 
 /// Barre fine sous un jour du Mois : un événement, dans la couleur de son espace (Perso : de son agenda).
@@ -343,19 +334,12 @@ pub async fn page(
             ),
         )
     };
-    let strip = (0..7)
-        .map(|i| {
-            let day = monday + Duration::days(i);
-            StripDay {
-                iso: day.format("%Y-%m-%d").to_string(),
-                letter: STRIP_LETTERS[i as usize],
-                day: day.day(),
-                label: capitalize(&time::date_long(day)),
-                is_today: day == today,
-                is_selected: day == date,
-            }
-        })
-        .collect();
+    // Téléphone, vue Jour : la semaine en courbe, au-dessus de la grille.
+    let courbe = if is_week || is_month {
+        None
+    } else {
+        Some(courbe::semaine(&state.db, &ctx, date, now, true).await?)
+    };
     let months = if is_month {
         month_blocks(&events, date, today)
     } else {
@@ -429,7 +413,7 @@ pub async fn page(
         is_month,
         title_main,
         title_sub,
-        strip,
+        courbe,
         months,
         earlier_href: href("month", earlier),
         later_href: href("month", later),

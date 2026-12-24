@@ -113,4 +113,5 @@ dynamique src/onelife/templates.rs 1 : numéro du document Word de référence, 
 dynamique src/tools/mod.rs 1 : tâche de conversion du compte connecté (user_id) ; ses fichiers passent par files::voir ; aucune lecture de users
 dynamique src/commands/recherche.rs 3 : recherche partout : tâches et fichiers par space_access du compte connecté, événements du compte lui-même (user_id) ; aucune lecture de users
 dynamique src/dashboard/jour.rs 5 : Accueil « Aujourd'hui » : agenda du compte connecté lui-même (user_id), notes et tâches par space_access ; aucune lecture de users
-dynamique src/dashboard/layout.rs 1 : l'espace actif (vérifié par Ctx) a-t-il une disposition enregistrée (booléen)
+dynamique src/calendar/courbe.rs 1 : courbe de la semaine : agenda du compte connecté (user_id), tâches par space_access ; aucune lecture de users
+dynamique src/dashboard/layout.rs 2 : disposition du téléphone de l'espace actif (vérifié par Ctx) : lecture, et écriture par space_access

@@ -1,0 +1,20 @@
+{#- La courbe de la semaine, sur téléphone (src/calendar/courbe.rs) : le dessin, puis les sept jours, dont le lien
+    monte sur la courbe et dit les chiffres exacts. Variable : c. Les deux <svg> : la courbe s'étire à la largeur
+    de l'écran, l'aile non. Sans attribut style (CSP). -#}
+<p class="courbe-mots"><b>{{ c.titre }}</b><span>{{ c.legende }}</span></p>
+<svg class="courbe-dessin" aria-hidden="true" focusable="false">
+  <svg width="100%" height="100%" viewBox="0 0 700 100" preserveAspectRatio="none">
+    <defs><clipPath id="courbe-passe"><rect width="{{ c.passe }}" height="100"/></clipPath></defs>
+    <path class="courbe-aire" d="{{ c.trace }}V100H0Z"/>
+    <path class="courbe-aire courbe-passe" clip-path="url(#courbe-passe)" d="{{ c.trace }}V100H0Z"/>
+    <path class="courbe-trait" vector-effect="non-scaling-stroke" d="{{ c.trace }}"/>
+  </svg>
+  {% if let Some((x, y)) = c.aile %}
+  <svg class="courbe-aile" x="{{ x }}" y="{{ y }}" width="20" height="20" viewBox="0 0 256 256" overflow="visible"><use href="{{ crate::assets::url("logo.svg") }}#symbole" x="-128" y="-236" width="256" height="256"/></svg>
+  {% endif %}
+</svg>
+<nav class="cal-strip" aria-label="Jours de la semaine">
+  {%- for d in c.jours %}
+  <a href="/calendar?view=day&amp;date={{ d.iso }}" class="{% if d.today %}is-today {% endif %}{% if d.selected %}is-selected{% endif %}" aria-label="{{ d.label }}"{% if d.selected %} aria-current="date"{% endif %}><span class="cl">{{ d.lettre }}</span><span class="cn">{{ d.numero }}</span></a>
+  {%- endfor %}
+</nav>

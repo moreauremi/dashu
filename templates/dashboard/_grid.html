@@ -1,6 +1,6 @@
 {#- Grille bento : chaque widget couvre w colonnes et h rangées (classes w1…w4,
     h1…h4). Les outils de disposition n'apparaissent qu'en mode édition. -#}
-<div id="dash-grid" class="bento" data-dash-grid>
+<div id="dash-grid" class="bento" data-dash-grid data-ecran="{{ ecran.cle() }}">
   {% for widget in widgets %}
   {% let kind = widget.kind %}
   <section class="card widget dw w{{ widget.w }} h{{ widget.h }}" data-kind="{{ kind.key }}" data-min-h="{{ kind.min_h }}" data-w="{{ widget.w }}" data-h="{{ widget.h }}" aria-labelledby="w-{{ kind.key }}-title">
