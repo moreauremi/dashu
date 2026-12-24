@@ -7,7 +7,7 @@ struct EcranCompte: View {
     let espaces: EspaceActif
     let reglages: ModeleReglages
 
-    /// « 0.1.0 (1) » : la version et le numéro de construction de l'app.
+    /// « 0.1.0 (14) » : la version et le numéro de construction de l'app.
     static var version: String {
         let infos = Bundle.main.infoDictionary
         let numero = infos?["CFBundleShortVersionString"] as? String ?? "?"
