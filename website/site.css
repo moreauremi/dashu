@@ -288,3 +288,15 @@ article.page{padding-block:48px 56px}
 .bascule input:checked+label{background:var(--text);color:var(--bg)}
 .bascule input:focus-visible+label{outline:2px solid var(--text);outline-offset:2px}
 .tarifs:has(#f-an:checked) .mois,.tarifs:has(#f-mois:checked) .an{display:none}
+
+/* Page d'état (etat.html) : trois états, le HTML en choisit un par data-etat ; aucun script. */
+.etat>p{display:none;margin-top:0;padding:18px 20px;border:1px solid var(--border);border-left:6px solid var(--etat);border-radius:var(--radius-lg);background:var(--surface);font-size:18px;color:var(--text)}
+.etat[data-etat="ok"]{--etat:var(--green)}
+.etat[data-etat="probleme"]{--etat:var(--orange)}
+.etat[data-etat="maintenance"]{--etat:var(--blue)}
+.etat[data-etat="ok"]>.etat-ok,.etat[data-etat="probleme"]>.etat-probleme,.etat[data-etat="maintenance"]>.etat-maintenance{display:block}
+.etat strong{display:block;font-size:clamp(22px,3.4vw,28px);line-height:1.2;letter-spacing:-.02em;font-weight:500}
+.maj{font-size:15px}
+.incidents{margin-top:14px;display:grid;gap:12px}
+.incidents li{padding-top:12px;border-top:1px solid var(--border)}
+.incidents time{display:block;font:400 12px/1.4 var(--mono);color:var(--text-3)}

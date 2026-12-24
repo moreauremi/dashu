@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>État de Survol</title>
+<meta name="description" content="L'état de Survol, mis à jour à la main : tout va bien, problème en cours ou maintenance prévue, et les incidents passés.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://survol.dev/etat">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon-48.png" sizes="48x48" type="image/png">
+<link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a class="link" href="./#fonctions">Fonctionnalités</a>
+      <a class="link" href="ecoles">Écoles</a>
+      <a class="link" href="tarifs">Tarifs</a>
+      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
+      <a class="link" href="./#developpeurs">Développeurs</a>
+      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
+      <a class="btn nav-demo" href="/demo/e/perso/">Essayer la démo</a>
+      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="wrap hero hero-small">
+    <p class="eyebrow">Mis à jour à la main</p>
+    <h1>État de Survol</h1>
+  </section>
+
+  <article class="wrap page">
+<!--
+  ================= POUR CHANGER CETTE PAGE (le reste ne bouge jamais) =================
+  1. État : dans la balise section juste en dessous, change le mot qui suit data-etat= :
+       ok            = tout va bien
+       probleme      = problème en cours
+       maintenance   = maintenance prévue (écris le jour et l'heure dans la phrase « maintenance »)
+  2. Date : change la ligne « Mise à jour à la main le … » (jour, heure, ton prénom).
+  3. Incident terminé : copie le modèle en commentaire dans la liste, colle-le en haut de la liste.
+  Les trois phrases sont prêtes : seule celle de l'état choisi s'affiche.
+  Après l'envoi, GitHub met quelques minutes à publier.
+  Ne mets ici aucun nom d'élève ni aucune donnée personnelle.
+  ========================================================================================
+-->
+    <section class="etat" data-etat="ok" aria-labelledby="titre-etat">
+      <h2 class="sr-only" id="titre-etat">État actuel</h2>
+      <p class="etat-ok"><strong>Tout va bien.</strong> À notre connaissance, Survol fonctionne normalement.</p>
+      <p class="etat-probleme"><strong>Problème en cours.</strong> Survol ne répond pas ou répond mal. Nous cherchons la cause. Tes notes et tes fichiers ne sont pas perdus. Reviens sur cette page plus tard.</p>
+      <p class="etat-maintenance"><strong>Maintenance prévue.</strong> Survol sera coupé quelques minutes pour une mise à jour : le JOUR à HEURE.</p>
+    </section>
+
+    <p class="maj">Mise à jour à la main le <time datetime="2026-12-24">24 décembre 2026</time> par Rémi. Cette page ne surveille pas Survol en direct : elle dit ce que nous savons à ce moment-là.</p>
+
+    <h2>Incidents passés</h2>
+    <ul class="incidents">
+<!--  Modèle à copier, le plus récent en haut :
+      <li><time datetime="2026-12-24">24 décembre 2026, de 9 h à 9 h 40</time><strong>Survol était inaccessible.</strong> Une phrase sur la cause, une phrase sur ce qui a été fait.</li>
+-->
+      <li>Aucun incident noté sur cette page pour l'instant.</li>
+    </ul>
+
+    <h2>Si Survol ne marche pas pour toi</h2>
+    <p>Vérifie d'abord ta connexion. Si cette page dit « Tout va bien » et que ça ne marche toujours pas, écris à <a href="mailto:support@survol.dev">support@survol.dev</a> en disant ce que tu vois à l'écran.</p>
+    <p>Cette page est hébergée à part de Survol : elle reste visible même quand Survol est tombé.</p>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Survol · en développement</span>
+    <span><a href="emploi-du-temps.html">Emploi du temps</a> · <a href="alternance.html">Alternance</a> · <a href="notes-de-cours.html">Notes de cours</a> · <a href="ecoles">Écoles</a> · <a href="tarifs">Tarifs</a> · <a href="captures.html">Captures</a> · <a href="etat" aria-current="page">État</a> · <a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="https://app.survol.dev/mentions-legales">Mentions légales</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
+  </div>
+</footer>
+</body>
+</html>
