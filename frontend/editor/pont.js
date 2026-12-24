@@ -138,15 +138,6 @@ export function creerPont({ host, title, textarea, revisionField, view, live, sl
     sendDraft();
     draftTimer = setTimeout(sendDraft, DRAFT_DELAY);
   };
-  // Le titre passe à la ligne, sans retour à la ligne : collé, il devient une
-  // espace. Avant les autres écouteurs, qui envoient le titre.
-  title.addEventListener("input", () => {
-    const uneLigne = (texte) => texte.replace(/\s*[\r\n]+\s*/g, " ");
-    if (uneLigne(title.value) === title.value) return;
-    const fin = uneLigne(title.value.slice(0, title.selectionEnd)).length;
-    title.value = uneLigne(title.value);
-    title.setSelectionRange(fin, fin);
-  });
   title.addEventListener("input", draft);
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && sendDraft());
 

@@ -36,8 +36,6 @@ async fn la_date_est_le_titre_du_telephone_et_du_bureau() {
     // comme les boutons du bureau.
     assert!(verre.contains("data-dash-edit") && verre.contains("data-dash-done"));
     assert!(page.body.contains("dash-ios-add") && page.body.contains("data-dash-add"));
-    assert!(page.body.contains("data-greeting"));
-    assert!(page.body.contains("data-clock"));
 }
 
 /// Les widgets du téléphone sont ceux de la grille : même ordre, mêmes routes de

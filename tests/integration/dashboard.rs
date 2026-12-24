@@ -1,7 +1,7 @@
 //! Dashboard modulaire : disposition propre à chaque espace (ordre et taille
 //! des widgets), enregistrement, refus, et widgets qui s'adaptent à leur taille.
 
-use crate::common::{ALICE, BOB, TestApp};
+use crate::common::{ALICE, BOB, TestApp, between};
 use axum::http::StatusCode;
 
 /// Widgets de la page, dans l'ordre : (type, classes de taille).
@@ -524,25 +524,39 @@ async fn les_widgets_courses_et_taches_se_resserrent() {
     assert!(tasks.contains("task-add"));
 }
 
-/// Style « Atelier » : la salutation est un surtitre, posé au-dessus de la
-/// date qui fait le titre, et la trame de l'en-tête reste attachée à `.dash`
-/// (pas de surcouche `:has([data-dash])`).
+/// Ordinateur : la date fait le titre, puis la semaine, son tracé et les chiffres de chaque jour ; sans rien de
+/// prévu, une phrase seule.
 #[tokio::test]
-async fn l_entete_a_son_surtitre_au_dessus_de_la_date() {
+async fn l_entete_montre_la_date_puis_la_semaine() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    let page = alice.get("/").await;
-    let eyebrow = page.body.find("class=\"dash-eyebrow\"").expect("surtitre");
-    let title = page.body[eyebrow..]
-        .find("<h1")
-        .expect("titre après le surtitre");
-    // Salutation puis espace, dans le surtitre (avant le titre).
-    assert!(page.body[eyebrow..eyebrow + title].contains("data-greeting"));
+    let page = alice.get("/").await.body;
+    let tete = between(&page, "dash-head\">", "</header>").expect("en-tête");
+    assert!(
+        tete.contains("Semaine libre, rien de prévu")
+            && !tete.contains("<svg class=\"courbe-dessin")
+    );
 
-    let css = std::fs::read_to_string("static/css/app.css").unwrap();
-    assert!(css.contains(".dash::before {"));
-    assert!(!css.contains(":has([data-dash])"));
+    let aujourdhui = dashu::time::paris_date(dashu::time::now()).to_string();
+    let ecole = app.space_id(ALICE, "ecole").await.to_string();
+    let tache = [
+        ("title", "TP"),
+        ("space_id", ecole.as_str()),
+        ("due_date", aujourdhui.as_str()),
+    ];
+    alice.post("/tasks/quick", &tache).await;
+    let page = alice.get("/").await.body;
+    let tete = between(&page, "dash-head\">", "</header>").expect("en-tête");
+    assert!(tete.contains("Ta semaine · le plus chargé"));
+    assert!(tete.contains("id=\"courbe-passe-ordi\"") && !tete.contains("style="));
+    let jours = between(tete, "class=\"semaine-jours\"", "</nav>").expect("jours");
+    assert_eq!(jours.matches("/calendar?view=day&amp;date=").count(), 7);
+    assert_eq!(jours.matches("<span>libre</span>").count(), 6);
+    assert!(
+        jours.contains("class=\"is-today is-plein\"")
+            && jours.contains("<span>1\u{a0}tâche</span>")
+    );
 }
 
 /// États vides : un seul gabarit (icône, phrase courte), et les outils du mode

@@ -75,11 +75,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return get("hour") * 60 + get("minute");
   }
 
-  function updateClock() {
-    const clock = $("[data-clock]");
-    if (clock) clock.textContent = parisTime.format(new Date());
-  }
-
   /** Déplace la ligne « maintenant » de l'agenda (une rangée = 5 minutes). */
   function updateNowLine() {
     const line = $("[data-nowline]");
@@ -95,7 +90,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   }
 
   setInterval(() => {
-    updateClock();
     updateNowLine();
     avancerRail();
   }, 20_000);
@@ -154,7 +148,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
     bindWheel();
     $$("[data-tab-picker]").forEach(tabPicker);
-    updateClock();
     updateNowLine();
     pdfViewer();
     memoireGraph();
@@ -1642,7 +1635,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         if (parent) parent.close();
         else sheetOpener = opener;
         // Le titre de la note a pu changer depuis le chargement de la page.
-        if (dialog.id === "sheet-note") $("#sheet-note-t").textContent = $("#note-form input[name=title]").value.trim() || "Sans titre";
+        if (dialog.id === "sheet-note") $("#sheet-note-t").textContent = $("#note-form [name=title]").value.trim() || "Sans titre";
         dialog.showModal();
       }
       return;
@@ -1710,7 +1703,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // Markdown de la note.
   document.addEventListener("click", async (event) => {
     if (!(event.target instanceof Element) || !event.target.closest("[data-share]")) return;
-    const title = $("#note-form input[name=title]")?.value || "Sans titre";
+    const title = $("#note-form [name=title]")?.value || "Sans titre";
     const text = $("#note-form textarea[name=body_md]")?.value || "";
     try {
       await navigator.share({ title, text });

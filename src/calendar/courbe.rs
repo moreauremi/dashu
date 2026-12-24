@@ -1,5 +1,5 @@
-//! La courbe de la semaine, sur téléphone (Accueil « Aujourd'hui » et Jour de
-//! l'Agenda) : sept points du lundi au dimanche, dont la hauteur est la charge
+//! La courbe de la semaine (Accueil ; Jour de l'Agenda sur téléphone, Semaine
+//! sur ordinateur) : sept points du lundi au dimanche, dont la hauteur est la charge
 //! du jour, en heures. Une heure à l'agenda compte pour une heure (deux
 //! événements en même temps ne comptent qu'une fois), une tâche à rendre aussi.
 //!
@@ -22,6 +22,8 @@ const COLONNE: f64 = 100.0;
 /// Hauteurs du sommet et du sol, en centièmes ; au-dessus, la place de l'aile.
 const HAUT: f64 = 36.0;
 const SOL: f64 = 97.0;
+/// Haut du dessin rogné sur ordinateur, où l'aile peut dépasser : le tracé ne monte jamais plus haut que [`HAUT`].
+const ROGNE: f64 = 25.0;
 
 pub struct Jour {
     pub iso: String,
@@ -29,6 +31,10 @@ pub struct Jour {
     pub numero: u32,
     /// « Jeudi 4 février 2027 : 8 h de cours et 4 tâches à rendre »
     pub label: String,
+    /// « 8 h 15 », puis « 1 tâche », ou « libre » : sous le jour, sur ordinateur.
+    pub chiffres: Vec<String>,
+    /// Le jour le plus chargé.
+    pub plein: bool,
     pub today: bool,
     pub selected: bool,
 }
@@ -38,14 +44,59 @@ pub struct Courbe {
     pub trace: String,
     /// Le passé : du bord gauche à maintenant, sur 700.
     pub passe: String,
-    /// L'aile sur maintenant : (gauche, haut) en pour cent, cette semaine seulement.
-    pub aile: Option<(String, String)>,
+    /// L'aile sur maintenant : (jours depuis lundi minuit, hauteur du tracé), cette semaine seulement.
+    aile: Option<(f64, f64)>,
     /// Rien de prévu, aucun jour.
     pub vide: bool,
     /// « Ta semaine » ou, dans l'Agenda, le jour choisi et ses chiffres.
     pub titre: String,
     /// « Le plus chargé : jeudi, 8 h et 4 tâches », ou que rien n'est prévu.
     pub legende: String,
+}
+
+/// Le cadre du tracé, selon la place (`_courbe_dessin.html`).
+pub struct Dessin {
+    pub id: &'static str,
+    pub vue: String,
+    /// (gauche, haut) de l'aile, en pour cent du cadre.
+    pub aile: Option<(String, String)>,
+    pub taille: u32,
+}
+
+impl Courbe {
+    /// Les `jours` premiers jours (5 ou 7), sans le haut vide sur ordinateur (`ordi`).
+    pub fn dessin(&self, jours: usize, ordi: bool) -> Dessin {
+        let (largeur, haut) = (jours as f64, if ordi { ROGNE } else { 0.0 });
+        Dessin {
+            // Le téléphone garde le sien : les deux peuvent être dans la même page.
+            id: if ordi {
+                "courbe-passe-ordi"
+            } else {
+                "courbe-passe"
+            },
+            vue: format!("0 {haut} {} {}", largeur * COLONNE, 100.0 - haut),
+            aile: self.aile.filter(|a| a.0 < largeur).map(|(ici, y)| {
+                (
+                    // Entière à l'écran, même lundi à l'aube et dimanche soir.
+                    format!("{:.2}%", ici.clamp(0.2, largeur - 0.2) / largeur * 100.0),
+                    format!("{:.1}%", (y - haut) / (100.0 - haut) * 100.0),
+                )
+            }),
+            taille: if ordi { 24 } else { 20 },
+        }
+    }
+
+    /// « Ta semaine · le plus chargé : jeudi, 8 h et 4 tâches »
+    pub fn phrase(&self) -> String {
+        if self.vide {
+            self.legende.clone()
+        } else {
+            format!(
+                "Ta semaine · {}",
+                self.legende.replacen("Le plus", "le plus", 1)
+            )
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -63,6 +114,23 @@ impl Charge {
 
     fn vide(self) -> bool {
         self.minutes == 0 && self.taches == 0
+    }
+
+    /// « 8 h », « 4 tâches » ; un jour vide : « libre ».
+    fn chiffres(self) -> Vec<String> {
+        if self.vide() {
+            return vec!["libre".to_string()];
+        }
+        let seul = |minutes, taches| Self {
+            minutes,
+            taches,
+            ..self
+        };
+        [seul(self.minutes, 0), seul(0, self.taches)]
+            .into_iter()
+            .filter(|c| !c.vide())
+            .map(|c| c.texte(false))
+            .collect()
     }
 
     /// « 8 h et 4 tâches » ; `long` : « 8 h de cours et 4 tâches à rendre ».
@@ -262,7 +330,8 @@ fn dessiner(
     } else {
         "Ta semaine".to_string()
     };
-    let legende = match sommet(charges) {
+    let plein = sommet(charges);
+    let legende = match plein {
         None => "Semaine libre, rien de prévu".to_string(),
         Some(i) if agenda && i == choisi => "Le plus chargé".to_string(),
         // Le jour en premier : sur un petit écran, la fin est coupée.
@@ -287,6 +356,8 @@ fn dessiner(
                         if jour == today { ", aujourd'hui" } else { "" },
                         charges[i].texte(true)
                     ),
+                    chiffres: charges[i].chiffres(),
+                    plein: plein == Some(i),
                     today: jour == today,
                     selected: agenda && jour == date,
                 }
@@ -294,14 +365,8 @@ fn dessiner(
             .collect(),
         trace: trace(&y),
         passe: format!("{:.1}", ici.clamp(0.0, 7.0) * COLONNE),
-        aile: (0.0..7.0).contains(&ici).then(|| {
-            (
-                // Entière à l'écran, même lundi à l'aube et dimanche soir.
-                format!("{:.2}%", ici.clamp(0.2, 6.8) / 7.0 * 100.0),
-                format!("{:.1}%", hauteur_a(&y, ici)),
-            )
-        }),
-        vide: sommet(charges).is_none(),
+        aile: (0.0..7.0).contains(&ici).then(|| (ici, hauteur_a(&y, ici))),
+        vide: plein.is_none(),
         titre,
         legende,
     }
@@ -382,8 +447,37 @@ mod tests {
         let vide = dessiner(lundi(), lundi(), now, &Default::default(), false);
         assert_eq!(vide.legende, "Semaine libre, rien de prévu");
         assert_eq!(vide.trace.matches(" 97.0").count(), 19);
-        assert_eq!(vide.aile, Some(("21.43%".into(), "97.0%".into())));
+        assert_eq!(vide.phrase(), "Semaine libre, rien de prévu");
+        let telephone = vide.dessin(7, false);
+        assert_eq!(telephone.vue, "0 0 700 100");
+        assert_eq!(telephone.aile, Some(("21.43%".into(), "97.0%".into())));
         assert_eq!(vide.passe, "150.0");
+    }
+
+    /// Ordinateur : le haut vide est rogné, et la semaine de 5 jours garde ses colonnes.
+    #[test]
+    fn le_dessin_de_l_ordinateur_est_rogne_et_se_cale_sur_les_colonnes() {
+        let mut charges = semaine_de([2, 8, 0, 0, 0, 3, 0]);
+        charges[1].taches = 1;
+        // Mardi midi : sur le sommet du jour le plus chargé, tout en haut.
+        let mardi = time::day_start(lundi()) + 36 * 3600;
+        let c = dessiner(lundi(), lundi(), mardi, &charges, false);
+        let cinq = c.dessin(5, true);
+        assert_eq!(cinq.vue, "0 25 500 75");
+        assert_eq!(cinq.aile, Some(("30.00%".into(), "14.7%".into())));
+        assert_eq!(c.dessin(7, true).aile.unwrap().0, "21.43%");
+        assert_eq!(c.jours[1].chiffres, ["8\u{a0}h", "1\u{a0}tâche"]);
+        assert_eq!(c.jours[2].chiffres, ["libre"]);
+        assert_eq!(c.jours.iter().filter(|j| j.plein).count(), 1);
+        assert!(c.jours[1].plein);
+        assert_eq!(
+            c.phrase(),
+            "Ta semaine · le plus chargé\u{a0}: mardi, 8\u{a0}h et 1\u{a0}tâche"
+        );
+        // Samedi : hors des cinq colonnes, l'aile disparaît.
+        let samedi = time::day_start(lundi()) + 132 * 3600;
+        let c = dessiner(lundi(), lundi(), samedi, &charges, false);
+        assert!(c.dessin(5, true).aile.is_none() && c.dessin(7, true).aile.is_some());
     }
 
     #[test]
@@ -392,7 +486,7 @@ mod tests {
         let apres = time::day_start(lundi() + Duration::days(9));
         let avant = time::day_start(lundi() - Duration::days(1));
         let passee = dessiner(lundi(), lundi(), apres, &charges, true);
-        assert!(passee.aile.is_none());
+        assert!(passee.dessin(7, false).aile.is_none());
         assert_eq!(passee.passe, "700.0");
         assert_eq!(passee.titre, "Lundi\u{a0}: 1\u{a0}h");
         assert_eq!(passee.legende, "Jeudi, le plus chargé");

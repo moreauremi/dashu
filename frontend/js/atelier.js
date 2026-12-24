@@ -122,32 +122,6 @@
     }, ROLL_MS);
   }
 
-  // L'heure : app.js la réécrit toutes les 20 secondes (updateClock). On
-  // regarde le texte changer et on fait rouler la minute qui passe.
-  const clockWatch = new MutationObserver(() => {
-    const clock = document.querySelector("[data-clock]");
-    if (!clock) return;
-    // Nos propres chiffres en train de rouler : rien à faire.
-    if (clock.querySelector(".roll")) return;
-    const text = clock.textContent;
-    const prev = clock.dataset.rolled;
-    if (prev === undefined || text === prev || reducedMotion()) {
-      clock.dataset.rolled = text;
-      return;
-    }
-    roll(clock, prev, text, true);
-  });
-
-  function watchClock() {
-    clockWatch.disconnect();
-    const clock = document.querySelector("[data-clock]");
-    if (!clock) return;
-    clock.dataset.rolled = clock.textContent;
-    clockWatch.observe(clock, { childList: true, characterData: true, subtree: true });
-  }
-
-  document.addEventListener("DOMContentLoaded", watchClock);
-
   /** Les compteurs de la page, dans l'ordre : leur texte avant l'échange. */
   const countTexts = () => [...document.querySelectorAll(COUNTERS)].map((el) => el.textContent);
 
@@ -272,7 +246,6 @@
     if (page) {
       // Nouvelle page : la silhouette compte à partir de maintenant.
       shownAt = performance.now();
-      watchClock();
       document.getElementById("app")?.toggleAttribute("data-still", still);
       // Un changement de page n'est pas une action : rien ne roule.
       if (!still) counts = null;

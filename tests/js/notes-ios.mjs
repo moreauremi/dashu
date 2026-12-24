@@ -174,7 +174,7 @@ try {
   assert.equal(reponse.status(), 303, "le formulaire de la feuille porte le jeton CSRF");
   await tel.close();
 
-  // ---- Bureau : rien ne change
+  // ---- Bureau
   const bureau = await contexte(1280);
   const b = await ouvrir(bureau, "/e/perso/notes");
   assert.equal(await visible(b, ".ios-head"), false);
@@ -188,6 +188,26 @@ try {
   assert.ok(await visible(b, ".editor-actions"));
   assert.equal(await b.locator(".ProseMirror").getAttribute("contenteditable"), "true");
   assert.equal(await b.locator(".note-title").evaluate((e) => e.readOnly), false);
+  // Le titre : un long passe à la ligne, deux au plus ; jamais de retour à la ligne dedans ; Entrée descend dans le texte.
+  const titre = b.locator(".note-title");
+  await titre.fill("Court");
+  const hauteur = () => titre.evaluate((e) => e.clientHeight);
+  const ligne = await hauteur();
+  await titre.fill("Bloc 2 : SQL et PHP – 24 décembre 2026");
+  assert.equal(await hauteur(), 2 * ligne, "deux lignes");
+  await titre.fill("Un titre bien trop long pour tenir sur deux lignes ".repeat(4).trim());
+  assert.equal(await hauteur(), 2 * ligne, "jamais trois");
+  await titre.fill("");
+  await titre.evaluate((e) => (e.focus(), document.execCommand("insertText", false, "Bloc 2\r\n  \nSQL")));
+  assert.equal(await titre.inputValue(), "Bloc 2 SQL");
+  await b.keyboard.press("Enter");
+  assert.equal(await titre.inputValue(), "Bloc 2 SQL");
+  assert.ok(await b.evaluate(() => document.activeElement.classList.contains("ProseMirror")), "Entrée passe au texte");
+  await b.waitForFunction(() => /Enregistré/.test(document.querySelector("#save-status").textContent), null, { timeout: 8000 });
+  assert.ok(await visible(b, ".note-a-jour"), "« À jour », avec l'aile");
+  await b.reload();
+  await b.waitForSelector(".ProseMirror");
+  assert.equal(await titre.inputValue(), "Bloc 2 SQL", "le titre est enregistré");
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");

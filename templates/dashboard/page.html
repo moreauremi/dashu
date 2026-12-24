@@ -21,20 +21,25 @@
     {% include "dashboard/_personnes.html" %}
   </div>
   <header class="page-head dash-head">
-    {#- La date fait le titre ; la salutation (demandée par la spec) passe en
-        surtitre, au-dessus. data-greeting : la démo statique (demo.js) la
-        recalcule à l'heure de la visite, la page ayant été écrite à la
-        construction. -#}
+    {#- La date, puis la semaine : la courbe et les chiffres de chaque jour. -#}
     <div>
-      <p class="dash-eyebrow"><span data-greeting>{{ greeting }}</span> · {{ shell.active.name }}</p>
       <h1 class="cap-first"><span class="dash-date">{{ date }}</span></h1>
-      {% include "dashboard/_personnes.html" %}
+      {% if let Some(c) = courbe %}<p class="dash-semaine">{{ c.phrase() }}</p>{% endif %}
     </div>
     <div class="dash-head-end">
-      {#- L'heure est rendue par le serveur puis tenue à jour par app.js. -#}
-      <time class="clock" data-clock aria-label="Heure à Paris">{{ time }}</time>
-      <button class="btn dash-edit" type="button" data-dash-edit>{{ crate::assets::icon("pencil")|safe }}Modifier</button>
+      {% include "dashboard/_personnes.html" %}
+      <button class="btn dash-edit" type="button" data-dash-edit>Modifier</button>
     </div>
+    {% if let Some(c) = courbe %}{% if !c.vide %}
+    <div class="semaine">
+      {% let d = c.dessin(7, true) %}{% include "_courbe_dessin.html" %}
+      <nav class="semaine-jours" aria-label="Jours de la semaine">
+        {%- for j in c.jours %}
+        <a href="/calendar?view=day&amp;date={{ j.iso }}" class="{% if j.today %}is-today {% endif %}{% if j.plein %}is-plein{% endif %}" aria-label="{{ j.label }}"><b>{{ j.lettre }} {{ j.numero }}</b>{% for x in j.chiffres %}<span>{{ x }}</span>{% endfor %}</a>
+        {%- endfor %}
+      </nav>
+    </div>
+    {% endif %}{% endif %}
   </header>
 
   {% let csrf = shell.csrf.as_str() %}
