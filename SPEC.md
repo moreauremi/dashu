@@ -738,7 +738,7 @@ Lot 1 :
 | Commande | Effet |
 | --- | --- |
 | `/help` | Liste toutes les commandes et leur usage |
-| `/go dashboard` · `notes` · `fichiers` · `agenda` · `outils` · `reglages` · `guide` | Ouvre la page |
+| `/go dashboard` · `notes` · `fichiers` · `agenda` · `convertir` (ou `outils`) · `reglages` · `guide` | Ouvre la page |
 | `/go agenda [jour\|semaine] [quand]` | Agenda d'un jour : `aujourdhui`, `demain`, `hier`, `lundi`… (le prochain), `14/11`, `14/11/2026` |
 | `/open <titre>` | Ouvre une note ou un fichier ; les suggestions se cherchent pendant la frappe (notes : texte intégral, comme l'ancienne palette ; fichiers : nom). Sans texte : les notes récentes |
 | `/search <texte>` | La liste des notes de l'espace, filtrée par ce texte |
@@ -1784,6 +1784,7 @@ Prises le 25 novembre 2026, par défaut, pour avancer :
 - **Réglage par compte et par espace**, plutôt que par espace seulement : c'est un réglage d'affichage, et dans un espace partagé chacun garde le sien.
 - **Seule l'adresse de l'outil est gardée** (`/notes`, `/files`, `/calendar`, `/tools`) : une note ou un fichier ouvert par lien, par `/open` ou depuis Perso s'ouvre toujours. Pour 1Life, toutes ses adresses.
 - **Les widgets du dashboard ne suivent pas** le réglage : ils ont déjà leur propre disposition par espace.
+- **Les mots à l'écran** (24 décembre 2026) : un « outil » est ce qu'on allume (Réglages › Outils) et qu'on affiche dans un espace (Réglages › Espaces) ; « Convertir » est la page `/tools`, appelée « onglet Outils » ailleurs dans ce document ; « module » ne se dit plus que dans le code. Les adresses, les identifiants, l'API et les anciens mots de commande (`/go outils`, `/go tools`) ne changent pas.
 - **L'onglet Outils garde son adresse sans espace** (`/tools`) : il est masqué selon l'espace actif (celui de l'onglet ou le dernier utilisé).
 - **Le réglage passe par l'API** (route, outil MCP, commande d'Hermès), comme la disposition du dashboard : « L'API couvre tout le site ». L'autorisation des outils réservés, elle, reste hors de l'API, comme l'administration du serveur.
 - **La PR 2 part de la branche de la PR 1** : elle a besoin du registre. Elle sera rebasée sur `v1` une fois la PR 1 fusionnée.

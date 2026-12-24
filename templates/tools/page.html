@@ -1,17 +1,17 @@
 {% extends "layout.html" %}
-{% block title %}Outils · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}Convertir · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Téléphone : en-tête de verre (« < », titre centré). -#}
 <div class="ios-head">
   <header class="mnav" data-mini data-rond>
     <div class="mnav-l"><a class="gbtn glass" href="/plus" data-retour aria-label="Retour à Plus">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
-    <div class="mnav-t" data-fixe><h1>Outils</h1></div>
+    <div class="mnav-t" data-fixe><h1>Convertir</h1></div>
     <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
   </header>
   <i class="mnav-s" aria-hidden="true"></i>
 </div>
 <header class="page-head ios-keep">
-  <h1>Outils</h1>
+  <h1>Convertir</h1>
   {% if enabled %}
   <label class="btn btn-primary file-pick">
     {{ crate::assets::icon("upload")|safe }}<span>Choisir des fichiers</span>
@@ -23,7 +23,7 @@
 {% if !enabled %}
 <div class="empty-state">
   {{ crate::assets::icon("tools")|safe }}
-  <p>Les outils ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> et <code>WORK_DIR</code>, et de lancer le service de conversion (voir le README).</p>
+  <p>La conversion n'est pas activée sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> et <code>WORK_DIR</code>, et de lancer le service de conversion (voir le README).</p>
 </div>
 {% else %}
 <p class="tools-intro muted">Un fichier déposé ici reste 24 heures hors de tes espaces : convertis-le, puis garde-le dans un espace ou télécharge-le. Pour un fichier déjà rangé, le menu « Convertir » est sur sa ligne.</p>

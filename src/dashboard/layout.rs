@@ -117,11 +117,11 @@ pub const KINDS: [Kind; 12] = [
     Kind {
         key: "conversions",
         title: "Conversions",
-        tool: "Outils",
+        tool: "Convertir",
         module: Some("tools"),
         icon: "convert",
         min_h: 1,
-        link: Some(("/tools", "Outils")),
+        link: Some(("/tools", "Convertir")),
     },
     // Module Portfolio : seulement pour l'administrateur, pilote réglé
     // (voir [`hidden`]).

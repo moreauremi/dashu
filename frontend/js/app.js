@@ -2508,8 +2508,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       find: toolTarget("calendar", "/calendar"),
     },
     {
-      title: "Les outils",
-      text: (t, c) => `Convertis des fichiers : images, PDF, audio, vidéo.${c.menu ? inMenu(t) : ""}`,
+      title: "Convertir",
+      text: (t, c) => `Change le format d'un fichier\u00a0: image, PDF, audio, vidéo.${c.menu ? inMenu(t) : ""}`,
       find: toolTarget("tools", "/tools"),
     },
     {

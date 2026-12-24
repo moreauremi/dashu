@@ -67,8 +67,8 @@ pub const MENUS: &[Menu] = &[
     },
     Menu {
         slug: "modules",
-        label: "Modules",
-        hint: "Activer ou couper les outils du compte",
+        label: "Outils",
+        hint: "Allumer ou éteindre tes outils",
         icon: "tools",
     },
     Menu {

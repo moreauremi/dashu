@@ -139,6 +139,11 @@ async fn aller_a_une_page() {
     alice.with_header("x-espace", "ecole");
     let go = hx_location(&alice.command("/go dashboard", "/").await);
     assert_eq!(go["path"], "/e/ecole/");
+    // La page de conversion s'appelle Convertir ; ses anciens mots marchent toujours.
+    for mot in ["convertir", "outils", "tools"] {
+        let go = hx_location(&alice.command(&format!("/go {mot}"), "/").await);
+        assert_eq!(go["path"], "/tools", "{mot}");
+    }
 
     // L'agenda d'un jour : vue jour, sauf si la semaine est demandée.
     let tomorrow = (today() + Duration::days(1)).format("%Y-%m-%d");

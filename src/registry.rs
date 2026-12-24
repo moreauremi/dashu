@@ -1,6 +1,8 @@
 //! Registre des outils (SPEC, « Outils par espace »).
 //!
 //! Un outil est une entrée de la barre latérale : Accueil, Notes, Fichiers…
+//! À l'écran, c'est le seul mot : « module » ne se dit que dans le code. La
+//! page `/tools` s'y appelle « Convertir ».
 //! [`TOOLS`] les déclare tous, une seule fois. La barre latérale, la barre de
 //! commandes (`/go`), la barre de raccourcis du téléphone, les réglages de
 //! chaque espace et l'API en sont tirés : ajouter un outil, c'est ajouter une
@@ -13,7 +15,7 @@
 //! La table `tool_grants` a deux sens, selon l'accès de l'outil : pour un outil
 //! `Autorises`, une ligne l'accorde au compte (`dashu tools grant`) ; pour un
 //! outil `Tous`, une ligne **inverse** son défaut `actif_par_defaut` pour tout
-//! le compte (Réglages › Modules) : elle coupe un outil actif par défaut, elle
+//! le compte (Réglages › Outils) : elle coupe un outil actif par défaut, elle
 //! active un module éteint par défaut (le Journal). Sans ligne, un outil `Tous`
 //! reste affiché sauf `actif_par_defaut: false` : aucune migration, rien ne
 //! change pour les comptes existants.
@@ -37,7 +39,7 @@ pub enum Acces {
 }
 
 impl Acces {
-    /// Le libellé de la carte Instance › Modules.
+    /// Le libellé de la carte « Installé sur ce serveur » (Réglages › Instance).
     pub fn libelle(self) -> &'static str {
         match self {
             Acces::Tous => "Tous les comptes",
@@ -74,7 +76,7 @@ pub struct Tool {
     /// Qui y a accès. `Autorises` : les comptes de `tool_grants`.
     pub acces: Acces,
     /// Outil `Tous` : actif chez un compte sans ligne `tool_grants`. Faux pour
-    /// un module que chaque compte allume lui-même (Réglages › Modules) ; sans
+    /// un module que chaque compte allume lui-même (Réglages › Outils) ; sans
     /// effet pour `Autorises` et `Admin`.
     pub actif_par_defaut: bool,
     /// Module en avant-première : un outil réservé (`Autorises`) ouvert aux
@@ -162,13 +164,13 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         id: "tools",
-        name: "Outils",
+        name: "Convertir",
         icon: "tools",
         route: "/tools",
         scoped: false,
         key: "g o",
-        command: "outils",
-        aliases: &["tools"],
+        command: "convertir",
+        aliases: &["outils", "tools"],
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
@@ -209,7 +211,7 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: true,
         avant_premiere: false,
     },
-    // Module que chaque compte allume lui-même (Réglages › Modules) : éteint
+    // Module que chaque compte allume lui-même (Réglages › Outils) : éteint
     // tant qu'il n'a pas de ligne `tool_grants`. Personnel, sans espace dans
     // l'adresse (src/journal).
     Tool {
@@ -346,7 +348,7 @@ impl Shown {
         Self { tools, cut }
     }
 
-    /// Le compte a coupé ce module (Réglages › Modules).
+    /// Le compte a coupé ce module (Réglages › Outils).
     pub fn is_cut(&self, id: &str) -> bool {
         self.cut.contains(&id)
     }
@@ -676,7 +678,7 @@ pub fn tool_of_tab(key: &str) -> Option<&'static str> {
 /// avec un message et un lien vers les réglages. `None` si l'outil est
 /// affiché.
 pub async fn guard(ctx: &crate::auth::session::Ctx, id: &str) -> AppResult<Option<Response>> {
-    // Module coupé par le compte (Réglages › Modules) : la page n'existe pas.
+    // Module coupé par le compte (Réglages › Outils) : la page n'existe pas.
     if ctx.tools.tool(id).is_none() {
         return Err(crate::web::AppError::NotFound);
     }
