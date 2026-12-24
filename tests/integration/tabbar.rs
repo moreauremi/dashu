@@ -18,15 +18,20 @@ async fn quatre_raccourcis_par_defaut() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get("/notes").await;
-    assert_eq!(
-        tabbar(&page.body),
-        ["Accueil", "Notes", "Agenda", "Commandes"]
-    );
-    // La page courante est signalée, « Commandes » ouvre la barre de commandes.
+    assert_eq!(tabbar(&page.body), ["Accueil", "Notes", "Agenda", "Tâches"]);
+    // La page courante est signalée ; « Commandes », choisi, ouvre la barre de commandes.
     assert!(
         page.body
             .contains(r#"<a class="tab" href="/e/perso/notes" aria-current="page">"#)
     );
+    alice
+        .post(
+            "/settings/tabs",
+            &[("tab_dashboard", "on"), ("tab_search", "on")],
+        )
+        .await;
+    let page = alice.get("/notes").await;
+    assert_eq!(tabbar(&page.body), ["Accueil", "Commandes"]);
     assert!(
         page.body
             .contains(r#"<button class="tab" type="button" data-cmd-open>"#)
@@ -61,7 +66,7 @@ async fn choix_enregistre_sur_le_compte() {
     let mut bob = app.logged_in(BOB).await;
     assert_eq!(
         tabbar(&bob.get("/").await.body),
-        ["Accueil", "Notes", "Agenda", "Commandes"]
+        ["Accueil", "Notes", "Agenda", "Tâches"]
     );
 }
 
@@ -177,10 +182,7 @@ async fn ni_vide_ni_plus_de_quatre() {
     let refused = alice.post("/settings/tabs", &[("tab_inconnu", "on")]).await;
     let page = alice.follow(refused).await;
     assert!(page.body.contains("Choisis au moins un raccourci."));
-    assert_eq!(
-        tabbar(&page.body),
-        ["Accueil", "Notes", "Agenda", "Commandes"]
-    );
+    assert_eq!(tabbar(&page.body), ["Accueil", "Notes", "Agenda", "Tâches"]);
 }
 
 #[tokio::test]

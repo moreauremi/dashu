@@ -178,7 +178,8 @@ try {
   assert.match(await f.locator(".toast-error").innerText(), /porte déjà ce nom/);
   assert.equal(await nom.inputValue(), "Réseaux");
   assert.equal(new URL(f.url()).pathname, "/e/ecole/revisions");
-  await f.locator("#tabbar button", { hasText: "Commandes" }).click();
+  await f.goto(`${new URL(f.url()).origin}/plus`);
+  await f.locator(".plus-search").click();
   await f.keyboard.type("/add");
   assert.equal(await f.locator("#cmd-input").inputValue(), "/add");
   await f.close();

@@ -129,7 +129,7 @@ try {
   const picker = "[data-tab-picker]";
   const dans = () => p.locator(`${picker} [data-tab-in] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
   const hors = () => p.locator(`${picker} [data-tab-out] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
-  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "search"]);
+  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "tasks"]);
   assert.equal(await p.locator(`${picker} [data-tab-prev] span`).count(), 5, "l'aperçu : 4 raccourcis et « Plus »");
   assert.match(await p.locator(`${picker} [data-tab-prev] .is-plus`).innerText(), /Plus/);
   assert.match(await p.locator(`${picker} .tab-fixe`).innerText(), /Plus[\s\S]*Toujours là/, "« Plus » est toujours là");
@@ -145,9 +145,9 @@ try {
   assert.equal(await p.locator(`${picker} [data-tab-out] input:not(:disabled)`).count(), 0, "les autres cases sont désactivées à 4");
   assert.ok(await visible(p, `${picker} [data-tab-limit]`), "« Quatre au plus »");
   // En retirer un libère les autres ; l'aperçu et le compteur suivent.
-  await p.tap(`${picker} [data-key="search"] .tab-choice`);
+  await p.tap(`${picker} [data-key="tasks"] .tab-choice`);
   assert.deepEqual(await dans(), ["dashboard", "notes", "calendar"]);
-  assert.ok((await hors()).includes("search"));
+  assert.ok((await hors()).includes("tasks"));
   assert.equal(await p.locator(`${picker} [data-tab-prev] span`).count(), 4);
   assert.match(await p.locator(`${picker} .tab-h`).first().innerText(), /3 sur 4/);
   assert.equal(await visible(p, `${picker} [data-tab-limit]`), false);
