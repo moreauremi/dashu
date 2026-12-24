@@ -3890,7 +3890,9 @@ EOF
     fail "ci.yml : Rust $rv dans chaque job, comme rust-toolchain.toml"
   grep -qxF "FROM rust:$rv-alpine AS deps" Dockerfile || fail "Dockerfile : image rust:$rv-alpine, comme rust-toolchain.toml"
   for f in deploy/lxc/install.sh deploy/atelier/install.sh deploy/pc-ci/construire-deps.sh; do
-    grep -qF "$rv" "$f" && ! grep -qE 'default-toolchain stable|rustup update' "$f" || fail "$f : Rust $rv, comme rust-toolchain.toml"
+    if ! grep -qF "$rv" "$f" || grep -qE 'default-toolchain stable|rustup update' "$f"; then
+      fail "$f : Rust $rv, comme rust-toolchain.toml"
+    fi
   done
   ok "Rust : la même version dans rust-toolchain.toml, la CI, le Dockerfile et les scripts d'installation"
   c="$(grep -nF "uses: dtolnay/rust-toolchain@$rv" "$T/job-rust.yml" | cut -d: -f1)"
