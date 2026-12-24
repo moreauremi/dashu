@@ -264,8 +264,9 @@ fn dessiner(
     };
     let legende = match sommet(charges) {
         None => "Semaine libre, rien de prévu".to_string(),
-        Some(i) if agenda && i == choisi => "Le jour le plus chargé".to_string(),
-        Some(i) if agenda => format!("Le plus chargé\u{a0}: {}", nom(i)),
+        Some(i) if agenda && i == choisi => "Le plus chargé".to_string(),
+        // Le jour en premier : sur un petit écran, la fin est coupée.
+        Some(i) if agenda => format!("{}, le plus chargé", super::capitalize(nom(i))),
         Some(i) => format!(
             "Le plus chargé\u{a0}: {}, {}",
             nom(i),
@@ -394,7 +395,7 @@ mod tests {
         assert!(passee.aile.is_none());
         assert_eq!(passee.passe, "700.0");
         assert_eq!(passee.titre, "Lundi\u{a0}: 1\u{a0}h");
-        assert_eq!(passee.legende, "Le plus chargé\u{a0}: jeudi");
+        assert_eq!(passee.legende, "Jeudi, le plus chargé");
         assert_eq!(
             dessiner(lundi(), lundi(), avant, &charges, true).passe,
             "0.0"

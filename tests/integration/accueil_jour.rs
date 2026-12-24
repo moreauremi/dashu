@@ -44,7 +44,8 @@ async fn notes(app: &TestApp) -> i64 {
 async fn jour(client: &mut Client) -> String {
     let r = client.get_fragment("/widgets/aujourdhui").await;
     assert_eq!(r.status, StatusCode::OK);
-    r.body
+    // askama écrit les apostrophes des valeurs « &#39; ».
+    r.body.replace("&#39;", "'")
 }
 
 async fn tache(app: &TestApp, titre: &str, jours: Option<i64>) {
@@ -321,7 +322,7 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
         .await
         .body;
     let courbe = between(&agenda, r#"class="courbe""#, "</nav>").expect("courbe de l'Agenda");
-    assert!(courbe.contains("2\u{a0}tâches</b>") && courbe.contains("Le jour le plus chargé"));
+    assert!(courbe.contains("2\u{a0}tâches</b>") && courbe.contains("Le plus chargé"));
     assert_eq!(courbe.matches(r#"aria-current="date""#).count(), 1);
     for vue in ["week", "month"] {
         let page = alice.get(&format!("/e/ecole/calendar?view={vue}")).await;
