@@ -378,6 +378,11 @@ installer_fichiers() {
 
   # git : push par SSH, hooks de dépôt coupés.
   poser 644 "$d/gitconfig" /etc/gitconfig
+  # DNS : le bail DHCP ne réécrit plus le resolv.conf de Tailscale (README, « DNS de l'atelier »).
+  # Le fichier de Proxmox (il réécrit resolv.conf au démarrage du conteneur) s'y ajoute : geste de Rémi du 17 déc. 2026, repris ici.
+  install -d -o root -g root -m 755 /etc/dhcp/dhclient-enter-hooks.d
+  poser 644 "$d/dhclient-atelier" /etc/dhcp/dhclient-enter-hooks.d/atelier-tailscale
+  touch /etc/.pve-ignore.resolv.conf
   cles_github
   dossiers_des_comptes
 }
