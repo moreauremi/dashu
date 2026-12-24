@@ -216,3 +216,10 @@ async fn a_rendre_est_trie_sans_les_taches_sans_date() {
     }
     assert!(section.contains("C'est tout pour aujourd'hui."));
 }
+
+#[tokio::test]
+async fn la_connexion_s_ouvre_sur_le_ciel_de_l_heure() {
+    let app = TestApp::new().await;
+    let page = app.client().get("/login").await;
+    assert!(page.body.contains(r#"class="erreur-ciel" data-ciel=""#));
+}

@@ -88,8 +88,13 @@ struct ErrorPage<'a> {
     suite: Option<(String, &'static str)>,
 }
 
-/// Le ciel de la page d'erreur selon l'heure de Paris (app.css, `data-ciel`).
-/// La page hors ligne (`src/push/sw.js`) suit les mêmes heures.
+/// Le ciel de l'heure qu'il est à Paris, pour `_ciel.html`.
+pub(crate) fn ciel_du_moment() -> &'static str {
+    ciel(crate::time::paris(crate::time::now()).hour())
+}
+
+/// Le ciel d'une page d'erreur ou de connexion selon l'heure de Paris
+/// (app.css, `data-ciel`). La page hors ligne (`src/push/sw.js`) suit les mêmes heures.
 fn ciel(heure: u32) -> &'static str {
     match heure {
         6..=8 => "aube",
@@ -176,7 +181,7 @@ pub async fn error_pages(request: Request, next: Next) -> Response {
         code: info.status.as_u16(),
         title,
         message: &info.message,
-        ciel: ciel(crate::time::paris(crate::time::now()).hour()),
+        ciel: ciel_du_moment(),
         suite,
     };
     match page.render() {

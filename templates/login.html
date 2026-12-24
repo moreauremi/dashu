@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Connexion · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
-<main class="auth">
+<main class="auth auth-porte">
+  {% include "_ciel.html" %}
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     {% if app %}

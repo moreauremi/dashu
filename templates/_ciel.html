@@ -1,0 +1,8 @@
+{#- Le ciel de l'heure, la courbe et l'aile : pages d'erreur et, sur téléphone, connexion.
+    Variable : ciel (src/web/error.rs). -#}
+<div class="erreur-ciel" data-ciel="{{ ciel }}" aria-hidden="true">
+  <svg viewBox="0 880 1080 240" focusable="false">
+    <path class="erreur-sol" d="M-60 1134.7C485.4 941 892.2 870.8 1057.3 1021.6C1089 1050.5 1111.2 1086.8 1125 1129.4V1140H-60Z"/>
+    <use href="{{ crate::assets::url("logo.svg") }}#symbole"/>
+  </svg>
+</div>

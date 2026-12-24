@@ -2574,6 +2574,13 @@ ul.dash-options {
   color: var(--text-3);
 }
 
+/* Tâches : le signe est sur téléphone seulement. */
+@media (min-width: 861px) {
+  .board-col .aile-fin {
+    display: none;
+  }
+}
+
 .day-done .aile-fin {
   margin-right: 8px;
   vertical-align: -5px;
@@ -5086,6 +5093,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   white-space: nowrap;
 }
 
+.note-a-jour {
+  display: none;
+}
+
 .save-status[data-state="dirty"],
 .save-status[data-state="saving"] {
   color: var(--text-2);
@@ -7576,6 +7587,11 @@ a.cal-allday.is-own:hover {
   background: var(--accent);
 }
 
+/* L'heure écrite et l'aile : Agenda du téléphone seulement (plus bas). */
+.nowline > * {
+  display: none;
+}
+
 .cal-empty,
 .cal-weekend {
   padding: 12px 16px;
@@ -8197,6 +8213,36 @@ a.cal-allday.is-own:hover {
 
 .wordmark-lg .logo {
   --logo-h: 64px;
+}
+
+/* Connexion sur téléphone : le ciel de l'heure et la courbe (_ciel.html), puis
+   le formulaire sans cadre. L'ordinateur garde sa carte. */
+.auth-porte > .erreur-ciel {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .auth-porte {
+    grid-template-rows: auto 1fr;
+    place-items: start center;
+    padding: 0;
+  }
+
+  .auth-porte > .erreur-ciel {
+    display: flex;
+    width: 100%;
+    min-height: 30dvh;
+  }
+
+  .auth-porte > .auth-card {
+    padding: 20px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+    border: 0;
+    background: none;
+  }
+
+  .auth-porte .btn {
+    min-height: 44px;
+  }
 }
 
 /* Premier lancement (/setup) : un peu plus large, en trois parties. */
@@ -12574,6 +12620,28 @@ html {
     white-space: nowrap;
   }
 
+  .save-status[data-state="saved"] + .note-a-jour {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-start;
+    min-width: 0;
+    height: 44px;
+    overflow: hidden;
+    color: var(--accent-text);
+    font: 600 13px/18px var(--font-sys);
+    white-space: nowrap;
+  }
+
+  /* Trois boutons et le retour : plus de place pour un mot. */
+  @media (max-width: 359px) {
+    .save-status[data-state="saved"] + .note-a-jour {
+      display: none;
+    }
+  }
+
   .editor-head > .save-status[data-state="error"] {
     position: absolute;
     inset: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 56px) 16px auto;
@@ -14540,6 +14608,33 @@ html {
 
   .nowline {
     scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 300px);
+  }
+
+  /* « Maintenant » : l'heure et l'aile dans la marge des heures, la pointe sur le trait, à la place du point. */
+  .cal-page .nowline::before {
+    display: none;
+  }
+
+  .cal-page .nowline > * {
+    position: absolute;
+    display: block;
+  }
+
+  .cal-page .nowline > .aile {
+    top: -11px;
+    right: calc(100% - 5px);
+    width: 20px;
+    height: 20px;
+  }
+
+  .cal-page .nowline > .nowline-h {
+    top: -9px;
+    right: calc(100% + 14px);
+    padding: 1px 2px;
+    background: var(--bg);
+    color: var(--accent-text);
+    font: 700 12px/14px var(--font-sys);
+    font-variant-numeric: tabular-nums;
   }
 
   .cal-strip > :nth-child(n + 6):not(.is-selected, .is-today),
