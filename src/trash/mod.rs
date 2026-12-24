@@ -172,16 +172,16 @@ pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
 /// révoqués (ils ne reviennent pas avec lui). 404 s'il n'est pas accessible
 /// ou s'il est encore dans Temporaire.
 pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
+    let mut tx = crate::files::quota::begin(db).await?;
     let space = sqlx::query_scalar!(
         "SELECT space_id FROM files WHERE id = ? AND expires_at IS NULL
            AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         id,
         who.user
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let mut tx = crate::files::quota::begin(db).await?;
     file_in(&mut tx, who, id, space).await?;
     tx.commit().await?;
     tracing::info!("fichier mis dans la corbeille");
