@@ -209,7 +209,7 @@ Demandé par Rémi le 13 novembre 2026 : plus d'éditeur et d'aperçu côte à c
 - [x] Aller-retour Markdown -> éditeur -> Markdown identique sur titres, listes, cases, tableaux alignés, code, liens, images (script de vérification lancé en local, pas versionné). Différences connues, sans effet sur le rendu : des échappements en plus (`\[`), un retour à la ligne simple devient une espace (l'aperçu l'affichait déjà ainsi), `_italique_` devient `*italique*`. Elles n'apparaissent qu'à la première modification d'une ancienne note.
 - [ ] Essayé sur l'iPhone (clavier, menu `/` au toucher, sélection et barre de mise en forme sous le menu d'iOS).
 - [ ] Lighthouse de la page éditeur sur le serveur réel. En local : `editor.js` pèse 100,7 Ko en brotli (CodeMirror : 96,9 Ko), page éditeur environ 155 Ko de HTML + CSS + JS, sous la cible de 250 Ko.
-- Limites : le code n'est pas coloré pendant l'édition (il l'est dans le rendu du serveur) ; pas de bloc dépliable ni d'encadré (Notion en a, le Markdown non) ; une entité HTML rare (`&hearts;`) reste écrite telle quelle dans l'éditeur.
+- Limites : le code n'est pas coloré pendant l'édition (il l'est dans le rendu du serveur) ; pas de bloc dépliable ni d'encadré (Notion en a, le Markdown non).
 
 ## Mesures de performance
 

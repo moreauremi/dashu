@@ -15,13 +15,13 @@ const { chromium } = await import(
 );
 const dossier = new URL("../../static/js/", import.meta.url);
 const types = { js: "text/javascript; charset=utf-8" };
-const markdown = "# Réseau\n\nAvant.\n\n| VLAN | Nom |\n| --- | --- |\n| 10 | ADMIN |\n| 20 | COMPTA |\n\nAprès.\n";
+const markdown = "# Réseau\n\nAvant : &Omega; &hearts; &notit; &lt;b&gt;.\n\n| VLAN | Nom |\n| --- | --- |\n| 10 | ADMIN |\n| 20 | COMPTA |\n\nAprès.\n";
 // Le balisage de templates/notes/edit.html, sans la WebSocket (repli : enregistrement par le formulaire).
 const page = `<!doctype html><html lang="fr"><body>
 <div class="editor-page"><div data-note-scroll>
 <form id="note-form" data-save-url="/notes/1" data-csrf="t">
 <input name="title" value="Réseau"><input type="hidden" name="revision" value="1">
-<textarea name="body_md" hidden>${markdown}</textarea></form>
+<textarea name="body_md" hidden>${markdown.replaceAll("&", "&amp;")}</textarea></form>
 <div id="editor" data-icons="/icons.svg" data-spellcheck="off"><article class="prose note-body"><p>rendu du serveur</p></article></div>
 </div></div><script src="/js/editor.js"${readdirSync(dossier).some((f) => /^editor-.*\.js$/.test(f)) ? ' type="module"' : ""}></script></body></html>`;
 
@@ -45,6 +45,8 @@ await p.waitForSelector("#editor .ProseMirror table");
 const cellules = await p.$$eval("#editor .ProseMirror table tr", (rows) => rows.map((r) => [...r.children].map((c) => `${c.tagName}:${c.textContent}`)));
 assert.deepEqual(cellules, [["TH:VLAN", "TH:Nom"], ["TD:10", "TD:ADMIN"], ["TD:20", "TD:COMPTA"]]);
 assert.equal(await p.$eval("#editor", (e) => e.textContent.includes("rendu du serveur")), false);
+// Une entité donne son signe (frontend/stub-entities.js) ; un nom inconnu et une balise écrite restent du texte.
+assert.equal(await p.$eval("#editor .ProseMirror p", (e) => e.innerHTML), "Avant : Ω ♥ &amp;notit; &lt;b&gt;.");
 
 // Le curseur dans la dernière cellule : Tab ajoute une ligne et s'y place ; on écrit.
 await p.click("#editor td:last-child >> nth=1");
@@ -74,7 +76,7 @@ assert.ok(
   sortie.includes("| 20 | COMPTA |\n| 30 | RH |"),
   `le Markdown garde le tableau et la ligne ajoutée :\n${sortie}`,
 );
-assert.ok(sortie.startsWith("# Réseau\n\nAvant.\n\n| VLAN | Nom |"), sortie);
+assert.ok(sortie.startsWith("# Réseau\n\nAvant : Ω ♥ \\&notit; \\<b>.\n\n| VLAN | Nom |"), sortie);
 assert.ok(sortie.trimEnd().endsWith("Après."), sortie);
 
 // « Ajouter un total » : la somme s'écrit, suit la frappe, et Tab au bout de la dernière ligne en ajoute une au-dessus.
