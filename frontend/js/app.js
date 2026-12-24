@@ -370,6 +370,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     navigator.standalone === true;
 
   if (standalone) {
+    // Android a son propre « tirer pour rafraîchir » : le nôtre suffit (app.css). Sur iOS, il faut garder l'élastique.
+    if (/Android/.test(navigator.userAgent)) document.documentElement.classList.add("app-android");
     const viewport = $('meta[name="viewport"]');
     if (viewport) viewport.content += ", maximum-scale=1, user-scalable=no";
 

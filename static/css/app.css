@@ -350,6 +350,10 @@ mark {
 html {
   overscroll-behavior-x: none;
 }
+/* Installée sur Android : un seul « tirer pour rafraîchir », celui de Survol. */
+html.app-android {
+  overscroll-behavior-y: contain;
+}
 
 .skip-link {
   position: absolute;
