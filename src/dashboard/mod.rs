@@ -55,6 +55,8 @@ struct DashboardPage {
     annonces: Vec<crate::annonces::Annonce>,
     /// Invitations à un espace, en attente : les mêmes que dans Réglages.
     invitations: Vec<crate::settings::InvitationRow>,
+    /// Avec qui l'espace ouvert est partagé ; `None` dans Perso.
+    personnes: Option<crate::spaces::Personnes>,
     /// Bloc « Pour commencer » d'un compte neuf (voir [`depart`]).
     depart: Option<depart::Depart>,
     /// Fenêtre de profil de la première connexion (voir [`crate::profil`]).
@@ -165,6 +167,7 @@ pub async fn rendre(
         time: time::hm(now),
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
+        personnes: crate::spaces::personnes(&state.db, &ctx).await?,
         depart: depart::depart(&state.db, &ctx).await?,
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell: ctx.shell("dashboard").await?,

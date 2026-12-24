@@ -19,7 +19,11 @@
       <li class="depart-etape">
         <span class="depart-n" aria-hidden="true">{{ loop.index + 1 }}</span>
         <div class="depart-t"><h3>{{ e.titre }}</h3><p>{{ e.texte }}</p></div>
+        {% if e.href == crate::dashboard::depart::GROUPE && shell.nouvel_espace().is_some() %}
+        <button class="btn{% if loop.first %} btn-primary{% endif %}" type="button" popovertarget="nouvel-espace" aria-label="{{ e.bouton }} : {{ e.titre }}">{{ e.bouton }}</button>
+        {% else %}
         <a class="btn{% if loop.first %} btn-primary{% endif %}" href="{{ e.href }}" aria-label="{{ e.bouton }} : {{ e.titre }}">{{ e.bouton }}</a>
+        {% endif %}
       </li>
       {% endfor %}
     </ol>

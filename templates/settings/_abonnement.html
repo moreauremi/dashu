@@ -20,7 +20,7 @@
     <p><strong>Essai gratuit</strong> jusqu'au {{ fin }}. Ensuite, ton compte passe en lecture seule tant que tu n'es pas abonné : rien n'est supprimé.</p>
     {% else if ecole %}
     <p>Ton compte d'école reste gratuit.</p>
-    <p class="hint">Premium : bientôt disponible. Il ajoutera les modules réservés et plus de stockage.</p>
+    <p class="hint">Premium : bientôt disponible. Il ajoutera les outils réservés et plus de stockage.</p>
     {% else %}
     <p>Aucun abonnement.</p>
     {% endif %}
@@ -34,7 +34,7 @@
           <li>{{ n.go() }} Go de stockage</li>
           <li>Connecteur Claude et API : {% if n.api() %}oui{% else %}non{% endif %}</li>
           <li>Mémoire : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
-          <li>Modules en avant-première : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
+          <li>Outils en avant-première : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
         </ul>
       </li>
       {% endfor %}

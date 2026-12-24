@@ -1,0 +1,31 @@
+{#- Champs communs aux formulaires d'espace (Réglages › Espaces, fenêtre
+    « Nouvel espace » de layout.html) : nom, couleur, icône. Couleurs et icônes
+    sont des boutons radio dessinés (voir .color-pick et .icon-pick).
+    Variables : champ_nom, champ_couleur, champ_icone, champ_focus. -#}
+<label class="field">
+  <span class="field-label">Nom</span>
+  <input type="text" name="name" value="{{ champ_nom }}" maxlength="{{ crate::spaces::NAME_MAX_CHARS }}" required autocomplete="off"{% if champ_focus %} autofocus{% endif %}>
+</label>
+<fieldset class="picker">
+  <legend class="field-label">Couleur</legend>
+  <div class="color-picks">
+    {% for (key, label, checked) in crate::spaces::color_choices(champ_couleur) %}
+    <label class="color-pick" data-accent="{{ key }}" title="{{ label }}">
+      <input type="radio" name="color" value="{{ key }}"{% if checked %} checked{% endif %} required>
+      <span class="sr-only">{{ label }}</span>
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>
+<fieldset class="picker">
+  <legend class="field-label">Icône</legend>
+  <div class="icon-picks">
+    {% for (key, label, checked) in crate::spaces::icon_choices(champ_icone) %}
+    <label class="icon-pick" title="{{ label }}">
+      <input type="radio" name="icon" value="{{ key }}"{% if checked %} checked{% endif %} required>
+      {{ crate::assets::icon(key)|safe }}
+      <span class="sr-only">{{ label }}</span>
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>

@@ -219,7 +219,7 @@ async fn un_compte_autorise_active_1life_par_espace() {
         assert!(home.body.contains(name), "{name}");
         let module = alice.get(&format!("/e/entreprise/1life/{id}")).await;
         assert_eq!(module.status, StatusCode::OK, "{id}");
-        assert_eq!(module.body.contains("Module à venir"), soon, "{id}");
+        assert_eq!(module.body.contains("<p>À venir</p>"), soon, "{id}");
         assert!(module.body.contains(name), "{id}");
         if id == "clients" {
             // Sans dossier des clients choisi : l'état vide de Clients

@@ -1,12 +1,12 @@
-{#- Modules du compte (Réglages › Modules) : un interrupteur par module
+{#- Outils du compte (Réglages › Outils) : un interrupteur par module
     installé que le compte règle lui-même. Chaque interrupteur s'enregistre
     tout de suite (htmx), et la réponse remplace cette carte et la barre
     latérale. Un module réservé n'a pas d'interrupteur : l'administrateur
     l'accorde. Variable : lignes. -#}
 <section class="card" id="modules-compte" aria-labelledby="s-modules-compte">
-  <header class="card-head"><h2 id="s-modules-compte">Modules</h2></header>
+  <header class="card-head"><h2 id="s-modules-compte">Outils</h2></header>
   <div class="card-body">
-    <p class="hint">Couper un module le retire de tous tes espaces : barre latérale, choix des outils de chaque espace et adresses. Rien n'est supprimé, tout revient quand tu le réactives. Certains modules sont éteints au départ : tu les allumes ici. L'Accueil reste toujours affiché.</p>
+    <p class="hint">Allume les outils que tu veux utiliser. Éteindre un outil le retire de tous tes espaces ; rien n'est supprimé, tout revient quand tu le rallumes. Pour le cacher dans un seul espace, va dans <a href="/settings/espaces">Réglages › Espaces</a>. L'Accueil reste toujours affiché.</p>
     <div class="tool-switches">
       {% for l in lignes %}
       {% match l.etat %}
@@ -24,19 +24,19 @@
           <span>{{ l.tool.name }}</span>
         </label>
         {% if l.tool.id == "journal" %}
-        <p class="hint">Tes données restent, désactivé ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
+        <p class="hint">Tes données restent, outil éteint ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
         {% if l.tool.id == "minuteur" %}
-        <p class="hint">Tes séances restent à toi, désactivé ou non : aucune IA ne les lit, l'école ne les voit pas. <a href="/confidentialite">Confidentialité</a></p>
+        <p class="hint">Tes séances restent à toi, outil éteint ou non : aucune IA ne les lit, l'école ne les voit pas. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
         {% if l.tool.id == "candidatures" %}
         <p class="hint">Tes candidatures restent à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
         {% if l.tool.id == "tableaux" %}
-        <p class="hint">Tes tableaux restent, désactivé ou non. Un tableau d'un espace partagé est lu et modifié par tous ses membres. Aucune IA ne les lit. <a href="/confidentialite">Confidentialité</a></p>
+        <p class="hint">Tes tableaux restent, outil éteint ou non. Un tableau d'un espace partagé est lu et modifié par tous ses membres. Aucune IA ne les lit. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
         {% if l.tool.id == "revisions" %}
-        <p class="hint">Tes fiches et ta progression restent, désactivé ou non. Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui. Aucune IA ne lit tes fiches. <a href="/confidentialite">Confidentialité</a></p>
+        <p class="hint">Tes fiches et ta progression restent, outil éteint ou non. Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui. Aucune IA ne lit tes fiches. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
       </form>
       {% endmatch %}

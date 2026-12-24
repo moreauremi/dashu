@@ -27,6 +27,10 @@ async fn couper_un_module_le_retire_partout_puis_le_reactive() {
     let page = alice.get("/settings/modules").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains(r#"action="/settings/modules/notes""#));
+    // À l'écran : des outils, et « Convertir » pour la page de conversion.
+    assert!(page.body.contains(r#"id="s-modules-compte">Outils<"#));
+    assert!(page.body.contains("<span>Convertir</span>"));
+    assert!(!page.body.contains(">Modules<") && !page.body.contains(">Outils</span></a>"));
     // L'accueil n'a pas d'interrupteur ; les modules réservés non accordés non plus.
     for absent in ["dashboard", "1life", "memoire"] {
         assert!(!page.body.contains(&format!("/settings/modules/{absent}")));

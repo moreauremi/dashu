@@ -792,7 +792,7 @@ async fn reglage_dans_reglages_instance() {
     let mut alice = app.logged_in(ALICE).await;
 
     let settings = alice.get("/settings/instance").await;
-    assert!(settings.body.contains("Activer le module Portfolio"));
+    assert!(settings.body.contains("Activer le Portfolio"));
 
     // Un jeton qui n'en est pas un est refusé.
     let response = alice

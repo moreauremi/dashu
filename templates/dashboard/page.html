@@ -18,6 +18,7 @@
     </header>
     <i class="mnav-s" aria-hidden="true"></i>
     <h1 class="dash-ios-date cap-first">{{ date }}</h1>
+    {% include "dashboard/_personnes.html" %}
   </div>
   <header class="page-head dash-head">
     {#- La date fait le titre ; la salutation (demandée par la spec) passe en
@@ -27,6 +28,7 @@
     <div>
       <p class="dash-eyebrow"><span data-greeting>{{ greeting }}</span> · {{ shell.active.name }}</p>
       <h1 class="cap-first"><span class="dash-date">{{ date }}</span></h1>
+      {% include "dashboard/_personnes.html" %}
     </div>
     <div class="dash-head-end">
       {#- L'heure est rendue par le serveur puis tenue à jour par app.js. -#}

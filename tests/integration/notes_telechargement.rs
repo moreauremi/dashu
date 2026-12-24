@@ -103,6 +103,18 @@ async fn l_editeur_propose_markdown_et_pdf() {
     assert!(options.contains("<option value=\"100\" selected>100\u{a0}%</option>"));
     // Titres gardés avec leur texte : coché par défaut.
     assert!(options.contains(r#"<input type="checkbox" name="titres" value="1" checked>"#));
+
+    // Téléphone : la feuille « … » ouvre celle du PDF, avec les mêmes réglages.
+    let actions = between(&page, r#"id="sheet-note""#, "</dialog>").unwrap();
+    assert!(actions.contains(r#"data-sheet-open="sheet-pdf""#));
+    let feuille = between(&page, r#"id="sheet-pdf""#, "</dialog>").unwrap();
+    assert!(feuille.contains(&format!(
+        r#"method="get" action="/notes/{id}/download.pdf" hx-boost="false" data-note-export="pdf">"#
+    )));
+    for zoom in dashu::notes::export::ZOOMS {
+        assert!(feuille.contains(&format!(r#"<option value="{zoom}""#)));
+    }
+    assert!(feuille.contains(r#"name="titres" value="1" checked>"#));
 }
 
 #[tokio::test]
@@ -275,6 +287,7 @@ async fn sans_service_de_conversion_seulement_le_markdown() {
     let page = alice.get(&format!("/notes/{id}")).await.body;
     assert!(page.contains(&format!("/notes/{id}/download.md")));
     assert!(!page.contains("download.pdf"));
+    assert!(!page.contains("sheet-pdf"));
     for format in ["pdf", "docx"] {
         assert_eq!(
             alice

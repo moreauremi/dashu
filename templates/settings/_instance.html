@@ -61,7 +61,7 @@
         <span class="field-label">Jeton « dashu »{% if portfolio_token %} (vide : garder l'actuel){% endif %}</span>
         <input type="password" name="token" autocomplete="off" spellcheck="false"{% if !portfolio_token %} required{% endif %}>
       </label>
-      <div><button class="btn" type="submit">{% if portfolio_url.is_some() %}Enregistrer{% else %}Activer le module Portfolio{% endif %}</button></div>
+      <div><button class="btn" type="submit">{% if portfolio_url.is_some() %}Enregistrer{% else %}Activer le Portfolio{% endif %}</button></div>
     </form>
     {% endif %}
 

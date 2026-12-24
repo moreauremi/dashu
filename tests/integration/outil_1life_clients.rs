@@ -1342,7 +1342,7 @@ async fn cr_et_taches_restent_bientot_et_clients_reste_hors_de_l_api() {
     assert_eq!(home.body.matches("Bientôt").count(), 2);
     for module in ["cr", "taches"] {
         let page = alice.get(&format!("/e/entreprise/1life/{module}")).await;
-        assert!(page.body.contains("Module à venir"), "{module}");
+        assert!(page.body.contains("<p>À venir</p>"), "{module}");
     }
 
     // Ni dans l'API…

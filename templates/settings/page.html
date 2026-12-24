@@ -1,38 +1,6 @@
 {% extends "layout.html" %}
 {% block title %}{% if !index %}{{ menu_label }} · {% endif %}Réglages · {{ crate::assets::APP_NAME }}{% endblock %}
 
-{#- Champs communs aux formulaires d'espace : nom, couleur, icône. Couleurs et
-    icônes sont des boutons radio dessinés (voir .color-pick et .icon-pick). -#}
-{% macro space_fields(name, color, icon) %}
-<label class="field">
-  <span class="field-label">Nom</span>
-  <input type="text" name="name" value="{{ name }}" maxlength="{{ name_max }}" required autocomplete="off">
-</label>
-<fieldset class="picker">
-  <legend class="field-label">Couleur</legend>
-  <div class="color-picks">
-    {% for (key, label, checked) in crate::spaces::color_choices(color) %}
-    <label class="color-pick" data-accent="{{ key }}" title="{{ label }}">
-      <input type="radio" name="color" value="{{ key }}"{% if checked %} checked{% endif %} required>
-      <span class="sr-only">{{ label }}</span>
-    </label>
-    {% endfor %}
-  </div>
-</fieldset>
-<fieldset class="picker">
-  <legend class="field-label">Icône</legend>
-  <div class="icon-picks">
-    {% for (key, label, checked) in crate::spaces::icon_choices(icon) %}
-    <label class="icon-pick" title="{{ label }}">
-      <input type="radio" name="icon" value="{{ key }}"{% if checked %} checked{% endif %} required>
-      {{ crate::assets::icon(key)|safe }}
-      <span class="sr-only">{{ label }}</span>
-    </label>
-    {% endfor %}
-  </div>
-</fieldset>
-{% endmacro %}
-
 {% block content %}
 {#- Réglages en menus (SPEC, « Réglages en menus ») : une page par menu, qui
     ne montre que ses cartes. /settings (index) : sur téléphone, la liste des
@@ -405,7 +373,11 @@
               <span class="space-more">Modifier{{ crate::assets::icon("chevron-right")|safe }}</span>
             </summary>
             <form class="space-form" method="post" action="/settings/spaces/{{ space.id }}">
-              {% call space_fields(space.name.as_str(), space.color.as_str(), space.icon()) %}{% endcall %}
+              {% let champ_nom = space.name.as_str() %}
+              {% let champ_couleur = space.color.as_str() %}
+              {% let champ_icone = space.icon() %}
+              {% let champ_focus = false %}
+              {% include "_champs_espace.html" %}
               {% if space.is_overview() %}
               <p class="hint">Il réunit le contenu de tous les espaces : il ne se supprime pas et ne s'archive pas. On peut le renommer, il garde ce rôle.</p>
               {% endif %}
@@ -466,7 +438,11 @@
       <details class="space-new">
         <summary class="btn">{{ crate::assets::icon("plus")|safe }}Nouvel espace</summary>
         <form class="space-form" method="post" action="/settings/spaces">
-          {% call space_fields("", new_color, new_icon) %}{% endcall %}
+          {% let champ_nom = "" %}
+          {% let champ_couleur = new_color %}
+          {% let champ_icone = new_icon %}
+          {% let champ_focus = false %}
+          {% include "_champs_espace.html" %}
           <div class="space-actions">
             <button class="btn btn-primary" type="submit">Créer l'espace</button>
           </div>
@@ -744,7 +720,7 @@
         {% endfor %}
       </ul>
       {% endif %}
-      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (onglet Outils) : {{ storage.temporary.label }}, hors de ce total, mais compté dans la place qui reste pour un nouvel envoi. Le plafond est réglé par l'administrateur du serveur.</p>
+      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (fichiers déposés dans Convertir) : {{ storage.temporary.label }}, hors de ce total, mais compté dans la place qui reste pour un nouvel envoi. Le plafond est réglé par l'administrateur du serveur.</p>
       {% else %}
       <p class="hint">Les fichiers ne sont pas activés sur ce serveur.</p>
       {% endif %}

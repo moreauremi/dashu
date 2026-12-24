@@ -543,15 +543,15 @@ fn readme(email: &str, now: i64) -> String {
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
-         journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
+         journal-alternance.csv  ton journal d'alternance, si tu en as un (même outil éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
          annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
          messages-demandes.csv  tes demandes par @nom, envoyées et reçues, et ton réglage, s'il y en a\r\n\
          messages-accord.csv  la date de ton accord à Messages, ou de ton refus, si tu as répondu\r\n\
-         candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
-         minuteur.csv  tes séances du minuteur, si tu en as (même module éteint)\r\n\
-         revisions.csv  tes fiches de révision et ta progression, si tu en as (espaces à toi, même module éteint)\r\n\
-         tableaux/   tes tableaux, si tu en as (même module éteint) ; s'ouvrent sur excalidraw.com\r\n\
+         candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même outil éteint)\r\n\
+         minuteur.csv  tes séances du minuteur, si tu en as (même outil éteint)\r\n\
+         revisions.csv  tes fiches de révision et ta progression, si tu en as (espaces à toi, même outil éteint)\r\n\
+         tableaux/   tes tableaux, si tu en as (même outil éteint) ; s'ouvrent sur excalidraw.com\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\

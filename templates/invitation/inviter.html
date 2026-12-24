@@ -1,30 +1,31 @@
 {% extends "layout.html" %}
-{% block title %}Inviter quelqu'un · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}Inviter sur Survol · {{ crate::assets::APP_NAME }}{% endblock %}
 
 {% block content %}
 {#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
 {% let ios_back_href = "/settings" %}
 {% let ios_back_label = "Retour aux réglages" %}
-{% let ios_title = "Inviter quelqu'un" %}
+{% let ios_title = "Inviter sur Survol" %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
-{#- Réglages › Inviter quelqu'un (src/parrainage.rs), pour tout compte. -#}
+{#- Réglages › Inviter sur Survol (src/parrainage.rs), pour tout compte. -#}
 <header class="page-head">
   <div>
     <nav class="crumbs" aria-label="Emplacement">
       <a class="crumb" href="/settings">Réglages</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
     </nav>
-    <h1>Inviter quelqu'un</h1>
+    <h1>Inviter sur Survol</h1>
   </div>
 </header>
 
 <div class="settings">
   <section class="card" aria-labelledby="i-inviter">
-    <header class="card-head"><h2 id="i-inviter">Invite une personne par e-mail</h2></header>
+    <header class="card-head"><h2 id="i-inviter">Envoyer un lien d'inscription</h2></header>
     <div class="card-body">
       {% if let Some(motif) = ferme %}
       <p>{{ motif }}</p>
       {% else %}
+      <p class="hint">Pour une personne qui n'a pas encore de compte. Elle en a déjà un ? Ouvre l'espace à partager, puis « Inviter ».</p>
       <form class="stack form-narrow" method="post" action="/inviter">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
         <label class="field">

@@ -61,6 +61,12 @@
       </button>
     </form>
     {% endfor %}
+    {% if shell.a_des_membres() %}
+    <button class="isl-plus" type="button" popovertarget="picker" hx-get="/settings/spaces/{{ shell.active.id }}/members" hx-select="#membres" hx-target="#picker-body" hx-swap="innerHTML" data-picker aria-label="{% if shell.peut_inviter() %}Inviter dans{% else %}Membres de{% endif %} « {{ shell.active.name }} »" title="{% if shell.peut_inviter() %}Inviter dans{% else %}Membres de{% endif %} « {{ shell.active.name }} »">{{ crate::assets::icon("users")|safe }}</button>
+    {% endif %}
+    {% if shell.nouvel_espace().is_some() %}
+    <button class="isl-plus" type="button" popovertarget="nouvel-espace" aria-label="Nouvel espace" title="Nouvel espace">{{ crate::assets::icon("plus")|safe }}</button>
+    {% endif %}
   </div>
   {% endif %}
 
@@ -195,12 +201,38 @@
       {% endfor %}
     </div>
     <div class="sheet-group">
-      <a class="ios-row" href="/settings/espaces">{{ crate::assets::icon("settings")|safe }}<span class="ios-t"><span class="ios-n">Gérer les espaces</span></span></a>
+      {% if shell.a_des_membres() %}
+      <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="/settings/spaces/{{ shell.active.id }}/members" hx-select="#membres" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("users")|safe }}<span class="ios-t"><span class="ios-n">{% if shell.peut_inviter() %}Inviter dans{% else %}Membres de{% endif %} « {{ shell.active.name }} »</span></span></button>
+      {% endif %}
+      {% if shell.nouvel_espace().is_some() %}
+      <button class="ios-row has-icon" type="button" popovertarget="nouvel-espace" data-sheet-close>{{ crate::assets::icon("plus")|safe }}<span class="ios-t"><span class="ios-n">Nouvel espace</span></span></button>
+      {% endif %}
+      <a class="ios-row has-icon" href="/settings/espaces">{{ crate::assets::icon("settings")|safe }}<span class="ios-t"><span class="ios-n">Gérer les espaces</span></span></a>
     </div>
     <div class="sheet-group">
       <button class="ios-row sheet-cancel" type="button" data-sheet-close>Fermer</button>
     </div>
   </dialog>
+
+  {#- « Nouvel espace », ouverte par l'île, la feuille des espaces et « Pour
+      commencer » : le formulaire de Réglages › Espaces, qui ouvre ensuite
+      l'Accueil du nouvel espace (spaces::create). -#}
+  {% if let Some((couleur, icone)) = shell.nouvel_espace() %}
+  <div id="nouvel-espace" class="pop-dialog" popover aria-labelledby="nouvel-espace-t">
+    <p class="pop-dialog-title" id="nouvel-espace-t">Nouvel espace</p>
+    <form class="space-form" method="post" action="/settings/spaces?next=/">
+      {% let champ_nom = "" %}
+      {% let champ_couleur = couleur %}
+      {% let champ_icone = icone %}
+      {% let champ_focus = true %}
+      {% include "_champs_espace.html" %}
+      <div class="space-actions">
+        <button class="btn btn-primary" type="submit">Créer l'espace</button>
+        <button class="btn" type="button" popovertarget="nouvel-espace" popovertargetaction="hide">Annuler</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
   {% endif %}
 
   {#- Visite guidée, relancée depuis l'Aide (`/?visite=1` ; app.js, « Visite
@@ -251,10 +283,13 @@
   {#- Fenêtre « Ranger » : l'arborescence de Fichiers (espaces, dossiers,
       sous-dossiers), pour déplacer une note ou un fichier. Un bouton
       `popovertarget="picker"` l'ouvre et y charge (hx-get /destinations…) les
-      choix de son élément ; app.js (« Menus ») la vide à la fermeture. -#}
-  <div id="picker" class="pop-dialog" popover aria-labelledby="picker-title">
+      choix de son élément ; app.js (« Menus ») la vide à la fermeture. Elle
+      montre aussi les membres de l'espace ouvert (#membres de
+      settings/space_members.html) : hx-include joint la page ouverte à
+      l'invitation, pour y revenir. -#}
+  <div id="picker" class="pop-dialog" popover aria-labelledby="picker-title" hx-include="#cmd-page">
     <div id="picker-body"><p class="muted" role="status">Chargement…</p></div>
-    <button class="btn" type="button" popovertarget="picker" popovertargetaction="hide">Annuler</button>
+    <button class="btn" type="button" popovertarget="picker" popovertargetaction="hide">Fermer</button>
   </div>
 </div>
 {% endblock %}
