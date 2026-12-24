@@ -51,7 +51,10 @@ pub struct Reprise {
 /// Le fournisseur qui a rempli le profil, si quelque chose en est resté :
 /// tentative faite (`profil_externe_le`) et prénom, nom ou photo présents.
 /// Microsoft si le compte y est lié, sinon Google (seule autre connexion).
-async fn fournisseur(db: &SqlitePool, user: i64) -> sqlx::Result<Option<&'static str>> {
+pub(crate) async fn fournisseur(
+    db: &SqlitePool,
+    user: i64,
+) -> sqlx::Result<Option<&'static str>> {
     let ligne: Option<(bool, bool)> = sqlx::query_as(
         "SELECT profil_externe_le IS NOT NULL
                 AND (first_name != '' OR last_name != '' OR avatar IS NOT NULL),

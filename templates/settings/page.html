@@ -117,6 +117,9 @@
         </label>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
       </form>
+      {% if let Some(nom) = fournisseur %}
+      <p class="profil-note">{{ crate::assets::icon("info")|safe }}<span>Rempli avec ton compte {{ nom }}, tu peux le modifier.</span></p>
+      {% endif %}
       <form class="stack form-narrow" method="post" action="/settings/profil/nom">
         <label class="field">
           <span class="field-label">Nom d'utilisateur</span>

@@ -366,6 +366,33 @@ async fn la_mention_nomme_microsoft_pour_un_compte_lie() {
     assert!(!page.contains("compte Google"));
 }
 
+/// Un compte qui a déjà son nom d'utilisateur (lien d'école, Microsoft) ne voit
+/// pas la fenêtre : la mention se lit dans Réglages › Compte.
+#[tokio::test]
+async fn la_mention_se_lit_dans_les_reglages_sans_la_fenetre() {
+    let (app, ecole, _) = deux_ecoles().await;
+    dashu::organisations::microsoft(&app.state.db, ecole, crate::common::entra::TID_A)
+        .await
+        .unwrap();
+    regler(&app, A1, Some("lea.eleve"), false).await;
+    sqlx::query("UPDATE users SET entra_tid = ?, entra_oid = 'oid-eleve-1' WHERE email = ?")
+        .bind(crate::common::entra::TID_A)
+        .bind(A1)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let mut eleve = app.logged_in(A1).await;
+    // Rien n'est venu du fournisseur : pas de mention.
+    pre_rempli(&app, A1, false, "Léa").await;
+    let page = eleve.get("/settings/compte").await.body;
+    assert!(!page.contains("Rempli avec ton compte"));
+
+    pre_rempli(&app, A1, true, "Léa").await;
+    assert!(!eleve.get("/").await.body.contains("data-profil"));
+    let page = eleve.get("/settings/compte").await.body;
+    assert!(page.contains(MENTION_MICROSOFT), "mention absente");
+}
+
 #[tokio::test]
 async fn la_mention_vient_avec_la_photo_seule() {
     let app = TestApp::new().await;

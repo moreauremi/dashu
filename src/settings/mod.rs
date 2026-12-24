@@ -195,6 +195,8 @@ struct SettingsPage {
     tab_count: usize,
     first_name: String,
     last_name: String,
+    /// Compte : le fournisseur qui a rempli prénom, nom ou photo (`profil::fournisseur`).
+    fournisseur: Option<&'static str>,
     /// Compte : combien de personnes ce compte a parrainées (`parrainage`).
     parraines: i64,
     /// Nom d'utilisateur (`None` tant que le compte n'en a pas choisi) et
@@ -391,6 +393,7 @@ async fn render(
         trash_days: ctx.user.trash_days,
         space_tools: HashMap::new(),
         first_name: String::new(),
+        fournisseur: None,
         parraines: 0,
         last_name: String::new(),
         username: None,
@@ -442,6 +445,7 @@ async fn render(
             .await?;
             page.first_name = ctx.user.first_name.clone();
             page.last_name = ctx.user.last_name.clone();
+            page.fournisseur = crate::profil::fournisseur(&state.db, ctx.user.id).await?;
             page.parraines = crate::parrainage::compter(&state.db, ctx.user.id).await?;
             (page.username, page.trouvable, _) =
                 crate::noms::reglages(&state.db, ctx.user.id).await?;
