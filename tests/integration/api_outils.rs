@@ -189,6 +189,88 @@ async fn formats_convertir_suivre_remplacer() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Bob, membre de l'espace École d'Alice, convertit un fichier d'Alice ; Alice
+/// range ensuite la copie dans son espace Perso, que Bob ne voit pas.
+/// Renvoie le jeton de Bob, l'original, la tâche et la copie.
+async fn copie_rangee_ailleurs(app: &TestApp) -> (String, i64, i64, i64) {
+    let ta = token(app, ALICE, "Alice").await;
+    let tb = token(app, BOB, "Bob").await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let (ecole, perso) = (
+        app.space_id(ALICE, "ecole").await.to_string(),
+        app.space_id(ALICE, "perso").await.to_string(),
+    );
+    let mut alice = app.logged_in(ALICE).await;
+    let video = upload(app, &ta, "Cours.MOV", &[9u8; 4096]).await;
+    let moved = alice
+        .post(&format!("/files/{video}/move"), &[("space_id", &ecole)])
+        .await;
+    assert_eq!(moved.status, StatusCode::SEE_OTHER);
+    let (status, job) = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/files/{video}/compress"),
+            None,
+            Some(&tb),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let job = job["id"].as_i64().unwrap();
+    run_job(app, job).await;
+    let (_, done) = app
+        .api(Method::GET, &format!("/api/v1/jobs/{job}"), None, Some(&tb))
+        .await;
+    let copie = done["result"]["id"].as_i64().expect("copie visible de Bob");
+    let moved = alice
+        .post(&format!("/files/{copie}/move"), &[("space_id", &perso)])
+        .await;
+    assert_eq!(moved.status, StatusCode::SEE_OTHER);
+    (tb, video, job, copie)
+}
+
+#[tokio::test]
+async fn remplacer_seulement_par_une_copie_visible() {
+    let app = TestApp::new().await;
+    let (tb, video, job, copie) = copie_rangee_ailleurs(&app).await;
+    let (status, _) = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/jobs/{job}/replace"),
+            None,
+            Some(&tb),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Rien n'a bougé : la copie dans Perso, l'original dans École.
+    for (file, slug) in [(copie, "perso"), (video, "ecole")] {
+        let space: i64 = sqlx::query_scalar("SELECT space_id FROM files WHERE id = ?")
+            .bind(file)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        assert_eq!(space, app.space_id(ALICE, slug).await, "{slug}");
+    }
+}
+
+#[tokio::test]
+async fn le_suivi_n_annonce_qu_une_copie_visible() {
+    let app = TestApp::new().await;
+    let (_, _, _, copie) = copie_rangee_ailleurs(&app).await;
+    let mut bob = app.logged_in(BOB).await;
+    let suivi = bob.get_fragment("/jobs/indicator?active=1").await;
+    assert_eq!(suivi.status, StatusCode::OK);
+    assert!(!suivi.body.contains("Cours"), "{}", suivi.body);
+    // De retour dans l'espace partagé, elle s'annonce comme avant.
+    sqlx::query("UPDATE files SET space_id = ? WHERE id = ?")
+        .bind(app.space_id(ALICE, "ecole").await)
+        .bind(copie)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let suivi = bob.get_fragment("/jobs/indicator?active=1").await;
+    assert!(suivi.body.contains("Prêt : Cours"), "{}", suivi.body);
+}
+
 #[tokio::test]
 async fn les_outils_mcp_des_conversions() {
     let app = TestApp::new().await;
