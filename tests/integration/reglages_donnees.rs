@@ -261,7 +261,10 @@ async fn le_stockage_par_espace() {
     assert!(card.contains(&size_label(500)));
     // Le total suit la jauge de Fichiers : corbeille comprise, sans Temporaire.
     assert!(card.contains(&format!("{} / ", size_label(7500))));
-    assert!(card.contains(&format!("Temporaire (onglet Outils)\u{a0}: {}", size_label(700))));
+    assert!(card.contains(&format!(
+        "Temporaire (onglet Outils)\u{a0}: {}",
+        size_label(700)
+    )));
     assert!(!card.contains(&size_label(9000)));
 }
 

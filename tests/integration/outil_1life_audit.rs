@@ -729,7 +729,11 @@ async fn variables_vides_et_inconnues() {
     let (audit, _) = start(&app, &mut alice, client_id, &format!("note:{note}")).await;
     // La page signale, avant de générer, ce qui reste à compléter.
     let page = alice.get(&format!("{LIST}/{audit}")).await;
-    assert!(page.body.contains("Modèle\u{a0}: Modèle court"), "{}", page.body);
+    assert!(
+        page.body.contains("Modèle\u{a0}: Modèle court"),
+        "{}",
+        page.body
+    );
     let missing = between(&page.body, "<ul class=\"missing-list\">", "</ul>").unwrap();
     assert!(missing.contains("<li>Adresse</li>") && missing.contains("<li>client.siret</li>"));
     assert!(!missing.contains("Raison sociale"));
@@ -940,7 +944,9 @@ async fn limites_de_taille_par_jour_et_une_a_la_fois() {
     assert!(
         page.body
             .contains("Générations aujourd&#39;hui\u{a0}: 20 sur 20")
-            || page.body.contains("Générations aujourd'hui\u{a0}: 20 sur 20"),
+            || page
+                .body
+                .contains("Générations aujourd'hui\u{a0}: 20 sur 20"),
         "{}",
         page.body
     );
