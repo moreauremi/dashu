@@ -346,7 +346,11 @@ pub async fn download(
 pub fn too_many_requests(error: GovernorError) -> Response {
     let message = match error {
         GovernorError::TooManyRequests { wait_time, .. } => {
-            format!("Trop de demandes sur ce lien. Réessaie dans {wait_time} secondes.")
+            // Arrondi à la seconde du dessous : sans le « + 1 », « 0 seconde ».
+            format!(
+                "Trop de demandes sur ce lien. Réessaie dans {}.",
+                crate::auth::ratelimit::secondes(wait_time + 1)
+            )
         }
         _ => "Trop de demandes sur ce lien. Réessaie dans une minute.".to_string(),
     };

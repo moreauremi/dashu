@@ -195,6 +195,30 @@ async fn le_lien_cree_un_compte_personnel_lie_au_parrain_et_le_compteur_suit() {
     assert!(!bob.get("/settings").await.body.contains("alice.m"));
 }
 
+/// Quarante invités derrière une seule adresse IP confirment sans se bloquer ;
+/// des jetons inventés à la chaîne finissent freinés.
+#[tokio::test]
+async fn une_classe_confirme_derriere_la_meme_adresse() {
+    let banc = banc().await;
+    let mut c = banc.app.client();
+    let csrf = csrf_de(&c.get("/login").await);
+    let mut statuts = Vec::new();
+    for k in 0..400 {
+        let jeton = format!("{k:064x}");
+        let mut form = vec![("_csrf", csrf.as_str()), ("t", jeton.as_str())];
+        form.extend_from_slice(&BONS);
+        statuts.push(c.post_without_csrf("/invitation/confirmer", &form).await);
+    }
+    for r in &statuts[..40] {
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+    }
+    let frein = statuts
+        .iter()
+        .find(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
+        .expect("les jetons inventés doivent être freinés");
+    assert!(frein.body.contains("Réessaie dans 1 seconde."));
+}
+
 #[tokio::test]
 async fn le_lien_ne_marche_qu_une_fois_et_que_pour_son_adresse() {
     let banc = banc().await;
