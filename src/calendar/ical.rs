@@ -9,13 +9,14 @@
 //!   * `DTSTART;VALUE=DATE:20261110` : événement sur la journée entière.
 //!
 //! Un événement qui se répète (`RRULE`, voir `rrule.rs`) donne une ligne par
-//! occurrence, sauf celles qu'écarte `EXDATE` ou que remplace un événement à
-//! part (`RECURRENCE-ID` : cours déplacé ou annulé). Pronote n'en produit pas,
-//! il exporte chaque cours comme un événement distinct.
+//! occurrence, avec les dates ajoutées par `RDATE`, sauf celles qu'écarte
+//! `EXDATE` ou que remplace un événement à part (`RECURRENCE-ID` : cours
+//! déplacé ou annulé). Pronote n'en produit pas, il exporte chaque cours comme
+//! un événement distinct.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use chrono::{Duration, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, Duration, NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
 use icalendar::{
     Calendar, CalendarComponent, CalendarDateTime, Component, DatePerhapsTime, Event, EventLike,
@@ -30,7 +31,7 @@ use crate::time::{self, PARIS, local_to_ts};
 /// texte ajoutés (environ 12 000 cours). Au-delà, les occurrences en trop
 /// manquent. Un événement dont les dates exclues ne tiennent plus dans
 /// `MAX_EXCLUSIONS` ne montre que sa première occurrence : mieux vaut cela
-/// qu'un cours retiré qui réapparaît.
+/// qu'un cours retiré qui réapparaît. Autant de dates ajoutées, au plus.
 const MAX_PERIODES: usize = 200_000;
 const MAX_OCTETS: usize = 2 * 1024 * 1024;
 const MAX_EXCLUSIONS: usize = 20_000;
@@ -78,8 +79,8 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
 
     let mut events = Vec::new();
     let (mut periodes, mut octets) = (MAX_PERIODES, MAX_OCTETS);
-    let mut a_exclure = MAX_EXCLUSIONS;
-    // Répétitions réduites à leur première occurrence, et répétitions coupées
+    let (mut a_exclure, mut a_ajouter) = (MAX_EXCLUSIONS, MAX_EXCLUSIONS);
+    // Règles et dates ajoutées qui ne sont pas comprises, et répétitions coupées
     // par `MAX_OCTETS`.
     let (mut incomprises, mut coupees) = (0_usize, 0_usize);
     for component in &calendar.components {
@@ -139,7 +140,8 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
         }
 
         let (debut, tz, _) = local(&start);
-        let exclues = exclusions(event, &mut a_exclure);
+        let exclues: Option<HashSet<(i64, bool)>> = dates(event, "EXDATE", &mut a_exclure)
+            .map(|dates| dates.iter().flatten().map(to_instant).collect());
         let ecartee = |le: NaiveDateTime| {
             let instant = (local_to_ts(le, tz), false);
             let jour = (time::day_start(le.date()), true);
@@ -149,40 +151,60 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
                 .any(|dates| dates.contains(&instant) || dates.contains(&jour))
         };
 
+        let (de, a) = rrule::fenetre(now, tz);
+        // Triées et sans doublon : une date ajoutée peut suivre aussi la règle.
+        let mut suivantes = BTreeSet::new();
         if let Some(brut) = event.property_value("RRULE") {
-            let regle = Regle::lire(brut, debut, tz, all_day).filter(|_| exclues.is_some());
-            if let Some(regle) = regle {
-                let (de, a) = rrule::fenetre(now, tz);
-                let duree = ends_at - starts_at;
-                let jours = (time::paris_date(ends_at) - time::paris_date(starts_at))
-                    .max(Duration::days(1));
-                let poids = 64 + uid.len() + premiere.title.len() + premiere.location.len();
-                for le in regle.suivantes(debut, de, a, &mut periodes) {
-                    if octets < poids {
-                        coupees += 1;
-                        break;
-                    }
-                    if ecartee(le) {
-                        continue;
-                    }
-                    octets -= poids;
-                    let starts_at = local_to_ts(le, tz);
-                    events.push(ParsedEvent {
-                        uid: format!("{uid}#{starts_at}"),
-                        starts_at,
-                        // Une journée entière finit à minuit, même un jour de
-                        // 23 ou 25 heures.
-                        ends_at: if all_day {
-                            time::day_start(le.date() + jours)
-                        } else {
-                            starts_at + duree
-                        },
-                        ..premiere.clone()
-                    });
-                }
-            } else {
-                incomprises += 1;
+            match Regle::lire(brut, debut, tz, all_day).filter(|_| exclues.is_some()) {
+                Some(regle) => suivantes.extend(regle.suivantes(debut, de, a, &mut periodes)),
+                None => incomprises += 1,
             }
+        }
+        let ajoutees = dates(event, "RDATE", &mut a_ajouter).filter(|_| exclues.is_some());
+        if ajoutees.is_none() {
+            incomprises += 1;
+        }
+        for date in ajoutees.into_iter().flatten() {
+            // Une période (`PERIOD`), ou un jour sans heure pour un cours qui en
+            // a une : pas compris.
+            let Some(date) = date.filter(|date| local(date).2 == all_day) else {
+                incomprises += 1;
+                continue;
+            };
+            let le = DateTime::from_timestamp(to_instant(&date).0, 0)
+                .unwrap_or_default()
+                .with_timezone(&tz)
+                .naive_local();
+            if le != debut && (de..=a).contains(&le) {
+                suivantes.insert(le);
+            }
+        }
+        let duree = ends_at - starts_at;
+        let jours =
+            (time::paris_date(ends_at) - time::paris_date(starts_at)).max(Duration::days(1));
+        let poids = 64 + uid.len() + premiere.title.len() + premiere.location.len();
+        for le in suivantes {
+            if octets < poids {
+                coupees += 1;
+                break;
+            }
+            if ecartee(le) {
+                continue;
+            }
+            octets -= poids;
+            let starts_at = local_to_ts(le, tz);
+            events.push(ParsedEvent {
+                uid: format!("{uid}#{starts_at}"),
+                starts_at,
+                // Une journée entière finit à minuit, même un jour de
+                // 23 ou 25 heures.
+                ends_at: if all_day {
+                    time::day_start(le.date() + jours)
+                } else {
+                    starts_at + duree
+                },
+                ..premiere.clone()
+            });
         }
         if !ecartee(debut) {
             events.push(premiere);
@@ -224,12 +246,13 @@ fn to_instant(value: &DatePerhapsTime) -> (i64, bool) {
     (local_to_ts(heure, tz), journee)
 }
 
-/// Les dates retirées d'une répétition (`EXDATE`) : plusieurs lignes, et
-/// plusieurs dates par ligne. Chaque date diminue `restantes` ; `None` s'il
-/// n'en reste plus assez pour les lire toutes.
-fn exclusions(event: &Event, restantes: &mut usize) -> Option<HashSet<(i64, bool)>> {
-    let mut dates = HashSet::new();
-    for ligne in event.multi_properties().get("EXDATE").into_iter().flatten() {
+/// Les dates retirées d'une répétition (`EXDATE`) ou ajoutées (`RDATE`) :
+/// plusieurs lignes, et plusieurs dates par ligne ; une date illisible vaut
+/// `None`. Chacune diminue `restantes` ; rien s'il n'en reste plus assez pour
+/// les lire toutes.
+fn dates(event: &Event, cle: &str, restantes: &mut usize) -> Option<Vec<Option<DatePerhapsTime>>> {
+    let mut dates = Vec::new();
+    for ligne in event.multi_properties().get(cle).into_iter().flatten() {
         // Les seuls paramètres utiles à une date ; un fuseau au nom plus long
         // n'existe pas, il vaudrait Paris de toute façon.
         let parametres: Vec<_> = ligne
@@ -244,7 +267,7 @@ fn exclusions(event: &Event, restantes: &mut usize) -> Option<HashSet<(i64, bool
             for parametre in &parametres {
                 une.append_parameter(parametre.clone());
             }
-            dates.extend(DatePerhapsTime::from_property(&une).map(|date| to_instant(&date)));
+            dates.push(DatePerhapsTime::from_property(&une));
         }
     }
     Some(dates)
@@ -649,10 +672,143 @@ END:VCALENDAR\r\n",
     }
 
     #[test]
+    fn repetition_par_rang_dans_la_periode() {
+        // Dates attendues calculées avec python-dateutil (`rrulestr`).
+        for (debut, regle, attendu) in [
+            (
+                "20270201",
+                "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1;COUNT=5",
+                "2027-02-01 2027-03-01 2027-04-01 2027-05-03 2027-06-01",
+            ),
+            (
+                "20270129",
+                "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=5",
+                "2027-01-29 2027-02-26 2027-03-31 2027-04-30 2027-05-31",
+            ),
+            (
+                "20270129",
+                "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1;COUNT=4",
+                "2027-01-29 2027-02-26 2027-03-26 2027-04-30",
+            ),
+            (
+                "20270112",
+                "FREQ=MONTHLY;INTERVAL=2;BYDAY=TU;BYSETPOS=2;COUNT=4",
+                "2027-01-12 2027-03-09 2027-05-11 2027-07-13",
+            ),
+            (
+                "20270104",
+                "FREQ=MONTHLY;BYDAY=SU,MO;BYSETPOS=2,-1;COUNT=5",
+                "2027-01-04 2027-01-31 2027-02-07 2027-02-28 2027-03-07",
+            ),
+            (
+                "20270329",
+                "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=5;COUNT=4",
+                "2027-03-29 2027-05-31 2027-08-30 2027-11-29",
+            ),
+            (
+                "20270130",
+                "FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1;COUNT=3",
+                "2027-01-30 2027-02-28 2027-03-30",
+            ),
+            (
+                "20261126",
+                "FREQ=YEARLY;BYMONTH=11;BYDAY=TH;BYSETPOS=4;UNTIL=20280601",
+                "2026-11-26 2027-11-25",
+            ),
+            (
+                "20270104",
+                "FREQ=WEEKLY;BYDAY=MO,WE,FR;BYSETPOS=1,-1;COUNT=4",
+                "2027-01-04 2027-01-08 2027-01-11 2027-01-15",
+            ),
+        ] {
+            let texte = cours(debut, &format!("RRULE:{regle}"), "");
+            assert_eq!(jours(&texte).join(" "), attendu, "{regle}");
+        }
+        // Un rang qui n'existe jamais, sans fin : la première date seule.
+        let jamais = cours("20270104", "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6", "");
+        assert_eq!(jours(&jamais), ["2027-01-04"]);
+    }
+
+    #[test]
+    fn dates_ajoutees() {
+        // Sans règle : dans un autre fuseau, en double, ou hors de la période
+        // développée. Une période et un jour sans heure ne sont pas compris.
+        let texte = cours(
+            "20270104",
+            "RDATE;TZID=Europe/Paris:20270120T140000,20270104T083000,20270120T140000\n\
+             RDATE:20270701T063000Z,20350101T080000Z\n\
+             RDATE;VALUE=DATE:20270202\n\
+             RDATE;VALUE=PERIOD:20270203T080000Z/PT1H",
+            "",
+        );
+        assert_eq!(
+            debuts(&texte),
+            ["2027-01-04 08:30", "2027-01-20 14:00", "2027-07-01 08:30"]
+        );
+        let events = parse_at(&texte, utc(2027, 6, 1, 0, 0)).unwrap();
+        assert!(events.iter().all(|e| e.ends_at - e.starts_at == 5400));
+        assert_eq!(events[1].uid, format!("c#{}", utc(2027, 1, 20, 13, 0)));
+
+        // Avec une règle : les lundis 4, 11 et 18, le 11 en double, le 13
+        // ajouté puis retiré, le 14 ajouté puis déplacé au 15.
+        let texte = cours(
+            "20270104",
+            "RRULE:FREQ=WEEKLY;COUNT=3\n\
+             RDATE;TZID=Europe/Paris:20270111T083000,20270113T083000,20270114T083000\n\
+             EXDATE;TZID=Europe/Paris:20270113T083000",
+            "BEGIN:VEVENT\nUID:c\nSUMMARY:Maths\n\
+             RECURRENCE-ID;TZID=Europe/Paris:20270114T083000\n\
+             DTSTART;TZID=Europe/Paris:20270115T083000\n\
+             DTEND;TZID=Europe/Paris:20270115T100000\nEND:VEVENT\n",
+        );
+        assert_eq!(
+            jours(&texte),
+            ["2027-01-04", "2027-01-11", "2027-01-15", "2027-01-18"]
+        );
+
+        // Journées entières : chacune finit à minuit.
+        let events = parse_at(
+            &flux(
+                "BEGIN:VEVENT\nUID:stage\nSUMMARY:Stage\nDTSTART;VALUE=DATE:20270301\n\
+                 RDATE;VALUE=DATE:20270328\nEND:VEVENT\n",
+            ),
+            utc(2027, 6, 1, 0, 0),
+        )
+        .unwrap();
+        let minuit = |d| time::day_start(chrono::NaiveDate::from_ymd_opt(2027, 3, d).unwrap());
+        assert_eq!(events.len(), 2);
+        assert!(events[1].all_day);
+        assert_eq!(
+            (events[1].starts_at, events[1].ends_at),
+            (minuit(28), minuit(29))
+        );
+    }
+
+    #[test]
+    fn dates_ajoutees_bornees() {
+        let texte = |dates: usize, suite: &str| {
+            let dates = "20270105T083000,".repeat(dates);
+            let ligne = format!("RDATE;TZID=Europe/Paris:{dates}20270106T083000{suite}");
+            cours("20270104", &ligne, "")
+        };
+        assert_eq!(
+            jours(&texte(MAX_EXCLUSIONS - 1, "")),
+            ["2027-01-04", "2027-01-05", "2027-01-06"]
+        );
+        // Une date de trop : la première seule.
+        assert_eq!(jours(&texte(MAX_EXCLUSIONS, "")), ["2027-01-04"]);
+        // Un titre énorme n'est pas recopié à chaque date.
+        let titre = format!("\nLOCATION:{}", "x".repeat(MAX_OCTETS * 2 / 3));
+        assert_eq!(jours(&texte(1, &titre)), ["2027-01-04", "2027-01-05"]);
+    }
+
+    #[test]
     fn repetition_non_comprise_premiere_occurrence_seule() {
         for regle in [
             "FREQ=HOURLY",
-            "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2",
+            "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=0",
+            "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=367",
+            "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=",
             "FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13",
             "FREQ=YEARLY;BYDAY=20MO",
             "FREQ=YEARLY;BYMONTH=9",

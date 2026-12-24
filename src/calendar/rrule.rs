@@ -3,8 +3,9 @@
 //!
 //! Compris : chaque jour, chaque semaine (jours choisis), chaque mois (jour du
 //! mois, ou « le 2e mardi »), chaque année à la même date, avec `INTERVAL`,
-//! `COUNT`, `UNTIL` et `WKST`. Toute autre règle est refusée en entier :
-//! mieux vaut un cours affiché une fois qu'une date inventée.
+//! `COUNT`, `UNTIL`, `WKST` et `BYSETPOS` (« le premier jour ouvré du mois »).
+//! Toute autre règle est refusée en entier : mieux vaut un cours affiché une
+//! fois qu'une date inventée.
 //!
 //! Tout se calcule en heure locale du fuseau de l'événement : un cours de 8 h
 //! reste à 8 h après un changement d'heure.
@@ -27,6 +28,9 @@ pub struct Regle {
     jours: Vec<(i32, Weekday)>,
     /// `BYMONTHDAY` : 1 à 31, ou -1 pour le dernier jour du mois.
     quantiemes: Vec<i32>,
+    /// `BYSETPOS`, triées : les rangs gardés parmi les jours d'une période, -1
+    /// pour le dernier. Vide : tous.
+    positions: Vec<i32>,
     /// `WKST` : premier jour de la semaine, qui compte une semaine sur deux.
     semaine: Weekday,
     /// `COUNT`, première occurrence comprise.
@@ -44,6 +48,7 @@ impl Regle {
         let mut intervalle: u32 = 1;
         let mut jours: Vec<(i32, Weekday)> = Vec::new();
         let mut quantiemes: Vec<i32> = Vec::new();
+        let mut positions: Vec<i32> = Vec::new();
         let mut mois: Option<u32> = None;
         let mut semaine = Weekday::Mon;
         let mut nombre: Option<usize> = None;
@@ -68,6 +73,12 @@ impl Regle {
                         .map(|n| lire_borne(n, 31))
                         .collect::<Option<Vec<_>>>()?;
                 }
+                "BYSETPOS" => {
+                    positions = valeur
+                        .split(',')
+                        .map(|n| lire_borne(n, 366))
+                        .collect::<Option<Vec<_>>>()?;
+                }
                 "BYMONTH" => mois = Some(valeur.parse::<u32>().ok()?),
                 _ => return None,
             }
@@ -77,6 +88,8 @@ impl Regle {
         jours.dedup();
         quantiemes.sort_unstable();
         quantiemes.dedup();
+        positions.sort_unstable();
+        positions.dedup();
 
         let sans_rang = jours.iter().all(|(rang, _)| *rang == 0);
         let sans_choix = jours.is_empty() && quantiemes.is_empty();
@@ -110,6 +123,7 @@ impl Regle {
             pas,
             jours,
             quantiemes,
+            positions,
             semaine,
             nombre,
             fin,
@@ -167,9 +181,25 @@ impl Regle {
         trouvees
     }
 
-    /// Les jours retenus dans une période, dans l'ordre. Un jour qui n'existe
-    /// pas (le 31 avril, le 29 février) est sauté, comme le veut la RFC.
+    /// Les jours retenus dans une période, dans l'ordre.
     fn dates(&self, periode: NaiveDate) -> Vec<NaiveDate> {
+        let mut jours = self.candidats(periode);
+        if !self.positions.is_empty() {
+            let total = jours.len() as i32;
+            let mut rang = 0;
+            jours.retain(|_| {
+                rang += 1;
+                [rang, rang - total - 1]
+                    .iter()
+                    .any(|p| self.positions.binary_search(p).is_ok())
+            });
+        }
+        jours
+    }
+
+    /// Les jours d'une période, avant `BYSETPOS`. Un jour qui n'existe pas (le
+    /// 31 avril, le 29 février) est sauté, comme le veut la RFC.
+    fn candidats(&self, periode: NaiveDate) -> Vec<NaiveDate> {
         let choisi = |jour: &NaiveDate| self.jours.iter().any(|(_, j)| *j == jour.weekday());
         match self.pas {
             Pas::Jours(_) if self.jours.is_empty() || choisi(&periode) => vec![periode],

@@ -1259,10 +1259,18 @@ pub(crate) async fn roster(db: &SqlitePool, space: &Space, viewer: i64) -> AppRe
         members: members.into_iter().map(|m| personne(viewer, m)).collect(),
         pending: pending
             .into_iter()
-            // Seulement le `@nom` tant que la personne n'a pas accepté.
+            // Seulement le `@nom` tant que la personne n'a pas accepté. Sans
+            // `@nom`, c'est par son adresse que `viewer` l'a invitée : un `@nom`
+            // se change mais ne s'efface jamais (`noms::choisir`), et l'adresse
+            // d'un compte ne change pas. Lui rendre ce qu'il a tapé ne révèle rien.
             .map(|(inv, id, email, nom)| {
+                let tapee = nom.is_none().then(|| email.clone());
                 let sans_nom = (id, email, String::new(), String::new(), nom);
-                (inv, personne(viewer, sans_nom))
+                let mut invite = personne(viewer, sans_nom);
+                if let Some(adresse) = tapee {
+                    invite.name = adresse;
+                }
+                (inv, invite)
             })
             .collect(),
     })
