@@ -17276,3 +17276,566 @@ li > .msg-boutons {
     min-height: 44px;
   }
 }
+
+/* ---------- Rail du jour, ordinateur (templates/layout.html, src/dashboard/jour/rail.rs) ---------- */
+
+/* Ouvert, il pousse la page ; replié, ou faute de place, une bande de 44 px d'où il s'ouvre par-dessus
+   (.is-ouvert, app.js). Sa propre largeur (@container rail) dit lequel des deux. Sous 861 px, il n'existe pas. */
+.rail {
+  display: none;
+}
+
+@media (min-width: 861px) {
+  .app[data-rail] {
+    --rail-l: 320px;
+    --rail-w: 44px;
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rail-w);
+  }
+
+  .app[data-rail][data-sidebar="floating"] {
+    grid-template-columns: minmax(0, 1fr) var(--rail-w);
+  }
+
+  /* L'île se centre sur la page, sans le rail. */
+  .app[data-rail] > .island {
+    grid-column: 1 / -2;
+  }
+
+  .app[data-rail] > .jobs-indicator {
+    right: calc(var(--rail-w) + 16px);
+  }
+
+  .rail {
+    --rail-encre: color-mix(in oklab, var(--accent) 78%, var(--text));
+    container: rail / inline-size;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: block;
+    grid-row: 1;
+    grid-column: -2 / -1;
+    height: calc(100dvh / var(--zoom, 1));
+    border-left: 1px solid var(--border);
+    background: var(--bg);
+    font: 400 14px/20px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (min-width: 1200px) {
+  .app[data-rail="ouvert"]:not([data-rail-large]) {
+    --rail-w: var(--rail-l);
+  }
+}
+
+@media (min-width: 1440px) {
+  .app[data-rail] {
+    --rail-l: 344px;
+  }
+
+  .app[data-rail="ouvert"] {
+    --rail-w: var(--rail-l);
+  }
+}
+
+@media (min-width: 1680px) {
+  .app[data-rail] {
+    --rail-l: 400px;
+  }
+}
+
+#rail-btn {
+  position: absolute;
+  top: 8px;
+  right: 4px;
+  z-index: 2;
+}
+
+/* Le panneau de la barre latérale, retourné : il est à droite. */
+#rail-btn .i {
+  transform: scaleX(-1);
+}
+
+#rail-corps,
+#rail-corps > .skeleton {
+  height: 100%;
+}
+
+#rail-corps > .skeleton {
+  margin-top: 53px;
+}
+
+.rail-panneau {
+  display: none;
+  height: 100%;
+  padding: 0 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: 0;
+}
+
+.rail.is-ouvert .rail-panneau {
+  position: absolute;
+  top: 8px;
+  right: 100%;
+  bottom: 8px;
+  display: block;
+  width: var(--rail-l);
+  height: auto;
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 14px 0 0 14px;
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  animation: rail-entre 200ms var(--ease);
+}
+
+@keyframes rail-entre {
+  from {
+    opacity: 0;
+    translate: 16px 0;
+  }
+}
+
+/* Replié : la journée debout, l'aile à l'heure qu'il est, et ce qui presse. */
+.rail-bande {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 26px;
+  padding-top: 72px;
+  overflow: hidden;
+}
+
+.rail-axe {
+  fill: var(--border-strong);
+}
+
+.rail-seg {
+  fill: var(--border-strong);
+}
+
+.rail-seg.is-la {
+  fill: var(--accent);
+}
+
+.rail-seg.is-venir {
+  fill: color-mix(in oklab, var(--accent) 45%, var(--bg));
+}
+
+.rail-debout svg {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 18px;
+  paint-order: stroke;
+}
+
+.rail-debout .rail-fond {
+  fill: var(--bg);
+}
+
+.rail-debout text {
+  fill: var(--rail-encre);
+  font: 600 11px/14px var(--font-ui);
+}
+
+.rail-n b {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  font: 600 12px/1 var(--font-ui);
+}
+
+.rail-n b.is-late {
+  border-color: currentColor;
+  color: var(--danger);
+}
+
+@container rail (min-width: 100px) {
+  .rail-panneau {
+    display: block;
+  }
+
+  .rail-bande {
+    display: none;
+  }
+}
+
+@container rail (max-width: 99px) {
+  #rail-corps > .skeleton {
+    display: none;
+  }
+}
+
+.rail-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 53px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.rail-tete h2 {
+  color: var(--text);
+  font: 600 13px/20px var(--font-ui);
+  letter-spacing: 0;
+}
+
+.rail-tete kbd {
+  margin-left: auto;
+}
+
+/* Le bouton, à droite de la touche ; ouvert par-dessus, il reste dans la bande. */
+@container rail (min-width: 100px) {
+  .rail-tete kbd {
+    margin-right: 24px;
+  }
+}
+
+/* Niveau 1, « Maintenant » : le seul bloc teinté, le seul titre en grand. */
+.rail-now {
+  padding: 16px 16px 18px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+:is(.rail-now, .rail-min).is-now {
+  background: var(--accent-soft);
+}
+
+.rail-quand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font: 600 13px/18px var(--font-ui);
+}
+
+.is-now > .rail-quand {
+  color: var(--rail-encre);
+}
+
+.rail-quand .aile,
+.rail-min .aile {
+  width: 16px;
+  height: 16px;
+}
+
+.rail-now h3 {
+  display: -webkit-box;
+  margin: 6px 0 2px;
+  overflow: hidden;
+  font: 600 22px/27px var(--font-ui);
+  letter-spacing: -0.016em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rail-lieu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+
+.rail-lieu > span:first-child:not(.space-of) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-vide h3 {
+  margin: 0 0 2px;
+  font-size: 17px;
+  line-height: 23px;
+}
+
+.rail-vide .rail-lieu {
+  display: block;
+}
+
+.rail-fil {
+  margin-top: 2px;
+}
+
+.rail-fil > svg {
+  display: block;
+  width: 100%;
+  height: 24px;
+  overflow: visible;
+  fill: var(--accent);
+}
+
+.rail-fil-tout {
+  opacity: 0.24;
+}
+
+.rail-fil p {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rail-actes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+}
+
+.rail .btn {
+  font: 600 13px/1 var(--font-ui);
+  letter-spacing: 0;
+}
+
+.rail-mot {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.rail-lien {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-encre);
+  font: 500 13px/20px var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rail-plis > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.rail-plis > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rail-actes > .rail-plis[open] {
+  flex-basis: 100%;
+}
+
+/* « Maintenant » en une ligne, quand la page parle d'un autre cours. */
+.rail-min {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.rail-min h3,
+.rail-min .rail-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-min h3 {
+  font: 600 14px/20px var(--font-ui);
+}
+
+/* Niveaux 2 et 3, la suite et « À rendre » : des listes, sans cadre. */
+.rail-sec,
+.rail-finis {
+  padding: 16px 8px 0;
+}
+
+.rail-finis {
+  padding-top: 4px;
+}
+
+.rail-sec > .rail-finis {
+  padding-inline: 0;
+}
+
+.rail-titre {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font: 600 12px/16px var(--font-ui);
+}
+
+.rail-titre h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.rail-titre a {
+  flex: none;
+  color: var(--rail-encre);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.rail-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-ligne,
+.rail-tache,
+.rail-seance {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+}
+
+.rail-seance {
+  justify-content: space-between;
+  color: inherit;
+  text-decoration: none;
+}
+
+.rail-heure {
+  flex: none;
+  width: 44px;
+  font: 500 13px/20px var(--font-ui);
+}
+
+.rail-nom {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-nom strong,
+.rail-tache-t {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rail :is(.rail-nom, .rail-seance) strong {
+  font: 500 14px/20px var(--font-ui);
+}
+
+.rail-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font: 400 12px/16px var(--font-ui);
+}
+
+.rail .space-of {
+  font-family: var(--font-ui);
+  letter-spacing: 0;
+}
+
+.rail .is-past :is(strong, .rail-heure) {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.rail-finis > summary,
+.rail-pied {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  color: var(--text-2);
+  font: 400 13px/18px var(--font-ui);
+}
+
+.rail-finis > summary .i {
+  width: 12px;
+  height: 12px;
+  transition: rotate var(--fast) var(--ease);
+}
+
+.rail-finis[open] > summary .i {
+  rotate: 90deg;
+}
+
+.rail-tache {
+  gap: 10px;
+}
+
+/* La case de 16 px se touche sur 28. */
+.rail-tache .check {
+  position: relative;
+  margin-top: 1px;
+}
+
+.rail-tache .check::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.rail-tache-t {
+  font: 400 13px/18px var(--font-ui);
+}
+
+.rail-tache.is-done .rail-tache-t {
+  color: var(--text-2);
+}
+
+.rail .is-late {
+  color: var(--danger);
+}
+
+.rail-detail .is-today {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rail-jour {
+  margin: 10px 0 2px;
+  font: 600 12px/16px var(--font-ui);
+}
+
+.rail-fait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font: 500 13px/18px var(--font-ui);
+}
+
+.rail-fait .aile-fin {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+@media (hover: hover) {
+  .rail :is(.rail-lien, .rail-titre a):hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .rail-seance:hover strong,
+  .rail-finis > summary:hover {
+    color: var(--rail-encre);
+  }
+}

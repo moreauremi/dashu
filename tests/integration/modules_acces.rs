@@ -410,8 +410,11 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     let all = ["calendar", "courses", "tasks", "notes", "files"];
-    let page = alice.get("/").await;
-    assert_eq!(widget_kinds(&page.body), all);
+    let defaut = ["notes", "month", "files", "quick-note"];
+    assert_eq!(widget_kinds(&alice.get("/").await.body), defaut);
+    let tout = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
+    alice.post("/dashboard/layout", &[("layout", tout)]).await;
+    assert_eq!(widget_kinds(&alice.get("/").await.body), all);
 
     alice.post("/settings/modules/tasks", &[]).await;
     alice.post("/settings/modules/calendar", &[]).await;
@@ -444,7 +447,8 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
     // widgets coupés.
     alice.post("/dashboard/layout", &[("layout", "")]).await;
     let page = alice.get("/").await;
-    assert_eq!(widget_kinds(&page.body), ["notes", "files"]);
+    assert_eq!(widget_kinds(&page.body), ["notes", "files", "quick-note"]);
+    alice.post("/dashboard/layout", &[("layout", tout)]).await;
     alice
         .post("/dashboard/layout", &[("layout", "files:1x1,notes:2x1")])
         .await;
@@ -473,13 +477,14 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
 
     // Bob n'est pas touché.
     let page = bob.get("/").await;
-    assert_eq!(widget_kinds(&page.body), all);
+    assert_eq!(widget_kinds(&page.body), defaut);
     assert_eq!(
         bob.get_fragment("/widgets/tasks").await.status,
         StatusCode::OK
     );
 
-    // Réactivés : les widgets reviennent là où ils étaient.
+    // Réactivés : les widgets reviennent là où ils étaient (le Mois, coupé
+    // avec l'Agenda, était dans la disposition par défaut remplacée).
     alice
         .post("/settings/modules/tasks", &[("actif", "1")])
         .await;
@@ -489,7 +494,7 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
     let page = alice.get("/").await;
     assert_eq!(
         widget_kinds(&page.body),
-        ["files", "notes", "calendar", "courses", "tasks"]
+        ["files", "notes", "calendar", "courses", "tasks", "month"]
     );
     assert_eq!(
         alice.get_fragment("/widgets/tasks").await.status,

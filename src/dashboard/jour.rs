@@ -2,15 +2,18 @@
 //! 2026) : le cours en cours ou le prochain, la journée, chaque cours avec sa
 //! note, puis ce qui est à rendre. Sous 861 px, il prend la place des widgets
 //! tant que l'espace garde la disposition par défaut (voir [`super::layout`]) ;
-//! l'ordinateur ne l'affiche ni ne le demande.
+//! l'ordinateur ne l'affiche ni ne le demande. Il a le rail ([`rail`]), qui lit
+//! les mêmes données par la même route.
 //!
 //! La note d'un cours n'a pas de lien en base : c'est la note de l'espace du
 //! cours dont le titre est « matière – date » ([`titre_de_note`]). Renommée,
 //! elle n'est plus reconnue. Les titres sont chiffrés : on les compare une fois
 //! déchiffrés.
 
+pub mod rail;
+
 use askama::Template;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::Response;
 use chrono::{Datelike, Days, NaiveDate};
 use serde::Deserialize;
@@ -35,6 +38,20 @@ const SEPARATEUR: &str = " – ";
 /// second trouve la note du premier. Un verrou de processus suffit (un seul
 /// binaire par base), les titres chiffrés ne permettant pas d'index unique.
 static CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Ce que le téléphone et le rail lisent d'abord.
+struct Journee {
+    now: i64,
+    aujourdhui: NaiveDate,
+    /// Minuit prochain.
+    demain: i64,
+    jour: Vec<Evenement>,
+    /// Le prochain, un autre jour ; cherché quand la journée est finie.
+    suivant: Option<Evenement>,
+    /// Il y a un agenda ou un événement, même passé.
+    sources: bool,
+    notes: Vec<Note>,
+}
 
 /// Un cours (flux iCal) ou un événement de l'Agenda.
 #[derive(Clone, sqlx::FromRow)]
@@ -257,65 +274,70 @@ fn resume(cours: usize, evenements: usize) -> String {
     }
 }
 
-/// `GET /widgets/aujourdhui` : tout l'Accueil du téléphone, sous la date.
-pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
-    let db = &state.db;
-    let now = time::now();
-    let aujourdhui = time::paris_date(now);
-    let demain = time::day_start(aujourdhui + Days::new(1));
-    let agenda = !ctx.tools.is_cut("calendar");
-    let avec_notes = !ctx.tools.is_cut("notes");
-
-    let mut jour = Vec::new();
-    let mut suivant = None;
-    let mut sources = false;
-    if agenda {
-        jour = evenements(db, &ctx, (time::day_start(aujourdhui), demain), true, 50).await?;
-        if !jour.iter().any(|e| !e.all_day && e.ends_at > now) {
-            suivant = evenements(db, &ctx, (demain, i64::MAX), false, 1)
-                .await?
-                .pop();
+impl Journee {
+    /// `note_ouverte` : les notes sont lues même sans cours à montrer.
+    async fn lire(db: &SqlitePool, ctx: &Ctx, note_ouverte: bool) -> AppResult<Self> {
+        let now = time::now();
+        let aujourdhui = time::paris_date(now);
+        let demain = time::day_start(aujourdhui + Days::new(1));
+        let mut jour = Vec::new();
+        let mut suivant = None;
+        let mut sources = false;
+        if !ctx.tools.is_cut("calendar") {
+            jour = evenements(db, ctx, (time::day_start(aujourdhui), demain), true, 50).await?;
+            if !jour.iter().any(|e| !e.all_day && e.ends_at > now) {
+                suivant = evenements(db, ctx, (demain, i64::MAX), false, 1)
+                    .await?
+                    .pop();
+            }
+            sources = !jour.is_empty() || suivant.is_some() || a_un_agenda(db, ctx).await?;
         }
-        sources = !jour.is_empty() || suivant.is_some() || a_un_agenda(db, &ctx).await?;
+        let cours = !jour.is_empty() || suivant.is_some();
+        let notes = if !ctx.tools.is_cut("notes") && (cours || note_ouverte) {
+            notes(db, ctx.user.id, None).await?
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            now,
+            aujourdhui,
+            demain,
+            jour,
+            suivant,
+            sources,
+            notes,
+        })
     }
-    let agenda_outil = ctx.tools.is_shown("calendar");
-    let courbe = if agenda_outil {
-        Some(courbe::semaine(db, &ctx, aujourdhui, now, false).await?)
-            .filter(|c| sources || !c.vide)
-    } else {
-        None
-    };
-    let toutes = if avec_notes && !(jour.is_empty() && suivant.is_none()) {
-        notes(db, ctx.user.id, None).await?
-    } else {
-        Vec::new()
-    };
 
-    // En tête : le cours en cours commencé le plus tard, sinon le prochain.
-    let horaire = |e: &&Evenement| !e.all_day && e.ends_at > now;
-    let en_tete = jour
-        .iter()
-        .filter(horaire)
-        .filter(|e| e.starts_at <= now)
-        .max_by_key(|e| e.starts_at)
-        .or_else(|| jour.iter().find(horaire))
-        .or(suivant.as_ref());
-    let tete = en_tete.map(|e| {
-        let ligne = ligne(&ctx, &toutes, e.clone(), now);
+    /// En tête : le cours en cours commencé le plus tard, sinon le prochain.
+    fn en_tete(&self) -> Option<&Evenement> {
+        let horaire = |e: &&Evenement| !e.all_day && e.ends_at > self.now;
+        self.jour
+            .iter()
+            .filter(horaire)
+            .filter(|e| e.starts_at <= self.now)
+            .max_by_key(|e| e.starts_at)
+            .or_else(|| self.jour.iter().find(horaire))
+            .or(self.suivant.as_ref())
+    }
+
+    fn tete(&self, ctx: &Ctx, e: &Evenement) -> Tete {
+        let ligne = ligne(ctx, &self.notes, e.clone(), self.now);
         let date = time::paris_date(e.starts_at);
         Tete {
             quand: if ligne.en_cours {
                 format!("En cours · jusqu'à {}", time::hm(e.ends_at))
-            } else if date == aujourdhui {
+            } else if date == self.aujourdhui {
                 format!("Ensuite · {}", time::span(e.starts_at, e.ends_at))
             } else {
                 format!(
                     "{} · {}",
-                    time::relative_day(date, aujourdhui),
+                    time::relative_day(date, self.aujourdhui),
                     time::span(e.starts_at, e.ends_at)
                 )
             },
-            notes: toutes
+            notes: self
+                .notes
                 .iter()
                 .filter(|n| n.space_id == ligne.space_id && Some(n.id) != ligne.note)
                 .filter(|n| de_la_matiere(n.titre.trim(), &ligne.nom))
@@ -324,7 +346,45 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
                 .collect(),
             ligne,
         }
-    });
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PageQuery {
+    /// Le rail de cette page de l'ordinateur ; absente : l'Accueil du téléphone.
+    page: Option<rail::Page>,
+    /// La note ouverte, avec `page=note`.
+    note: Option<i64>,
+}
+
+/// `GET /widgets/aujourdhui` : tout l'Accueil du téléphone, sous la date. Avec
+/// `?page=`, le rail de l'ordinateur.
+pub async fn page(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(q): Query<PageQuery>,
+) -> AppResult<Response> {
+    let db = &state.db;
+    if let Some(page) = q.page {
+        return rail::fragment(db, &ctx, page, q.note).await;
+    }
+    let agenda = !ctx.tools.is_cut("calendar");
+    let journee = Journee::lire(db, &ctx, false).await?;
+    let agenda_outil = ctx.tools.is_shown("calendar");
+    let courbe = if agenda_outil {
+        Some(courbe::semaine(db, &ctx, journee.aujourdhui, journee.now, false).await?)
+            .filter(|c| journee.sources || !c.vide)
+    } else {
+        None
+    };
+    let tete = journee.en_tete().map(|e| journee.tete(&ctx, e));
+    let Journee {
+        now,
+        jour,
+        sources,
+        notes: toutes,
+        ..
+    } = journee;
 
     let cours = jour.iter().filter(|e| !e.all_day && e.cours).count();
     let autres = jour.iter().filter(|e| !e.all_day && !e.cours).count();
@@ -351,7 +411,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         agenda,
         agenda_outil,
         sources,
-        notes: avec_notes,
+        notes: !ctx.tools.is_cut("notes"),
         a_rendre: if ctx.tools.is_cut("tasks") {
             None
         } else {
@@ -378,11 +438,17 @@ async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
     .await?)
 }
 
-/// Les tâches datées à rendre, de la plus en retard à dans sept jours, puis
-/// celles cochées aujourd'hui (sauf si le compte les fait disparaître).
-async fn a_rendre(db: &SqlitePool, ctx: &Ctx) -> AppResult<ARendre> {
-    let aujourdhui = time::paris_date(time::now());
-    let iso = |jour: NaiveDate| jour.format("%Y-%m-%d").to_string();
+/// Une tâche datée : identifiant, espace, titre, faite, échéance.
+type TacheDatee = (i64, i64, String, bool, NaiveDate);
+
+/// Les tâches datées à rendre, de la plus en retard à `jusqu_a`, puis celles
+/// cochées aujourd'hui (sauf si le compte les fait disparaître).
+async fn taches_datees(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    aujourdhui: NaiveDate,
+    jusqu_a: NaiveDate,
+) -> AppResult<Vec<TacheDatee>> {
     let depuis = (ctx.user.done_tasks != "now").then(|| time::day_start(aujourdhui));
     let rows: Vec<(i64, i64, String, bool, String)> = sqlx::query_as(
         r#"SELECT id, space_id, title, done, due_date FROM tasks
@@ -394,45 +460,58 @@ async fn a_rendre(db: &SqlitePool, ctx: &Ctx) -> AppResult<ARendre> {
     )
     .bind(ctx.user.id)
     .bind(ctx.scope(false))
-    .bind(iso(aujourdhui + Days::new(7)))
+    .bind(jusqu_a.format("%Y-%m-%d").to_string())
     .bind(depuis)
     .fetch_all(db)
     .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, space_id, title, done, due)| {
+            let jour = NaiveDate::parse_from_str(&due, "%Y-%m-%d").unwrap_or(aujourdhui);
+            (id, space_id, title, done, jour)
+        })
+        .collect())
+}
 
-    let aujourdhui_iso = iso(aujourdhui);
-    let presse = rows.iter().any(|r| !r.3 && r.4 <= aujourdhui_iso);
-    let faites = rows.iter().any(|r| r.3);
+/// Plus rien en retard ni pour aujourd'hui, et une tâche au moins cochée.
+fn bouclee(rows: &[TacheDatee], aujourdhui: NaiveDate) -> bool {
+    rows.iter().any(|r| r.3) && !rows.iter().any(|r| !r.3 && r.4 <= aujourdhui)
+}
+
+fn tache(ctx: &Ctx, aujourdhui: NaiveDate, (id, space_id, title, done, jour): TacheDatee) -> Tache {
+    let retard = !done && jour < aujourdhui;
+    let quand = time::relative_day(jour, aujourdhui).to_lowercase();
+    Tache {
+        id,
+        title,
+        done,
+        quand: if retard {
+            format!("en retard · {quand}")
+        } else {
+            quand
+        },
+        retard,
+        aujourdhui: jour == aujourdhui,
+        space: ctx.tag_of(space_id),
+    }
+}
+
+async fn a_rendre(db: &SqlitePool, ctx: &Ctx) -> AppResult<ARendre> {
+    let aujourdhui = time::paris_date(time::now());
+    let rows = taches_datees(db, ctx, aujourdhui, aujourdhui + Days::new(7)).await?;
     let reste = rows
         .iter()
         .filter(|r| !r.3)
         .count()
         .saturating_sub(TACHES_MAX);
-    let taches = rows
-        .into_iter()
-        .take(TACHES_MAX)
-        .map(|(id, space_id, title, done, due)| {
-            let jour = NaiveDate::parse_from_str(&due, "%Y-%m-%d").unwrap_or(aujourdhui);
-            let retard = !done && jour < aujourdhui;
-            let quand = time::relative_day(jour, aujourdhui).to_lowercase();
-            Tache {
-                id,
-                title,
-                done,
-                quand: if retard {
-                    format!("en retard · {quand}")
-                } else {
-                    quand
-                },
-                retard,
-                aujourdhui: jour == aujourdhui,
-                space: ctx.tag_of(space_id),
-            }
-        })
-        .collect();
     Ok(ARendre {
-        taches,
+        bouclee: bouclee(&rows, aujourdhui),
+        taches: rows
+            .into_iter()
+            .take(TACHES_MAX)
+            .map(|row| tache(ctx, aujourdhui, row))
+            .collect(),
         reste,
-        bouclee: faites && !presse,
         outil: ctx.tools.is_shown("tasks"),
     })
 }

@@ -1,0 +1,141 @@
+{#- Le contenu du rail du jour (src/dashboard/jour/rail.rs) : « Maintenant », la suite, « À rendre » ; puis la bande
+    du rail replié. La ligne du cours et la journée debout sont des dessins : le texte dit déjà l'heure. app.js
+    (« Rail du jour ») les fait avancer, et recharge le tout à l'instant `data-recharge`. Pas d'attribut style (CSP). -#}
+<div id="rail-corps" data-recharge="{{ recharge }}">
+  <i id="rail-maj" hidden hx-get="{{ src }}" hx-trigger="rail:maj" hx-target="#rail-corps" hx-swap="outerHTML"></i>
+  <span id="rail-dit" hidden>{{ dit }}</span>
+
+  <div id="rail-panneau" class="rail-panneau" tabindex="-1">
+    <header class="rail-tete"><h2>Aujourd'hui</h2><span>{{ date }}</span><kbd aria-hidden="true">J</kbd></header>
+
+    {% if let Some(m) = maintenant %}
+    {% let l = m.tete.ligne %}
+    {% if m.compact %}
+    <section class="rail-min{% if l.en_cours %} is-now{% endif %}" aria-labelledby="rail-now-t">
+      {% if l.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}
+      <div class="rail-nom">
+        <h3 id="rail-now-t">{{ l.nom }}</h3>
+        <span class="rail-detail"><span class="cap-first">{{ m.tete.quand }}{% if !l.lieu.is_empty() %} · {{ l.lieu }}{% endif %}</span></span>
+      </div>
+      {% if notes && (m.creer || l.note.is_some()) %}
+      {% let classe = "rail-lien" %}
+      {% let ouvrir = "Ma note" %}
+      {% let creer = "+ Note" %}
+      {% include "dashboard/_rail_note.html" %}
+      {% endif %}
+    </section>
+    {% else %}
+    <section class="rail-now{% if l.en_cours %} is-now{% endif %}" aria-labelledby="rail-now-t">
+      <p class="rail-quand">{% if l.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}<span class="cap-first">{{ m.tete.quand }}</span></p>
+      <h3 id="rail-now-t" title="{{ l.nom }}">{{ l.nom }}</h3>
+      {% if !l.lieu.is_empty() || l.space.is_some() %}
+      <p class="rail-lieu">{% if !l.lieu.is_empty() %}<span title="{{ l.lieu }}">{{ l.lieu }}</span>{% endif %}{% if let Some(space) = l.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}</p>
+      {% endif %}
+      {% if let Some(f) = m.fil %}
+      <div class="rail-fil" aria-hidden="true">
+        <svg data-rail-fil data-debut="{{ f.debut }}" data-fin="{{ f.fin }}" focusable="false">
+          <rect class="rail-fil-tout" y="22" width="100%" height="2" rx="1"/>
+          <rect class="rail-fil-fait" y="22" width="{{ f.part }}" height="2" rx="1"/>
+          <svg x="{{ f.part }}" y="22" width="20" height="20" viewBox="0 0 256 256" overflow="visible"><use href="{{ crate::assets::url("logo.svg") }}#symbole" x="-166" y="-243" width="256" height="256"/></svg>
+        </svg>
+        <p><span>{{ f.de }}</span><span>{{ f.a }}</span></p>
+      </div>
+      {% endif %}
+      {% if notes && (m.ici || m.creer || l.note.is_some() || !m.seances.is_empty()) %}
+      <div class="rail-actes">
+        {% if m.ici %}
+        <p class="rail-mot">Tu écris la note de ce cours.</p>
+        {% else %}
+        {% if m.creer || l.note.is_some() %}
+        {% let classe = m.bouton() %}
+        {% let ouvrir = "Ouvrir ma note" %}
+        {% let creer = "Prendre des notes" %}
+        {% include "dashboard/_rail_note.html" %}
+        {% endif %}
+        {% if !m.seances.is_empty() %}
+        <details class="rail-plis">
+          <summary class="rail-lien">{% if l.cours %}Séances d'avant{% else %}Notes du même nom{% endif %} ({{ m.seances.len() }})</summary>
+          {% let liste = m.seances.as_slice() %}
+          {% include "dashboard/_rail_seances.html" %}
+        </details>
+        {% endif %}
+        {% endif %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% else if vide %}
+    <section class="rail-now rail-vide" aria-labelledby="rail-now-t">
+      {% if sources %}
+      <h3 id="rail-now-t">Rien d'autre à venir</h3>
+      <p class="rail-lieu">Ton agenda n'a plus de cours ni d'événement. Il se met à jour tout seul.</p>
+      {% else %}
+      <h3 id="rail-now-t">Ajoute ton emploi du temps</h3>
+      <p class="rail-lieu">Tes cours s'affichent ici chaque jour, avec la note de chacun.</p>
+      <div class="rail-actes"><a class="btn btn-primary" href="/calendar/ajouter">Ajouter</a></div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% for s in suites %}
+    <section class="rail-sec" aria-labelledby="rail-suite-{{ loop.index }}">
+      <header class="rail-titre">
+        <h3 id="rail-suite-{{ loop.index }}" class="cap-first">{{ s.titre }}</h3>
+        {% if agenda_outil && loop.first %}<a href="/calendar">Agenda</a>{% endif %}
+      </header>
+      {% let cours_lignes = s.lignes.as_slice() %}
+      {% let finie = s.finis %}
+      {% include "dashboard/_rail_lignes.html" %}
+      {% if !s.plus.is_empty() %}<p class="rail-pied">{% if agenda_outil %}<a class="rail-lien" href="/calendar?view=day">{{ s.plus }}</a>{% else %}{{ s.plus }}{% endif %}</p>{% endif %}
+    </section>
+    {% endfor %}
+    {% if let Some((mots, passes)) = finis %}
+    <details class="rail-plis rail-finis">
+      <summary>{{ crate::assets::icon("chevron-right")|safe }}{{ mots }}</summary>
+      {% let cours_lignes = passes.as_slice() %}
+      {% let finie = true %}
+      {% include "dashboard/_rail_lignes.html" %}
+    </details>
+    {% endif %}
+
+    {% if let Some((titre, autres, prochain)) = cours %}
+    {% if !autres.is_empty() %}
+    <section class="rail-sec" aria-labelledby="rail-seances-t">
+      <header class="rail-titre"><h3 id="rail-seances-t">{{ titre }}</h3></header>
+      {% let liste = autres.get(..3).unwrap_or(autres.as_slice()) %}
+      {% include "dashboard/_rail_seances.html" %}
+      {% if autres.len() > 3 %}
+      <details class="rail-plis rail-finis">
+        <summary>{{ crate::assets::icon("chevron-right")|safe }}{% if autres.len() == 4 %}1 séance plus ancienne{% else %}{{ autres.len() - 3 }} séances plus anciennes{% endif %}</summary>
+        {% let liste = autres.get(3..).unwrap_or_default() %}
+        {% include "dashboard/_rail_seances.html" %}
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if let Some(p) = prochain %}
+    <section class="rail-sec" aria-labelledby="rail-prochain-t">
+      <header class="rail-titre"><h3 id="rail-prochain-t">Prochain cours</h3></header>
+      <div class="rail-nom"><strong class="cap-first">{{ p.jour }}</strong><span class="rail-detail">{{ p.detail }}</span></div>
+    </section>
+    {% endif %}
+    {% endif %}
+
+    {% if let Some(r) = rendre %}{{ r|safe }}{% endif %}
+  </div>
+
+  <div class="rail-bande">
+    {% if let Some(d) = debout %}
+    <svg class="rail-debout" width="44" height="300" viewBox="0 0 44 300" overflow="visible" aria-hidden="true" focusable="false">
+      <rect class="rail-axe" x="21.5" width="1" height="300"/>
+      {% for s in d.segments %}<rect class="rail-seg is-{{ s.etat }}" x="19" y="{{ s.y }}" width="6" height="{{ s.h }}" rx="3"/>{% endfor %}
+      <g data-rail-ici transform="translate(0 {{ d.ici }})">
+        <svg x="1" y="-17" width="18" height="18" viewBox="0 0 256 256" overflow="visible"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>
+        <rect class="rail-fond" x="2" y="4" width="40" height="16"/>
+        <text x="22" y="16" text-anchor="middle">{{ d.heure }}</text>
+      </g>
+    </svg>
+    {% endif %}
+    {% if let Some(r) = rendre %}{% include "dashboard/_rail_n.html" %}{% endif %}
+  </div>
+</div>

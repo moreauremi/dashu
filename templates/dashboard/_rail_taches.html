@@ -1,0 +1,36 @@
+{#- « À rendre » dans le rail (src/dashboard/jour/rail.rs) : aussi la réponse d'une case cochée
+    (POST /tasks/ID/toggle?vue=rail…), avec le nombre du rail replié. -#}
+<section id="rail-taches" class="rail-sec" aria-labelledby="rail-taches-t">
+  <header class="rail-titre">
+    <h3 id="rail-taches-t">{{ titre }}</h3>
+    {% if outil %}<a href="/tasks">Tâches</a>{% endif %}
+  </header>
+  {% for g in groupes %}
+  {% if !g.titre.is_empty() %}<h4 class="rail-jour cap-first{% if g.retard %} is-late{% endif %}">{{ g.titre }}</h4>{% endif %}
+  <ul class="rail-liste" role="list">
+    {% for t in g.taches %}
+    <li class="rail-tache{% if t.done %} is-done{% endif %}">
+      <button id="rail-tache-{{ t.id }}" class="check" type="button" role="checkbox" aria-checked="{{ t.done }}" aria-label="{{ t.title }}{% if !t.quand.is_empty() %}, {{ t.quand }}{% endif %}"
+              hx-post="/tasks/{{ t.id }}/toggle?vue={{ vue }}" hx-target="#rail-taches" hx-swap="outerHTML">{{ crate::assets::icon("check")|safe }}</button>
+      <div class="rail-nom">
+        <span class="rail-tache-t"><span class="task-text">{{ t.title }}</span></span>
+        {% if !t.quand.is_empty() || t.space.is_some() %}
+        <span class="rail-detail">
+          {%- if !t.quand.is_empty() %}<span class="{{ t.classe }}">{{ t.quand }}</span>{% endif %}
+          {%- if let Some(space) = t.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif -%}
+        </span>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+  {% if groupes.is_empty() %}
+  <p class="rail-fait"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{{ rien }}</p>
+  {% endif %}
+  {% if !plus.is_empty() %}<p class="rail-pied"><a class="rail-lien" href="/tasks">{{ plus }}</a></p>{% endif %}
+  {% if bouclee && !groupes.is_empty() %}
+  <p class="rail-fait day-done"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>C'est tout pour aujourd'hui.</p>
+  {% endif %}
+</section>
+{% if oob %}{% let r = self %}{% include "dashboard/_rail_n.html" %}{% endif %}

@@ -55,7 +55,7 @@ async fn les_sections_viennent_des_memes_fragments_et_le_cochage_garde_son_csrf(
         .skip(1)
         .map(|w| between(w, r#"data-kind=""#, "\"").expect("type"))
         .collect();
-    assert_eq!(ordre, ["calendar", "courses", "tasks", "notes", "files"]);
+    assert_eq!(ordre, ["notes", "month", "files", "quick-note"]);
     for kind in &ordre {
         assert!(
             page.body
@@ -84,9 +84,12 @@ fn le_css_de_l_accueil_du_telephone_ne_touche_ni_le_bureau_ni_le_mode_modifier()
     let debut = css
         .find("/* ---------- Accueil sur téléphone")
         .expect("section de l'Accueil");
+    let fin = css
+        .find("/* ---------- Rail du jour")
+        .expect("section du rail");
     // Sans les commentaires (ils peuvent citer des accolades).
     let mut texte = String::new();
-    let mut reste = &css[debut..];
+    let mut reste = &css[debut..fin];
     while let Some(i) = reste.find("/*") {
         texte.push_str(&reste[..i]);
         reste = &reste[i + reste[i..].find("*/").expect("commentaire fermé") + 2..];

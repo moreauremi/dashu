@@ -16,6 +16,7 @@ use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
 use crate::appli::editeur::{self, Editeur};
+use crate::dashboard::jour::rail;
 use crate::messagerie::accord::Ouverture;
 use crate::registry::{self, Tool};
 use crate::spaces::{self, Space, SpaceTag, url};
@@ -184,6 +185,9 @@ pub struct Ctx {
     pub invitations: i64,
     /// Signaler et bloquer sont en service (`SIGNALEMENT_ACTIF`).
     pub signalement: bool,
+    /// Le rail du jour de cette page ; `None` pour un fragment, une page qui
+    /// n'en a pas ou un compte neuf.
+    pub rail: Option<rail::Cadre>,
 }
 
 /// Ce que le gabarit `layout.html` affiche autour de chaque page.
@@ -247,6 +251,8 @@ pub struct Shell {
     pub invitations: i64,
     /// Les entrées « Signaler » et « Bloquer » (`SIGNALEMENT_ACTIF`).
     pub signalement: bool,
+    /// Le rail du jour (voir [`Ctx::rail`]).
+    pub rail: Option<rail::Cadre>,
 }
 
 impl Shell {
@@ -328,6 +334,7 @@ impl Ctx {
             messages: self.messages,
             invitations: self.invitations,
             signalement: self.signalement,
+            rail: self.rail.clone(),
         })
     }
 
@@ -828,6 +835,19 @@ impl FromRequestParts<AppState> for Ctx {
             (0, false, None)
         };
 
+        // Le cadre du rail ne sert qu'à une page entière.
+        let rail = match rail::cadre(parts.uri.path(), &tools) {
+            Some(cadre)
+                if !web::is_fragment_request(&parts.headers)
+                    && !rail::compte_neuf(&state.db, &user)
+                        .await
+                        .map_err(internal)? =>
+            {
+                Some(cadre)
+            }
+            _ => None,
+        };
+
         // Appareils connectés : la session de cette requête est notée (au
         // plus toutes les cinq minutes). Celle de l'éditeur ne l'est pas : son
         // iPhone est déjà dans la liste.
@@ -858,6 +878,7 @@ impl FromRequestParts<AppState> for Ctx {
             messages,
             invitations,
             signalement: state.config.signalement,
+            rail,
         })
     }
 }

@@ -152,7 +152,14 @@ pub async fn rendre(
         _ => "Bonsoir",
     };
     let hidden = layout::hidden(state, ctx.user.id).await?;
-    let widgets = layout::load(&state.db, ctx.user.id, ctx.active.id, &hidden).await?;
+    let reglee = layout::reglee(&state.db, ctx.user.id, ctx.active.id).await?;
+    let mut shell = ctx.shell("dashboard").await?;
+    // Une grille réglée garde sa largeur : le rail arrive replié.
+    if let Some(rail) = &mut shell.rail {
+        rail.replie = reglee.is_some();
+    }
+    let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
+    widgets.retain(|w| !hidden.contains(&w.kind.key));
     let page = DashboardPage {
         masked: masked_links(&ctx),
         widgets,
@@ -170,7 +177,7 @@ pub async fn rendre(
         personnes: crate::spaces::personnes(&state.db, &ctx).await?,
         depart: depart::depart(&state.db, &ctx).await?,
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
-        shell: ctx.shell("dashboard").await?,
+        shell,
     };
     Ok(web::html(page))
 }
@@ -722,7 +729,8 @@ pub async fn move_task(
 
 #[derive(Deserialize)]
 pub struct Vue {
-    /// `jour` : la réponse est la section « À rendre » du téléphone.
+    /// `jour` : la réponse est la section « À rendre » du téléphone ; `rail`,
+    /// `rail-note`, `rail-agenda` : celle du rail.
     vue: Option<String>,
 }
 
@@ -742,6 +750,9 @@ pub async fn toggle_task(
     crate::tasks::set_status(&state.db, ctx.user.id, id, status).await?;
     if vue.as_deref() == Some("jour") {
         return jour::section_a_rendre(&state.db, &ctx).await;
+    }
+    if let Some(portee) = vue.as_deref().and_then(jour::rail::Portee::lire) {
+        return jour::rail::section(&state.db, &ctx, portee).await;
     }
     tasks_widget(&state.db, &ctx, None).await
 }

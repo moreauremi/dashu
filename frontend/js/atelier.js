@@ -289,7 +289,7 @@
     rollCounts();
 
     // Présente seulement quand il ne reste rien à cocher (_tasks.html).
-    if (checked && !reducedMotion()) document.querySelector(":is(#w-tasks, #jour-taches) .day-done .aile-fin")?.setAttribute("data-envol", "");
+    if (checked && !reducedMotion()) document.querySelector(":is(#w-tasks, #jour-taches, #rail-taches) .day-done .aile-fin")?.setAttribute("data-envol", "");
     checked = false;
 
     // Une ligne ajoutée apparaît, le bouton + devient ✓ un instant. Rien de

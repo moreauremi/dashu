@@ -15,6 +15,9 @@ try {
   await s.api("POST", "/tasks", { title: "Réviser le contrôle de réseaux", space: "perso" });
   for (const titre of ["Réseaux : les VLAN", "Maths : probabilités"]) await s.api("POST", "/notes", { title: titre, body_md: "Un texte", space: "perso" });
 
+  // L'ordinateur a Tâches du jour (il n'est plus dans la disposition par défaut).
+  await s.api("PUT", "/spaces/perso/dashboard", { layout: "tasks:2x2,notes:2x1" });
+
   const contexte = (largeur) =>
     s.nav.newContext({ viewport: { width: largeur, height: 844 }, storageState: s.etat, bypassCSP: true, hasTouch: largeur < 600, isMobile: largeur < 600 });
   const calme = ".splash { display: none !important; } *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }";

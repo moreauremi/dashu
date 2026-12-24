@@ -139,7 +139,7 @@ pub const KINDS: [Kind; 12] = [
         min_h: 1,
         link: Some((crate::portfolio::PAGE, "Synthèses")),
     },
-    // Ajouté au catalogue seulement : jamais dans `DEFAULT`.
+    // Dans `DEFAULT` depuis que le rail dit la journée (24 décembre 2026).
     Kind {
         key: "month",
         title: "Mois",
@@ -162,10 +162,10 @@ pub const SIZES: [(&str, &str, u8, u8); 3] = [
 /// Colonnes et rangées qu'un widget peut couvrir au plus.
 pub const MAX_SPAN: u8 = 4;
 
-/// Disposition d'un espace qui n'a jamais été réglée : le calendrier à
-/// gauche sur trois rangées, le prochain événement et les tâches à droite,
-/// puis les notes et les fichiers.
-pub const DEFAULT: &str = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
+/// Disposition d'un espace qui n'a jamais été réglée : reprendre ses notes, le
+/// mois, les fichiers, une note rapide. Le jour même est dans le rail
+/// ([`super::jour::rail`]) : agenda et tâches ne le répètent pas ici.
+pub const DEFAULT: &str = "notes:2x2,month:2x2,files:2x1,quick-note:2x1";
 
 #[derive(Clone, Copy)]
 pub struct Widget {
@@ -272,6 +272,22 @@ pub async fn load(
 
 /// Disposition de ce compte sur ordinateur, avec tous ses widgets.
 async fn load_all(db: &SqlitePool, user_id: i64, space_id: i64) -> AppResult<Vec<Widget>> {
+    Ok(reglee(db, user_id, space_id)
+        .await?
+        .unwrap_or_else(par_defaut))
+}
+
+pub fn par_defaut() -> Vec<Widget> {
+    parse(DEFAULT).expect("disposition par défaut valide")
+}
+
+/// La disposition enregistrée que ce compte voit sur ordinateur (la sienne, ou
+/// celle de l'espace pour un membre) ; `None` : celle par défaut.
+pub async fn reglee(
+    db: &SqlitePool,
+    user_id: i64,
+    space_id: i64,
+) -> AppResult<Option<Vec<Widget>>> {
     let saved = sqlx::query_scalar::<_, Option<String>>(
         "SELECT coalesce(m.dashboard, s.dashboard) FROM spaces s
            LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?
@@ -284,9 +300,10 @@ async fn load_all(db: &SqlitePool, user_id: i64, space_id: i64) -> AppResult<Vec
     .flatten();
     // Une disposition illisible (écrite à la main dans la base ?) ne doit pas
     // casser la page d'accueil : on revient à celle par défaut.
+    // Un membre revenu à la disposition par défaut l'a en toutes lettres (voir [`save`]).
     Ok(saved
-        .and_then(|text| parse(&text).ok())
-        .unwrap_or_else(|| parse(DEFAULT).expect("disposition par défaut valide")))
+        .filter(|text| text != DEFAULT)
+        .and_then(|text| parse(&text).ok()))
 }
 
 /// L'écran dont on lit ou règle la disposition : chacun a la sienne.
@@ -429,7 +446,7 @@ mod tests {
         let widgets = parse(" courses:2x2, notes:1x3 ,").unwrap();
         assert_eq!(encode(&widgets), "courses:2x2,notes:1x3");
         assert!(parse("").unwrap().is_empty());
-        assert!(parse(DEFAULT).is_ok());
+        assert_eq!(encode(&par_defaut()), DEFAULT);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! réglés.
 
 use crate::common::{ALICE, BOB, Client, TestApp, between};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use dashu::time;
 
 /// Un cours dans l'agenda iCal d'Alice, `debut` et `fin` en secondes depuis maintenant.
@@ -172,7 +172,7 @@ async fn chacun_son_accueil_dans_un_espace_partage() {
     bob.post("/dashboard/layout", &[("layout", "")]).await;
     assert_eq!(
         ordre(&bob.get(&chez_bob).await.body),
-        ["calendar", "courses", "tasks", "notes", "files"]
+        ["notes", "month", "files", "quick-note"]
     );
     let retour = [("layout", ""), ("ecran", "tel")];
     bob.post("/dashboard/layout", &retour).await;
@@ -383,5 +383,126 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
     for vue in ["week", "month"] {
         let page = alice.get(&format!("/e/ecole/calendar?view={vue}")).await;
         assert!(!page.body.contains(r#"class="courbe""#), "{vue}");
+    }
+}
+
+// ---------------------------------------------------------------- Le rail (ordinateur)
+
+/// Le rail de cette page, chargé comme le fait htmx : `None` si elle n'en a pas.
+async fn rail(client: &mut Client, page: &str) -> Option<String> {
+    let page = client.get(page).await;
+    assert_eq!(page.status, StatusCode::OK);
+    let src = between(&page.body, r#"<div id="rail-corps" hx-get=""#, "\"")?
+        .replace("&#38;", "&")
+        .replace("&amp;", "&");
+    let r = client.get_fragment(&src).await;
+    assert_eq!(r.status, StatusCode::OK, "{src}");
+    assert!(!r.body.contains("style="), "CSP : pas de style en ligne");
+    Some(r.body.replace("&#39;", "'"))
+}
+
+/// Une note titrée de ce compte, dans cet espace.
+async fn note(app: &TestApp, email: &str, slug: &str, titre: &str) -> i64 {
+    let jeton = crate::common::token(app, email, "rail").await;
+    let corps = serde_json::json!({ "title": titre, "body_md": "Un texte", "space": slug });
+    let (statut, note) = app
+        .api(Method::POST, "/api/v1/notes", Some(corps), Some(&jeton))
+        .await;
+    assert_eq!(statut, StatusCode::CREATED, "{note}");
+    note["id"].as_i64().unwrap()
+}
+
+/// « CEJM – 24 décembre 2026 », à `jours` d'aujourd'hui.
+fn titre_de_cours(matiere: &str, jours: i64) -> String {
+    let date = time::paris_date(time::now()) + chrono::Duration::days(jours);
+    let (_, date) = time::date_long(date)
+        .split_once(' ')
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .unwrap();
+    format!("{matiere} – {date}")
+}
+
+#[tokio::test]
+async fn une_grille_reglee_replie_le_rail() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    tache(&app, "Fiche E5", Some(0)).await;
+    let etat = |page: &str| between(page, r#"data-rail=""#, "\"").map(str::to_string);
+    let page = alice.get("/e/ecole/").await.body;
+    assert_eq!(etat(&page).as_deref(), Some("ouvert"));
+    assert_eq!(ordre(&page), ["notes", "month", "files", "quick-note"]);
+
+    // Réglée : elle ne bouge pas, et le rail arrive replié.
+    let regle = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
+    alice.post("/dashboard/layout", &[("layout", regle)]).await;
+    let page = alice.get("/e/ecole/").await.body;
+    assert_eq!(etat(&page).as_deref(), Some("replie"));
+    assert_eq!(
+        ordre(&page),
+        ["calendar", "courses", "tasks", "notes", "files"]
+    );
+}
+
+#[tokio::test]
+async fn la_note_d_un_autre_compte_ne_dit_rien_au_rail() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    app.logged_in(BOB).await;
+    // Long : l'avancée du cours est la même d'une réponse à l'autre.
+    cours(&app, "ecole", "RESEAUX", -40_000, 40_000).await;
+    let de_bob = note(&app, BOB, "ecole", &titre_de_cours("CHIMIE", -2)).await;
+    alice.get("/e/ecole/").await;
+    let mut lire = async |note: String| {
+        let r = alice
+            .get_fragment(&format!("/widgets/aujourdhui?page=note&note={note}"))
+            .await;
+        (r.status, r.body.replace(&format!("note={note}"), "note=N"))
+    };
+    let interdite = lire(de_bob.to_string()).await;
+    assert_eq!(interdite.0, StatusCode::OK);
+    assert!(!interdite.1.contains("CHIMIE") && !interdite.1.contains("Prochain cours"));
+    // La même réponse qu'une note qui n'existe pas.
+    assert_eq!(interdite, lire("987654321".into()).await);
+
+    // Paramètres refusés ; sans `page`, l'Accueil du téléphone comme avant.
+    for faux in ["page=autre", "page=note&note=abc"] {
+        let r = alice
+            .get_fragment(&format!("/widgets/aujourdhui?{faux}"))
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{faux}");
+    }
+    let tel = jour(&mut alice).await;
+    assert!(tel.contains(r#"<div id="jour-corps">"#) && !tel.contains("rail"));
+}
+
+#[tokio::test]
+async fn cocher_dans_le_rail_met_a_jour_la_section_et_le_nombre() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    for (titre, jours) in [("Fiche E5", -1), ("TP SQL", 0), ("QCM", 1), ("Oral", 2)] {
+        tache(&app, titre, Some(jours)).await;
+    }
+    let r = rail(&mut alice, "/e/ecole/").await.unwrap();
+    assert!(r.contains("QCM") && !r.contains("Oral") && r.contains("Voir l'autre tâche"));
+    assert!(r.contains(r#"class="is-late" aria-hidden="true""#));
+    let vue = "/toggle?vue=rail\"";
+    for reste in [1, 0] {
+        let r = rail(&mut alice, "/e/ecole/").await.unwrap();
+        let adresse = between(&r, r#"hx-post=""#, "\"").unwrap().to_string();
+        assert!(r.contains(vue));
+        let r = alice.post(&adresse, &[]).await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert!(r.body.starts_with(r#"<section id="rail-taches""#));
+        assert!(
+            r.body
+                .contains(r#"id="rail-n" class="rail-n" hx-swap-oob="true""#)
+        );
+        assert_eq!(
+            r.body.contains("1 tâche à rendre"),
+            reste == 1,
+            "{}",
+            r.body
+        );
+        assert_eq!(r.body.contains("C'est tout pour aujourd'hui."), reste == 0);
     }
 }

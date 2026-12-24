@@ -1,0 +1,24 @@
+{#- Une liste de cours du rail. Variables : cours_lignes, finie (cours terminés : en gris, avec leur note), notes. -#}
+<ul class="rail-liste{% if finie %} is-past{% endif %}" role="list">
+  {% for l in cours_lignes %}
+  <li class="rail-ligne">
+    <span class="rail-heure">{{ l.heure }}</span>
+    <div class="rail-nom">
+      <strong>{{ l.nom }}</strong>
+      {% if l.journee || l.en_cours || (!l.lieu.is_empty() && !finie) || l.space.is_some() %}
+      <span class="rail-detail">
+        {%- if l.journee %}toute la journée{% else if l.en_cours %}en cours{% endif %}
+        {%- if !l.lieu.is_empty() && !finie %}{% if l.journee || l.en_cours %} · {% endif %}{{ l.lieu }}{% endif -%}
+        {%- if let Some(space) = l.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif -%}
+      </span>
+      {% endif %}
+    </div>
+    {% if finie && notes %}
+    {% let classe = "rail-lien" %}
+    {% let ouvrir = "Ma note" %}
+    {% let creer = "+ Note" %}
+    {% include "dashboard/_rail_note.html" %}
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>

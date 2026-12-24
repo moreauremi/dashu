@@ -27,15 +27,14 @@ async fn disposition_par_espace() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    // Par défaut : calendrier, prochain événement, tâches, notes, fichiers.
+    // Par défaut : notes, mois, fichiers, note rapide (le jour est dans le rail).
     let page = alice.get("/").await;
     assert_eq!(page.status, StatusCode::OK);
     let default = layout(&[
-        ("calendar", "w2 h3"),
-        ("courses", "w2 h1"),
-        ("tasks", "w2 h2"),
-        ("notes", "w2 h1"),
+        ("notes", "w2 h2"),
+        ("month", "w2 h2"),
         ("files", "w2 h1"),
+        ("quick-note", "w2 h1"),
     ]);
     assert_eq!(widgets(&page.body), default);
     // Le catalogue propose tous les widgets, en trois tailles.
@@ -242,10 +241,9 @@ async fn sans_fichiers_le_widget_disparait() {
     assert_eq!(
         widgets(&page.body),
         layout(&[
-            ("calendar", "w2 h3"),
-            ("courses", "w2 h1"),
-            ("tasks", "w2 h2"),
-            ("notes", "w2 h1")
+            ("notes", "w2 h2"),
+            ("month", "w2 h2"),
+            ("quick-note", "w2 h1")
         ])
     );
     let widget = alice.get_fragment("/widgets/files").await;
@@ -313,19 +311,19 @@ async fn widget_calendrier() {
 }
 
 /// Widget « Mois » : jours chargés, aujourd'hui marqué, Perso qui réunit les
-/// espaces ; ajouté au catalogue seulement.
+/// espaces.
 #[tokio::test]
 async fn widget_mois() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    // Au catalogue (trois tailles), pas dans la disposition par défaut.
+    // Au catalogue (trois tailles), et dans la disposition par défaut.
     let page = alice.get("/").await;
     assert!(
         page.body
             .contains("data-dash-pick data-kind=\"month\" data-w=\"2\" data-h=\"2\"")
     );
-    assert!(!widgets(&page.body).iter().any(|(k, _)| k == "month"));
+    assert!(widgets(&page.body).iter().any(|(k, _)| k == "month"));
 
     // Sans événement : le mois, aujourd'hui marqué et lisible sans la couleur.
     let empty = alice.get_fragment("/e/perso/widgets/month?w=2&h=2").await;
@@ -674,7 +672,7 @@ async fn widget_taches_vue_d_ensemble_suit_le_module_taches() {
     // Au catalogue seulement : la disposition par défaut ne change pas.
     let page = alice.get("/").await;
     assert!(proposed(&page.body));
-    assert_eq!(widgets(&page.body).len(), 5);
+    assert_eq!(widgets(&page.body).len(), 4);
     alice
         .post(
             "/dashboard/layout",
@@ -927,7 +925,7 @@ async fn widget_partages_actifs_suit_les_modules_et_les_fichiers() {
     // Au catalogue seulement : la disposition par défaut ne change pas.
     let page = alice.get("/").await;
     assert!(proposed(&page.body));
-    assert_eq!(widgets(&page.body).len(), 5);
+    assert_eq!(widgets(&page.body).len(), 4);
     alice
         .post("/dashboard/layout", &[("layout", "shares:2x1,notes:2x1")])
         .await;
@@ -1047,7 +1045,7 @@ async fn widget_note_rapide_suit_le_module_notes() {
 
     let page = alice.get("/").await;
     assert!(proposed(&page.body));
-    assert_eq!(widgets(&page.body).len(), 5);
+    assert_eq!(widgets(&page.body).len(), 4);
     alice
         .post(
             "/dashboard/layout",

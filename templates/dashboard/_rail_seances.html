@@ -1,0 +1,6 @@
+{#- Les notes d'autres séances du même cours. Variable : liste. -#}
+<ul class="rail-liste" role="list">
+  {% for s in liste %}
+  <li><a class="rail-seance" href="/notes/{{ s.id }}"><strong class="cap-first">{{ s.jour }}</strong><span class="rail-lien" aria-hidden="true">Ouvrir</span></a></li>
+  {% endfor %}
+</ul>

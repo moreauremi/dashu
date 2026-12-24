@@ -97,6 +97,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   setInterval(() => {
     updateClock();
     updateNowLine();
+    avancerRail();
   }, 20_000);
 
   // ------------------------------------------------- À chaque nouvelle page
@@ -1724,6 +1725,36 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (label) label.textContent = on ? "Désépingler" : "Épingler";
     showToast(on ? "Note épinglée" : "Note désépinglée");
   });
+
+  // ------------------------------------------------------ Rail du jour
+  //
+  // À droite de l'Accueil, sur ordinateur (templates/layout.html,
+  // dashboard/_rail.html).
+
+  /** Fait avancer l'heure du rail ; au début et à la fin du cours en tête, recharge le tout. */
+  function avancerRail() {
+    const corps = $("#rail-corps[data-recharge]");
+    if (!corps?.getClientRects().length) return;
+    const now = Date.now() / 1000;
+    const fil = $("[data-rail-fil]", corps);
+    if (fil) {
+      const { debut, fin } = fil.dataset;
+      const part = `${(Math.min(1, Math.max(0, (now - debut) / (fin - debut))) * 100).toFixed(1)}%`;
+      $(".rail-fil-fait", fil).setAttribute("width", part);
+      $("svg", fil).setAttribute("x", part);
+    }
+    const ici = $("[data-rail-ici]", corps);
+    if (ici) {
+      const y = Math.min(300, Math.max(0, ((parisMinutes() - 480) / 720) * 300));
+      ici.setAttribute("transform", `translate(0 ${y.toFixed(1)})`);
+      $("text", ici).textContent = parisTime.format(new Date());
+    }
+    // Pas sous le focus : on y lit ou on y coche. Hors ligne, nouvel essai dans cinq minutes.
+    if (now >= Number(corps.dataset.recharge) && !corps.contains(document.activeElement)) {
+      corps.dataset.recharge = now + 300;
+      window.htmx?.trigger("#rail-maj", "rail:maj");
+    }
+  }
 
   // ----------------------------------------------------------- Clavier
 
