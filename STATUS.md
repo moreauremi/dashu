@@ -706,7 +706,7 @@ Demandée par Rémi le 26 novembre 2026 (bouton « Tester » de dashu.dev), opti
 - [x] Publiée sur dashu.dev/demo, vue le 7 décembre 2026 sur ordinateur et en largeur téléphone (375 px, émulée) : dashboard, Tâches, Notes, Fichiers, Agenda.
 - [x] **Reconstruction de chaque nuit réparée** (7 décembre 2026). La démo était figée au 4 décembre (« Bon après-midi » à 9 h 39) : le cron était dans le `pages.yml` de `main`, alors que GitHub ne lance un `schedule` que depuis la branche par défaut du dépôt, ici `v1`. Aucun lancement planifié n'existait dans l'historique. Le `pages.yml` de `v1`, une copie de novembre qui aurait publié l'ancien dossier `website/` de `v1` à la place du site (« Run workflow » propose `v1` par défaut), est devenu un relais : chaque nuit à 4 h UTC, ou lancé à la main, il relance celui de `main`. Le dossier `website/` de `v1` est supprimé. Reste à voir le premier lancement de la nuit dans l'onglet Actions.
 - [x] Bandeau en bas à droite sur ordinateur (7 décembre 2026) : en haut à droite, il recouvrait l'île entre 860 et environ 1 100 px de large ; sur téléphone, la fin de page défile au-dessus de lui.
-- [x] Salutation du dashboard à l'heure de la visite (7 décembre 2026) : écrite la nuit, elle disait « Bon après-midi » à 9 h 39 ; `demo.js` la recalcule à l'heure de Paris (`data-greeting`), avec les tranches du serveur.
+- [x] Salutation du dashboard à l'heure de la visite (7 décembre 2026) : écrite la nuit, elle disait « Bon après-midi » à 9 h 39 ; `demo.js` la recalcule à l'heure de Paris (`data-greeting`), avec les tranches du serveur. Retirée le 24 décembre 2026 avec l'heure : l'en-tête de l'Accueil montre la semaine.
 - [ ] Essai sur l'iPhone.
 
 ## Module Portfolio : avancement

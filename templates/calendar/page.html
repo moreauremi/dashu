@@ -18,12 +18,12 @@
     {%- for lettre in crate::calendar::STRIP_LETTERS %}<span class="cl">{{ lettre }}</span>{% endfor -%}
   </div>
   {% endif %}
-  {% if let Some(c) = courbe %}<div class="courbe">{% include "_courbe.html" %}</div>{% endif %}
+  {% if let Some(c) = courbe %}{% if !is_week %}<div class="courbe">{% include "_courbe.html" %}</div>{% endif %}{% endif %}
 </div>
 <header class="page-head cal-head">
   <div>
     <h1>{{ title }}</h1>
-    {% if !sync_label.is_empty() %}<p class="muted">{{ sync_label }}</p>{% endif %}
+    {% if !sous_titre.is_empty() %}<p class="muted">{{ sous_titre }}</p>{% endif %}
   </div>
 
   <div class="toolbar">
@@ -81,6 +81,8 @@
   <a class="mois-plus" href="{{ later_href }}">Mois suivants</a>
 </div>
 {% else %}
+{#- Ordinateur : la courbe sur les colonnes des jours. -#}
+{% if let Some(c) = courbe %}{% if is_week && !c.vide %}<div class="cal-courbe cal-courbe-{{ grid.days.len() }}">{% let d = c.dessin(grid.days.len(), true) %}{% include "_courbe_dessin.html" %}</div>{% endif %}{% endif %}
 {% include "calendar/_grid.html" %}
 {% endif %}
 

@@ -75,11 +75,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return get("hour") * 60 + get("minute");
   }
 
-  function updateClock() {
-    const clock = $("[data-clock]");
-    if (clock) clock.textContent = parisTime.format(new Date());
-  }
-
   /** Déplace la ligne « maintenant » de l'agenda (une rangée = 5 minutes). */
   function updateNowLine() {
     const line = $("[data-nowline]");
@@ -94,10 +89,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (heure) heure.textContent = parisTime.format(new Date());
   }
 
-  setInterval(() => {
-    updateClock();
-    updateNowLine();
-  }, 20_000);
+  setInterval(updateNowLine, 20_000);
 
   // ------------------------------------------------- À chaque nouvelle page
 
@@ -152,7 +144,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
     bindWheel();
     $$("[data-tab-picker]").forEach(tabPicker);
-    updateClock();
     updateNowLine();
     pdfViewer();
     memoireGraph();

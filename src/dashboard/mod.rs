@@ -17,13 +17,17 @@ use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{Datelike, NaiveDate, Timelike};
+use chrono::{Datelike, NaiveDate};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
-use crate::calendar::{self, ical};
+use crate::calendar::{
+    self,
+    courbe::{self, Courbe},
+    ical,
+};
 use crate::files;
 use crate::spaces::Space;
 use crate::time;
@@ -36,11 +40,11 @@ const TASK_MAX_CHARS: usize = 200;
 #[template(path = "dashboard/page.html")]
 struct DashboardPage {
     shell: Shell,
-    greeting: &'static str,
     date: String,
     /// « mar. 22 déc. » : en haut du téléphone, une fois la page défilée.
     date_short: String,
-    time: String,
+    /// Ordinateur : la semaine en tête ; `None` si l'Agenda est masqué dans l'espace.
+    courbe: Option<Courbe>,
     /// Le téléphone montre « Aujourd'hui » (voir [`jour`]) ; sinon il demande
     /// sa propre grille.
     jour: bool,
@@ -146,25 +150,24 @@ pub async fn rendre(
     reprise: Option<crate::profil::Reprise>,
 ) -> AppResult<Response> {
     let now = time::now();
-    let greeting = match time::paris(now).hour() {
-        5..=11 => "Bonjour",
-        12..=17 => "Bon après-midi",
-        _ => "Bonsoir",
-    };
+    let today = time::paris_date(now);
     let hidden = layout::hidden(state, ctx.user.id).await?;
     let widgets = layout::load(&state.db, ctx.user.id, ctx.active.id, &hidden).await?;
     let page = DashboardPage {
         masked: masked_links(&ctx),
         widgets,
         catalog: catalog(&hidden),
-        greeting,
-        date: time::weekday_day_month(time::paris_date(now)),
-        date_short: time::date_short(time::paris_date(now)),
+        date: time::weekday_day_month(today),
+        date_short: time::date_short(today),
+        courbe: if ctx.tools.is_shown("calendar") {
+            Some(courbe::semaine(&state.db, &ctx, today, now, false).await?)
+        } else {
+            None
+        },
         jour: layout::du_telephone(&state.db, ctx.user.id, ctx.active.id)
             .await?
             .is_none(),
         ecran: Ecran::Ordi,
-        time: time::hm(now),
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
         personnes: crate::spaces::personnes(&state.db, &ctx).await?,

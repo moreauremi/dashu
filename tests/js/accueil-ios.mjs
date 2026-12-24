@@ -47,7 +47,6 @@ try {
   assert.match((await p.locator(".dash-ios-date").innerText()).trim(), /\d/, "la date est le titre");
   assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date de l'en-tête est entière");
   assert.equal(await visible(p, "#jour"), false, "des widgets réglés : pas d'« Aujourd'hui »");
-  assert.equal(await visible(p, "[data-clock]"), false, "l'heure est dans la barre d'état de l'iPhone");
   // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
   // « Modifier » et le titre en dépendent.
   assert.equal(await visible(p, ".dash-head h1"), false, "le titre du bureau est caché : l'en-tête de verre le remplace");
@@ -168,12 +167,12 @@ try {
   assert.equal(await visible(p, ".bento"), false);
   await tel.close();
 
-  // ---- Bureau : la grille, l'heure et la date en titre, rien de neuf.
+  // ---- Bureau : la grille, la date en titre et la semaine.
   const bureau = await contexte(1280);
   const b = await ouvrir(bureau);
   assert.equal(await b.locator(".bento").evaluate((e) => getComputedStyle(e).display), "grid");
   assert.equal(await visible(b, ".dash-ios-title"), false);
-  assert.ok(await visible(b, "[data-clock]"));
+  assert.ok(await visible(b, ".dash-head .semaine .courbe-trait"), "la semaine en tête");
   assert.ok((await b.locator(".task .task-move, .task .task-delete").evaluateAll((l) => l.filter((e) => getComputedStyle(e).display !== "none").length)) >= 4, "Déplacer et Supprimer restent sur ordinateur");
   assert.ok(await b.locator(".dw").first().evaluate((e) => getComputedStyle(e).borderTopWidth === "1px"), "les widgets restent des cartes");
   assert.equal((await b.locator(".dash-head h1").innerText()).includes("Accueil"), false);

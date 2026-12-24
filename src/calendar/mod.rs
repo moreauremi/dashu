@@ -57,7 +57,7 @@ struct CalendarPage {
     /// Téléphone : titre en deux lignes (« 21 décembre » / « lundi · semaine 52 »).
     title_main: String,
     title_sub: String,
-    /// Téléphone, vue Jour : la semaine du jour affiché.
+    /// La semaine du jour affiché : téléphone, vue Jour ; ordinateur, vue Semaine.
     courbe: Option<courbe::Courbe>,
     /// Téléphone, vue Mois : les mois affichés, et de quoi en voir d'autres.
     months: Vec<MonthBlock>,
@@ -78,8 +78,8 @@ struct CalendarPage {
     has_items: bool,
     /// « Nouvel événement », sur le jour affiché.
     new_href: String,
-    /// « Synchronisé il y a 12 min »
-    sync_label: String,
+    /// « Ta semaine · le plus chargé : jeudi, 8 h · Synchronisé il y a 12 min »
+    sous_titre: String,
     issues: Vec<SourceIssue>,
 }
 
@@ -335,11 +335,11 @@ pub async fn page(
             ),
         )
     };
-    // Téléphone, vue Jour : la semaine en courbe, au-dessus de la grille.
-    let courbe = if is_week || is_month {
+    // La semaine en courbe, au-dessus de la grille : téléphone, vue Jour ; ordinateur, vue Semaine.
+    let courbe = if is_month {
         None
     } else {
-        Some(courbe::semaine(&state.db, &ctx, date, now, true).await?)
+        Some(courbe::semaine(&state.db, &ctx, date, now, !is_week).await?)
     };
     let months = if is_month {
         month_blocks(&events, date, today)
@@ -394,6 +394,15 @@ pub async fn page(
         (true, false) => format!("Vue d'ensemble de tous les espaces · {sync_label}"),
         (false, _) => sync_label,
     };
+    let has_items = has_events || !sources.is_empty();
+    let semaine = courbe
+        .as_ref()
+        .filter(|_| is_week && has_items)
+        .map(|c| c.phrase());
+    let sous_titre: Vec<String> = semaine
+        .into_iter()
+        .chain((!sync_label.is_empty()).then_some(sync_label))
+        .collect();
     let issues = sources
         .iter()
         .filter_map(|s| {
@@ -427,9 +436,9 @@ pub async fn page(
         day_href: href("day", date),
         self_href: href(view_name, date),
         has_sources: !sources.is_empty(),
-        has_items: has_events || !sources.is_empty(),
+        has_items,
         new_href: format!("/calendar/events/new?date={}", date.format("%Y-%m-%d")),
-        sync_label,
+        sous_titre: sous_titre.join(" · "),
         issues,
         shell: ctx.shell("calendar").await?,
     };

@@ -2063,67 +2063,87 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   padding: 16px;
 }
 
-/* En-tête du dashboard : surtitre, date en grand, heure en mono. */
+/* En-tête de l'Accueil : la date, puis la semaine. */
 .dash-head {
-  align-items: flex-end;
-  margin-bottom: 32px;
-  padding: 36px 0 28px;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+  padding: 6px 0 0;
+  border-bottom: 0;
 }
 
-/* Trame de points de la couleur de l'espace sur toute la largeur de la colonne
-   de contenu (du bord de la barre latérale au bord droit), qui s'efface vers le
-   bas. Elle est posée sur .app, seul ancêtre positionné, et non sur l'en-tête,
-   qui s'arrête à la largeur de lecture. Fond seulement : z-index -1, sous le
-   contenu, sans effet sur les clics. */
+.dash-head h1 {
+  font-weight: 600;
+}
+
+.dash-semaine {
+  color: var(--text-2);
+  font: 400 14px/20px var(--font-ui);
+}
+
+/* La courbe de la semaine (templates/_courbe_dessin.html) : hauteur de la largeur / 7,6, 124 px au plus, les chiffres
+   de chaque jour dessous. Couleurs du dessin : avec celles du téléphone, plus bas. */
+.semaine {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.semaine .courbe-dessin {
+  display: block;
+  width: 100%;
+  aspect-ratio: 7.6;
+  max-height: 124px;
+  overflow: visible;
+}
+
+:is(.semaine, .cal-courbe) .courbe-passe {
+  opacity: 0.2;
+}
+
+.semaine-jours {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--text);
+}
+
+.semaine-jours a {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 4px 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font: 400 12px/16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-decoration: none;
+}
+
+.semaine-jours b {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.semaine-jours .is-today b {
+  color: var(--accent-g);
+  font-weight: 700;
+}
+
+.semaine-jours .is-plein {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+.semaine-jours a:hover b {
+  text-decoration: underline;
+}
+}
+
 .app {
   position: relative;
 }
 
-.dash::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: var(--sidebar-w);
-  z-index: -1;
-  height: 340px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 60%, transparent) 1.1px, transparent 1.6px) 0 0 / 10px 10px;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.55) 35%, transparent 92%);
-  mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.55) 35%, transparent 92%);
-  opacity: 0.6;
-  pointer-events: none;
-}
-
-/* Barre latérale détachée, ou petit écran : la colonne de contenu part du bord. */
-.app[data-sidebar="floating"] .dash::before {
-  left: 0;
-}
-
-@media (max-width: 860px) {
-  .dash::before {
-    left: 0;
-  }}
-
-/* Surtitre précédé d'un trait de 28 px. */
-.dash-eyebrow {
-  margin-bottom: 16px;
-  color: var(--text-2);
-  font: 400 var(--fs-label)/1.3 var(--font-ui);
-  letter-spacing: 0.01em;
-}
-
-.dash-eyebrow::before {
-  content: "";
-  display: inline-block;
-  width: 28px;
-  height: 1px;
-  margin-right: 12px;
-  vertical-align: middle;
-  background: var(--text-3);
-}
-
-/* « Avec Inès et Sami · Inviter », sous la date. */
+/* « Avec Inès et Sami · Inviter », à droite de la date ; dessous sur téléphone. */
 .personnes {
   display: flex;
   align-items: center;
@@ -2153,14 +2173,6 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 
 .personnes > button:hover {
   text-decoration: underline;
-}
-
-/* L'heure : chiffres mono à chasse fixe. */
-.clock {
-  color: var(--text);
-  font: 400 30px/1 var(--font-mono);
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
 }
 
 .dash-head-end {
@@ -7497,6 +7509,36 @@ input.note-title::placeholder {
   gap: 8px 12px;
 }
 
+/* La courbe sur les colonnes de la semaine : la colonne des heures à gauche, le cadre de la grille des deux côtés.
+   Trop étroit, la grille défile de côté (--col-min) et la courbe s'efface. */
+.cal-courbe {
+  display: none;
+}
+
+@media (min-width: 861px) {
+  .cal-courbe {
+    display: block;
+    height: 56px;
+    margin: -12px 1px 0 57px;
+    container-type: inline-size;
+  }
+
+  .cal-courbe .courbe-dessin {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  @container (max-width: 619px) {
+    .cal-courbe-5 .courbe-dessin { display: none; }
+  }
+
+  @container (max-width: 755px) {
+    .cal-courbe-7 .courbe-dessin { display: none; }
+  }
+}
+
 .cal {
   --gutter: 56px;
   --slot: 4px; /* hauteur de 5 minutes : une heure fait 48 px */
@@ -9990,10 +10032,6 @@ ol.setup-hint {
 
   .main:has(.editor-page) {
     height: calc((100dvh - 56px) / var(--zoom, 1));
-  }
-
-  .clock {
-    font-size: 22px;
   }
 
   /* Bento sur 2 colonnes : un widget large de 3 ou 4 en prend 2. */
@@ -14991,6 +15029,28 @@ html {
   display: none;
 }
 
+/* Le dessin de la courbe (_courbe_dessin.html), le même partout. */
+.courbe-aire {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+
+.courbe-passe {
+  opacity: 0.3;
+}
+
+.courbe-trait {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.courbe-aile {
+  color: var(--accent-text);
+  fill: currentColor;
+}
+
 @media (max-width: 860px) {
   .cal-page .cal-head,
   .cal-page .cal-weekend {
@@ -15089,27 +15149,6 @@ html {
     display: block;
     width: 100%;
     height: var(--courbe-h);
-  }
-
-  .courbe-aire {
-    fill: var(--accent);
-    opacity: 0.12;
-  }
-
-  .courbe-passe {
-    opacity: 0.3;
-  }
-
-  .courbe-trait {
-    fill: none;
-    stroke: var(--text);
-    stroke-width: 2;
-    stroke-linejoin: round;
-  }
-
-  .courbe-aile {
-    color: var(--accent-text);
-    fill: currentColor;
   }
 
   .courbe > .cal-strip {
@@ -16972,10 +17011,6 @@ li > .msg-boutons {
  * bloc. */
 
 @media (max-width: 860px) {
-  .dash::before {
-    display: none;
-  }
-
   .dash:not(.editing) .bento {
     display: block;
   }

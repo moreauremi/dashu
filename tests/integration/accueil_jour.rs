@@ -384,4 +384,14 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
         let page = alice.get(&format!("/e/ecole/calendar?view={vue}")).await;
         assert!(!page.body.contains(r#"class="courbe""#), "{vue}");
     }
+
+    // Ordinateur : la courbe sur les colonnes de la Semaine, dès que l'espace a un agenda.
+    let semaine = "/e/ecole/calendar?view=week";
+    assert!(!alice.get(semaine).await.body.contains("cal-courbe"));
+    cours(&app, "ecole", "Oral blanc", 0, 3600).await;
+    let page = alice.get(semaine).await.body;
+    let colonnes = page.matches("class=\"cal-dayhead").count();
+    assert!(page.contains(&format!("class=\"cal-courbe cal-courbe-{colonnes}\"")));
+    assert!(page.contains(&format!("viewBox=\"0 25 {}00 75\"", colonnes)));
+    assert!(page.contains("Ta semaine · le plus chargé"));
 }
