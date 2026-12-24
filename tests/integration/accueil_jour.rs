@@ -423,6 +423,59 @@ fn titre_de_cours(matiere: &str, jours: i64) -> String {
 }
 
 #[tokio::test]
+async fn le_rail_suit_la_page_et_manque_aux_autres() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    // Compte neuf : « Pour commencer » suffit.
+    assert!(rail(&mut alice, "/e/ecole/").await.is_none());
+
+    cours(&app, "ecole", "RESEAUX - MARTIN P.", -600, 600).await;
+    tache(&app, "Fiche E5", Some(-1)).await;
+    let accueil = rail(&mut alice, "/e/ecole/").await.expect("rail");
+    assert!(accueil.contains("En cours · jusqu'à") && accueil.contains("Prendre des notes"));
+    assert!(accueil.contains("data-rail-fil") && accueil.contains("is-la"));
+    assert!(
+        accueil.contains("en retard · hier") && accueil.contains(r#"id="rail-n-dit" hidden>1 "#)
+    );
+    for page in ["/e/ecole/notes", "/e/ecole/files"] {
+        assert!(rail(&mut alice, page).await.unwrap().contains("Fiche E5"));
+    }
+
+    // Tâches sans « À rendre », Agenda par jour et sans « Ta journée ».
+    cours(&app, "ecole", "CEJM", 86_400 * 9, 86_400 * 9 + 60).await;
+    let taches = rail(&mut alice, "/e/ecole/tasks").await.unwrap();
+    assert!(!taches.contains("À rendre") && !taches.contains("Fiche E5"));
+    assert!(taches.contains("CEJM"));
+    let agenda = rail(&mut alice, "/e/ecole/calendar").await.unwrap();
+    assert!(agenda.contains("À rendre cette semaine") && agenda.contains("En retard"));
+    assert!(!agenda.contains("CEJM") && !agenda.contains("rail-suite"));
+    let page = alice.get("/e/ecole/calendar").await.body;
+    assert!(page.contains("data-rail-large"));
+
+    for sans in [
+        "/settings",
+        "/e/ecole/tools",
+        "/plus",
+        "/e/ecole/notes/new",
+        "/aide",
+    ] {
+        let page = alice.get(sans).await;
+        let page = if page.status == StatusCode::OK {
+            page
+        } else {
+            alice.follow(page).await
+        };
+        // « Nouvelle note » mène à la note créée, qui a le sien.
+        if sans.ends_with("/new") {
+            continue;
+        }
+        assert!(!page.body.contains(r#"id="rail""#), "{sans}");
+    }
+    let page = alice.get("/login").await;
+    assert!(!page.body.contains(r#"id="rail""#));
+}
+
+#[tokio::test]
 async fn une_grille_reglee_replie_le_rail_sauf_choix_du_compte() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

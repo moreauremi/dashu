@@ -243,6 +243,7 @@ jobs:
           node tests/js/pages-ios.mjs target/debug/dashu
           node tests/js/messages-ios.mjs target/debug/dashu
           node tests/js/deconnexion.mjs target/debug/dashu
+          node tests/js/rail.mjs target/debug/dashu
       # À part : il attend de vraies coupures (environ 4 minutes).
       - name: Test navigateur de l'éditeur de notes de l'app iPhone (le vrai binaire)
         if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''

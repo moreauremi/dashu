@@ -35,7 +35,7 @@ const DEBOUT_PX: f64 = 300.0;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Page {
-    /// Aussi une note sans cours : le rail complet.
+    /// Aussi Notes, Fichiers et une note sans cours : le rail complet.
     Accueil,
     Note,
     Agenda,
@@ -81,12 +81,15 @@ pub fn cadre(chemin: &str, tools: &crate::registry::Shown, choix: Option<bool>) 
 }
 
 fn page_de(chemin: &str) -> Option<(Page, Option<i64>)> {
+    let numero = |debut: &str| chemin.strip_prefix(debut)?.parse::<i64>().ok();
     match chemin {
-        "/" => Some((Page::Accueil, None)),
-        _ => {
-            let id = chemin.strip_prefix("/notes/")?.parse().ok()?;
-            Some((Page::Note, Some(id)))
-        }
+        "/" | "/notes" | "/files" => Some((Page::Accueil, None)),
+        "/calendar" => Some((Page::Agenda, None)),
+        "/tasks" => Some((Page::Taches, None)),
+        _ => numero("/notes/")
+            .map(|id| (Page::Note, Some(id)))
+            .or_else(|| numero("/files/").map(|_| (Page::Accueil, None)))
+            .or_else(|| numero("/tasks/").map(|_| (Page::Taches, None))),
     }
 }
 
@@ -835,6 +838,8 @@ mod tests {
     fn chaque_page_a_son_rail_ou_aucun() {
         assert_eq!(page_de("/"), Some((Page::Accueil, None)));
         assert_eq!(page_de("/notes/12"), Some((Page::Note, Some(12))));
+        assert_eq!(page_de("/files/3"), Some((Page::Accueil, None)));
+        assert_eq!(page_de("/calendar"), Some((Page::Agenda, None)));
         for sans in [
             "/settings",
             "/messages",
