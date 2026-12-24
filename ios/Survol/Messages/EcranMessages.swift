@@ -12,7 +12,8 @@ private struct MessagesEnDirect: ViewModifier {
 
     private struct Vie: Equatable {
         let reveils: Int
-        /// `nil` : en arrière-plan, ou compte pas encore connu.
+        let ouverte: Bool
+        /// `nil` : pas encore connu.
         let compte: Int?
         /// Accepter ouvre le canal ; le retrait, fait dans Réglages, relit la liste.
         let accepte: Bool
@@ -21,11 +22,14 @@ private struct MessagesEnDirect: ViewModifier {
 
     func body(content: Content) -> some View {
         let vie = Vie(
-            reveils: modele.session.reveils, compte: phase == .background ? nil : modele.espaces.moi?.id,
+            reveils: modele.session.reveils, ouverte: phase != .background, compte: modele.espaces.moi?.id,
             accepte: modele.accord == nil, retraits: modele.espaces.retraitsDAccord
         )
         content.task(id: vie) {
-            if let compte = vie.compte { await modele.vivre(compte) }
+            guard vie.ouverte else { return }
+            // Au premier lancement, SwiftUI ne redessine pas toujours ici quand le compte arrive : on le demande.
+            if vie.compte == nil { await modele.espaces.charger() }
+            if let compte = modele.espaces.moi?.id, !Task.isCancelled { await modele.vivre(compte) }
         }
     }
 }
