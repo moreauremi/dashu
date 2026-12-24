@@ -473,16 +473,16 @@ pub(super) async fn fragment(
     }))
 }
 
-/// Le rail change au début ou à la fin du cours en tête, et à minuit.
+/// Le rail change à la fin du cours en tête, au début d'un cours (même pendant un autre), et à minuit.
 fn recharge(tete: Option<&Evenement>, j: &Journee) -> i64 {
-    tete.map_or(j.demain, |e| {
-        if e.starts_at <= j.now {
-            e.ends_at
-        } else {
-            e.starts_at
-        }
-    })
-    .min(j.demain)
+    j.jour
+        .iter()
+        .filter(|e| !e.all_day)
+        .chain(tete)
+        .map(|e| e.starts_at)
+        .chain(tete.map(|e| e.ends_at))
+        .filter(|t| *t > j.now)
+        .fold(j.demain, i64::min)
 }
 
 /// « En cours · … » dans une phrase : « en cours · … »
@@ -789,6 +789,40 @@ mod tests {
                 (3, "mercredi 3 septembre 2025")
             ]
         );
+    }
+
+    #[test]
+    fn le_rail_se_recharge_au_prochain_changement() {
+        let evenement = |starts_at, ends_at, all_day| Evenement {
+            space_id: 1,
+            title: "Cours".into(),
+            location: String::new(),
+            starts_at,
+            ends_at,
+            all_day,
+            cours: true,
+        };
+        let au = |now, jour: Vec<Evenement>| {
+            let j = Journee {
+                now,
+                aujourdhui: NaiveDate::from_ymd_opt(2026, 12, 24).unwrap(),
+                demain: 1000,
+                jour,
+                suivant: None,
+                sources: true,
+                notes: Vec::new(),
+            };
+            recharge(j.en_tete(), &j)
+        };
+        let long = evenement(100, 900, false);
+        let court = evenement(500, 600, false);
+        assert_eq!(au(50, vec![long.clone(), court.clone()]), 100);
+        // Pendant le long, le début du court compte.
+        assert_eq!(au(200, vec![long.clone(), court.clone()]), 500);
+        assert_eq!(au(550, vec![long.clone(), court.clone()]), 600);
+        assert_eq!(au(700, vec![long, court]), 900);
+        assert_eq!(au(200, vec![evenement(0, 1000, true)]), 1000);
+        assert_eq!(au(200, Vec::new()), 1000);
     }
 
     #[test]

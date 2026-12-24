@@ -132,6 +132,16 @@ function champTitre(form) {
     title.value = uneLigne(title.value);
     title.setSelectionRange(fin, fin);
   });
+  // Safari avant 26.2 : la hauteur suit le texte à la main ; le CSS la borne à deux lignes.
+  if (title?.matches("#app textarea") && !CSS.supports("field-sizing", "content")) {
+    const grandir = () => {
+      title.style.height = "auto";
+      title.style.height = `${title.scrollHeight}px`;
+    };
+    title.addEventListener("input", grandir);
+    title.addEventListener("focusout", grandir);
+    grandir();
+  }
   return title;
 }
 
@@ -408,7 +418,8 @@ function initEditor() {
 
   // Titre : Entrée ou flèche bas descend dans le texte, comme dans Notion.
   title?.addEventListener("keydown", (event) => {
-    if (event.isComposing || !view) return;
+    if (event.isComposing) return;
+    if (!view) return void (event.key === "Enter" && event.preventDefault());
     if (event.key === "Enter" || (event.key === "ArrowDown" && title.selectionStart === title.value.length)) {
       event.preventDefault();
       view.focus();

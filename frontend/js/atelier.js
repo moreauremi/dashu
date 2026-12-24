@@ -76,9 +76,8 @@
 
   // --- Chiffres qui roulent --------------------------------------------------
 
-  /** Écrit `next` dans `el` ; les nombres qui diffèrent de `prev` roulent.
-   *  `up` force le sens (l'heure avance toujours). */
-  function roll(el, prev, next, up) {
+  /** Écrit `next` dans `el` ; les nombres qui diffèrent de `prev` roulent. */
+  function roll(el, prev, next) {
     const before = prev.split(/(\d+)/);
     const after = next.split(/(\d+)/);
     const frag = document.createDocumentFragment();
@@ -89,7 +88,7 @@
         frag.append(part);
         return;
       }
-      const dir = (up ?? Number(part) > Number(old)) ? "up" : "down";
+      const dir = Number(part) > Number(old) ? "up" : "down";
       // Même longueur : seuls les chiffres changés roulent (14:05 → 14:06).
       const pairs = old.length === part.length ? [...part].map((c, j) => [old[j], c]) : [[old, part]];
       for (const [o, n] of pairs) {

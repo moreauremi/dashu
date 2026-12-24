@@ -5365,8 +5365,7 @@ input.note-title[type="text"],
   font-weight: 500;
 }
 
-/* Ordinateur : un <textarea> (frontend/editor.js), sur deux lignes au plus ; au-delà, il défile.
-   raccourci : sans field-sizing (Safari avant 26.2), il garde une seule ligne. */
+/* Ordinateur : un <textarea> (frontend/editor.js), sur deux lignes au plus ; au-delà, il défile. */
 @media (min-width: 861px) {
   input.note-title[type="text"],
   .app textarea.note-title {

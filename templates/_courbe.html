@@ -1,4 +1,4 @@
-{#- La courbe de la semaine, sur téléphone (src/calendar/courbe.rs) : le dessin, puis les sept jours, dont le lien
+{#- La courbe de la semaine (src/calendar/courbe.rs) : le dessin, puis les sept jours, dont le lien
     monte sur la courbe et dit les chiffres exacts. Variable : c. -#}
 <p class="courbe-mots"><b>{{ c.titre }}</b><span>{{ c.legende }}</span></p>
 {% let d = c.dessin(7, false) %}{% include "_courbe_dessin.html" %}

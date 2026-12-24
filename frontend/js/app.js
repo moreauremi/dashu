@@ -1808,6 +1808,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     });
   }
 
+  // Dernier essai de rechargement : gardé ici, la réponse remplace le corps du rail.
+  let railRelu = 0;
+
   /** Fait avancer l'heure du rail ; au début et à la fin du cours en tête, recharge le tout. */
   function avancerRail() {
     const corps = $("#rail-corps[data-recharge]");
@@ -1826,12 +1829,25 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       ici.setAttribute("transform", `translate(0 ${y.toFixed(1)})`);
       $("text", ici).textContent = parisTime.format(new Date());
     }
-    // Pas sous le focus : on y lit ou on y coche. Hors ligne, nouvel essai dans cinq minutes.
-    if (now >= Number(corps.dataset.recharge) && !corps.contains(document.activeElement)) {
-      corps.dataset.recharge = now + 300;
+    // Pas sous le focus : on y lit ou on y coche. Hors ligne, ou horloge en avance, nouvel essai dans cinq minutes.
+    if (now >= Number(corps.dataset.recharge) && now >= railRelu + 300 && !corps.contains(document.activeElement)) {
+      railRelu = now;
       window.htmx?.trigger("#rail-maj", "rail:maj");
     }
   }
+
+  // Le rail se recharge seul : une erreur ne remplace pas son contenu, et une session finie ne quitte pas la note ouverte.
+  document.addEventListener("htmx:beforeOnLoad", (event) => {
+    if (event.target.id === "rail-maj" && event.detail.xhr.status !== 200) event.preventDefault();
+  });
+
+  // Une tâche peut être à la fois dans le rail et dans le widget « Tâches du jour » : l'un change, l'autre suit.
+  document.addEventListener("htmx:afterRequest", (event) => {
+    const { target, successful, requestConfig } = event.detail;
+    if (!successful || requestConfig.verb === "get") return;
+    if (target.id === "w-tasks" && rail()?.getClientRects().length) window.htmx.trigger("#rail-maj", "rail:maj");
+    if (target.id === "rail-taches" && $("#w-tasks")) window.htmx.ajax("GET", "/widgets/tasks", { source: "#w-tasks", target: "#w-tasks", swap: "outerHTML" });
+  });
 
   // ----------------------------------------------------------- Clavier
 

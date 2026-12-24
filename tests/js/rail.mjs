@@ -76,6 +76,15 @@ try {
   await p.keyboard.press("j");
   assert.ok(await panneau(p), "Échap puis J");
   await sansDebord(p, "note");
+  // Le rail se recharge seul pendant que la session est finie : on ne quitte pas la note, et le rail reste.
+  await p.route("**/widgets/aujourdhui*", (r) => r.fulfill({ status: 401, headers: { "HX-Redirect": "/login" }, body: "" }));
+  const refus = p.waitForResponse((r) => r.url().includes("/widgets/aujourdhui"));
+  await p.evaluate(() => window.htmx.trigger("#rail-maj", "rail:maj"));
+  assert.equal((await refus).status(), 401);
+  await p.waitForTimeout(300);
+  assert.match(p.url(), /\/notes\/\d+$/, "session finie : la note reste ouverte");
+  assert.ok(await p.locator("#rail-corps[data-recharge]").count(), "le rail reste");
+  await p.unroute("**/widgets/aujourdhui*");
 
   // ---- Agenda à 1280 px : par-dessus la page, focus dedans, Échap le rend au bouton ; rien n'est enregistré.
   await p.goto(`${s.base}/e/ecole/calendar`);
@@ -100,6 +109,16 @@ try {
   await p.waitForFunction(() => !document.querySelector("#rail-taches").textContent.includes("Fiche E5"));
   assert.equal(await p.locator("#rail-n-dit").textContent(), "1 tâche à rendre");
   await sansDebord(p, "Agenda 1440");
+  await p.context().close();
+
+  // ---- Une grille réglée avec « Tâches du jour » : cocher dans le widget met le rail à jour, et l'inverse.
+  await s.api("PUT", "/spaces/ecole/dashboard", { layout: "tasks:2x2" });
+  p = await ouvrir(1440, "/e/ecole/");
+  await p.click('#w-tasks .check[aria-label="TP SQL"]');
+  await p.waitForSelector('#rail-taches .check[aria-label^="TP SQL"][aria-checked="true"]', { state: "attached" });
+  if (!(await panneau(p))) await p.keyboard.press("j");
+  await p.click('#rail-taches .check[aria-label^="TP SQL"]');
+  await p.waitForSelector('#w-tasks .check[aria-label="TP SQL"][aria-checked="false"]');
   await p.context().close();
 
   // ---- Téléphone : rien, et aucune demande de plus.
