@@ -1491,21 +1491,6 @@ pub(crate) struct Replaced {
     pub original_in_trash: bool,
 }
 
-/// Le compte voit ce fichier : rangé dans un de ses espaces, ou le sien dans
-/// Temporaire. Le résultat d'une conversion a pu être rangé ailleurs depuis.
-async fn visible(state: &AppState, user: i64, file: i64) -> AppResult<bool> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM files WHERE id = ?1
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2))
-                OR (expires_at IS NOT NULL AND user_id = ?2))",
-    )
-    .bind(file)
-    .bind(user)
-    .fetch_one(&state.db)
-    .await?;
-    Ok(n > 0)
-}
-
 /// Remplace l'original d'une conversion terminée par son résultat : la copie
 /// prend la place, le dossier et le nom de l'original (avec sa nouvelle
 /// extension). Un original rangé part dans la corbeille. 404 si la tâche
@@ -1517,40 +1502,38 @@ pub(crate) async fn replace_with_result(
     id: i64,
 ) -> AppResult<Replaced> {
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
-    let row = sqlx::query!(
-        r#"SELECT src.id AS "source!: i64", src.name AS source_name, src.storage_key AS source_key,
-                  src.space_id AS source_space, src.folder_id AS source_folder,
-                  src.expires_at AS source_expires,
-                  res.id AS "result!: i64", res.name AS result_name
-           FROM jobs j
-           JOIN files src ON src.id = j.file_id
-           JOIN files res ON res.id = j.result_file_id
-           WHERE j.id = ?1 AND j.user_id = ?2 AND j.status = 'done'
-             AND ((src.expires_at IS NULL
-                   AND src.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2))
-                  OR (src.expires_at IS NOT NULL AND src.user_id = ?2))"#,
-        id,
-        who.user
+    // Verrou d'écriture pris d'entrée : ni l'original ni la copie ne peuvent
+    // changer d'espace entre le contrôle et le remplacement.
+    let mut tx = files::quota::begin(&state.db).await?;
+    let (source_id, result_id): (i64, i64) = sqlx::query_as(
+        "SELECT file_id, result_file_id FROM jobs
+         WHERE id = ? AND user_id = ? AND status = 'done'
+           AND file_id IS NOT NULL AND result_file_id IS NOT NULL",
     )
-    .fetch_optional(&state.db)
+    .bind(id)
+    .bind(who.user)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    if !visible(state, who.user, row.result).await? {
-        return Err(AppError::NotFound);
-    }
+    // Les deux : le résultat a pu être rangé ailleurs depuis.
+    let source = files::voir(&mut *tx, who.user, source_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let result = files::voir(&mut *tx, who.user, result_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
 
-    let ext = row
-        .result_name
+    let ext = result
+        .name
         .rsplit_once('.')
         .map(|(_, ext)| ext)
         .unwrap_or_default();
-    let name = files::clean_name(&format!("{}.{ext}", stem(&row.source_name)));
+    let name = files::clean_name(&format!("{}.{ext}", stem(&source.name)));
     let mime = files::mime_for(&name);
     let now = time::now();
     // Un original rangé part dans la corbeille ; un original de Temporaire
     // (effacé de toute façon au bout de 24 heures) est effacé.
-    let to_trash = row.source_expires.is_none();
-    let mut tx = state.db.begin().await?;
+    let to_trash = source.expires_at.is_none();
     if to_trash {
         // La tâche disparaît, et le bouton « Remplacer l'original » avec elle.
         sqlx::query!("DELETE FROM jobs WHERE id = ?", id)
@@ -1558,7 +1541,7 @@ pub(crate) async fn replace_with_result(
             .await?;
     } else {
         // La tâche part avec l'original (ON DELETE CASCADE).
-        sqlx::query!("DELETE FROM files WHERE id = ?", row.source)
+        sqlx::query!("DELETE FROM files WHERE id = ?", source_id)
             .execute(&mut *tx)
             .await?;
     }
@@ -1567,22 +1550,22 @@ pub(crate) async fn replace_with_result(
          WHERE id = ?",
         name,
         mime,
-        row.source_space,
-        row.source_folder,
-        row.source_expires,
+        source.space_id,
+        source.folder_id,
+        source.expires_at,
         now,
-        row.result
+        result_id
     )
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     if to_trash {
-        crate::trash::file(&state.db, who, row.source).await?;
+        crate::trash::file(&state.db, who, source_id).await?;
     } else {
-        files::remove_stored(files, &row.source_key).await;
+        files::remove_stored(files, source.contenu.cle()).await;
     }
     Ok(Replaced {
-        file: row.result,
+        file: result_id,
         name,
         original_in_trash: to_trash,
     })
@@ -1683,7 +1666,7 @@ pub async fn indicator(
         .await?;
         // Un résultat rangé depuis là où le compte ne le voit pas ne s'annonce plus.
         let annonce = match last.as_ref().and_then(|last| last.result_file_id) {
-            Some(file) => visible(&state, ctx.user.id, file).await?,
+            Some(file) => files::voir(&state.db, ctx.user.id, file).await?.is_some(),
             None => true,
         };
         let last = last.filter(|_| annonce);
