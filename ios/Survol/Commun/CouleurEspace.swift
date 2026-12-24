@@ -22,8 +22,15 @@ struct CouleurEspace: ShapeStyle {
         switch usage {
         case .vive: return Color(hexa: vive)
         case .texte: return Color(hexa: sombre ? fonce : clair)
-        case .bloc: return Color(hexa: vive).opacity(sombre ? 0.26 : 0.17)
+        case .bloc: return Color(hexa: vive).opacity(sombre ? 0.26 : 0.14)
         }
+    }
+
+    /// L'accent de l'app dans cet espace (`teinteDeLEspace`) : la couleur du texte, lisible sur les deux fonds. Dynamique,
+    /// car le verre passe du clair au sombre selon ce qui défile dessous. `nil` : couleur inconnue, l'app garde son bleu.
+    static func accent(_ cle: String?) -> Color? {
+        guard let cle, let (_, clair, fonce) = palette[cle] else { return nil }
+        return Color(uiColor: UIColor { UIColor(Color(hexa: $0.userInterfaceStyle == .dark ? fonce : clair)) })
     }
 
     /// Vive, texte en clair, texte en sombre (`static/css/app.css`, `--orange` et suivantes).

@@ -2,27 +2,30 @@ import Observation
 import SurvolKit
 import SwiftUI
 
-/// La recherche. Tâches et événements : dans ce que l'app a déjà, à chaque frappe. Notes et fichiers : au serveur,
-/// quand la frappe s'arrête. Rien de ce qui est tapé n'est enregistré (`ClientAPI` ne garde pas une demande avec `q`).
+/// La recherche. Ce que l'app a déjà répond à chaque lettre ; pour les notes et les fichiers, le serveur complète à la suite
+/// quand la frappe s'arrête, sans déplacer ce qui est à l'écran. Rien de ce qui est tapé n'est enregistré (`ClientAPI` ne garde pas une demande avec `q`).
 @Observable @MainActor
 final class ModeleRecherche {
     struct Question: Equatable {
         let mots: [String]
         let espace: String
 
-        /// Une lettre seule trouverait presque tout.
-        var utile: Bool { mots.joined().count >= 2 }
+        var utile: Bool { !mots.isEmpty }
     }
 
     /// Par groupe.
     static let plafond = 20
 
     var texte = ""
-    private(set) var notes: [ResumeNote] = []
-    private(set) var fichiers: [Fichier] = []
+    /// Ce que le serveur a trouvé, gardé d'une lettre à l'autre.
+    private var notesDuServeur: [ResumeNote] = []
+    private var fichiersDuServeur: [Fichier] = []
+    /// Les plus récents, lus une fois en ouvrant la recherche.
+    private var notesRecentes: [ResumeNote] = []
+    private var fichiersRecents: [Fichier] = []
     private(set) var horsLigne = false
     private(set) var erreur: ErreurSurvol?
-    /// La question à laquelle `notes` et `fichiers` répondent.
+    /// La question à laquelle le serveur a répondu.
     private var repondue: Question?
 
     let taches: ModeleTaches
@@ -46,7 +49,35 @@ final class ModeleRecherche {
     func preparer() async {
         async let lesTaches: Void = taches.charger()
         async let lesEvenements: Void = chargerAgenda()
-        _ = await (lesTaches, lesEvenements)
+        async let lesNotes: Void = lireLesRecents("/notes") { self.notesRecentes = $0 }
+        async let lesFichiers: Void = lireLesRecents("/files") { self.fichiersRecents = $0 }
+        _ = await (lesTaches, lesEvenements, lesNotes, lesFichiers)
+    }
+
+    /// La copie de l'iPhone, puis le serveur. Un échec ne se dit pas ici : la recherche le dira.
+    private func lireLesRecents<T: Codable & Sendable>(_ chemin: String, _ ranger: @MainActor ([T]) -> Void) async {
+        var query = ["limit": "100"]
+        if espaces.slug != EspaceActif.ensemble { query["space"] = espaces.slug }
+        let flux: AsyncThrowingStream<Lu<[T]>, Error> = session.client.lire(chemin, query)
+        do { for try await lu in flux { ranger(lu.valeur) } } catch { session.noter(error) }
+    }
+
+    /// Les notes déjà là d'abord, puis celles que le serveur ajoute.
+    var notes: [ResumeNote] {
+        let question = self.question
+        guard question.utile else { return [] }
+        let ici = notesRecentes.filter { Recherche.correspond(question.mots, [$0.title, $0.excerpt]) }
+        // Le serveur cherche dans tout le texte : sa réponse reste le temps d'en préciser la question, sans clignoter.
+        let precise = question.mots.joined(separator: " ").hasPrefix(repondue?.mots.joined(separator: " ") ?? " ")
+        let trouvees = precise && repondue?.espace == question.espace ? notesDuServeur : []
+        return Array(Recherche.completer(ici, avec: trouvees).filter { espaces.montre($0.space) }.prefix(Self.plafond))
+    }
+
+    var fichiers: [Fichier] {
+        let question = self.question
+        guard question.utile else { return [] }
+        let ici = Recherche.completer(fichiersRecents, avec: fichiersDuServeur).filter { Recherche.correspond(question.mots, [$0.name]) }
+        return Array(Recherche.completer(ici, avec: repondue == question ? fichiersDuServeur : []).filter { espaces.montre($0.space) }.prefix(Self.plafond))
     }
 
     private func chargerAgenda() async {
@@ -87,8 +118,8 @@ final class ModeleRecherche {
     func chercher() async {
         let question = self.question
         guard question.utile else {
-            notes = []
-            fichiers = []
+            notesDuServeur = []
+            fichiersDuServeur = []
             erreur = nil
             horsLigne = false
             repondue = question
@@ -103,31 +134,22 @@ final class ModeleRecherche {
         async let notesLues: Result<[ResumeNote], ErreurSurvol> = lire("/notes", query)
         async let fichiersLus: Result<[Fichier], ErreurSurvol> = lire("/files", query)
         var (lesNotes, lesFichiers) = await (notesLues, fichiersLus)
+        // Sans réseau, il reste ce qui est déjà là.
         let coupe = lesNotes.echec == .horsLigne
-        if coupe { lesNotes = await notesGardees(question) }
         guard !Task.isCancelled else { return }
 
         // Un module coupé répond 404 : rien à trouver, ce n'est pas une panne.
         if case .refus(code: 404, message: _)? = lesNotes.echec { lesNotes = .success([]) }
         if case .refus(code: 404, message: _)? = lesFichiers.echec { lesFichiers = .success([]) }
         horsLigne = coupe
-        notes = ((try? lesNotes.get()) ?? []).filter { espaces.montre($0.space) }
-        fichiers = ((try? lesFichiers.get()) ?? []).filter { espaces.montre($0.space) }
+        notesDuServeur = (try? lesNotes.get()) ?? []
+        fichiersDuServeur = (try? lesFichiers.get()) ?? []
         erreur = coupe ? nil : lesNotes.echec ?? lesFichiers.echec
         repondue = question
     }
 
     private func filtre(_ question: Question) -> [String: String] {
         question.espace == EspaceActif.ensemble ? [:] : ["space": question.espace]
-    }
-
-    /// Sans réseau : le titre et le début des notes déjà vues.
-    private func notesGardees(_ question: Question) async -> Result<[ResumeNote], ErreurSurvol> {
-        let query = ["limit": "100"].merging(filtre(question)) { _, nouveau in nouveau }
-        let gardees: Result<[ResumeNote], ErreurSurvol> = await lire("/notes", query)
-        return gardees.map { notes in
-            Array(notes.filter { Recherche.correspond(question.mots, [$0.title, $0.excerpt]) }.prefix(Self.plafond))
-        }
     }
 
     /// La première réponse : le cache s'il existe, sinon le serveur.

@@ -13,6 +13,16 @@ struct BandeauHorsLigne: View {
     }
 }
 
+extension View {
+    /// Le bandeau sous la barre d'outils : il glisse à sa place, et le contenu descend avec lui.
+    func bandeauHorsLigne(_ horsLigne: Bool) -> some View {
+        safeAreaBar(edge: .top) {
+            if horsLigne { BandeauHorsLigne().padding(.bottom, 8).transition(.move(edge: .top).combined(with: .opacity)) }
+        }
+        .animation(.smooth, value: horsLigne)
+    }
+}
+
 #Preview {
     BandeauHorsLigne()
 }

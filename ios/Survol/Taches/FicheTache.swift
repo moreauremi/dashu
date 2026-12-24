@@ -60,14 +60,20 @@ struct FicheTache: View {
                     set: { valeur in modele.modifier(tache.id, ModifTache(space: valeur)) { $0.space = valeur } }
                 ))
             }
-            sousTaches
-            Section("Note") {
+            if tache.id > 0 {
+                sousTaches
+            } else {
+                Section(entete: "Sous-tâches") {
+                    Text("Tu pourras en ajouter dès que la tâche sera arrivée sur Survol.").foregroundStyle(Jeton.texte2)
+                }
+            }
+            Section(entete: "Note") {
                 TextField("Ajouter une note", text: $note, axis: .vertical)
                     .lineLimit(4...)
                     .focused($champ, equals: .note)
             }
             if !espaces.lectureSeule {
-                Section { Button("Supprimer la tâche", role: .destructive, action: supprimer) }
+                Section { Button("Supprimer la tâche", role: .destructive, action: supprimer).foregroundStyle(Jeton.danger) }
             }
         }
         .disabled(espaces.lectureSeule)
@@ -76,9 +82,10 @@ struct FicheTache: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Tâche")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .toolbar {
             if champ != nil {
-                ToolbarItem(placement: .confirmationAction) { Button("OK") { champ = nil } }
+                ToolbarItem(placement: .confirmationAction) { Button("OK") { champ = nil }.buttonStyle(.plein) }
             }
         }
         .onChange(of: champ) { avant, _ in
@@ -135,13 +142,7 @@ struct FicheTache: View {
                     .onSubmit(ajouterSousTache)
             }
         } header: {
-            HStack {
-                Text("Sous-tâches")
-                Spacer()
-                if !tache.items.isEmpty {
-                    Text("\(tache.items.count { $0.done })/\(tache.items.count)").monospacedDigit()
-                }
-            }
+            EnTete(titre: "Sous-tâches", detail: tache.items.isEmpty ? nil : "\(tache.items.count { $0.done })/\(tache.items.count)").contentTransition(.numericText())
         }
     }
 

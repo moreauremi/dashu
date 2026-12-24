@@ -20,6 +20,7 @@
     "GET /files/stockage": "stockage.json",
     "GET /folders": "folders.json",
     "GET /settings": "settings.json",
+    "GET /candidatures": "candidatures.json",
     "GET /spaces/perso/dashboard": "dashboard_perso.json",
     "GET /revisions/decks": "decks.json",
     "GET /revisions/decks/1/cards": "deck_1_cards.json",

@@ -23,6 +23,10 @@ extension TypeFichier {
 struct LigneFichier: View {
     let fichier: Fichier
     var chemin: String?
+    var vignettes: Vignettes?
+    var progression: Double?
+    /// Pour ouvrir l'aperçu depuis la vignette.
+    var espaceDeNoms: Namespace.ID?
 
     private var type: TypeFichier { TypeFichier(mime: fichier.mime) }
 
@@ -34,12 +38,12 @@ struct LigneFichier: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: type.symbole)
-                .font(.title3)
-                .foregroundStyle(Jeton.texte2)
-                .frame(minWidth: 32)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            if let espaceDeNoms {
+                vignette.matchedTransitionSource(id: fichier.id, in: espaceDeNoms)
+            } else {
+                vignette
+            }
+            VStack(alignment: .leading, spacing: 0) {
                 Text(fichier.name)
                     .font(.body)
                     .foregroundStyle(Jeton.texte)
@@ -54,6 +58,8 @@ struct LigneFichier: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // La marge de la liste est ôtée (`VueDossier`) : une ligne tient au plus près de son texte, jamais sous 44 points.
+        .padding(.vertical, 5)
         .frame(minHeight: 44)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
@@ -62,25 +68,30 @@ struct LigneFichier: View {
         .accessibilityHint("Ouvre l’aperçu")
         .accessibilityAddTraits(.isButton)
     }
+
+    private var vignette: some View { VignetteFichier(fichier: fichier, vignettes: vignettes, progression: progression) }
 }
 
 /// Un dossier dans une liste ; la couleur est celle de l'espace.
 struct LigneDossier: View {
     let dossier: Dossier
     let couleur: String
+    /// La colonne des vignettes, pour que les noms s'alignent.
+    @ScaledMetric(relativeTo: .body) private var colonne: CGFloat = 36
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "folder.fill")
                 .font(.title3)
                 .foregroundStyle(CouleurEspace(cle: couleur, usage: .texte))
-                .frame(minWidth: 32)
+                .frame(minWidth: colonne)
                 .accessibilityHidden(true)
             Text(dossier.name)
                 .font(.body)
                 .foregroundStyle(Jeton.texte)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, 5)
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Dossier, \(dossier.name)")
@@ -88,9 +99,22 @@ struct LigneDossier: View {
     }
 }
 
+/// L'aperçu de l'appui long : la ligne, seule sur sa carte. Le contenu demanderait un téléchargement.
+struct ApercuFichier<Ligne: View>: View {
+    @ViewBuilder let ligne: Ligne
+
+    var body: some View {
+        ligne
+            .padding()
+            .frame(width: 320)
+            .background(Jeton.carte)
+    }
+}
+
 /// Le stockage, discret : une barre fine et une ligne de texte. Elle ne devient rouge qu'à 90 %.
 struct JaugeStockage: View {
     let stockage: Stockage
+    @Environment(\.teinte) private var teinte
 
     private var texte: String {
         "\(EnvoisEnCours.octets(stockage.used)) utilisés sur \(EnvoisEnCours.octets(stockage.cap))"
@@ -99,7 +123,7 @@ struct JaugeStockage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: Double(min(stockage.used, stockage.cap)), total: Double(max(stockage.cap, 1)))
-                .tint(stockage.presquePlein ? Jeton.danger : Color.accentColor)
+                .tint(stockage.presquePlein ? Jeton.danger : teinte)
             Text(texte)
                 .font(.footnote)
                 .foregroundStyle(Jeton.texte2)
@@ -148,11 +172,11 @@ struct PanneauEnvois: View {
     private static let visibles = 4
 
     var body: some View {
-        if !envois.transferts.isEmpty {
+        if !envois.montres.isEmpty {
             VStack(spacing: 10) {
-                ForEach(envois.transferts.prefix(Self.visibles)) { LigneEnvoi(transfert: $0, envois: envois) }
-                if envois.transferts.count > Self.visibles {
-                    Text("et \(envois.transferts.count - Self.visibles) autres envois")
+                ForEach(envois.montres.prefix(Self.visibles)) { LigneEnvoi(transfert: $0, envois: envois) }
+                if envois.montres.count > Self.visibles {
+                    Text("et \(envois.montres.count - Self.visibles) autres envois")
                         .font(.footnote)
                         .foregroundStyle(Jeton.texte2)
                 }
@@ -194,10 +218,14 @@ private struct LigneEnvoi: View {
                     .foregroundStyle(Jeton.texte)
                 if !enEchec, transfert.etat != .termine {
                     ProgressView(value: min(max(fraction, 0), 1))
+                        .animation(.smooth, value: fraction)
                         .accessibilityLabel("Envoi de \(transfert.envoi.nom)")
                 }
                 Text(etat)
                     .font(.footnote)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(.smooth, value: etat)
                     .foregroundStyle(enEchec ? Jeton.danger : Jeton.texte2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -217,6 +245,9 @@ private struct LigneEnvoi: View {
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
         case .echec:
+            Button("Réessayer", systemImage: "arrow.clockwise") { envois.reprendre(transfert) }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
             Button("Fermer", systemImage: "xmark") { envois.fermer(transfert) }
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
@@ -255,5 +286,6 @@ struct BandeauTelechargement: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
         .accessibilityElement(children: .contain)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

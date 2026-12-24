@@ -10,6 +10,9 @@ final class DelegueApp: NSObject, UIApplicationDelegate {
     ) -> Bool {
         // Avant la fin du lancement, sinon le toucher qui a ouvert l'app se perd.
         UNUserNotificationCenter.current().delegate = self
+        // Le logo du rideau, lu d'avance. Pas plus tôt : une image lue avant le lancement fige la couleur d'accent sur celle du
+        // système.
+        _ = UIImage(named: "logo")
         return true
     }
 
@@ -42,11 +45,16 @@ extension DelegueApp: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let sorte = Rappel.Sorte(rawValue: response.notification.request.content.threadIdentifier)
+        let demande = response.notification.request
+        let jour = (demande.content.userInfo["jour"] as? String).flatMap { Jour($0) }
+        let morceaux = demande.identifier.split(separator: "|")
+        let tache = morceaux.first == "tache" ? morceaux.last.flatMap { Int($0) } : nil
+        let sorte = Rappel.Sorte(rawValue: demande.content.threadIdentifier)
         Task { @MainActor in
             switch sorte {
-            case .cours: Demandes.partagees.action = .agenda
-            case .tache: Demandes.partagees.action = .taches
+            case .cours: Demandes.partagees.agenda(jour)
+            case .tache: Demandes.partagees.taches(tache)
+            case .minuteur: Demandes.partagees.action = .minuteur
             case nil: break
             }
         }

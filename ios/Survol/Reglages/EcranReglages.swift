@@ -1,7 +1,7 @@
 import SurvolKit
 import SwiftUI
 
-/// Réglages : ce qui sert sur le téléphone et que l'API sait faire. Le reste (membres, modules, agenda, jetons…) se
+/// Réglages : ce qui sert sur le téléphone et que l'API sait faire. Le reste (membres, agenda, jetons…) se
 /// règle sur le site.
 struct EcranReglages: View {
     let session: Session
@@ -18,34 +18,30 @@ struct EcranReglages: View {
                 }
             }
             apparence
-            Section(entete: "Espaces") {
-                NavigationLink(value: DestinationReglages.espaces) {
-                    VStack(alignment: .leading) {
-                        Text("Espaces").foregroundStyle(Jeton.texte)
-                        Text(espaces.choisi.map { "Actif : \($0.name)" } ?? "Choisir, couleur")
-                            .font(.subheadline)
-                            .foregroundStyle(Jeton.texte2)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
             Section {
+                NavigationLink(value: DestinationReglages.espaces) {
+                    LabeledContent {
+                        if let choisi = espaces.choisi { Text(choisi.name).foregroundStyle(Jeton.texte2) }
+                    } label: {
+                        Label("Espaces", systemImage: "square.stack").foregroundStyle(Jeton.texte)
+                    }
+                }
+                NavigationLink(value: DestinationReglages.modules) {
+                    Label("Modules", systemImage: "puzzlepiece.extension").foregroundStyle(Jeton.texte)
+                }
                 NavigationLink(value: DestinationReglages.rappels) {
                     Label("Rappels", systemImage: "bell").foregroundStyle(Jeton.texte)
                 }
-            }
-            Section {
-                LigneExterne(
-                    titre: "Appareils connectés",
-                    symbole: "iphone",
-                    adresse: PagesDuSite.url("/settings/compte#appareils", serveur: session.serveur)
-                )
-            } footer: {
-                Text("Voir les appareils où ton compte est ouvert, et en déconnecter un, sur le site.")
+                NavigationLink(value: DestinationReglages.corbeille) {
+                    Label("Corbeille", systemImage: "trash").foregroundStyle(Jeton.texte)
+                }
             }
             Section {
                 NavigationLink(value: DestinationReglages.compte) {
-                    Label("Compte et confidentialité", systemImage: "hand.raised").foregroundStyle(Jeton.texte)
+                    Label("Compte", systemImage: "hand.raised").foregroundStyle(Jeton.texte)
+                }
+                NavigationLink(value: DestinationReglages.appareils) {
+                    Label("Appareils connectés", systemImage: "iphone").foregroundStyle(Jeton.texte)
                 }
             }
         }
@@ -71,22 +67,28 @@ struct EcranReglages: View {
     private var apparence: some View {
         if modele.reglages != nil {
             Section {
-                Picker("Thème", selection: $modele.apparence) {
+                Picker(selection: $modele.apparence) {
                     ForEach(Apparence.allCases) { Text($0.titre).tag($0) }
+                } label: {
+                    Label("Thème", systemImage: "circle.lefthalf.filled").foregroundStyle(Jeton.texte)
                 }
                 .pickerStyle(.menu)
                 .disabled(!modele.peutEcrire)
                 NavigationLink(value: DestinationReglages.barre) {
-                    VStack(alignment: .leading) {
-                        Text("Barre du bas").foregroundStyle(Jeton.texte)
-                        Text(resumeDeLaBarre).font(.subheadline).foregroundStyle(Jeton.texte2)
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text("Barre du bas").foregroundStyle(Jeton.texte)
+                            Text(resumeDeLaBarre).font(.subheadline).foregroundStyle(Jeton.texte2)
+                        }
+                    } icon: {
+                        Image(systemName: "dock.rectangle").foregroundStyle(Jeton.texte).accessibilityHidden(true)
                     }
                     .accessibilityElement(children: .combine)
                 }
             } header: {
                 EnTete(titre: "Apparence")
             } footer: {
-                Text("Par défaut, Survol suit le réglage clair ou sombre de ton iPhone.")
+                Text("Par défaut, Survol suit le réglage clair ou sombre de ton iPhone.").foregroundStyle(Jeton.texte2)
             }
         } else if let echec = modele.echec {
             Section {

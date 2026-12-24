@@ -7,6 +7,8 @@ import UIKit
 final class Rideau {
     private var fenetres: [ObjectIdentifier: UIWindow] = [:]
     private var ecoutes: [any NSObjectProtocol] = []
+    /// Le champ où l'on écrivait : le clavier y revient avec l'app.
+    private weak var champ: UIView?
 
     init() {
         ecouter(UIScene.willDeactivateNotification) { $0.baisser(sur: $1) }
@@ -34,8 +36,8 @@ final class Rideau {
         // Le thème choisi dans les réglages ne concerne que la fenêtre de l'app.
         if let app = scene.keyWindow {
             fenetre.overrideUserInterfaceStyle = app.traitCollection.userInterfaceStyle
-            // Le clavier est au-dessus de toutes nos fenêtres, et ses suggestions montrent le mot en cours. Il ne
-            // revient pas seul : on retouche le champ, où le texte est resté.
+            // Le clavier est au-dessus de toutes nos fenêtres, et ses suggestions montrent le mot en cours.
+            champ = app.champEnCours
             UIView.performWithoutAnimation { _ = app.endEditing(true) }
         }
         fenetre.rootViewController = UIHostingController(rootView: EcranNeutre())
@@ -45,6 +47,19 @@ final class Rideau {
     }
 
     func lever(de scene: UIWindowScene) {
-        fenetres.removeValue(forKey: ObjectIdentifier(scene))?.isHidden = true
+        guard let fenetre = fenetres.removeValue(forKey: ObjectIdentifier(scene)) else { return }
+        // Une feuille a pu se fermer entre-temps : son champ n'est plus à l'écran.
+        if champ?.window != nil { champ?.becomeFirstResponder() }
+        champ = nil
+        fenetre.isUserInteractionEnabled = false
+        UIView.animate(withDuration: 0.2) { fenetre.alpha = 0 } completion: { _ in fenetre.isHidden = true }
+    }
+}
+
+private extension UIView {
+    /// Un champ de l'app. L'éditeur web n'en est pas un : lui seul sait où était son curseur.
+    var champEnCours: UIView? {
+        if isFirstResponder { return self is UITextField || self is UITextView ? self : nil }
+        return subviews.lazy.compactMap { $0.champEnCours }.first
     }
 }

@@ -9,8 +9,7 @@ struct EcranBarre: View {
     private var dans: [String] { modele.clesDeLaBarre.filter { RaccourcisBarre.ecrans.contains($0) } }
 
     private var autres: [String] {
-        let coupes = espaces.moi?.modules_coupes ?? []
-        return RaccourcisBarre.ecrans.filter { !dans.contains($0) && !coupes.contains($0) }
+        RaccourcisBarre.ecrans.filter { !dans.contains($0) && !espaces.coupes.contains($0) }
     }
 
     var body: some View {
@@ -27,12 +26,14 @@ struct EcranBarre: View {
             } header: {
                 EnTete(titre: "Dans la barre", detail: "\(dans.count) sur \(Barre.maximum)")
             } footer: {
-                Text("Glisse une ligne pour changer l’ordre. Quatre au plus : retires-en un pour en ajouter un autre.")
+                Text("Glisse une ligne pour changer l’ordre. Quatre au plus : retires-en un pour en ajouter un autre.").foregroundStyle(Jeton.texte2)
             }
             Section(entete: "Autres raccourcis") {
                 ForEach(autres, id: \.self) { cle in ligneAutre(cle) }
-                ligneFixe("Messages", "bubble.left", "bientôt")
-                    .accessibilityHint("Pas encore disponible")
+                if !espaces.messagerie {
+                    ligneFixe(Onglet.messages.titre, Onglet.messages.symbole, "bientôt")
+                        .accessibilityHint("Pas encore disponible")
+                }
             }
         }
         .accessibilityIdentifier("ecran-barre")
@@ -42,6 +43,7 @@ struct EcranBarre: View {
         .environment(\.editMode, .constant(.active))
         .navigationTitle("Barre du bas")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
     }
 
     // MARK: Les lignes
@@ -73,7 +75,7 @@ struct EcranBarre: View {
         if let onglet = Onglet(cle: cle) {
             HStack {
                 Button {
-                    enregistrer(dans.filter { $0 != cle })
+                    withAnimation { enregistrer(dans.filter { $0 != cle }) }
                 } label: {
                     Image(systemName: "minus.circle.fill")
                         .foregroundStyle(Jeton.danger)
@@ -95,7 +97,7 @@ struct EcranBarre: View {
         if let onglet = Onglet(cle: cle) {
             HStack {
                 Button {
-                    enregistrer(dans + [cle])
+                    withAnimation { enregistrer(dans + [cle]) }
                 } label: {
                     Image(systemName: "plus.circle.fill")
                         .foregroundStyle(.tint)

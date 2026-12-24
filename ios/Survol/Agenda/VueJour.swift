@@ -1,28 +1,33 @@
 import SurvolKit
 import SwiftUI
 
-/// Une journée : la frise de la semaine, la journée entière, puis les heures. On passe d'un jour à l'autre en glissant.
+/// Une journée : la frise de la semaine, l'en-tête, puis les heures. On passe d'un jour à l'autre en glissant.
 struct VueJour: View {
     let modele: ModeleAgenda
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
+    /// L'heure touchée, au jour montré : un événement s'y crée.
+    let ebauche: Heure?
+    /// Absent en lecture seule.
+    let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
 
     /// Deux ans de part et d'autre d'aujourd'hui.
-    private static let etendue = 760
+    static let etendue = 760
     @State private var repere = Paris.jour(Date())
+    @State private var pincement = false
 
     var body: some View {
         VStack(spacing: 0) {
             FriseDesSemaines(modele: modele, repere: repere, semaines: Self.etendue / 7)
-            if modele.horsLigne { BandeauHorsLigne().padding(.vertical, 6) }
             Divider()
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(-Self.etendue...Self.etendue, id: \.self) { rang in
+                        let jour = repere.ajouter(jours: rang)
                         PageDuJour(
-                            jour: repere.ajouter(jours: rang),
-                            modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms, ouvrir: ouvrir
+                            jour: jour, modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms,
+                            ebauche: jour == modele.jour ? ebauche : nil, creer: creer, ouvrir: ouvrir, pincement: $pincement
                         )
                         .containerRelativeFrame(.horizontal)
                     }
@@ -31,20 +36,28 @@ struct VueJour: View {
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.paging)
+            .scrollDisabled(pincement)
             .scrollPosition(id: Binding(
                 get: { repere.jours(jusqua: modele.jour) },
-                set: { if let rang = $0 { modele.allerA(repere.ajouter(jours: rang)) } }
+                set: { rang in
+                    guard let rang, rang != repere.jours(jusqua: modele.jour) else { return }
+                    // La page suit déjà le doigt ; l'animation est pour la frise, qui passe à la semaine voisine.
+                    withAnimation(.snappy) { modele.allerA(repere.ajouter(jours: rang)) }
+                }
             ))
+            // iPhone Duo : la page voisine dépassait sous l'heure et la barre d'onglets.
+            .clipped()
             .accessibilityIdentifier("ecran-agenda")
         }
         // L'en-tête et la frise ne font qu'un : pas de voile du système entre les deux.
         .scrollEdgeEffectHidden(true, for: .top)
+        .bandeauHorsLigne(modele.horsLigne)
         .background(Jeton.fond)
     }
 }
 
 /// Sept jours à la fois. Glisser garde le jour de la semaine, comme la page d'en dessous.
-private struct FriseDesSemaines: View {
+struct FriseDesSemaines: View {
     let modele: ModeleAgenda
     let repere: Jour
     let semaines: Int
@@ -71,6 +84,7 @@ private struct FriseDesSemaines: View {
             set: { if let rang = $0, rang != semaine { modele.allerA(modele.jour.ajouter(jours: (rang - semaine) * 7)) } }
         ))
         .fixedSize(horizontal: false, vertical: true)
+        .clipped()
         .padding(.bottom, 6)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -79,9 +93,9 @@ private struct FriseDesSemaines: View {
 
     private func jourDeLaFrise(_ jour: Jour) -> some View {
         let journee = modele.journee(jour)
-        let nombre = journee.journeeEntiere.count + journee.horaires.count
+        let nombre = journee.enTete.count + journee.horaires.count
         return Button {
-            modele.allerA(jour)
+            modele.glisserVers(jour)
         } label: {
             VStack(spacing: 2) {
                 Text(jour.nomDuJour.prefix(1).uppercased())
@@ -108,110 +122,114 @@ private struct PageDuJour: View {
     let modele: ModeleAgenda
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
+    let ebauche: Heure?
+    let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
+    @Binding var pincement: Bool
 
+    @State private var aSupprimer: Evenement?
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
 
     var body: some View {
+        contenu.confirmerSuppression($aSupprimer) { evenement in
+            if let id = evenement.event { modele.supprimer(id) }
+        }
+    }
+
+    @ViewBuilder
+    private var contenu: some View {
         let journee = modele.journee(jour)
         switch modele.chargement(du: jour) {
         case .echec(let erreur):
-            ContentUnavailableView {
-                Label("L’agenda ne s’affiche pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger(jour.premierDuMois) } }
-                    .buttonStyle(.glassProminent)
-            }
+            EchecDEcran(titre: "L’agenda ne s’affiche pas", erreur: erreur, phrase: erreur.phrase) { await modele.charger(jour.premierDuMois) }
         case .enCours, .pret:
             if tailleDuTexte.isAccessibilitySize {
                 liste(journee)
             } else {
                 VStack(spacing: 0) {
                     entete(journee)
-                    GrilleDesHeures(journee: journee, espaces: espaces, espaceDeNoms: espaceDeNoms, ouvrir: ouvrir)
-                        .refreshable { await modele.actualiser() }
+                    GrilleDesHeures(
+                        journee: journee, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche, creer: creer,
+                        ouvrir: ouvrir, supprimer: { aSupprimer = $0 }, deplacer: { modele.deplacer($0, a: $1) },
+                        pincement: $pincement
+                    )
+                    .refreshable { await modele.actualiser() }
                 }
             }
         }
     }
 
-    /// Au-dessus des heures : la journée entière, ou un mot si le jour est vide.
+    /// Au-dessus des heures, en place quand elles défilent : l'en-tête du jour, ou un mot si le jour est vide.
     @ViewBuilder
     private func entete(_ journee: JourneeAgenda) -> some View {
-        if journee.journeeEntiere.isEmpty, journee.horaires.isEmpty {
+        if journee.enTete.isEmpty, journee.horaires.isEmpty {
             Group {
                 if modele.chargement(du: jour) == .pret {
                     Text("Journée libre")
                 } else {
-                    ProgressView().controlSize(.small).accessibilityLabel("Chargement")
+                    ProgressView().controlSize(.small).accessibilityLabel("Chargement").modifier(ApresUnDelai(millisecondes: 400))
                 }
             }
             .font(.subheadline)
             .foregroundStyle(Jeton.texte2)
             .padding(.vertical, 8)
-        } else if !journee.journeeEntiere.isEmpty {
-            JourneeEntiere(evenements: journee.journeeEntiere, espaces: espaces, espaceDeNoms: espaceDeNoms, ouvrir: ouvrir)
+        } else if !journee.enTete.isEmpty {
+            EnTeteDuJour(
+                jour: jour, evenements: journee.enTete, espaces: espaces, espaceDeNoms: espaceDeNoms,
+                ouvrir: ouvrir, supprimer: { aSupprimer = $0 }
+            )
         }
     }
 
     /// En très grand texte, une grille d'heures ne se lit plus : la journée devient une liste.
     private func liste(_ journee: JourneeAgenda) -> some View {
-        List(journee.journeeEntiere + journee.horaires.map(\.evenement)) { evenement in
-            Button { ouvrir(evenement) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(evenement.subject).font(.headline).foregroundStyle(Jeton.texte)
-                    Text(evenement.horaire).monospacedDigit()
-                    if !evenement.location.isEmpty { Text(evenement.location) }
-                    if let espace = espaces.espace(evenement.space) {
-                        HStack {
-                            PointEspace(couleur: espace.color)
-                            Text(espace.name)
-                        }
+        List(journee.tous) { evenement in
+            LigneEvenement(
+                evenement: evenement, jour: jour, espaces: espaces,
+                deplacer: espaces.lectureSeule ? nil : { modele.deplacer(evenement, a: $0) }, ouvrir: ouvrir
+            )
+        }
+            .listStyle(.insetGrouped)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if journee.enTete.isEmpty, journee.horaires.isEmpty {
+                    if modele.chargement(du: jour) == .pret {
+                        ContentUnavailableView("Journée libre", systemImage: "calendar", description: Text("Aucun événement ce jour-là."))
+                    } else {
+                        ProgressView().accessibilityLabel("Chargement")
                     }
                 }
-                .foregroundStyle(Jeton.texte2)
             }
-            .listRowBackground(Jeton.carte)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(evenement.lecture(espaces))
-            .accessibilityAddTraits(.isButton)
-        }
-        .listStyle(.insetGrouped)
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .overlay {
-            if journee.journeeEntiere.isEmpty, journee.horaires.isEmpty {
-                if modele.chargement(du: jour) == .pret {
-                    ContentUnavailableView("Journée libre", systemImage: "calendar", description: Text("Aucun événement ce jour-là."))
-                } else {
-                    ProgressView().accessibilityLabel("Chargement")
-                }
-            }
-        }
-        .refreshable { await modele.actualiser() }
+            .refreshable { await modele.actualiser() }
     }
 }
 
-/// Deux lignes au plus, puis « Voir les autres » : les heures gardent la place.
-private struct JourneeEntiere: View {
+/// La journée entière et les événements longs, une ligne chacun. Trois au plus, puis « et 2 autres » : les heures
+/// gardent la place.
+private struct EnTeteDuJour: View {
+    let jour: Jour
     let evenements: [Evenement]
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
     let ouvrir: (Evenement) -> Void
+    let supprimer: (Evenement) -> Void
 
     @State private var tout = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(tout ? evenements : Array(evenements.prefix(2))) { evenement in
-                BlocEvenement(evenement: evenement, espaces: espaces, compact: true) { ouvrir(evenement) }
-                    .fixedSize(horizontal: false, vertical: true)
+            ForEach(tout ? evenements : Array(evenements.prefix(3))) { evenement in
+                BlocEvenement(evenement: evenement, espaces: espaces, compact: true, heures: evenement.heures(le: jour)) {
+                    ouvrir(evenement)
+                } supprimer: {
+                    supprimer(evenement)
+                }
+                    .frame(height: 44)
                     .matchedTransitionSource(id: evenement.id, in: espaceDeNoms)
             }
-            if evenements.count > 2 {
-                Button(tout ? "Réduire" : "Voir les \(evenements.count - 2) autres") { withAnimation { tout.toggle() } }
+            if evenements.count > 3 {
+                Button(tout ? "Réduire" : evenements.count == 4 ? "et 1 autre" : "et \(evenements.count - 3) autres") { withAnimation(.snappy) { tout.toggle() } }
                     .font(.footnote.weight(.semibold))
                     .frame(minHeight: 44)
             }

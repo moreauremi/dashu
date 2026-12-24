@@ -9,7 +9,7 @@ struct EcranEspaces: View {
         List {
             Section {
                 ForEach(espaces.ouverts) { espace in
-                    Button { espaces.slug = espace.slug } label: {
+                    Button { withAnimation(.smooth) { espaces.slug = espace.slug } } label: {
                         HStack(spacing: 12) {
                             PointEspace(couleur: espace.color)
                             VStack(alignment: .leading) {
@@ -30,7 +30,7 @@ struct EcranEspaces: View {
             } header: {
                 EnTete(titre: "Espace actif")
             } footer: {
-                Text("C’est l’espace que montrent Tâches, Agenda et Notes.")
+                Text("C’est l’espace que montrent Tâches, Agenda et Notes.").foregroundStyle(Jeton.texte2)
             }
             let miens = espaces.ouverts.filter(\.mine)
             if !miens.isEmpty {
@@ -63,7 +63,7 @@ struct EcranEspaces: View {
         .background(Jeton.fond)
         .navigationTitle("Espaces")
         .navigationBarTitleDisplayMode(.inline)
-        .sensoryFeedback(.selection, trigger: espaces.slug)
+        .hautDePage()
     }
 }
 
@@ -80,7 +80,7 @@ struct EcranCouleur: View {
         var id: String { cle }
     }
 
-    static let choix = [
+    nonisolated static let choix = [
         Choix(cle: "orange", nom: "Orange"),
         Choix(cle: "blue", nom: "Bleu"),
         Choix(cle: "green", nom: "Vert"),
@@ -114,7 +114,7 @@ struct EcranCouleur: View {
                     .accessibilityAddTraits(choix.cle == actuelle ? .isSelected : [])
                 }
             } footer: {
-                Text("La couleur se retrouve sur le site et sur tes autres appareils.")
+                Text("La couleur se retrouve sur le site et sur tes autres appareils.").foregroundStyle(Jeton.texte2)
             }
         }
         .accessibilityIdentifier("ecran-couleur")
@@ -123,6 +123,7 @@ struct EcranCouleur: View {
         .background(Jeton.fond)
         .navigationTitle(espaces.espace(slug)?.name ?? "Couleur")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .sensoryFeedback(.selection, trigger: actuelle)
     }
 

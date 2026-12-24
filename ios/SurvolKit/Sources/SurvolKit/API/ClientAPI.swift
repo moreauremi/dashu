@@ -20,12 +20,17 @@ public actor ClientAPI {
     /// Dernier jeton de renouvellement reçu : plus sûr que le trousseau si celui-ci a refusé l'écriture.
     private var renouvellement: String?
     private var renouvellementEnCours: Task<String, Error>?
+    /// Le changement de mot de passe en route : le serveur coupe nos jetons et en rend de neufs. Tant qu'il n'a pas
+    /// répondu, personne ne renouvelle (le jeton présenté serait déjà mort : `invalid_grant`, donc déconnexion).
+    private var changementEnCours: Task<Bool, Error>?
     /// Le dernier renouvellement resté sans réponse utile. Sa réponse a pu se perdre après que le serveur a changé le jeton,
     /// et le serveur n'accepte l'ancien qu'une fois de plus : on ne gaspille pas cette reprise dans le même tunnel.
     private var renouvellementManque: (erreur: ErreurSurvol, date: Date)?
     /// Le temps, après un échec, où aucune demande ne renvoie le jeton (un écran en fait plusieurs à la suite).
     static let pauseApresEchec: TimeInterval = 10
     private var dernierContactNote = Date.distantPast
+    /// La dernière lecture est partie sans réseau : la copie s'annonce hors ligne d'emblée, et le bandeau ne clignote pas.
+    private var injoignable = false
     /// Change à chaque fin de session. Un acteur laisse passer d'autres appels pendant un `await` : une réponse partie
     /// sous une autre génération n'écrit et n'efface plus rien (elle a pu croiser une déconnexion, ou un autre compte).
     private var generation = 0
@@ -80,8 +85,32 @@ public actor ClientAPI {
     /// une erreur. Les envois de fichiers lisent `received` dans un 409.
     public func envoyerOctets(_ methode: Methode, _ chemin: String, _ query: [String: String], _ corps: Data,
                               type: String) async throws -> (code: Int, corps: Data) {
-        let (code, octets) = try await appelerBrut(methode.rawValue, chemin, query, corps, type, delai: 60)
-        return (code, octets)
+        let reponse = try await appelerBrut(methode.rawValue, chemin, query, corps, type, delai: 60)
+        return (reponse.code, reponse.octets)
+    }
+
+    /// Des octets gardés dans le cache du compte (la photo) : ils partent avec lui à la déconnexion.
+    public nonisolated func octetsGardes(_ chemin: String) -> Data? { cache.lire(cle: Self.cle(chemin, [:]))?.octets }
+
+    /// Les octets que l'app vient d'envoyer remplacent la copie ; `nil` l'efface.
+    public nonisolated func garder(_ octets: Data?, pour chemin: String) {
+        let cle = Self.cle(chemin, [:])
+        if let octets { try? cache.ecrire(octets, cle: cle, date: Date()) } else { cache.supprimer(cle: cle) }
+    }
+
+    /// Les mêmes, relus au serveur et gardés. 404 : il n'y en a plus, la copie s'efface.
+    public func lireOctets(_ chemin: String) async throws -> Data? {
+        let depart = generation
+        let cle = Self.cle(chemin, [:])
+        do {
+            let octets = try await appeler("GET", chemin, [:], nil)
+            guard depart == generation else { throw CancellationError() }
+            try? cache.ecrire(octets, cle: cle, date: maintenant())
+            return octets
+        } catch ErreurSurvol.refus(code: 404, message: _) {
+            cache.supprimer(cle: cle)
+            return nil
+        }
     }
 
     /// Une requête `GET` déjà munie du jeton, pour un téléchargement que l'app fait en flux vers un fichier (`URLSession.download`) :
@@ -97,6 +126,14 @@ public actor ClientAPI {
 
     /// Le dossier du cache du compte : les fichiers ouverts et les envois y vivent, et partent avec lui à la déconnexion.
     public nonisolated var dossierDuCache: URL { cache.dossier }
+
+    /// La copie de l'iPhone, tout de suite et sans réseau, pour qu'un écran s'ouvre déjà rempli. Lit le disque : une fois,
+    /// à la création du modèle, puis `lire` prend la suite.
+    public nonisolated func enCache<T: Codable & Sendable>(_ chemin: String, _ query: [String: String] = [:]) -> Lu<T>? {
+        guard let (octets, date) = cache.lire(cle: Self.cle(chemin, query)),
+              let valeur = try? JSONDecoder().decode(T.self, from: octets) else { return nil }
+        return Lu(valeur: valeur, date: date, horsLigne: false)
+    }
 
     // MARK: Connexion et déconnexion
 
@@ -126,7 +163,9 @@ public actor ClientAPI {
     private func finirLaSession() {
         generation += 1
         renouvellementEnCours = nil
+        changementEnCours = nil
         renouvellementManque = nil
+        injoignable = false
         acces = nil
         renouvellement = nil
     }
@@ -149,30 +188,129 @@ public actor ClientAPI {
         return rep.statusCode == 200
     }
 
+    // MARK: Le compte (§ 2.5)
+
+    /// Une demande sur le compte, sans cache. Un refus garde son code, sa phrase et son attente (`RefusCompte`) ;
+    /// un 403 (mot de passe faux) ne renouvelle rien et ne déconnecte pas.
+    @discardableResult
+    public func regler(_ methode: String, _ chemin: String, corps: Data? = nil, type: String = "application/json") async throws -> Data {
+        let reponse = try await appelerBrut(methode, chemin, [:], corps, type)
+        guard (200..<300).contains(reponse.code) else { throw RefusCompte(code: reponse.code, attente: reponse.attente, octets: reponse.octets) }
+        return reponse.octets
+    }
+
+    /// `POST /compte/mot-de-passe` : tout est coupé, ce téléphone compris, et la réponse porte ses jetons neufs. Ils sont
+    /// au trousseau avant toute autre demande ; celles qui reçoivent 401 entre-temps attendent ces jetons.
+    public func changerMotDePasse(actuel: String, nouveau: String) async throws {
+        guard let corps = try? JSONEncoder().encode(["actuel": actuel, "nouveau": nouveau]) else { throw ErreurSurvol.illisible }
+        let depart = generation
+        for _ in 0..<2 {
+            let jeton = try await jetonPose()
+            guard depart == generation else { throw CancellationError() }
+            // Tâche à part : l'écran qui se ferme ne doit pas perdre les jetons que le serveur vient de donner.
+            let tache = Task { try await self.poserMotDePasse(corps, jeton, depart) }
+            changementEnCours = tache
+            let resultat = await tache.result
+            guard depart == generation else { throw CancellationError() }
+            changementEnCours = nil
+            if try resultat.get() { return }
+            // 401 : rien n'a changé, le jeton d'accès était périmé. On renouvelle, et on recommence une fois.
+            _ = try await renouveler(echoue: jeton)
+        }
+        throw ErreurSurvol.illisible
+    }
+
+    /// Un jeton d'accès valable, quand aucun renouvellement ni changement n'est en route.
+    private func jetonPose() async throws -> String {
+        while true {
+            let jeton = try await jetonValide()
+            if renouvellementEnCours == nil, changementEnCours == nil { return jeton }
+            _ = await renouvellementEnCours?.result
+            _ = await changementEnCours?.result
+            // Laisse passer celui qui a lancé la tâche : c'est lui qui la range.
+            await Task.yield()
+        }
+    }
+
+    /// Faux sur un 401 : le serveur n'a rien changé.
+    private func poserMotDePasse(_ corps: Data, _ jeton: String, _ depart: Int) async throws -> Bool {
+        guard depart == generation else { throw CancellationError() }
+        let (octets, rep) = try await envoyerBrut(try preparer("POST", "/compte/mot-de-passe", [:], corps, "application/json", jeton, 20))
+        if rep.statusCode == 401 { return false }
+        guard (200..<300).contains(rep.statusCode) else { throw RefusCompte(rep, octets) }
+        guard let neufs = try? JSONDecoder().decode(Jetons.self, from: octets) else { throw ErreurSurvol.illisible }
+        _ = try await recevoir(neufs, depart)
+        return true
+    }
+
+    /// Supprimer un compte sans mot de passe, juste après une vraie reconnexion. Les jetons neufs ne servent qu'ici : si la
+    /// personne s'est reconnectée avec un autre compte, rien ne part, ils se révoquent, et la session en place ne bouge pas.
+    public func supprimerLeCompte(_ compte: Int, code: String, verificateur: String) async throws {
+        let depart = generation
+        let neufs: Jetons
+        do {
+            neufs = try await demanderJetons(["sorte": "code", "code": code, "verificateur": verificateur])
+        } catch is RefusDeGrant {
+            throw ErreurSurvol.refus(code: 400, message: "La connexion a expiré. Recommence.")
+        } catch ErreurSurvol.horsLigne, ErreurSurvol.illisible {
+            throw Self.rienSupprime
+        }
+        /// La demande de suppression est partie : avant, une coupure ne laisse aucun doute.
+        var partie = false
+        do {
+            let moi = try await demanderAvec(neufs.acces, "GET", "/moi", nil)
+            guard try JSONDecoder().decode(Titulaire.self, from: moi).id == compte else {
+                throw RefusCompte(code: 409, message: "Tu t’es reconnecté avec un autre compte : rien n’a été supprimé.")
+            }
+            guard depart == generation else { throw CancellationError() }
+            let corps = try JSONEncoder().encode(CorpsSuppression(compte: compte))
+            partie = true
+            _ = try await demanderAvec(neufs.acces, "POST", "/compte/suppression", corps)
+        } catch {
+            try? coffre.mettreARevoquer(neufs.renouvellement)
+            await revoquerEnAttente()
+            if !partie, (error as? RefusCompte)?.code != 409 { throw Self.rienSupprime }
+            throw error
+        }
+    }
+
+    private static let rienSupprime = RefusCompte(code: 0, message: "Rien n’a été supprimé : Survol n’a pas répondu. Réessaie.")
+
+    private func demanderAvec(_ jeton: String, _ methode: String, _ chemin: String, _ corps: Data?) async throws -> Data {
+        let (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, [:], corps, "application/json", jeton, 20))
+        guard (200..<300).contains(rep.statusCode) else { throw RefusCompte(rep, octets) }
+        return octets
+    }
+
     // MARK: Lecture avec cache
 
     private func diffuser<T: Codable & Sendable>(_ chemin: String, _ query: [String: String],
                                                  _ suite: AsyncThrowingStream<Lu<T>, Error>.Continuation) async throws {
         let cle = Self.cle(chemin, query)
         let depart = generation
-        // raccourci : une recherche (`q`) change à chaque frappe, on ne la garde pas en fichier.
-        let gardee = query["q"] == nil
-        var enCache: Lu<T>?
-        if gardee, let (octets, date) = cache.lire(cle: cle), let v = try? JSONDecoder().decode(T.self, from: octets) {
-            let l = Lu(valeur: v, date: date, horsLigne: false)
-            enCache = l
+        // raccourci : une recherche (`q`) change à chaque frappe, on ne la garde pas en fichier. Ni les anciennes pages d'une
+        // conversation (`before`) : rien ne les relirait, et un message supprimé depuis y resterait.
+        let gardee = query["q"] == nil && query["before"] == nil
+        var copieRendue: Lu<T>?
+        if gardee, let copie: Lu<T> = enCache(chemin, query) {
+            let l = Lu(valeur: copie.valeur, date: copie.date, horsLigne: injoignable)
+            copieRendue = l
             suite.yield(l)
         }
         do {
             let octets = try await appeler("GET", chemin, query, nil)
             guard depart == generation else { throw CancellationError() }
             guard let v = try? JSONDecoder().decode(T.self, from: octets) else { throw ErreurSurvol.illisible }
-            let date = maintenant()
+            // La même date, au bit près, que celle qu'on relira dans la copie : sinon la copie passerait pour plus récente.
+            let date = Date(timeIntervalSince1970: maintenant().timeIntervalSince1970)
             if gardee { try? cache.ecrire(octets, cle: cle, date: date) }
+            injoignable = false
             suite.yield(Lu(valeur: v, date: date, horsLigne: false))
         } catch let e as ErreurSurvol where e.serveurInjoignable {
             guard depart == generation else { throw CancellationError() }
-            guard let c = enCache else { throw e }
+            // Un service en panne (429, 5xx) ne dit rien des autres : seul le réseau absent vaut pour tous.
+            if e == .horsLigne { injoignable = true }
+            guard let c = copieRendue else { throw e }
             suite.yield(Lu(valeur: c.valeur, date: c.date, horsLigne: true))
         }
     }
@@ -184,30 +322,74 @@ public actor ClientAPI {
     // MARK: Appel authentifié
 
     private func appeler(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?) async throws -> Data {
-        let (code, octets) = try await appelerBrut(methode, chemin, query, corps, "application/json")
-        guard (200..<300).contains(code) else { throw Self.erreur(code, octets) }
-        return octets
+        let reponse = try await appelerBrut(methode, chemin, query, corps, "application/json")
+        guard (200..<300).contains(reponse.code) else { throw Self.erreur(reponse.code, reponse.octets) }
+        return reponse.octets
     }
 
-    /// Le code et le corps, sans interpréter les refus (sauf le 401, qui renouvelle le jeton une fois).
+    /// Le code, le corps et `Retry-After`, sans interpréter les refus (sauf le 401, qui renouvelle le jeton une fois).
     private func appelerBrut(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?,
-                             _ type: String, delai: TimeInterval = 20) async throws -> (code: Int, octets: Data) {
+                             _ type: String, delai: TimeInterval = 20) async throws -> (code: Int, octets: Data, attente: Int?) {
         let depart = generation
         var jeton = try await jetonValide()
         for tentative in 0..<2 {
             // Jamais la demande d'un compte avec le jeton d'un autre.
             guard depart == generation else { throw CancellationError() }
-            let (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, type, jeton, delai))
+            let octets: Data, rep: HTTPURLResponse
+            do {
+                (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, type, jeton, delai))
+            } catch {
+                // Une panne qui croise la déconnexion n'est pas une panne du compte suivant.
+                guard depart == generation else { throw CancellationError() }
+                throw error
+            }
             guard depart == generation else { throw CancellationError() }
             if rep.statusCode == 401, tentative == 0 {
                 jeton = try await renouveler(echoue: jeton)
                 continue
             }
             if (200..<300).contains(rep.statusCode) { noterContact() }
-            return (rep.statusCode, octets)
+            return (rep.statusCode, octets, rep.attente)
         }
         throw ErreurSurvol.illisible // inatteignable : la 2e tentative rend ou lève
     }
+
+    /// Crée un élément que le serveur ne sait pas reconnaître s'il le reçoit deux fois. `ErreurSurvol` : il ne l'a pas créé,
+    /// c'est sûr. `EnvoiIncertain` : il l'a peut-être ; à ne renvoyer que si la personne le demande.
+    public func creer<C: Encodable & Sendable, T: Decodable & Sendable>(_ chemin: String, _ corps: C) async throws -> T {
+        guard let octets = try? JSONEncoder().encode(corps) else { throw ErreurSurvol.illisible }
+        let depart = generation
+        var jeton = try await jetonValide()
+        for tentative in 0..<2 {
+            guard depart == generation else { throw CancellationError() }
+            let requete = try preparer("POST", chemin, [:], octets, "application/json", jeton, 20)
+            let recus: Data, rep: HTTPURLResponse
+            do {
+                (recus, rep) = try await transport.envoyer(requete)
+            } catch let erreur as URLError where Self.jamaisPartie.contains(erreur.code) {
+                throw ErreurSurvol.horsLigne
+            } catch {
+                throw EnvoiIncertain()
+            }
+            switch rep.statusCode {
+            case 401 where tentative == 0:
+                jeton = try await renouveler(echoue: jeton)
+            case 200..<300:
+                if depart == generation { noterContact() }
+                guard let valeur = try? JSONDecoder().decode(T.self, from: recus) else { throw EnvoiIncertain() }
+                return valeur
+            // 503 : la porte de l'app est fermée, avant toute écriture. Les autres 5xx peuvent cacher une réponse perdue.
+            case 500...502, 504...: throw EnvoiIncertain()
+            default: throw Self.erreur(rep.statusCode, recus)
+            }
+        }
+        throw ErreurSurvol.illisible // inatteignable : la 2e tentative rend ou lève
+    }
+
+    /// La connexion ne s'est pas ouverte : le serveur n'a rien reçu.
+    private static let jamaisPartie: Set<URLError.Code> = [
+        .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+    ]
 
     /// Seul endroit qui prépare une requête avec le jeton : c'est ici que les requêtes signées (J7) s'ajouteront.
     private func preparer(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?, _ type: String,
@@ -261,6 +443,11 @@ public actor ClientAPI {
     /// Un seul renouvellement à la fois : les autres appels attendent le même résultat. `echoue` est le jeton
     /// d'accès que le serveur vient de refuser : s'il a déjà été remplacé, on prend le nouveau sans rien redemander.
     private func renouveler(echoue: String?) async throws -> String {
+        if let changement = changementEnCours {
+            let depart = generation
+            _ = await changement.result
+            guard depart == generation else { throw CancellationError() }
+        }
         if let enCours = renouvellementEnCours { return try await enCours.value }
         if let a = acces, a != echoue, accesExpire.timeIntervalSince(maintenant()) > 30 { return a }
         if let manque = renouvellementManque {

@@ -9,18 +9,29 @@ struct LectureNote: View {
     let ouvrirLien: (URL) -> Void
     /// Où en est la lecture : l'éditeur s'ouvre au même endroit.
     @Binding var defilement: CGFloat
+    /// Absent (aperçus) : le texte de remplacement seulement.
+    var images: ImagesDeNote?
+    /// Absente (aperçus) : on n'y cherche pas.
+    var recherche: RechercheNote?
 
     var body: some View {
+        ScrollViewReader { defileur in
+            page.onChange(of: recherche?.pas) { montrer(recherche?.trouves?.visee, defileur) }
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(titre.isEmpty ? "Sans titre" : titre)
+                Text(titre.isEmpty ? "Sans titre" : recherche?.trouves?.titre ?? AttributedString(titre))
                     .font(.title.bold())
                     .foregroundStyle(titre.isEmpty ? Jeton.texte2 : Jeton.texte)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
+                    .id(Self.idDuTitre)
                 ForEach(morceaux) { morceau in
-                    if morceau.lignes.isEmpty { VueBloc(bloc: morceau.bloc) } else { Tableau(lignes: morceau.lignes) }
+                    if morceau.lignes.isEmpty { VueBloc(bloc: morceau.bloc, images: images) } else { Tableau(lignes: morceau.lignes) }
                 }
             }
             .textSelection(.enabled)
@@ -29,6 +40,8 @@ struct LectureNote: View {
             .padding(.horizontal)
             .padding(.bottom, 40)
         }
+        // Comme dans l'éditeur : passer de l'un à l'autre ne change pas le haut de la page.
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in defilement = y }
         .environment(\.openURL, OpenURLAction { adresse in
             ouvrirLien(adresse)
@@ -38,6 +51,20 @@ struct LectureNote: View {
 }
 
 private extension LectureNote {
+    /// Les blocs commencent à 0.
+    static let idDuTitre = -1
+
+    /// Le mot trouvé vient à l'écran, même au milieu d'un bloc plus haut que lui.
+    func montrer(_ place: MotsTrouves.Place?, _ defileur: ScrollViewProxy) {
+        guard let place else { return }
+        guard let bloc = place.bloc, let morceau = morceaux.last(where: { $0.id <= bloc }) else {
+            return defileur.scrollTo(Self.idDuTitre, anchor: .center)
+        }
+        // Dans un tableau, la hauteur est celle de la ligne.
+        let hauteur = morceau.lignes.isEmpty ? place.hauteur : Double(bloc - morceau.id) / Double(morceau.lignes.count)
+        defileur.scrollTo(morceau.id, anchor: UnitPoint(x: 0.5, y: hauteur))
+    }
+
     /// Un bloc, ou un tableau entier : ses lignes se suivent et partagent leurs colonnes.
     struct Morceau: Identifiable {
         let bloc: BlocNote
@@ -46,7 +73,7 @@ private extension LectureNote {
     }
 
     var morceaux: [Morceau] {
-        blocs.reduce(into: []) { suite, bloc in
+        (recherche?.trouves?.blocs ?? blocs).reduce(into: []) { suite, bloc in
             guard case .ligne(let cellules, let entete) = bloc.genre else { return suite.append(Morceau(bloc: bloc)) }
             let ligne = Tableau.Ligne(id: bloc.id, cellules: cellules, entete: entete)
             // Un nom de colonnes ouvre un nouveau tableau.
@@ -104,6 +131,7 @@ private struct Tableau: View {
 
 private struct VueBloc: View {
     let bloc: BlocNote
+    let images: ImagesDeNote?
 
     var body: some View {
         switch bloc.genre {
@@ -144,12 +172,16 @@ private struct VueBloc: View {
         case .ligne:
             // Dessinée par Tableau, avec ses voisines.
             EmptyView()
-        case .image(let description):
-            Label(description.isEmpty ? "Image" : description, systemImage: "photo")
-                .font(.callout)
-                .foregroundStyle(Jeton.texte2)
-                .accessibilityLabel(description.isEmpty ? "Image" : "Image : \(description)")
-                .padding(.bottom, 12)
+        case .image(let description, let image):
+            if let image, let images {
+                VueImageDeNote(image: image, legende: description, images: images).padding(.bottom, 12)
+            } else {
+                Label(description.isEmpty ? "Image" : description, systemImage: "photo")
+                    .font(.callout)
+                    .foregroundStyle(Jeton.texte2)
+                    .accessibilityLabel(description.isEmpty ? "Image" : "Image : \(description)")
+                    .padding(.bottom, 12)
+            }
         }
     }
 

@@ -6,12 +6,17 @@ import SwiftUI
 enum Destination: Hashable {
     case tache(Int)
     case note(ResumeNote)
+    /// La page que `ModeleNotes.prendre` vient d'ouvrir.
+    case nouvellePage
+
+    var note: ResumeNote? { if case .note(let note) = self { note } else { nil } }
 
     /// L'identifiant du zoom, le même sur la ligne et sur l'écran ouvert.
     var source: String {
         switch self {
         case .tache(let id): "tache-\(id)"
         case .note(let note): "note-\(note.id)"
+        case .nouvellePage: "nouvelle-page"
         }
     }
 }
@@ -25,14 +30,25 @@ struct Ouvertures: ViewModifier {
     let notes: ModeleNotes
     @Binding var evenement: Evenement?
     let espaceDeNoms: Namespace.ID
+    /// « Prendre une note » dans la fiche d'un événement ; absent là où l'écran ne sait pas l'ouvrir.
+    var noter: ((Evenement) -> Void)?
+    /// La fiche se ferme d'abord : le clavier de la page ne s'ouvre pas sous une feuille.
+    @State private var aNoter: Evenement?
 
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: Destination.self) { destination in
                 ecran(destination).navigationTransition(.zoom(sourceID: destination.source, in: espaceDeNoms))
             }
-            .sheet(item: $evenement) { ouvert in
-                FicheEvenement(modele: agenda, espaces: espaces, evenement: ouvert) { evenement = nil }
+            .sheet(item: $evenement, onDismiss: {
+                guard let choisi = aNoter else { return }
+                aNoter = nil
+                noter?(choisi)
+            }) { ouvert in
+                FicheEvenement(
+                    modele: agenda, espaces: espaces, evenement: ouvert,
+                    noter: noter == nil ? nil : { aNoter = ouvert; evenement = nil }
+                ) { evenement = nil }
                     .navigationTransition(.zoom(sourceID: ouvert.id, in: espaceDeNoms))
             }
     }
@@ -42,8 +58,8 @@ struct Ouvertures: ViewModifier {
         switch destination {
         case .tache(let id):
             TacheOuverte(id: id, modele: taches, espaces: espaces)
-        case .note(let note):
-            NoteOuverte(resume: note, modele: notes, espaces: espaces, reveils: session.reveils)
+        case .note, .nouvellePage:
+            NoteOuverte(resume: destination.note, modele: notes, espaces: espaces, reveils: session.reveils)
         }
     }
 }

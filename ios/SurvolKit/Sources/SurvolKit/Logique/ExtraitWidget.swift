@@ -6,7 +6,7 @@ import Foundation
 public struct ExtraitWidget: Codable, Sendable, Hashable {
     /// Les écrans verrouillés ne disent que l'heure (Réglages › Rappels › Masquer le contenu).
     public var discret: Bool
-    /// Dernier jour connu. Après lui, le widget demande d'ouvrir l'app plutôt que d'annoncer une journée libre.
+    /// Dernier jour connu en entier. Après lui, le widget demande d'ouvrir l'app plutôt que d'annoncer une journée libre.
     public var fin: Jour
     public var evenements: [Evenement]
     public var taches: [Tache]
@@ -18,8 +18,11 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         self.discret = discret
         self.fin = fin
         self.couleurs = couleurs
+        // Après `fin`, le premier seulement (« Lundi 04/01 », pendant les vacances), et le premier à heure fixe pour « Ensuite ».
+        let apres = evenements.filter { $0.start.jour > fin }
+        let suivants = [Self.premier(apres), Self.premier(apres.filter { !$0.occupeLaJournee })]
         self.evenements = evenements
-            .filter { $0.end.jour >= debut && $0.start.jour <= fin }
+            .filter { $0.end.jour >= debut && ($0.start.jour <= fin || suivants.contains($0)) }
             .map { evenement in
                 var e = evenement
                 e.title = evenement.nomCourt
@@ -45,11 +48,58 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         Agenda.prochainCours(parmi: evenements, maintenant: date)
     }
 
+    /// Sous l'événement montré, dans le widget moyen.
+    public enum Suite: Equatable, Sendable {
+        case evenement(Evenement)
+        /// Deux au plus.
+        case taches([Tache])
+        case rien
+    }
+
+    /// Le prochain événement d'aujourd'hui qui n'est pas déjà montré, sinon les tâches du jour.
+    public func suite(a date: Date) -> Suite {
+        let jour = Paris.jour(date)
+        let montre = prochainCours(a: date)?.evenement
+        let restants = evenements.filter { $0 != montre && $0.start.jour == jour }
+        if let suivant = Agenda.pointCours(parmi: restants, maintenant: date).suivant { return .evenement(suivant) }
+        let taches = tachesDuJour(a: date)
+        return taches.isEmpty ? .rien : .taches(Array(taches.prefix(2)))
+    }
+
     /// Le reste de la journée : la journée entière d'abord, puis ce qui n'est pas fini.
     public func agendaDuJour(a date: Date) -> [Evenement] {
+        duJour(date).filter { !$0.fini(a: date) }
+    }
+
+    /// Quand il ne reste rien aujourd'hui : le premier événement des jours suivants. Le même jour, une heure fixe passe avant une
+    /// journée entière. `nil` : il reste quelque chose, ou rien n'est connu.
+    public func apresAujourdhui(a date: Date) -> Evenement? {
+        guard agendaDuJour(a: date).isEmpty else { return nil }
+        let jour = Paris.jour(date)
+        return Self.premier(evenements.filter { $0.start.jour > jour })
+    }
+
+    private static func premier(_ evenements: [Evenement]) -> Evenement? {
+        func rang(_ e: Evenement) -> (Jour, Int, Horodatage) { (e.start.jour, e.occupeLaJournee ? 1 : 0, e.start) }
+        return evenements.min { rang($0) < rang($1) }
+    }
+
+    /// Toute la journée, ce qui est fini compris. Trop longue pour `maximum`, elle perd d'abord ce qui est fini.
+    public func journee(a date: Date, maximum: Int) -> (montres: [Evenement], autres: Int) {
+        let tous = duJour(date)
+        var enTrop = tous.count - maximum
+        let montres = tous.filter { evenement in
+            guard enTrop > 0, evenement.fini(a: date) else { return true }
+            enTrop -= 1
+            return false
+        }.prefix(maximum)
+        return (Array(montres), tous.count - montres.count)
+    }
+
+    private func duJour(_ date: Date) -> [Evenement] {
         let jour = Paris.jour(date)
         return evenements
-            .filter { $0.couvre(jour) && ($0.all_day || $0.end.date > date) }
+            .filter { $0.couvre(jour) }
             .sorted { ($0.all_day ? 0 : 1, $0.start, $0.end) < ($1.all_day ? 0 : 1, $1.start, $1.end) }
     }
 
@@ -63,7 +113,7 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
     /// Les instants où l'affichage change : maintenant, chaque début, chaque fin, chaque minuit, et la fin de l'extrait.
     public func instants(depuis date: Date, maximum: Int = 60) -> [Date] {
         let jour = Paris.jour(date)
-        var instants = Set(evenements.filter { !$0.all_day }.flatMap { [$0.start.date, $0.end.date] })
+        var instants = Set(evenements.filter { !$0.all_day && $0.start.jour <= fin }.flatMap { [$0.start.date, $0.end.date] })
         if jour <= fin {
             for n in 1...(jour.jours(jusqua: fin) + 1) { instants.insert(Paris.debut(jour.ajouter(jours: n))) }
         }
@@ -89,6 +139,18 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         valeurs.isExcludedFromBackup = true
         try url.setResourceValues(valeurs)
         return true
+    }
+
+    /// Une tâche touchée dans le widget : `envoyer`, puis elle sort de l'extrait. Rien ne part si l'extrait ne l'a pas : déjà
+    /// cochée, ou un widget pas encore redessiné après une déconnexion. Relu après l'envoi : effacé entre-temps, il ne revient pas.
+    /// Sur le fil principal, comme la pose et l'effacement.
+    @MainActor
+    public static func cocher(_ tache: Int, dossier: URL, envoyer: @MainActor () async throws -> Void) async throws {
+        guard lire(dossier: dossier)?.taches.contains(where: { $0.id == tache }) == true else { return }
+        try await envoyer()
+        guard var extrait = lire(dossier: dossier) else { return }
+        extrait.taches.removeAll { $0.id == tache }
+        _ = try extrait.ecrire(dossier: dossier)
     }
 
     public static func effacer(dossier: URL) {
@@ -117,4 +179,9 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
             couleurs: ["ecole": "blue"], discret: false, debut: jour
         )
     }
+}
+
+extension Evenement {
+    /// Une journée entière compte jusqu'au soir.
+    public func fini(a date: Date) -> Bool { !all_day && end.date <= date }
 }

@@ -10,4 +10,14 @@ enum ModeEssai {
         false
         #endif
     }
+
+    /// `-essai-barre dashboard,tasks` : les onglets, sans passer par Réglages.
+    static var barre: [String]? {
+        #if DEBUG
+        guard actif else { return nil }
+        return UserDefaults.standard.string(forKey: "essai-barre")?.split(separator: ",").map(String.init)
+        #else
+        return nil
+        #endif
+    }
 }

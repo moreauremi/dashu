@@ -1,4 +1,4 @@
-// Le prochain cours dit en une phrase (Siri, raccourci de l'icône), et la période de l'agenda à lire pour lui.
+// Ce qui vient ensuite, dit en une phrase (Siri, raccourci de l'icône), et la période de l'agenda à lire pour cela.
 
 import Foundation
 
@@ -35,18 +35,26 @@ extension Agenda {
         return bornes[0].fin >= jour.ajouter(jours: jours) ? [bornes[0]] : bornes
     }
 
+    /// Ce que Siri dit. La même règle que l'Accueil et le widget (`pointCours`) : ce qui se passe, puis ce qui n'a pas commencé.
     public static func phrase(parmi evenements: [Evenement], maintenant: Date) -> String {
-        guard let prochain = prochainCours(parmi: evenements, maintenant: maintenant) else {
-            return "Aucun cours dans les deux prochaines semaines."
+        let point = pointCours(parmi: evenements, maintenant: maintenant)
+        let aujourdhui = Paris.jour(maintenant)
+        func annonce(_ e: Evenement) -> String {
+            let lieu = e.location.isEmpty ? "" : " (\(e.location))"
+            return "\(e.nomCourt), \(e.start.jour.quand(depuis: aujourdhui)) à \(e.start.heure.dite)\(lieu)."
         }
-        let cours = prochain.evenement
-        let lieu = cours.location.isEmpty ? "" : " (\(cours.location))"
-        switch prochain.etat {
-        case .enCours:
-            return "\(cours.nomCourt), en ce moment, jusqu’à \(cours.end.heure)\(lieu)."
-        case .dans:
-            let quand = cours.start.jour.quand(depuis: Paris.jour(maintenant))
-            return "\(cours.nomCourt), \(quand) à \(cours.start.heure)\(lieu)."
+        guard let enCours = point.enCours.first else {
+            return point.suivant.map(annonce) ?? "Rien à heure fixe dans les deux prochaines semaines."
         }
+        let debut = "\(enCours.nomCourt), jusqu’à \(enCours.end.heure.dite)."
+        guard let suivant = point.suivant, aujourdhui.jours(jusqua: suivant.start.jour) < 7 else {
+            return "\(debut) Rien d’autre de prévu cette semaine."
+        }
+        return "\(debut) Ensuite : \(annonce(suivant))"
     }
+}
+
+extension Heure {
+    /// « 17 h 30 », « 9 h » : l'heure comme on la dit.
+    var dite: String { minute == 0 ? "\(heure) h" : "\(heure) h " + String(format: "%02d", minute) }
 }

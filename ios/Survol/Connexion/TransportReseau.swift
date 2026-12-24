@@ -20,7 +20,9 @@ struct TransportReseau: Transport {
     }
 
     func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        guard r.url?.path() == "/app/jeton" else { return try await demander(r) }
+        // `/compte/…` : le mot de passe change aussi les jetons, et la suppression doit effacer l'iPhone ensuite.
+        let chemin = r.url?.path() ?? ""
+        guard chemin == "/app/jeton" || chemin.hasPrefix("/api/app/v1/compte/") else { return try await demander(r) }
         // Le serveur change le jeton dès qu'il reçoit la demande : verrouiller l'iPhone ne doit pas perdre la réponse.
         let sursis = await sursis()
         do {
@@ -62,7 +64,7 @@ private final class SursisDuSysteme: Sursis {
     }
 }
 
-private final class SansRedirection: NSObject, URLSessionTaskDelegate {
+final class SansRedirection: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

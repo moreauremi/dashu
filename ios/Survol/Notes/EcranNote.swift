@@ -14,17 +14,22 @@ struct EcranNote: View {
 
     var body: some View {
         ZStack {
-            VueWeb(web: note.editeur.web)
-                .ignoresSafeArea(.container, edges: .top)
+            GeometryReader { zone in
+                VueWeb(editeur: note.editeur, haut: zone.safeAreaInsets.top).ignoresSafeArea(.container, edges: .top)
+            }
                 .opacity(note.enDirect ? 1 : 0)
                 .allowsHitTesting(note.enDirect)
                 .accessibilityHidden(!note.enDirect)
             if !note.enDirect { lecture.transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.12), value: note.enDirect)
-        .background(Jeton.fond)
+        // Jusque sous le clavier : ses coins arrondis laissent voir ce qu'il y a derrière.
+        .background { Jeton.fond.ignoresSafeArea() }
         .safeAreaInset(edge: .top) { bandeau }
-        .safeAreaInset(edge: .bottom) { if note.ecriture { BarreFormat(editeur: note.editeur) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // La page garde 24 points sous la ligne où l'on écrit (`scroll-padding`) : le fondu ne la touche pas.
+            if note.ecriture { PiedDeLEditeur(editeur: note.editeur, photos: note.photos).fonduAuDessus() }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { outils }
         .toolbar(note.ecriture ? .hidden : .automatic, for: .tabBar)
@@ -32,6 +37,9 @@ struct EcranNote: View {
         .onChange(of: phase) { _, phase in
             if phase != .active { note.editeur.enregistrerEnQuittant() }
         }
+        .onChange(of: espaces.session.envois.photos(de: note.id)) { note.photos.accorder() }
+        .modifier(SelecteursDePhoto(photos: note.photos) { await note.ajouter(photos: $0) })
+        .modifier(ImageAgrandie(ouvreur: note.images.ouvreur) { note.annonce = .message($0) })
         .onChange(of: note.editeur.pairs) { avant, apres in annoncer(avant, apres) }
         .modifier(AlerteNote(annonce: $note.annonce) { oui in Task { await note.garderLeTexte(oui: oui) } })
         .confirmationDialog(
@@ -56,10 +64,11 @@ struct EcranNote: View {
             } description: {
                 Text(erreur)
             } actions: {
-                Button("Réessayer") { Task { await note.charger() } }
+                Button("Réessayer") { Task { await note.charger() } }.buttonStyle(.plein)
             }
         } else {
-            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement)
+            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement, images: note.images, recherche: note.recherche)
+                .background { AncreDeRecherche(recherche: note.recherche) }
                 .redacted(reason: note.note == nil ? .placeholder : [])
         }
     }
@@ -86,7 +95,7 @@ struct EcranNote: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             if note.ecriture {
-                Button("OK") { Task { await note.terminer() } }.buttonStyle(.glassProminent)
+                Button("OK") { Task { await note.terminer() } }.buttonStyle(.plein)
             } else if note.attend {
                 ProgressView().accessibilityLabel("L’éditeur s’ouvre")
             } else {
@@ -100,6 +109,10 @@ struct EcranNote: View {
 
     private var menu: some View {
         Menu("Actions de la note", systemImage: "ellipsis") {
+            if !note.ecriture {
+                Button("Rechercher dans la note", systemImage: "text.magnifyingglass") { note.chercher() }
+                    .disabled(note.note == nil)
+            }
             Group {
                 Button(note.epinglee ? "Désépingler" : "Épingler", systemImage: note.epinglee ? "pin.slash" : "pin") {
                     Task { await note.epingler() }
@@ -115,7 +128,7 @@ struct EcranNote: View {
                 ShareLink("Partager le texte", item: entiere.body_md, subject: Text(note.titre))
                 ShareLink("Exporter en Markdown", item: FichierMarkdown(titre: note.titre, md: entiere.body_md), preview: SharePreview(note.titre))
             }
-            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await supprimer() } }
+            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await supprimer() } }.tint(Jeton.danger)
                 .disabled(espaces.lectureSeule || note.horsLigne)
         }
     }
@@ -133,17 +146,20 @@ struct EcranNote: View {
 
 /// La même `WKWebView` à chaque fois : elle appartient au modèle, SwiftUI ne fait que la poser.
 private struct VueWeb: UIViewRepresentable {
-    let web: WKWebView
+    let editeur: EditeurWeb
+    let haut: CGFloat
 
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ web: WKWebView, context: Context) {}
+    func makeUIView(context: Context) -> WKWebView { editeur.web }
+    func updateUIView(_ web: WKWebView, context: Context) { editeur.laisser(enHaut: haut) }
 }
 
-private struct Bandeau: View {
+/// Ce que devient ce qu'on écrit ou dessine, sous la barre : dans une note et dans un tableau.
+struct Bandeau: View {
     let texte: String
+    var symbole = "wifi.slash"
 
     var body: some View {
-        Label(texte, systemImage: "wifi.slash")
+        Label(texte, systemImage: symbole)
             .font(.footnote)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -154,9 +170,10 @@ private struct Bandeau: View {
     }
 }
 
-/// Qui est sur la note : deux pastilles au plus, puis « +3 ».
-private struct Presents: View {
+/// Qui est sur la note ou le tableau : deux pastilles au plus, puis « +3 ».
+struct Presents: View {
     let pairs: [MessagePont.Pair]
+    var ou = "la note"
     @ScaledMetric(relativeTo: .caption) private var taille: CGFloat = 30
 
     var body: some View {
@@ -174,7 +191,7 @@ private struct Presents: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sur la note : \(pairs.map(\.nom).formatted(.list(type: .and)))")
+        .accessibilityLabel("Sur \(ou) : \(pairs.map(\.nom).formatted(.list(type: .and)))")
     }
 }
 
@@ -187,6 +204,24 @@ private struct FichierMarkdown: Transferable {
         FileRepresentation(exportedContentType: UTType(filenameExtension: "md") ?? .plainText) { note in
             SentTransferredFile(try Partage.ecrire(titre: note.titre, md: note.md))
         }
+    }
+}
+
+/// Une image de la note, en grand, dans l'aperçu du système.
+private struct ImageAgrandie: ViewModifier {
+    @Bindable var ouvreur: OuvreurFichiers
+    let dire: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $ouvreur.apercu) { ouvert in
+                ApercuSysteme(url: ouvert.url) { ouvreur.apercu = nil }.ignoresSafeArea()
+            }
+            .onChange(of: ouvreur.avis?.texte) { _, texte in
+                guard let texte else { return }
+                ouvreur.avis = nil
+                dire(texte)
+            }
     }
 }
 

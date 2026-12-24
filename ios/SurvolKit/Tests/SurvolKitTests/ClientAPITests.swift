@@ -220,6 +220,41 @@ import Testing
         #expect(cache.lire(cle: "/tasks?status=all") != nil)
     }
 
+    /// Un écran s'ouvre sur la copie, sans attendre ; et hors ligne, elle s'annonce hors ligne dès la deuxième lecture.
+    @Test func laCopieSeLitToutDeSuiteEtNeClignotePas() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        let rien: Lu<Echo>? = api.enCache("/tasks", ["status": "all"])
+        #expect(rien == nil)
+        func lecture() async -> [Bool] {
+            await lireTout(api.lire("/tasks", ["status": "all"]) as AsyncThrowingStream<Lu<Echo>, Error>).valeurs.map(\.horsLigne)
+        }
+        #expect(await lecture() == [false])
+        let copie: Lu<Echo>? = api.enCache("/tasks", ["status": "all"])
+        #expect(copie?.valeur == Echo(n: 1))
+        serveur.coupe = true
+        #expect(await lecture() == [false, true])
+        #expect(await lecture() == [true, true])
+        serveur.coupe = false
+        #expect(await lecture() == [true, false])
+        #expect(await lecture() == [false, false])
+    }
+
+    /// Une route en panne n'annonce pas les autres hors ligne.
+    @Test func unServiceEnPanneNeCoupePasLesAutres() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        func lecture(_ chemin: String) async -> [Bool] {
+            await lireTout(api.lire(chemin, [:]) as AsyncThrowingStream<Lu<Echo>, Error>).valeurs.map(\.horsLigne)
+        }
+        _ = await lecture("/tasks")
+        _ = await lecture("/notes")
+        serveur.statutApi = 503
+        #expect(await lecture("/tasks") == [false, true])
+        serveur.statutApi = nil
+        #expect(await lecture("/notes") == [false, false])
+    }
+
     @Test func uneRechercheNEstPasGardee() async throws {
         let serveur = FauxServeur()
         let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
@@ -346,6 +381,21 @@ import Testing
         #expect(r.erreur is CancellationError)
         #expect(r.valeurs.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: cache.dossier.path), "même le dossier ne revient pas")
+    }
+
+    /// Un geste du premier compte échoue quand le second est déjà là : abandonné, pas « hors ligne ».
+    @Test func unePanneApresLaDeconnexionEstUnAbandon() async throws {
+        let serveur = FauxServeur()
+        let chemin = "/api/app/v1/minuteur/pause"
+        serveur.retenir(chemin)
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0", journal: serveur.journal), cache: cache)
+        let geste = Task { let _: Echo = try await api.ecrire(.post, "/minuteur/pause", Vide()) }
+        try await serveur.attendre(chemin)
+        await api.deconnecter()
+        try await api.connecter(code: "bon-code", verificateur: "v")
+        serveur.coupe = true
+        serveur.liberer(chemin)
+        await #expect(throws: CancellationError.self) { try await geste.value }
     }
 
     @Test(arguments: ["/app/jeton", "/api/app/v1/tasks"]) func leCompteSuivantGardeSonJeton(retenu: String) async throws {

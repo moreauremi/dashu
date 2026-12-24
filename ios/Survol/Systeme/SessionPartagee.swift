@@ -39,7 +39,7 @@ extension ClientAPI {
         return lu.valeur.filter { !$0.archived }
     }
 
-    /// « Maths, demain à 08:15 (B204). »
+    /// « Maths, demain à 8 h 15 (B204). »
     nonisolated func phraseDuProchainCours() async throws -> String {
         let maintenant = Date()
         let agenda = try await agendaProche(depuis: Paris.jour(maintenant))

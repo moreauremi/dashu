@@ -55,31 +55,31 @@ import FoundationNetworking
         try Data("x".utf8).write(to: cible)
         let source = try fichierDe(Data("contenu".utf8))
         let journal = JournalEnvois(fichiers: locaux)
-        _ = try journal.ajouter(copiant: source, nom: "b.txt", espace: "perso", dossier: nil)
+        _ = try journal.ajouter(copiant: source, nom: "b.txt", espace: "perso", dossier: nil, compte: 1)
         try Cache(dossier: c).effacer()
         #expect(!FileManager.default.fileExists(atPath: c.path))
-        #expect(journal.lister().isEmpty)
+        #expect(try journal.lister(compte: 1).isEmpty)
     }
 
     @Test func leJournalGardeLesEnvoisEtLeurCopie() throws {
         let locaux = FichiersLocaux(cache: cache())
         let journal = JournalEnvois(fichiers: locaux)
-        #expect(journal.lister().isEmpty)
+        #expect(try journal.lister(compte: 1).isEmpty)
         let source = try fichierDe(Data("bonjour".utf8))
-        let a = try journal.ajouter(copiant: source, nom: "../photo.jpg", espace: "ecole", dossier: 3)
-        let b = try journal.ajouter(copiant: source, nom: "autre.txt", espace: "perso", dossier: nil)
+        let a = try journal.ajouter(copiant: source, nom: "../photo.jpg", espace: "ecole", dossier: 3, compte: 1)
+        let b = try journal.ajouter(copiant: source, nom: "autre.txt", espace: "perso", dossier: nil, compte: 1)
         #expect(a.taille == 7 && a.nom == "photo.jpg")
         #expect(FileManager.default.fileExists(atPath: source.path), "la source n'est pas déplacée")
         #expect(try Data(contentsOf: journal.fichier(de: a)) == Data("bonjour".utf8))
-        #expect(journal.lister().map(\.id) == [a.id, b.id])
+        #expect(try journal.lister(compte: 1).map(\.id) == [a.id, b.id])
         journal.noterUpload("u9", pour: a)
-        #expect(journal.lister().first?.upload == "u9")
+        #expect(try journal.lister(compte: 1).first?.upload == "u9")
         journal.retirer(a)
-        #expect(journal.lister().map(\.id) == [b.id])
+        #expect(try journal.lister(compte: 1).map(\.id) == [b.id])
         #expect(!FileManager.default.fileExists(atPath: journal.fichier(de: a).path), "la copie part avec l'envoi")
         // Une copie disparue : l'envoi est écarté au lieu de planter.
         try FileManager.default.removeItem(at: journal.fichier(de: b))
-        #expect(journal.lister().isEmpty)
+        #expect(try journal.lister(compte: 1).isEmpty)
     }
 }
 

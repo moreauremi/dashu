@@ -8,13 +8,9 @@
 <script>
 const v=new URLSearchParams(location.search).get('v')||'clair';
 const bg=document.getElementById('bg'),w=document.getElementById('w');
-// Mesure : boîte et centre de masse de l'aile (trame 4 px par unité), pour la centrer à l'œil et pas seulement à la boîte.
-const c=document.createElement('canvas');c.width=c.height=1024;const x=c.getContext('2d');x.scale(4,4);x.fill(new Path2D(w.getAttribute('d')));
-const d=x.getImageData(0,0,1024,1024).data;let n=0,sx=0,sy=0,x0=1e9,x1=-1,y0=1e9,y1=-1;
-for(let j=0;j<1024;j++)for(let i=0;i<1024;i++)if(d[(j*1024+i)*4+3]>127){n++;sx+=i;sy+=j;x0=Math.min(x0,i);x1=Math.max(x1,i);y0=Math.min(y0,j);y1=Math.max(y1,j)}
-const cx=(sx/n+(x0+x1)/2)/2/4,cy=(sy/n+(y0+y1)/2)/2/4;       // en unités du viewBox 256
-const k=590/Math.max((x1-x0)/4,(y1-y0)/4);                    // aile ≈ 590 px de large sur 1024
-w.setAttribute('transform',`translate(512 512) scale(${k}) translate(${-cx} ${-cy})`);
+// Même taille et même place que l'icône de l'app web (static/icons/icon-512.png) : aile de 531 px, boîte centrée en (513,5 ; 493).
+const b=w.getBBox(),k=531/Math.max(b.width,b.height);
+w.setAttribute('transform',`translate(513.5 493) scale(${k}) translate(${-(b.x+b.width/2)} ${-(b.y+b.height/2)})`);
 if(v==='clair'){bg.setAttribute('fill','url(#gc)');w.setAttribute('fill','#0B0B0F')}
 if(v==='sombre'){bg.setAttribute('fill','none');w.setAttribute('fill','#FFFFFF')}          // fond transparent : le système met le sien
 if(v==='teinte'){bg.setAttribute('fill','#000');w.setAttribute('fill','url(#gt)')}        // niveaux de gris : le système teinte

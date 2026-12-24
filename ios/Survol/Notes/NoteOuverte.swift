@@ -1,9 +1,10 @@
 import SurvolKit
 import SwiftUI
 
-/// Une note ouverte depuis l'Accueil ou la recherche : le même écran que dans Notes.
+/// Une note ouverte depuis l'Accueil, l'Agenda ou la recherche : le même écran que dans Notes.
 struct NoteOuverte: View {
-    let resume: ResumeNote
+    /// Absent : la page que `modele.prendre` vient d'ouvrir.
+    let resume: ResumeNote?
     let modele: ModeleNotes
     let espaces: EspaceActif
     let reveils: Int
@@ -14,7 +15,9 @@ struct NoteOuverte: View {
     var body: some View {
         ZStack {
             Jeton.fond.ignoresSafeArea()
-            if let note = modele.ouverte ?? derniere {
+            if let prise = modele.prise {
+                EcranNouvellePage(prise: prise, modele: modele).id(prise.cle)
+            } else if let note = modele.ouverte ?? derniere {
                 EcranNote(note: note, espaces: espaces, reveils: reveils) {
                     fermer()
                     await modele.supprimer(note.id)
@@ -24,7 +27,9 @@ struct NoteOuverte: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: modele.ouverte?.id, initial: true) { if let ouverte = modele.ouverte { derniere = ouverte } }
-        .onAppear { modele.ouvrir(resume) }
+        // « OK » sans réseau, ou une page vidée : il n'y a pas de note à montrer.
+        .onChange(of: modele.prise == nil) { _, finie in if finie, modele.ouverte == nil { fermer() } }
+        .onAppear { if let resume { modele.ouvrir(resume) } }
         .onDisappear { Task { await modele.fermer() } }
     }
 }

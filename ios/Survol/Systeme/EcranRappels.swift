@@ -2,7 +2,7 @@ import SurvolKit
 import SwiftUI
 import UserNotifications
 
-/// Réglages › Rappels. La permission d'iOS se demande ici, au premier rappel choisi, jamais au lancement.
+/// Réglages › Rappels. La permission d'iOS se demande au premier lancement connecté (`Autorisation`).
 struct EcranRappels: View {
     @AppStorage(ReglagesRappels.Cle.cours) private var cours = 0
     @AppStorage(ReglagesRappels.Cle.taches) private var taches = false
@@ -15,9 +15,9 @@ struct EcranRappels: View {
 
     var body: some View {
         List {
-            if actif, refusees {
+            if refusees {
                 Section {
-                    Text("Les notifications de Survol sont coupées sur cet iPhone : aucun rappel ne s’affichera.")
+                    Text("Les notifications de Survol sont coupées sur cet iPhone : aucun rappel ne s’affichera. Pour les rallumer, ouvre les réglages de l’iPhone et active « Autoriser les notifications ».")
                         .foregroundStyle(Jeton.texte)
                     Button("Ouvrir les réglages de l’iPhone") {
                         if let adresse = URL(string: UIApplication.openNotificationSettingsURLString) { ouvrir(adresse) }
@@ -25,7 +25,7 @@ struct EcranRappels: View {
                 }
             }
             Section {
-                Picker("Avant un cours", selection: $cours) {
+                Picker("Avant un événement", selection: $cours) {
                     Text("Jamais").tag(0)
                     ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) min").tag($0) }
                     Text("1 h").tag(60)
@@ -33,12 +33,12 @@ struct EcranRappels: View {
                 .pickerStyle(.menu)
                 Toggle("À l’échéance d’une tâche", isOn: $taches)
             } footer: {
-                Text("Les événements avec une heure comptent aussi. Une tâche sans heure se rappelle à 9 h. Si ton emploi du temps change, ouvre Survol pour mettre les rappels à jour.")
+                Text("Les cours comptent, pas les journées entières. Une tâche sans heure se rappelle à 9 h. Si ton emploi du temps change, ouvre Survol pour mettre les rappels à jour.").foregroundStyle(Jeton.texte2)
             }
             Section {
                 Toggle("Masquer le contenu", isOn: $discret)
             } footer: {
-                Text("L’écran verrouillé affiche « Cours dans 10 min », sans la matière, la salle ni le titre des tâches. Les widgets de l’écran verrouillé font de même.")
+                Text("Sur l’écran verrouillé, un rappel dit qu’il y a quelque chose, pas quoi ; le titre s’affiche une fois l’iPhone déverrouillé. Si ton iPhone montre toujours les aperçus, le titre reste masqué partout. Sur l’écran verrouillé, les widgets et le Minuteur se masquent aussi. Les widgets de l’écran d’accueil, eux, montrent les titres.").foregroundStyle(Jeton.texte2)
             }
         }
         .listStyle(.insetGrouped)
@@ -46,24 +46,15 @@ struct EcranRappels: View {
         .background(Jeton.fond)
         .navigationTitle("Rappels")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .onChange(of: actif) { _, actif in
             guard actif else { return }
             Task { refusees = await Autorisation.demander() }
         }
         // Au retour des réglages de l'iPhone, l'état a pu changer.
-        .task(id: phase) { refusees = await Autorisation.refusee() }
-    }
-}
-
-/// La permission des notifications. Hors du fil principal : les objets du système n'en sortent pas.
-private enum Autorisation {
-    /// iOS n'affiche sa question qu'une fois ; ensuite il rend la réponse déjà donnée. Vrai si c'est non.
-    static func demander() async -> Bool {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-        return await refusee()
-    }
-
-    static func refusee() async -> Bool {
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        .task(id: phase) {
+            refusees = await Autorisation.refusee()
+            if !refusees { await Autorisation.allumerSiPermis() }
+        }
     }
 }

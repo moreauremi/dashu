@@ -10,7 +10,7 @@ enum Apparence: String, CaseIterable, Identifiable, Sendable {
 
     var titre: String {
         switch self {
-        case .system: "Comme l’iPhone"
+        case .system: "Automatique"
         case .light: "Clair"
         case .dark: "Sombre"
         }
@@ -32,16 +32,6 @@ struct CorpsReglages: Encodable, Sendable {
     var mobile_tabs: [String]?
 }
 
-/// `POST /compte/suppression` : sans mot de passe pour un compte qui n'en a pas (Microsoft).
-struct CorpsSuppression: Encodable, Sendable {
-    var mot_de_passe: String?
-}
-
-/// Ce que `GET /moi` dira de plus, que `Moi` (SurvolKit) ne porte pas encore.
-private struct InfosSuppression: Codable, Sendable {
-    var a_mot_de_passe: Bool?
-}
-
 /// Les réglages du compte, partagés par Plus, la barre du bas et les écrans de Réglages. Un réglage change
 /// l'écran tout de suite, puis part au serveur ; un refus remet l'état du serveur et le dit. Tout se modifie
 /// en ligne : hors connexion ou en lecture seule, les réglages se lisent seulement.
@@ -52,6 +42,9 @@ final class ModeleReglages {
     private(set) var echec: ErreurSurvol?
     private(set) var horsLigne = false
     var avis: Avis?
+    /// La photo du compte ; `nil` : l'initiale.
+    private(set) var photo: UIImage?
+    @ObservationIgnored private var photoLue = Date.distantPast
 
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
@@ -63,6 +56,11 @@ final class ModeleReglages {
     init(session: Session, espaces: EspaceActif) {
         self.session = session
         self.espaces = espaces
+        // Le thème et la barre sont les bons dès la première image.
+        if let lu: Lu<Reglages> = session.client.enCache("/settings") {
+            reglages = lu.valeur
+            recue = lu.date
+        }
     }
 
     /// Se lit et s'écrit comme un réglage : choisir un thème l'envoie au serveur.
@@ -76,7 +74,7 @@ final class ModeleReglages {
 
     /// Les clés de la barre du bas : celles du compte, sans les modules coupés.
     var clesDeLaBarre: [String] {
-        RaccourcisBarre.visibles(reglages?.mobile_tabs ?? Barre.parDefaut, coupes: espaces.moi?.modules_coupes ?? [])
+        RaccourcisBarre.visibles(reglages?.mobile_tabs ?? Barre.parDefaut, coupes: espaces.coupes)
     }
 
     var peutEcrire: Bool { !horsLigne && !espaces.lectureSeule }
@@ -107,6 +105,30 @@ final class ModeleReglages {
         }
     }
 
+    /// La copie du téléphone d'abord, puis celle du serveur, au plus toutes les cinq minutes : rien ne dit qu'elle a changé.
+    func chargerLaPhoto() async {
+        guard let reglages else { return }
+        let chemin = "/settings/avatar"
+        guard reglages.has_avatar else {
+            photo = nil
+            photoLue = .distantPast
+            return
+        }
+        if photo == nil { photo = session.client.octetsGardes(chemin).flatMap(UIImage.init) }
+        guard photoLue.timeIntervalSinceNow < -300 else { return }
+        do {
+            photo = try await session.client.lireOctets(chemin).flatMap(UIImage.init)
+            photoLue = Date()
+        } catch { session.noter(error) }
+    }
+
+    /// Changée ou supprimée (`nil`) ici même : visible partout tout de suite, et gardée ; le serveur la redonnera.
+    func photoChangee(_ jpeg: Data?) {
+        photo = jpeg.flatMap(UIImage.init)
+        photoLue = .distantPast
+        session.client.garder(jpeg, pour: "/settings/avatar")
+    }
+
     // MARK: Écrire
 
     func changer(_ corps: CorpsReglages, _ localement: (inout Reglages) -> Void) {
@@ -120,8 +142,17 @@ final class ModeleReglages {
 
     /// `PATCH /spaces/{slug}` : la couleur d'un espace qui est à soi.
     func colorer(_ slug: String, _ couleur: String) {
+        espaces.colorer(slug, couleur)
         envoyer(espacesAussi: true) { client in
             let _: Vide = try await client.ecrire(.patch, "/spaces/\(slug)", ["color": couleur])
+        }
+    }
+
+    /// `PUT /settings/modules/{id}` : la barre, Plus et les écrans suivent `modules_coupes`.
+    func allumer(_ module: String, _ allume: Bool) {
+        espaces.regler(module, allume: allume)
+        envoyer(espacesAussi: true) { client in
+            let _: Vide = try await client.ecrire(.put, "/settings/modules/\(module)", ["enabled": allume])
         }
     }
 
@@ -148,35 +179,11 @@ final class ModeleReglages {
             let lisible = (erreur as? ErreurSurvol) ?? .illisible
             if lisible != .deconnecte { avis = Avis(texte: lisible.phrase, sorte: .echec) }
             recue = .distantPast
+            espaces.oublierLesGestes()
         }
         guard ecritures == 0 else { return }
         await charger()
         if espacesAussi { await espaces.charger() }
-    }
-
-    // MARK: Supprimer le compte
-
-    /// `a_mot_de_passe` de `GET /moi` : `nil` tant que le serveur ne le dit pas.
-    func exigeUnMotDePasse() async -> Bool? {
-        var reponse: Bool?
-        let flux: AsyncThrowingStream<Lu<InfosSuppression>, Error> = session.client.lire("/moi", [:])
-        // Une erreur n'est pas un refus : sans réponse, l'écran laisse le champ facultatif.
-        do { for try await lu in flux { reponse = lu.valeur.a_mot_de_passe } } catch {}
-        return reponse
-    }
-
-    /// Rend ce qu'il faut dire si le serveur refuse. Sinon l'app est déconnectée et le téléphone effacé :
-    /// l'écran de connexion remplace tout, y compris l'écran qui attendait cette réponse.
-    func supprimerLeCompte(motDePasse: String) async -> ErreurSurvol? {
-        do {
-            let corps = CorpsSuppression(mot_de_passe: motDePasse.isEmpty ? nil : motDePasse)
-            let _: Vide = try await session.client.ecrire(.post, "/compte/suppression", corps)
-            await session.seDeconnecter()
-            return nil
-        } catch {
-            session.noter(error)
-            return (error as? ErreurSurvol) ?? .illisible
-        }
     }
 }
 
@@ -186,7 +193,7 @@ final class ModeleReglages {
 enum RaccourcisBarre {
     /// Les raccourcis qui sont des écrans de l'app. Les autres clés (`new-note`, `search`, `settings`) sont des
     /// actions du site : l'app ne les met pas dans sa barre, mais ne les efface pas de ceux qui les ont choisies.
-    static let ecrans = ["dashboard", "tasks", "notes", "files", "calendar"]
+    static let ecrans = ["dashboard", "tasks", "notes", "files", "calendar", "messages", "revisions", "minuteur", "tableaux"]
 
     /// Ce que montre la barre : les écrans du compte, sans module coupé. Sans aucun écran, les onglets par défaut.
     static func visibles(_ reglees: [String], coupes: [String]) -> [String] {
@@ -227,6 +234,10 @@ extension Onglet {
         case .notes: "notes"
         case .fichiers: "files"
         case .agenda: "calendar"
+        case .messages: "messages"
+        case .revisions: "revisions"
+        case .minuteur: "minuteur"
+        case .tableaux: "tableaux"
         case .plus: nil
         }
     }

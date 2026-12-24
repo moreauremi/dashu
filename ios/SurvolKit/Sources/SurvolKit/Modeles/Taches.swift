@@ -25,6 +25,13 @@ public struct SousTache: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
     public var title: String
     public var done: Bool
+
+    /// Montrée avant la réponse du serveur (numéro négatif).
+    public init(id: Int, title: String, done: Bool = false) {
+        self.id = id
+        self.title = title
+        self.done = done
+    }
 }
 
 public struct Tache: Codable, Sendable, Hashable, Identifiable {
@@ -54,6 +61,8 @@ public struct NouvelleTache: Encodable, Sendable {
     public var priority: PrioriteTache?
     public var note: String?
     public var `repeat`: String?
+    /// Clé d'envoi (§ 6.1) : un serveur plus ancien l'ignore.
+    var key: String?
 
     public init(title: String, space: String, due_date: Jour? = nil, due_time: Heure? = nil,
                 priority: PrioriteTache? = nil, note: String? = nil, `repeat`: String? = nil) {
@@ -64,6 +73,32 @@ public struct NouvelleTache: Encodable, Sendable {
         self.priority = priority
         self.note = note
         self.repeat = `repeat`
+    }
+}
+
+extension NouvelleTache {
+    /// Ce qu'un `POST` sait dire d'une tâche ; le reste (`status`, sans échéance) suit par `ModifTache(complete:)`.
+    init(_ t: Tache, cle: String) {
+        self.init(title: t.title, space: t.space, due_date: t.due_date, due_time: t.due_time, priority: t.priority, note: t.note, repeat: t.repeat)
+        key = cle
+    }
+}
+
+extension ModifTache {
+    /// Tous les champs : le refaire donne le même résultat.
+    init(complete t: Tache) {
+        self.init(title: t.title, status: t.status, due_date: t.due_date.map { .valeur($0) } ?? .nul,
+                  due_time: t.due_date == nil ? nil : t.due_time?.description ?? "", priority: t.priority, note: t.note,
+                  repeat: t.repeat ?? "", space: t.space)
+    }
+}
+
+extension Tache {
+    /// La tâche telle qu'elle se montre avant la réponse du serveur : un numéro négatif, jamais envoyé.
+    public init(locale id: Int, _ nouvelle: NouvelleTache) {
+        self.init(id: id, title: nouvelle.title, done: false, status: .todo, due_date: nouvelle.due_date, due_time: nouvelle.due_time,
+                  priority: nouvelle.priority ?? .normal, note: nouvelle.note ?? "", items: [], repeat: nouvelle.repeat,
+                  space: nouvelle.space, done_at: nil)
     }
 }
 

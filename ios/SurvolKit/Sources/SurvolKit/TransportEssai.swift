@@ -15,6 +15,7 @@ public actor TransportEssai: Transport {
     private let dossier: URL
     private let maintenant: @Sendable () -> Date
     private var etat: Etat?
+    private let debut = Date()
 
     /// `dossier` : celui des JSON ; par défaut, `Essai/` du paquet.
     public init(dossier: URL? = nil, maintenant: @escaping @Sendable () -> Date = { Date() }) {
@@ -33,6 +34,13 @@ public actor TransportEssai: Transport {
         let corps = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
         let longueur = r.httpBody?.count ?? 0
 
+        // `-essai-hors-ligne` : le réseau tombe au bout de dix secondes ; l'app ne montre plus que sa copie.
+        if CommandLine.arguments.contains("-essai-hors-ligne"), Date().timeIntervalSince(debut) > 10 { throw URLError(.notConnectedToInternet) }
+        if CommandLine.arguments.contains("-essai-ancien-serveur"), Self.recentes.contains(where: { chemin.hasPrefix($0) }) {
+            return (Data(), Self.reponse(url, 404))
+        }
+        // `-essai-envoi-lent` : chaque morceau met cinq secondes, le temps de changer d'écran.
+        if CommandLine.arguments.contains("-essai-envoi-lent"), methode == "PUT", chemin.contains("/uploads/") { try await Task.sleep(for: .seconds(5)) }
         do {
             if etat == nil { etat = try Etat(dossier: dossier, maintenant: maintenant()) }
             let (code, octets) = try etat!.repondre(methode, chemin, query, corps, longueur: longueur, maintenant: maintenant())
@@ -41,6 +49,9 @@ public actor TransportEssai: Transport {
             return (Self.erreur(e.message), Self.reponse(url, e.code))
         }
     }
+
+    /// `-essai-ancien-serveur` : ces routes répondent 404, sans texte, comme un serveur d'avant elles.
+    private static let recentes = ["/compte", "/appareils", "/revisions", "/minuteur", "/candidatures", "/messaging"]
 
     private static func reponse(_ url: URL, _ code: Int) -> HTTPURLResponse {
         HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
@@ -72,15 +83,26 @@ struct Etat {
     var resumes: [ResumeNote]
     var notes: [Int: Note]
     /// Les notes supprimées : « Annuler » les remet.
-    private var notesSupprimees: [Int: (resume: ResumeNote, note: Note?)] = [:]
+    private var notesSupprimees: [Int: (resume: ResumeNote, note: Note?, date: Horodatage)] = [:]
     var calendrier: [Evenement]
     var evenements: [Int: EvenementPerso]
     var reglages: Reglages
+    let photo: Data?
+    var candidatures: [Candidature]
     var fichiers: [Fichier]
     var dossiers: [Dossier]
     /// Envois ouverts : identifiant, fichier à créer, octets reçus.
     var envois: [String: EnvoiEssai] = [:]
-    let fixes: [String: Data] // spaces, moi, dashboard_perso : tels quels, décalés
+    /// Clé d'envoi d'une tâche, et la tâche qu'elle a créée.
+    var cles: [String: Int] = [:]
+    var clesDeNotes: [String: Int] = [:]
+    /// Fichiers et dossiers supprimés, par `genre-numéro` : « Annuler » les remet.
+    var corbeille: [String: (fichiers: [Fichier], dossiers: [Dossier], date: Horodatage)] = [:]
+    var compte = CompteEssai()
+    var fixes: [String: Data] // spaces, moi, dashboard_perso : décalés ; seul moi change (modules)
+    var modules: ModulesEssai
+    var messagerie = EssaiMessagerie()
+    var tableaux = TableauxEssai()
 
     private static var encodeur: JSONEncoder { JSONEncoder() }
 
@@ -113,7 +135,18 @@ struct Etat {
             detail[n.id] = n
         }
         notes = detail
-        calendrier = try lire("calendar.json", [Evenement].self, jours: semaines)
+        // Ici et pas dans `calendar.json`, que les tests du serveur lisent : une formation longue et deux rendez-vous, mardi.
+        let mardi = aujourdhui.lundi.ajouter(jours: 1)
+        func duMardi(_ titre: String, _ debut: String, _ fin: String) -> Evenement {
+            func a(_ heure: String) -> Horodatage { Horodatage(date: Paris.debut(mardi, heure: Heure(heure)!)) }
+            return Evenement(title: titre, subject: titre, details: "", location: "", start: a(debut), end: a(fin),
+                             all_day: false, space: "entreprise", event: nil)
+        }
+        calendrier = try lire("calendar.json", [Evenement].self, jours: semaines) + [
+            duMardi("Formation sécurité des postes", "09:00", "17:30"),
+            duMardi("Point avec Sofiane", "10:15", "11:00"),
+            duMardi("Visite de la salle serveur", "14:00", "15:00"),
+        ]
         var evts: [Int: EvenementPerso] = [:]
         for f in (try FileManager.default.contentsOfDirectory(atPath: dossier.path)).sorted() where f.hasPrefix("event_") && f.hasSuffix(".json") {
             let e = try lire(f, EvenementPerso.self, jours: semaines)
@@ -121,8 +154,11 @@ struct Etat {
         }
         evenements = evts
         reglages = try lire("settings.json", Reglages.self)
+        photo = try? Data(contentsOf: dossier.appendingPathComponent("avatar.jpg"))
+        candidatures = try lire("candidatures.json", [Candidature].self)
         fichiers = try lire("files.json", [Fichier].self)
         dossiers = try lire("folders.json", [Dossier].self)
+        modules = ModulesEssai(paquets: try lire("decks.json", [Paquet].self), fiches: try lire("deck_1_cards.json", [Fiche].self))
         var f: [String: Data] = [:]
         for (route, nom) in [("/spaces", "spaces.json"), ("/moi", "moi.json"), ("/spaces/perso/dashboard", "dashboard_perso.json")] {
             f[route] = try brut(nom)
@@ -162,6 +198,9 @@ struct Etat {
         case "GET /spaces/perso/dashboard":
             return (200, fixes[chemin] ?? Data("{}".utf8))
         case "GET /settings": return try ok(reglages)
+        case "GET /settings/avatar":
+            guard reglages.has_avatar, let photo else { throw absent("photo") }
+            return (200, photo)
         case "PATCH /settings":
             var actuel = (try JSONSerialization.jsonObject(with: Self.encodeur.encode(reglages))) as? [String: Any] ?? [:]
             for (k, v) in corps { actuel[k] = v }
@@ -170,6 +209,9 @@ struct Etat {
             }
             reglages = nouveau
             return try ok(reglages)
+
+        case _ where seg.first == "candidatures":
+            return try repondreCandidatures(methode, ids.first, corps, aujourdhui: aujourdhui)
 
         // Tâches
         case "GET /tasks":
@@ -182,6 +224,10 @@ struct Etat {
             }
             return try ok(liste)
         case "POST /tasks":
+            if let deja = (corps["key"] as? String).flatMap({ cles[$0] }) {
+                guard let t = taches.first(where: { $0.id == deja }) else { throw ErreurEssai(code: 410, message: "Cette tâche a déjà été créée, puis supprimée.") }
+                return try ok(t, 201)
+            }
             guard let titre = (corps["title"] as? String)?.trimmingCharacters(in: .whitespaces), !titre.isEmpty,
                   let espace = corps["space"] as? String else { throw ErreurEssai(code: 400, message: "title et space sont obligatoires") }
             let jour = (corps["due_date"] as? String).flatMap(Jour.init) ?? aujourdhui
@@ -190,6 +236,7 @@ struct Etat {
                           priority: (corps["priority"] as? String).flatMap(PrioriteTache.init) ?? .normal,
                           note: corps["note"] as? String ?? "", items: [], repeat: corps["repeat"] as? String, space: espace, done_at: nil)
             taches.insert(t, at: 0)
+            if let cle = corps["key"] as? String { cles[cle] = t.id }
             return try ok(t, 201)
         case "PATCH /tasks/#":
             let i = try indexTache(ids[0])
@@ -227,6 +274,10 @@ struct Etat {
             guard let n = ids.first, let note = notes[n] else { throw absent("note") }
             return try ok(note)
         case "POST /notes":
+            if let deja = (corps["key"] as? String).flatMap({ clesDeNotes[$0] }) {
+                guard let note = notes[deja] else { throw ErreurEssai(code: 410, message: "Cette note a déjà été créée, puis supprimée.") }
+                return try ok(note, 201)
+            }
             guard let espace = corps["space"] as? String else { throw ErreurEssai(code: 400, message: "space est obligatoire") }
             let id = max(resumes.map(\.id).max() ?? 0, notes.keys.max() ?? 0) + 1
             let h = Horodatage(date: maintenant)
@@ -234,6 +285,7 @@ struct Etat {
                             pinned: false, tags: corps["tags"] as? [String] ?? [], created_at: h, updated_at: h, revision: 0, folder: nil)
             notes[id] = note
             resumes.insert(Self.resume(note), at: 0)
+            if let cle = corps["key"] as? String { clesDeNotes[cle] = id }
             return try ok(note, 201)
         case "PATCH /notes/#":
             guard let n = ids.first, var note = notes[n] ?? resumes.first(where: { $0.id == n }).map(Self.corpsVide) else { throw absent("note") }
@@ -255,10 +307,11 @@ struct Etat {
             return try ok(note)
         case "DELETE /notes/#":
             guard let n = ids.first, let resume = resumes.first(where: { $0.id == n }) else { throw absent("note") }
-            notesSupprimees[n] = (resume, notes[n])
+            notesSupprimees[n] = (resume, notes[n], Horodatage(date: maintenant))
             notes[n] = nil
             resumes.removeAll { $0.id == n }
             return (204, Data())
+        case "GET /trash": return try ok(elementsDeLaCorbeille())
         case "POST /trash/note/#/restore":
             guard let n = ids.first, let gardee = notesSupprimees.removeValue(forKey: n) else { throw absent("note") }
             resumes.insert(gardee.resume, at: 0)
@@ -285,13 +338,13 @@ struct Etat {
                                    end: Horodatage(date: maintenant), all_day: false, space: espace)
             try Self.modifier(&e, corps, aujourdhui: aujourdhui)
             evenements[e.id] = e
-            calendrier.append(Self.vue(e))
+            calendrier.append(Evenement(e))
             return try ok(e, 201)
         case "PATCH /events/#":
             guard let n = ids.first, var e = evenements[n] else { throw absent("événement") }
             try Self.modifier(&e, corps, aujourdhui: aujourdhui)
             evenements[n] = e
-            if let k = calendrier.firstIndex(where: { $0.event == n }) { calendrier[k] = Self.vue(e) }
+            if let k = calendrier.firstIndex(where: { $0.event == n }) { calendrier[k] = Evenement(e) }
             return try ok(e)
         case "DELETE /events/#":
             guard let n = ids.first, evenements[n] != nil else { throw absent("événement") }
@@ -300,13 +353,37 @@ struct Etat {
             return (204, Data())
 
         default:
+            if let r = try repondreTableaux(methode, seg, query, corps, maintenant: maintenant) { return r }
             if let r = try repondreFichiers(methode, seg, query, corps, longueur: longueur, maintenant: maintenant) { return r }
+            if let r = try repondreCompte(methode, chemin, corps, longueur: longueur, maintenant: maintenant) { return r }
+            if let r = try repondreModules(methode, seg, query, corps, maintenant: maintenant) { return r }
+            if ["messaging", "reports", "blocks"].contains(seg.first) { return try messagerie.repondre(route, ids, query, corps, maintenant: maintenant) }
             if methode == "GET" { throw absent("page") }
             throw ErreurEssai(code: 403, message: "Mode d'essai : cette action n'est pas disponible.")
         }
     }
 
     // MARK: Aides
+
+    private func elementsDeLaCorbeille() -> [ElementCorbeille] {
+        let espaces = (try? JSONDecoder().decode([Espace].self, from: fixes["/spaces"] ?? Data())) ?? []
+        func element(_ genre: String, _ id: Int, _ nom: String, _ slug: String, _ date: Horodatage, contenu: String? = nil) -> ElementCorbeille {
+            ElementCorbeille(kind: genre, id: id, name: nom, origin: espaces.first { $0.slug == slug }?.name ?? slug,
+                             deleted_by: "toi", via: "l'app", deleted_at: date, contents: contenu)
+        }
+        var elements: [ElementCorbeille] = []
+        for (id, garde) in notesSupprimees { elements.append(element("note", id, garde.resume.title, garde.resume.space, garde.date)) }
+        for (id, garde) in tableaux.jetes { elements.append(element("tableau", id, garde.tableau.title, garde.tableau.space, garde.date)) }
+        for (cle, garde) in corbeille {
+            if let dossier = garde.dossiers.first(where: { cle == "dossier-\($0.id)" }) {
+                let contenu = garde.fichiers.isEmpty ? nil : "\(garde.fichiers.count) fichiers"
+                elements.append(element("dossier", dossier.id, dossier.name, dossier.space, garde.date, contenu: contenu))
+            } else if let fichier = garde.fichiers.first {
+                elements.append(element("fichier", fichier.id, fichier.name, fichier.space, garde.date))
+            }
+        }
+        return elements.sorted { ($0.deleted_at, $0.id) > ($1.deleted_at, $1.id) }
+    }
 
     private func indexTache(_ id: Int) throws -> Int {
         guard let i = taches.firstIndex(where: { $0.id == id }) else { throw absent("tâche") }
@@ -321,11 +398,6 @@ struct Etat {
     private static func corpsVide(_ r: ResumeNote) -> Note {
         Note(id: r.id, title: r.title, body_md: r.excerpt, space: r.space, pinned: r.pinned, tags: r.tags,
              created_at: r.updated_at, updated_at: r.updated_at, revision: 0, folder: nil)
-    }
-
-    private static func vue(_ e: EvenementPerso) -> Evenement {
-        Evenement(title: e.title, subject: e.title, details: "", location: e.location, start: e.start, end: e.end,
-                  all_day: e.all_day, space: e.space, event: e.id)
     }
 
     private static func modifier(_ t: inout Tache, _ c: [String: Any], maintenant: Date) throws {

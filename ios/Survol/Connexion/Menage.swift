@@ -4,7 +4,7 @@ import SurvolKit
 /// Le jeton qu'il ne faut plus utiliser : celui d'une installation précédente (le trousseau survit à la suppression de
 /// l'app), ou celui d'une déconnexion que le trousseau a refusé d'effacer. Il passe à l'entrée « à révoquer ».
 ///
-/// Deux fichiers vides servent de marques. Pas `UserDefaults` : avant le premier déverrouillage il se lit comme vide,
+/// Des fichiers vides servent de marques. Pas `UserDefaults` : avant le premier déverrouillage il se lit comme vide,
 /// et l'app effacerait une bonne session.
 struct Menage {
     let coffre: any Coffre
@@ -32,6 +32,12 @@ struct Menage {
         poser(installee)
         effacementFait()
     }
+
+    private var doute: URL { dossier.appending(path: "suppression-en-doute") }
+
+    /// La suppression du compte est restée sans réponse (`Session.suppressionEnDoute`).
+    var enDoute: Bool { existe(doute) }
+    func douter(_ oui: Bool) { if oui { poser(doute) } else { try? FileManager.default.removeItem(at: doute) } }
 
     func effacementDemande() { poser(aEffacer) }
     func effacementFait() { try? FileManager.default.removeItem(at: aEffacer) }

@@ -43,7 +43,7 @@ Thomas Lefèvre, 22 décembre 2026. Lignes citées à `8766afc` (branche `v1`). 
 
 ### 1.3 Ce que l'on croyait manquer, et ce qui manque
 - **Accueil** : pas de route à faire. Disposition par `/dashboard`, contenu par `/calendar`, `/tasks`, `/notes`, `/files`. L'app montre `calendar`, `courses`, `month`, `tasks`, `notes`, `files` et ignore les autres widgets (`src/dashboard/layout.rs:31`).
-- **Mois de l'agenda** : couvert, une grille fait 42 jours. Le téléphone a Jour et Mois, pas Semaine (décision de Rémi, 21 déc.).
+- **Mois de l'agenda** : couvert, une grille fait 42 jours. Le téléphone a Jour, Mois et la semaine en liste (décision de Rémi, 23 déc.), pas la grille de la semaine.
 - **Recherche globale** : `/notes?q` et `/files?q` ; tâches et événements filtrés dans le cache.
 - **Barre du bas** : `mobile_tabs` (`src/tabbar.rs:24`), 4 au plus, plus « Plus ». `new-note` et `search` sont des actions : l'app les range dans « Plus ».
 - **À ajouter (lot S2)** : sous-tâches, `due_date: null`, `done_at`, `revision` et `folder` d'une note, garde de `revision`, vignettes, `GET /moi`.
@@ -196,10 +196,10 @@ Gabarit seul (sans `layout.html`, htmx ni `app.js`) : titre, éditeur, champs qu
 | | `{type:"photo",action:"choisir"}` : « Image » choisie dans le menu « / » ; `{type:"photo",action:"reessayer"\|"retirer",cle}` : sur un envoi raté. Seulement après `photosNatives()` |
 | | `{type:"image",fichier,legende}` : à montrer en grand. Seulement après `photosNatives()` |
 | app → page, `callAsyncJavaScript` avec arguments | `survolEditeur.format("h1"\|"strong"\|"em"\|"bullet"\|"ordered"\|"task"\|"code")`, `.annuler()`, `.retablir()`, `.terminer()` (promesse tenue une fois enregistré) |
-| | `survolEditeur.menusNatifs()`, `.choisir(id)`, `.fermerMenu()` : le menu « / », ci-dessous |
+| | `survolEditeur.menusNatifs()`, `.choisir(id)`, `.fermerMenu()`, `.ouvrirMenu()` : le menu « / », ci-dessous |
 | | `survolEditeur.photosNatives()`, `.photo(cle, nom)`, `.photoEnvoyee(cle, fichier, largeur, hauteur)`, `.photoEchouee(cle)` : les photos, ci-dessous |
 
-**Menu « / » dessiné par l'app** : elle appelle `menusNatifs()` au plus tard en recevant `pret` ; sans cet appel, la page montre le sien. La page garde la logique (ouverture, filtre, fermeture) ; `choix` arrive filtré et trié, parfois vide. `id` est figé et sans espace, `icone` est un nom de `static/icons.svg`, `detail` et `raccourci` peuvent être vides. `choisir` efface « /requête » et applique le bloc ; `fermerMenu` ferme et laisse le texte. Tous deux rendent un booléen, faux si l'`id` est inconnu ou le menu fermé. La zone web garde le focus : si elle le perd, le menu se ferme. La touche Entrée applique le premier choix.
+**Menu « / » dessiné par l'app** : elle appelle `menusNatifs()` au plus tard en recevant `pret` ; sans cet appel, la page montre le sien. La page garde la logique (ouverture, filtre, fermeture) ; `choix` arrive filtré et trié, parfois vide. `id` est figé et sans espace, `icone` est un nom de `static/icons.svg`, `detail` et `raccourci` peuvent être vides. `choisir` efface « /requête » et applique le bloc ; `fermerMenu` ferme et laisse le texte. Tous deux rendent un booléen, faux si l'`id` est inconnu ou le menu fermé. `ouvrirMenu` est le bouton « + » de la barre : la page écrit « / » au curseur (précédé d'une espace en milieu de mot) et ouvre le menu ; faux s'il est déjà ouvert ou si le bloc n'est ni un paragraphe ni un titre ; `fermerMenu` retire alors la barre oblique si rien n'a été tapé. L'app ne montre le bouton que si `typeof survolEditeur.ouvrirMenu === 'function'`. La zone web garde le focus : si elle le perd, le menu se ferme. La touche Entrée applique le premier choix.
 
 **Photos** : l'app envoie la photo elle-même (`POST /files/uploads`, avec son jeton, dans l'espace de la note), en JPEG redressé, 2 048 px au plus, **sans métadonnées ni position GPS**. La page ne reçoit que le numéro du fichier ; sa session n'envoie rien. `photosNatives()` au plus tard en recevant `pret`. `photo` pose un repère au curseur, ou à la fin si personne n'a touché le texte ; `photoEnvoyee` le remplace par l'image, une seule fois par fichier ; `photoEchouee` montre l'échec, « Réessayer » et « Retirer ». Faux : la note n'accepte pas l'écriture, ou la clé est inconnue. Tout marche après « OK » et sans « Modifier ». Un rechargement perd les repères : l'app les repose. La note garde `/files/12/raw#1600x1200` : la taille réserve la place, elle vient du texte et se borne (20 000 px, 8 pour 1). La légende est le titre Markdown, recopiée dans le texte de remplacement.
 
@@ -210,7 +210,7 @@ Cadre principal et origine vérifiés ; types et tailles bornés (1 Mio) ; messa
 **Clavier** : une sous-classe de `WKWebView` rend `inputAccessoryView` nul ; la barre de format est une vue SwiftUI en `safeAreaInset(edge: .bottom)`, donc en vrai Liquid Glass. À prouver en premier, sur iOS 26 **et** 27.3 : des défauts du clavier avec `WKWebView` sont signalés sur iOS 26 (forum Apple 802159), leur sort dans iOS 27 n'est pas connu. Repli : la barre `.fmt-bar` du site.
 
 ### 3.5 Lecture, réseau, perte
-- Lecture **native** depuis `body_md` en cache : immédiate, hors ligne, sans HTML brut ni image distante (exigence 12). « Modifier » ouvre la zone web et demande le réseau.
+- Lecture **native** depuis `body_md` en cache : immédiate, hors ligne, sans HTML brut ni image distante (exigence 12) ; les images du compte (`/files/<n>/raw`) passent par `/files/<n>/download`, avec le jeton de l'app. « Modifier » ouvre la zone web et demande le réseau. « Rechercher dans la note » (`RechercheNote`) : la barre d'iOS (`UIFindInteraction`) sur ces blocs, sans réseau ; si la page est affichée, celle de la zone web, éteinte pendant l'écriture.
 - Coupure : `live.js` garde les étapes et reconnecte (1 à 15 s). L'app affiche « hors ligne » et range chaque `brouillon` dans un fichier.
 - Arrière-plan : `terminer()` sous `beginBackgroundTask`. Processus web tué ou 401 : § 3.2, point 8.
 - Au retour, un brouillon non confirmé part par `PATCH` avec sa `revision`. Sur 409, l'app crée une note « Titre (copie de l'iPhone) ». **Rien n'est écrasé ni perdu en silence.**
@@ -250,8 +250,20 @@ Mêmes gardes que pour la note : cadre principal, origine, 1 Mio au plus, type i
 - **Cache : des fichiers.** Un JSON par réponse dans `Application Support/cache-v1/<compte>/`, écriture atomique, protection `completeUnlessOpen`, hors sauvegarde iCloud ; `URLCache` sans disque (exigence 13). SwiftData ne se teste pas sous Linux et demande des migrations ; SQLite demande un schéma et une liaison C. Les volumes sont petits (500 tâches, 100 notes). Changer de format : `cache-v2`, et on efface l'ancien.
 - **Lecture** : le cache, puis le réseau, puis la mise à jour. Chaque écran sait la date des données et s'il est hors ligne.
 - **Hors ligne en v1, en lecture** : tâches, 100 notes récentes (textes chargés en Wi-Fi), agenda du mois et du suivant, listes de fichiers.
-- **Écriture en v1** : en ligne. L'écran change tout de suite, et revient en arrière avec un message si le serveur refuse.
+- **Écriture en v1** : en ligne. L'écran change tout de suite, et revient en arrière avec un message si le serveur refuse. Du widget (iOS 27), c'est l'app qui coche (`CocherUneTache`) : le widget n'a jamais le jeton ; sans réponse du serveur, la tâche reste à cocher.
+- **Réponses d'une séance de révision** : gardées dans `reponses/`, un fichier par fiche (numéro de fiche, `seen_at`, su ou non ; jamais le texte), envoyées aussitôt ou au retour du réseau, au plus une fois par `seen_at`. Effacées à la déconnexion voulue seulement. **La dernière réponse d'une séance attend** (`ReponseRetenue`, en mémoire seulement) : écrite sur le disque comme les autres, mais aucun envoi ne la prend, pour que « Annuler » la reprenne (le serveur n'a pas d'annulation). Elle part à la réponse suivante, à la fin de la séance, à la sortie de l'écran et à l'arrière-plan ; app tuée, la mémoire est vide et elle part avec les autres.
+- **Séance de révision quittée en route** (`SeanceGardee`) : fiches et compte gardés dans `reponses/seance/`, un fichier par compte, pour le jour et l'espace où elle a commencé. À la reprise, elle se croise avec ce que le serveur attend encore.
+- **Tâches ajoutées sans réseau** (`AjoutsDeTaches`) : gardées dans le dossier des brouillons, un fichier `tache-<compte>-<n>` par tâche, visibles et modifiables. Chaque fichier porte sa clé d'envoi (§ 6.1). Une réponse perdue repart seule si `task_keys` était vrai au moment de l'envoi ; sinon elle attend « Réessayer », même après la mise à jour du serveur, qui n'a pas retenu la clé. Sous-tâches : une fois arrivées.
+- **Notes écrites sans réseau** (`Brouillons`) : la clé du fichier `nouvelle-<clé>` est aussi la clé d'envoi (`note_keys`, § 6.1). Réponse perdue : le même envoi rend la note déjà créée, puis le texte tapé depuis la remplace. Partie sans que le serveur connaisse les clés, elle se reconnaît à son texte exact.
+- **Minuteur** : la notification de fin est locale (`Systeme`), posée à la réponse du serveur ; l'app décompte sans réseau (`Compteur`). Écran verrouillé : une activité en direct (`SeanceEnDirect`), sans notification distante ; app fermée, elle finit sur « Terminé », sans passer à la pause.
 - **Plus tard** : une file d'écritures dans un fichier, rejouée dans l'ordre. Tâches et événements : un `PATCH` n'envoie que les champs changés, le dernier gagne. Notes : `revision` et copie. Avant cette file, `POST` devra accepter une clé d'unicité.
+
+### 4.1 La messagerie (`Survol/Messages/`)
+- **Onglet** : montré seulement si `GET /messaging/conversations` répond ; un 404 (messagerie éteinte, compte sans école) le retire et efface la copie. `EspaceActif.messagerie` le dit à la barre, à Plus et aux réglages.
+- **Direct** : `ModeleMessages.vivre` tient un seul `URLSessionWebSocketTask` (`wss`, jeton dans l'en-tête) tant que l'app est à l'écran. Il ne fait que prévenir : à chaque `ready`, la liste et la conversation ouverte se relisent.
+- **Fil et envois** : `FilMessages` et `FileMessages` (SurvolKit). Un envoi à la fois ; sa clé ne change pas d'un essai à l'autre. Réseau coupé : tout attend, dans l'ordre. Refus : la personne décide.
+- **Sur l'iPhone** : la liste et la dernière page de chaque conversation dans le cache ; envois en attente et brouillons à côté de ceux des notes, effacés par « Se déconnecter » seulement.
+- **Signaler, bloquer** (contrat : § 6.1) : montrés seulement si `GET /reports/reasons` répond. `FormulaireSignalement` (SurvolKit) n'envoie `school_reads` qu'après le texte du serveur et la case cochée. Notes et espaces : encore sur le site.
 
 ## 5. Le projet
 
@@ -377,7 +389,7 @@ Les quatre premières sont à la racine du site, les autres sous `/api/app/v1`.
 | `GET /revisions/session?space&limit` | `{due, new, cards: [{id, deck, question, answer, seen_at}]}` ; 50 au plus, `deck` est le nom | modules |
 | `POST /revisions/cards/{id}/answer` | `{known, seen_at}` → `{recorded}` ; faux si la fiche a déjà eu une réponse depuis ce `seen_at` : renvoyer est sans effet. Une réponse compte le jour où elle arrive | modules |
 | `GET /minuteur`, `POST …/start`, `pause`, `resume`, `stop`, `extend?minutes`, `done` | → `{now, session: null ou {id, phase: work, paused ou break, title, task_id, space_id, duration_s, break_s, remaining_s, elapsed_s, phase_s, ends_at}}` ; `start` : `{task_id?, space?, minutes?, break_minutes?}`, 409 si une séance court ; `GET …/week?date` : le bilan | modules |
-| `GET` et `POST /candidatures`, `GET`, `PATCH`, `DELETE …/{id}` | comme `/api/v1` ; pas encore d'écran | modules |
+| `GET` et `POST /candidatures`, `GET`, `PATCH`, `DELETE …/{id}` | comme `/api/v1` ; écran natif dans `Survol/Candidatures` ; fichiers joints, relance et événement d'entretien : sur le site | modules |
 | `GET /tableaux?space` et `POST /tableaux` | → `{id, title, space, updated_at}`, le dernier modifié d'abord ; corps `{title?, space}`, `title` rendu jamais vide (« Sans titre ») ; 400 au-delà de 50 par espace ou 200 en tout, corbeille comprise | modules |
 | `PATCH` et `DELETE /tableaux/{id}` | `{title}` → le tableau ; 204, dans la corbeille : `kind: "tableau"` dans `GET /trash`, `POST /trash/tableau/{id}/restore` | modules |
 | `POST /tableaux/{id}/editeur` | → `{url, billet, expire_dans: 60}`, permis en lecture seule (§ 3.6) | modules |

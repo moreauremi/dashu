@@ -1,44 +1,50 @@
 import SurvolKit
 import SwiftUI
 
-/// Le premier écran : le prochain cours, les tâches du jour, les dernières notes.
+/// Le premier écran : ce qui vient ensuite, les tâches du jour, les dernières notes.
 struct EcranAccueil: View {
     let session: Session
     let espaces: EspaceActif
 
     @State private var modele: ModeleAccueil
     @State private var notesOuvertes: ModeleNotes
+    @State private var recherche: ModeleRecherche
     @State private var evenement: Evenement?
+    @State private var chemin: [Destination] = []
+    @State private var aSupprimer: Tache?
     @State private var toutesLesTaches = false
     @Namespace private var espaceDeNoms
 
     /// Au-delà, les tâches en retard cacheraient les notes.
-    private static let tachesMontrees = 8
+    private static let tachesMontrees = 5
+    /// À partir de cette heure, demain compte autant qu'aujourd'hui.
+    private static let soir = 18
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
         self.espaces = espaces
         let modele = ModeleAccueil(session: session, espaces: espaces)
         let notes = ModeleNotes(session: session, espaces: espaces)
-        notes.change = { [weak modele] in await modele?.chargerNotes() }
+        let recherche = ModeleRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda)
+        notes.change = { [weak modele, weak recherche] in
+            await modele?.chargerNotes()
+            await recherche?.chercher()
+        }
         _modele = State(initialValue: modele)
         _notesOuvertes = State(initialValue: notes)
+        _recherche = State(initialValue: recherche)
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $chemin) {
             // Chaque minute : le temps restant, le cours suivant, et le jour à minuit.
             TimelineView(.everyMinute) { instant in
                 liste(maintenant: instant.date)
                     .navigationSubtitle(sousTitre(Paris.jour(instant.date)))
             }
+            .modifier(RecherchePartout(session: session, espaces: espaces, modele: recherche, evenement: $evenement))
             .background(Jeton.fond)
             .navigationTitle("Accueil")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    BoutonRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda, teinte: Jeton.texte)
-                }
-            }
             .choixEspace(espaces)
             .modifier(Ouvertures(
                 session: session,
@@ -47,11 +53,18 @@ struct EcranAccueil: View {
                 agenda: modele.agenda,
                 notes: notesOuvertes,
                 evenement: $evenement,
-                espaceDeNoms: espaceDeNoms
+                espaceDeNoms: espaceDeNoms,
+                noter: espaces.lectureSeule ? nil : { noter($0) }
             ))
         }
         .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes) }
-        .task(id: Demande(espace: espaces.slug, reveils: session.reveils)) { await modele.charger() }
+        .confirmerSuppression($aSupprimer) { modele.taches.supprimer($0.id) }
+        .onAppear { modele.montrerLaCopie() }
+        .task(id: Demande(espace: espaces.slug, reveils: session.reveils)) {
+            await modele.charger()
+            // Une note prise sur un cours sans réseau part d'ici, sans attendre qu'on ouvre l'onglet Notes.
+            await notesOuvertes.envoyerLesBrouillons()
+        }
         .sensoryFeedback(.success, trigger: modele.taches.terminees)
     }
 
@@ -67,13 +80,20 @@ struct EcranAccueil: View {
     private func liste(maintenant: Date) -> some View {
         let aujourdhui = Paris.jour(maintenant)
         let echec = echecPartout(aujourdhui)
+        let point = Agenda.pointCours(parmi: modele.agenda.evenements(autourDe: aujourdhui, mois: 0...1), maintenant: maintenant)
+        let agendaLu = montre("calendar") && modele.agenda.chargement(du: aujourdhui) == .pret
+        let tachesLues = montre("tasks") && modele.taches.chargement == .pret
+        let phrase = Agenda.phraseDuMoment(agendaLu ? point : nil, taches: tachesLues ? modele.duJour(aujourdhui).count : nil, jour: aujourdhui)
         return List {
             if echec == nil {
-                if montre("calendar") { cours(maintenant: maintenant) }
-                if montre("tasks") { taches(aujourdhui) }
+                if let phrase { Section { PhraseDuMoment(texte: phrase) }.listSectionMargins(.horizontal, 0) }
+                if montre("calendar") { cours(point, maintenant: maintenant) }
+                if montre("tasks") { taches(aujourdhui, soir: point.journee == .finie || Horodatage(date: maintenant).heure.heure >= Self.soir) }
                 if montre("notes") { notes(aujourdhui) }
             }
         }
+        // Un cours qui commence ou finit : les cartes changent de place, sans saut.
+        .animation(.default, value: point.enCours.map(\.id) + [point.suivant?.id ?? "", phrase ?? ""])
         .accessibilityIdentifier("ecran-accueil")
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -82,17 +102,12 @@ struct EcranAccueil: View {
         .frame(maxWidth: .infinity)
         .overlay {
             if let echec {
-                ContentUnavailableView {
-                    Label("Ta journée ne s’affiche pas", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(echec.phrase)
-                } actions: {
-                    Button("Réessayer") { recharger() }.buttonStyle(.glassProminent)
-                }
+                EchecDEcran(titre: "Ta journée ne s’affiche pas", erreur: echec, phrase: echec.phrase) { recharger() }
             }
         }
-        .safeAreaBar(edge: .top) { bandeaux }
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .safeAreaBar(edge: .top) { lectureSeule }
+        .bandeauHorsLigne(modele.horsLigne)
+        .bandeauAnnonces(session)
         .refreshable { await modele.actualiser() }
     }
 
@@ -111,73 +126,92 @@ struct EcranAccueil: View {
     private func recharger() { Task { await modele.charger() } }
 
     @ViewBuilder
-    private var bandeaux: some View {
-        if modele.horsLigne || espaces.lectureSeule {
-            VStack(spacing: 8) {
-                if modele.horsLigne { BandeauHorsLigne() }
-                if espaces.lectureSeule {
-                    Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
-                        .font(.footnote)
-                        .foregroundStyle(Jeton.texte2)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+    private var lectureSeule: some View {
+        if espaces.lectureSeule {
+            Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
+                .font(.footnote)
+                .foregroundStyle(Jeton.texte2)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
         }
     }
 
-    // MARK: Les cours
+    // MARK: L'agenda
 
     @ViewBuilder
-    private func cours(maintenant: Date) -> some View {
+    private func cours(_ point: Agenda.PointCours, maintenant: Date) -> some View {
         let aujourdhui = Paris.jour(maintenant)
         switch modele.agenda.chargement(du: aujourdhui) {
         case .enCours:
-            Section { Fantomes(nombre: 1) } header: { EnTete(titre: "Ton prochain cours") }
+            Section { Fantomes(nombre: 1) } header: { EnTete(titre: "Ensuite") }
         case .echec(let erreur):
-            Section { LigneEchec(erreur: erreur, reessayer: recharger) } header: { EnTete(titre: "Ton prochain cours") }
+            Section { LigneEchec(erreur: erreur, reessayer: recharger) } header: { EnTete(titre: "Ensuite") }
         case .pret:
-            let evenements = modele.agenda.evenements(autourDe: aujourdhui, mois: 0...1)
-            let point = Agenda.pointCours(parmi: evenements, maintenant: maintenant)
             if !point.enCours.isEmpty {
                 Section {
                     ForEach(point.enCours) { cours in
-                        carte(cours, reste: "encore \(Delai.texte(Agenda.minutes(de: maintenant, a: cours.end)))")
+                        carte(cours, aujourdhui: aujourdhui, reste: "encore \(Delai.texte(Agenda.minutes(de: maintenant, a: cours.end)))")
                     }
                 } header: {
                     EnTete(titre: "En ce moment")
                 }
             }
-            Section {
-                switch point.journee {
-                case .aVenir: EmptyView()
-                case .finie: LigneCalme("Tes cours sont finis pour aujourd’hui.")
-                case .sansCours: LigneCalme("Pas de cours aujourd’hui.")
-                }
-                if let suivant = point.suivant {
-                    carte(suivant)
-                } else if modele.agenda.chargement(du: aujourdhui.premierDuMois.decale(mois: 1)) == .enCours {
-                    Fantomes(nombre: 1)
-                } else {
-                    LigneCalme("Aucun autre cours prévu dans ton agenda pour l’instant.")
-                }
-            } header: {
-                EnTete(titre: "Ton prochain cours", detail: point.suivant.map { Delai.avant($0, maintenant: maintenant) })
+            if !point.touteLaJournee.isEmpty {
+                Section { ForEach(point.touteLaJournee) { carte($0, aujourdhui: aujourdhui) } } header: { EnTete(titre: "Toute la journée") }
+            }
+            if let suivant = point.suivant {
+                let delai = Delai.avant(suivant, maintenant: maintenant)
+                Section { carte(suivant, aujourdhui: aujourdhui) } header: { EnTete(titre: "Ensuite", detail: delai).quiCompte(delai) }
+            } else if modele.agenda.chargement(du: aujourdhui.premierDuMois.decale(mois: 1)) == .enCours {
+                Section { Fantomes(nombre: 1) } header: { EnTete(titre: "Ensuite") }
             }
         }
     }
 
-    private func carte(_ cours: Evenement, reste: String? = nil) -> some View {
-        CarteCours(evenement: cours, espaces: espaces, reste: reste) { evenement = cours }
+    private func carte(_ cours: Evenement, aujourdhui: Jour, reste: String? = nil) -> some View {
+        CarteCours(
+            evenement: cours, espaces: espaces, reste: reste,
+            noter: espaces.lectureSeule || !cours.couvre(aujourdhui) ? nil : { noter(cours) }
+        ) { evenement = cours }
+            .contextMenu {
+                Button("Ouvrir", systemImage: "eye") { evenement = cours }
+                if !espaces.lectureSeule {
+                    Button("Prendre une note", systemImage: "note.text.badge.plus") { noter(cours) }
+                }
+            } preview: {
+                ApercuEvenement(evenement: cours, espaces: espaces)
+            }
             .matchedTransitionSource(id: cours.id, in: espaceDeNoms)
             .listRowBackground(Jeton.carte)
     }
 
+    private func noter(_ cours: Evenement) {
+        guard chemin.isEmpty, let destination = notesOuvertes.prendreUneNote(sur: cours) else { return }
+        chemin.append(destination)
+    }
+
     // MARK: Les tâches
 
-    private func taches(_ aujourdhui: Jour) -> some View {
+    /// Celles d'aujourd'hui. Le soir, ou s'il n'y en a pas, celles du prochain jour où quelque chose est à rendre.
+    @ViewBuilder
+    private func taches(_ aujourdhui: Jour, soir: Bool) -> some View {
         let duJour = modele.duJour(aujourdhui)
+        if modele.taches.chargement != .pret || !duJour.isEmpty { dAujourdhui(duJour, aujourdhui) }
+        if soir || duJour.isEmpty, modele.taches.chargement == .pret, let ensuite = modele.pourEnsuite(aujourdhui) {
+            Section {
+                ForEach(ensuite.taches.prefix(Self.tachesMontrees)) { tache in ligne(tache, aujourdhui) }
+            } header: {
+                EnTete(titre: "Pour \(ensuite.jour.relatif(a: aujourdhui))", detail: Self.nombre(ensuite.taches.count)).quiCompte(ensuite.taches.count)
+            }
+        }
+    }
+
+    private static func nombre(_ taches: Int) -> String { "\(taches) tâche\(taches > 1 ? "s" : "")" }
+
+    private func dAujourdhui(_ duJour: [Tache], _ aujourdhui: Jour) -> some View {
         let montrees = toutesLesTaches ? duJour : Array(duJour.prefix(Self.tachesMontrees))
+        let enRetard = duJour.count { tache in tache.due_date.map { $0 < aujourdhui } ?? false }
+        let detail = Self.nombre(duJour.count) + (enRetard > 0 ? ", \(enRetard) en retard" : "")
         return Section {
             switch modele.taches.chargement {
             case .premier:
@@ -185,7 +219,6 @@ struct EcranAccueil: View {
             case .echec(let erreur):
                 LigneEchec(erreur: erreur, reessayer: recharger)
             case .pret:
-                if duJour.isEmpty { LigneCalme("Rien à faire aujourd’hui.") }
                 ForEach(montrees) { tache in ligne(tache, aujourdhui) }
                 if montrees.count < duJour.count {
                     Button("Tout afficher (\(duJour.count))") { withAnimation { toutesLesTaches = true } }
@@ -193,7 +226,7 @@ struct EcranAccueil: View {
                 }
             }
         } header: {
-            EnTete(titre: "Aujourd’hui", detail: duJour.isEmpty ? nil : "\(duJour.count) tâche\(duJour.count > 1 ? "s" : "")")
+            EnTete(titre: "Aujourd’hui", detail: duJour.isEmpty ? nil : detail).quiCompte(detail)
         }
     }
 
@@ -203,13 +236,29 @@ struct EcranAccueil: View {
                 tache: tache,
                 espace: nomDeLEspace(tache.space),
                 aujourdhui: aujourdhui,
-                cocher: espaces.lectureSeule ? nil : { modele.taches.basculer(tache.id) }
+                cocher: espaces.lectureSeule ? nil : { modele.taches.basculer(tache.id) },
+                // « Aujourd'hui » et « Pour demain » disent déjà le jour ; une tâche en retard garde le sien.
+                sousLeJour: tache.due_date.map { max($0, aujourdhui) }
             )
         }
         .navigationLinkIndicatorVisibility(.hidden)
+        .contextMenu {
+            menu(tache)
+        } preview: {
+            ApercuTache(tache: tache, espace: nomDeLEspace(tache.space), aujourdhui: aujourdhui)
+        }
+        .accessibilityActions { menu(tache) }
         .matchedTransitionSource(id: Destination.tache(tache.id).source, in: espaceDeNoms)
         .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
         .listRowBackground(Jeton.carte)
+    }
+
+    private func menu(_ tache: Tache) -> some View {
+        MenuTache(tache: tache, modele: modele.taches, lectureSeule: espaces.lectureSeule) {
+            chemin.append(.tache(tache.id))
+        } supprimer: {
+            aSupprimer = tache
+        }
     }
 
     // MARK: Les notes
@@ -222,22 +271,39 @@ struct EcranAccueil: View {
                     NavigationLink(value: Destination.note(note)) {
                         LigneNoteRecente(note: note, espace: nomDeLEspace(note.space), aujourdhui: aujourdhui)
                     }
+                    .contextMenu {
+                        menu(note)
+                    } preview: {
+                        ApercuNote(note: note, client: session.client)
+                    }
+                    .accessibilityActions { menu(note) }
                     .matchedTransitionSource(id: Destination.note(note).source, in: espaceDeNoms)
                     .listRowBackground(Jeton.carte)
                 }
             } else if let erreur = modele.erreurNotes {
                 LigneEchec(erreur: erreur, reessayer: recharger)
             } else {
-                Fantomes(nombre: 2)
+                Fantomes(nombre: 4)
             }
         } header: {
             EnTete(titre: "Notes récentes")
         }
     }
 
+    private func menu(_ note: ResumeNote) -> some View {
+        MenuNote(note: note, modele: notesOuvertes) { chemin.append(.note(note)) }
+    }
+
     /// L'espace ne s'écrit que dans la vue d'ensemble.
     private func nomDeLEspace(_ slug: String) -> Espace? {
         espaces.slug == EspaceActif.ensemble ? espaces.espace(slug) : nil
+    }
+}
+
+extension View {
+    /// Un nombre qui baisse roule vers le suivant, au lieu d'être remplacé.
+    func quiCompte(_ valeur: some Equatable) -> some View {
+        contentTransition(.numericText(countsDown: true)).animation(.smooth, value: valeur)
     }
 }
 
@@ -255,10 +321,5 @@ struct AvisReunis: View {
             VueAvis(avis: $notes.avis)
             if let fichiers { VueAvis(avis: Bindable(fichiers).avis) }
         }
-        .animation(.default, value: taches.avis?.id)
-        .animation(.default, value: agenda.avis?.id)
-        .animation(.default, value: notes.avis?.id)
-        .animation(.default, value: fichiers?.avis?.id)
-        .sensoryFeedback(trigger: taches.avis?.id) { _, _ in taches.avis?.sorte == .echec ? .error : nil }
     }
 }

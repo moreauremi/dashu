@@ -9,12 +9,21 @@ struct EcranTaches: View {
     @State private var modele: ModeleTaches
     @State private var colonne = StatutTache.todo
     @State private var ouverte: Int?
-    @State private var ajout = false
+    @State private var ajout: DebutDAjout?
     @State private var aSupprimer: Tache?
     @State private var viseParUnGlisser = false
     @State private var largeurDuChoix: CGFloat = 0
+    /// La tâche qu'on vient d'ajouter : la liste va jusqu'à elle, et sa ligne se teinte un instant.
+    @State private var versLaDerniere: Int?
+    @State private var visee: Int?
+    @State private var teinteVive = false
+    @State private var finDeLaTeinte: Task<Void, Never>?
+    @State private var rangees = 0
     @Namespace private var espaceDeNoms
+    @Environment(\.accessibilityReduceMotion) private var sansMouvement
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
+    @Environment(\.horizontalSizeClass) private var largeur
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -41,33 +50,72 @@ struct EcranTaches: View {
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .animation(.default, value: modele.avis?.id)
-        .sheet(isPresented: $ajout) {
-            FeuilleNouvelleTache(modele: modele, espaces: espaces)
+        .sheet(item: $ajout, onDismiss: montrerLaDerniere) { debut in
+            FeuilleNouvelleTache(modele: modele, espaces: espaces, texte: debut.texte)
                 .navigationTransition(.zoom(sourceID: "ajout", in: espaceDeNoms))
         }
-        .confirmationDialog(
-            "Supprimer cette tâche ?",
-            isPresented: Binding(get: { aSupprimer != nil }, set: { if !$0 { aSupprimer = nil } }),
-            titleVisibility: .visible,
-            presenting: aSupprimer
-        ) { tache in
-            Button("Supprimer", role: .destructive) {
-                if ouverte == tache.id { ouverte = nil }
-                modele.supprimer(tache.id)
-            }
-            Button("Annuler", role: .cancel) {}
-        } message: { tache in
-            Text("« \(tache.title) » sera supprimée pour de bon.")
+        .confirmerSuppression($aSupprimer) { tache in
+            if let choisie = ouverte, modele.tache(choisie)?.id == tache.id { ouverte = nil }
+            modele.supprimer(tache.id)
         }
+        .onAppear { modele.montrerLaCopie() }
         .task(id: session.reveils) { await modele.charger() }
+        .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
+            guard destination?.onglet == .taches else { return }
+            Demandes.partagees.destination = nil
+            ouverte = nil
+            guard case .tache(let id) = destination else { return }
+            Task {
+                if modele.tache(id) == nil { await modele.charger() }
+                // Supprimée depuis : la liste.
+                if modele.tache(id) != nil { ouverte = id }
+            }
+        }
         .sensoryFeedback(.success, trigger: modele.terminees)
-        .sensoryFeedback(trigger: modele.avis?.id) { _, _ in modele.avis?.sorte == .echec ? .error : nil }
+        .sensoryFeedback(.success, trigger: rangees)
     }
 
     // MARK: La liste
 
     private var liste: some View {
+        ScrollViewReader { proxy in
+            laListe.onChange(of: versLaDerniere) { _, id in
+                guard let id else { return }
+                versLaDerniere = nil
+                // Sans mouvement, on y est : la teinte dit où. Sans ancre, la liste ne bouge pas si la ligne se voit déjà.
+                if sansMouvement { proxy.scrollTo(modele.vrai(id)) } else { withAnimation(.snappy) { proxy.scrollTo(modele.vrai(id)) } }
+            }
+        }
+    }
+
+    /// À la fermeture de la feuille. Dans une autre colonne, ou un autre espace, la tâche n'est pas là : rien ne bouge.
+    private func montrerLaDerniere() {
+        guard let id = modele.prendreLaDerniere(), let tache = modele.tache(id),
+              modele.colonne(colonne).contains(where: { $0.id == tache.id })
+        else { return }
+        // Une seule fois, même pour cinq tâches.
+        rangees += 1
+        visee = id
+        teinteVive = true
+        versLaDerniere = id
+        finDeLaTeinte?.cancel()
+        finDeLaTeinte = Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth) { teinteVive = false }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { visee = nil }
+        }
+    }
+
+    /// La carte, teintée de l'espace tant que la ligne vient d'être ajoutée ; sinon le fond du système (`nil`).
+    private func fond(_ tache: Tache) -> Color? {
+        if let visee, modele.vrai(visee) == tache.id { return Jeton.carte.mix(with: teinte, by: teinteVive ? 0.22 : 0) }
+        // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
+        return largeur == .regular && ouverte == tache.id ? teinte.opacity(0.15) : nil
+    }
+
+    private var laListe: some View {
         List(selection: $ouverte) {
             if modele.chargement == .pret {
                 if colonne == .done {
@@ -75,9 +123,9 @@ struct EcranTaches: View {
                 } else {
                     ForEach(modele.groupes(colonne, aujourdhui: aujourdhui)) { groupe in
                         Section {
-                            lignes(groupe.taches)
+                            lignes(groupe.taches, sousLeJour: jour(de: groupe.section))
                         } header: {
-                            EnTete(titre: groupe.section.titre)
+                            enTete(groupe)
                         }
                     }
                 }
@@ -98,24 +146,67 @@ struct EcranTaches: View {
 
     private var aujourdhui: Jour { Paris.jour(Date()) }
 
-    private func lignes(_ taches: [Tache]) -> some View {
+    @ViewBuilder
+    private func enTete(_ groupe: ModeleTaches.Groupe) -> some View {
+        if groupe.section == .enRetard, !espaces.lectureSeule {
+            // En très grand texte, l'un sous l'autre : côte à côte, le titre se couperait au milieu d'un mot.
+            let pile = tailleDuTexte.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            pile {
+                EnTete(titre: groupe.section.titre)
+                Button("Tout à demain") { modele.reporter(groupe.taches, au: aujourdhui.ajouter(jours: 1)) }
+                    .font(.subheadline.weight(.semibold))
+                    .textCase(nil)
+                    .fixedSize()
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                    // 44 points à toucher, sans écarter l'en-tête ; l'un sous l'autre, il toucherait la carte.
+                    .padding(.vertical, tailleDuTexte.isAccessibilitySize ? 0 : -12)
+                    .accessibilityLabel("Reporter à demain tout ce qui est en retard")
+            }
+        } else {
+            EnTete(titre: groupe.section.titre)
+        }
+    }
+
+    /// Aucune tâche nulle part, même faite : la première ouverture. Ensuite, une colonne vide est une bonne nouvelle.
+    private var premiereFois: Bool { modele.chargement == .pret && modele.taches.isEmpty && !espaces.lectureSeule }
+
+    /// Le jour que dit le titre de la section, s'il n'en dit qu'un.
+    private func jour(de section: SectionTaches) -> Jour? {
+        switch section {
+        case .aujourdhui: aujourdhui
+        case .demain: aujourdhui.ajouter(jours: 1)
+        case .enRetard, .plusTard: nil
+        }
+    }
+
+    private func lignes(_ taches: [Tache], sousLeJour: Jour? = nil) -> some View {
         ForEach(taches) { tache in
+            let espace = espaces.slug == EspaceActif.ensemble ? espaces.espace(tache.space) : nil
             LigneTache(
                 tache: tache,
-                espace: espaces.slug == EspaceActif.ensemble ? espaces.espace(tache.space) : nil,
+                espace: espace,
                 aujourdhui: aujourdhui,
-                cocher: espaces.lectureSeule ? nil : { modele.basculer(tache.id) }
+                cocher: espaces.lectureSeule ? nil : { modele.basculer(tache.id) },
+                sousLeJour: sousLeJour
             )
             .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }
-            .listRowBackground(ouverte == tache.id ? Color.accentColor.opacity(0.15) : Jeton.carte)
-            .contextMenu { if !espaces.lectureSeule { menu(tache) } }
+            .listRowBackground(fond(tache))
+            .contextMenu {
+                MenuTache(tache: tache, modele: modele, lectureSeule: espaces.lectureSeule) {
+                    ouverte = tache.id
+                } supprimer: {
+                    aSupprimer = tache
+                }
+            } preview: {
+                ApercuTache(tache: tache, espace: espace, aujourdhui: aujourdhui)
+            }
             .draggable(TacheGlissee.texte(tache.id))
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if !espaces.lectureSeule {
                     let suivant = tache.status.suivant
                     Button(suivant.titre, systemImage: suivant.symbole) { modele.deplacer(tache.id, vers: suivant) }
-                        .tint(.accentColor)
+                        .tint(teinte)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -126,16 +217,6 @@ struct EcranTaches: View {
                 }
             }
         }
-    }
-
-    @ViewBuilder
-    private func menu(_ tache: Tache) -> some View {
-        Section("Déplacer vers") {
-            ForEach(StatutTache.allCases.filter { $0 != tache.status }, id: \.self) { statut in
-                Button(statut.titre, systemImage: statut.symbole) { modele.deplacer(tache.id, vers: statut) }
-            }
-        }
-        Button("Supprimer", systemImage: "trash", role: .destructive) { aSupprimer = tache }
     }
 
     // MARK: Autour de la liste
@@ -152,6 +233,7 @@ struct EcranTaches: View {
         }
         .padding(.horizontal)
         .padding(.bottom, 8)
+        .animation(.default, value: modele.horsLigne)
     }
 
     /// Le contrôle segmenté reçoit aussi une tâche glissée : l'endroit du dépôt donne la colonne.
@@ -164,7 +246,7 @@ struct EcranTaches: View {
             }
         }
         if tailleDuTexte.isAccessibilitySize {
-            choix.pickerStyle(.menu)
+            choix.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
         } else {
             choix
                 .pickerStyle(.segmented)
@@ -175,7 +257,7 @@ struct EcranTaches: View {
                 .overlay {
                     if viseParUnGlisser { Capsule().strokeBorder(.tint, lineWidth: 2) }
                 }
-                .sensoryFeedback(.alignment, trigger: viseParUnGlisser)
+                .sensoryFeedback(.alignment, trigger: viseParUnGlisser) { _, vise in vise }
         }
     }
 
@@ -191,23 +273,26 @@ struct EcranTaches: View {
 
     @ViewBuilder
     private var boutonPlus: some View {
-        if !espaces.lectureSeule {
-            BoutonPlus(titre: "Nouvelle tâche") { ajout = true }
+        if !espaces.lectureSeule, !premiereFois {
+            BoutonPlus(titre: "Nouvelle tâche") { ajout = DebutDAjout() }
                 .matchedTransitionSource(id: "ajout", in: espaceDeNoms)
                 .padding(.trailing)
                 .padding(.bottom, modele.avis == nil ? 12 : 76)
+                .animation(.snappy, value: modele.avis == nil)
         }
     }
 
     @ViewBuilder
     private var etatVide: some View {
         if case .echec(let erreur) = modele.chargement {
-            ContentUnavailableView {
-                Label("Tes tâches ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+            EchecDEcran(titre: "Tes tâches ne s’affichent pas", erreur: erreur, phrase: erreur.phrase) { await modele.charger() }
+        } else if premiereFois {
+            PremierPas(phrase: "Écris ce que tu as à faire. Survol le range par jour.", bouton: "Nouvelle tâche") {
+                ajout = DebutDAjout()
+            } exemple: {
+                CarteExemple(titre: "Rendre le TP demain 14h", detail: "Touche pour essayer : le jour et l’heure se comprennent.") {
+                    ajout = DebutDAjout(texte: "Rendre le TP demain 14h")
+                }
             }
         } else if modele.chargement == .pret, modele.colonne(colonne).isEmpty {
             switch colonne {
@@ -217,7 +302,7 @@ struct EcranTaches: View {
                 } description: {
                     Text(espaces.lectureSeule ? "Aucune tâche ici." : "Profites-en, ou ajoute une tâche.")
                 } actions: {
-                    if !espaces.lectureSeule { Button("Nouvelle tâche") { ajout = true } }
+                    if !espaces.lectureSeule { Button("Nouvelle tâche") { ajout = DebutDAjout() } }
                 }
             case .doing:
                 ContentUnavailableView(
@@ -279,7 +364,7 @@ private struct LignesFantomes: View {
         .accessibilityLabel("Chargement")
         .task {
             try? await Task.sleep(for: .milliseconds(150))
-            visibles = true
+            withAnimation { visibles = true }
         }
     }
 }

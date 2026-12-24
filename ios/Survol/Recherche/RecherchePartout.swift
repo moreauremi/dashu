@@ -1,81 +1,61 @@
-import QuickLook
 import SurvolKit
 import SwiftUI
 
-/// Le bouton qui ouvre la recherche, avec son écran : `BoutonRecherche(session:espaces:)` suffit, dans une barre
-/// d'outils comme dans une liste. Un écran qui a déjà ses modèles les prête : un geste fait ici s'y voit aussitôt.
-struct BoutonRecherche: View {
+/// Chercher partout sans quitter l'écran : la loupe se déplie en champ, et les résultats couvrent l'écran pendant la
+/// frappe. Il reste dessous, à la même hauteur : champ vide ou « Annuler », on le retrouve tel quel.
+/// L'écran prête son modèle, et ses `Ouvertures` ouvrent ce qu'on trouve.
+struct RecherchePartout: ViewModifier {
     let session: Session
     let espaces: EspaceActif
-    var taches: ModeleTaches?
-    var agenda: ModeleAgenda?
-    /// En noir dans une barre d'outils ; l'accent sinon.
-    var teinte: Color?
-    @State private var ouverte = false
+    @Bindable var modele: ModeleRecherche
+    @Binding var evenement: Evenement?
 
-    var body: some View {
-        Button("Rechercher", systemImage: "magnifyingglass") { ouverte = true }
-            .tint(teinte)
-            .fullScreenCover(isPresented: $ouverte) {
-                EcranRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda)
-            }
-    }
-}
-
-/// Chercher dans les tâches, les événements, les notes et les fichiers, et ouvrir directement ce qu'on trouve.
-struct EcranRecherche: View {
-    let session: Session
-    let espaces: EspaceActif
-
-    @State private var modele: ModeleRecherche
-    @State private var notesOuvertes: ModeleNotes
     @State private var fichiers: OuvreurFichiers
-    @State private var saisie = true
-    @State private var evenement: Evenement?
+    @State private var vignettes: Vignettes
+    @State private var saisie = false
     @Namespace private var espaceDeNoms
-    @Environment(\.dismiss) private var fermer
 
-    init(session: Session, espaces: EspaceActif, taches: ModeleTaches?, agenda: ModeleAgenda?) {
+    init(session: Session, espaces: EspaceActif, modele: ModeleRecherche, evenement: Binding<Evenement?>) {
         self.session = session
         self.espaces = espaces
-        let modele = ModeleRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda)
-        let notes = ModeleNotes(session: session, espaces: espaces)
-        notes.change = { [weak modele] in await modele?.chercher() }
-        _modele = State(initialValue: modele)
-        _notesOuvertes = State(initialValue: notes)
+        self.modele = modele
+        _evenement = evenement
         _fichiers = State(initialValue: OuvreurFichiers(session: session))
+        _vignettes = State(initialValue: Vignettes(session: session))
     }
 
-    var body: some View {
-        NavigationStack {
-            resultats
-                .navigationTitle("Rechercher")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
-                }
-                .searchable(text: $modele.texte, isPresented: $saisie, prompt: "Tâches, cours, notes, fichiers")
-                .autocorrectionDisabled()
-                .modifier(Ouvertures(
-                    session: session,
-                    espaces: espaces,
-                    taches: modele.taches,
-                    agenda: modele.agenda,
-                    notes: notesOuvertes,
-                    evenement: $evenement,
-                    espaceDeNoms: espaceDeNoms
-                ))
+    func body(content: Content) -> some View {
+        let montre = modele.question.utile
+        ZStack {
+            content
+                .accessibilityHidden(montre)
+                .allowsHitTesting(!montre)
+            if montre { resultats }
         }
+        .loupe($modele.texte, ouverte: $saisie, invite: "Tâches, cours, notes, fichiers")
+        .autocorrectionDisabled()
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
-                if let recu = fichiers.telechargement { BandeauTelechargement(fichier: recu) { fichiers.annuler() } }
-                AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes, fichiers: fichiers)
+                if fichiers.lent, let recu = fichiers.telechargement { BandeauTelechargement(fichier: recu) { fichiers.annuler() } }
+                VueAvis(avis: $fichiers.avis)
+            }
+            .animation(.default, value: fichiers.avis?.id)
+            .animation(.snappy, value: fichiers.lent)
+        }
+        .apercu($fichiers.apercu, depuis: espaceDeNoms, session: session, espaces: espaces) { _ in
+            // Il n'est plus dans les fichiers ; la note, elle, se trouve par son titre.
+            Task {
+                await modele.preparer()
+                await modele.chercher()
             }
         }
-        .quickLookPreview($fichiers.apercu)
-        .task(id: session.reveils) { await modele.preparer() }
+        .task(id: Preparation(saisie: saisie, reveils: session.reveils)) { if saisie { await modele.preparer() } }
         .task(id: Demande(question: modele.question, reveils: session.reveils)) { await modele.chercher() }
-        .sensoryFeedback(.success, trigger: modele.taches.terminees)
+    }
+
+    private struct Preparation: Equatable {
+        let saisie: Bool
+        let reveils: Int
     }
 
     private struct Demande: Equatable {
@@ -86,7 +66,9 @@ struct EcranRecherche: View {
     private var resultats: some View {
         let taches = modele.tachesTrouvees
         let evenements = modele.evenementsTrouves
-        let vide = taches.isEmpty && evenements.isEmpty && modele.notes.isEmpty && modele.fichiers.isEmpty
+        let notes = modele.notes
+        let trouves = modele.fichiers
+        let vide = taches.isEmpty && evenements.isEmpty && notes.isEmpty && trouves.isEmpty
         let aujourdhui = Paris.jour(Date())
         return List {
             groupe("Tâches", taches) { ligne($0, aujourdhui) }
@@ -96,16 +78,18 @@ struct EcranRecherche: View {
                     espaces: espaces,
                     jour: trouve.start.jour.relatif(a: aujourdhui)
                 ) { evenement = trouve }
-                    .matchedTransitionSource(id: trouve.id, in: espaceDeNoms)
             }
-            groupe("Notes", modele.notes) { note in
+            groupe("Notes", notes) { note in
                 lien(.note(note)) {
                     LigneNoteRecente(note: note, espace: nomDeLEspace(note.space), aujourdhui: aujourdhui, extrait: note.apercu)
                 }
             }
-            groupe("Fichiers", modele.fichiers) { fichier in
+            groupe("Fichiers", trouves) { fichier in
                 Button { fichiers.ouvrir(fichier) } label: {
-                    LigneFichierTrouve(fichier: fichier, espace: nomDeLEspace(fichier.space))
+                    LigneFichierTrouve(
+                        fichier: fichier, espace: nomDeLEspace(fichier.space), vignettes: vignettes,
+                        progression: fichiers.telechargement?.id == fichier.id ? fichiers.progression : nil, espaceDeNoms: espaceDeNoms
+                    )
                 }
                 .accessibilityHint("Ouvre un aperçu")
             }
@@ -123,7 +107,7 @@ struct EcranRecherche: View {
         .overlay { if vide { sansResultat } }
         .safeAreaBar(edge: .top) {
             if modele.horsLigne {
-                Label("Hors connexion : seul ce qui est déjà sur ton iPhone se cherche, sans les fichiers.", systemImage: "wifi.slash")
+                Label("Hors connexion : seul ce qui est déjà sur ton iPhone se cherche.", systemImage: "wifi.slash")
                     .font(.footnote)
                     .foregroundStyle(Jeton.texte2)
                     .padding(.horizontal)
@@ -147,7 +131,7 @@ struct EcranRecherche: View {
                 EnTete(titre: titre)
             } footer: {
                 if elements.count == ModeleRecherche.plafond {
-                    Text("Les \(ModeleRecherche.plafond) premiers résultats. Ajoute un mot pour préciser.")
+                    Text("Les \(ModeleRecherche.plafond) premiers résultats. Ajoute un mot pour préciser.").foregroundStyle(Jeton.texte2)
                 }
             }
         }
@@ -167,8 +151,8 @@ struct EcranRecherche: View {
     }
 
     private func lien(_ destination: Destination, @ViewBuilder contenu: () -> some View) -> some View {
+        // Sans zoom : la même tâche peut être dessous, et le système ne saurait pas de laquelle partir.
         NavigationLink(value: destination, label: contenu)
-            .matchedTransitionSource(id: destination.source, in: espaceDeNoms)
     }
 
     private func nomDeLEspace(_ slug: String) -> Espace? {
@@ -179,28 +163,15 @@ struct EcranRecherche: View {
 
     @ViewBuilder
     private var sansResultat: some View {
-        if !modele.question.utile {
-            ContentUnavailableView("Que cherches-tu ?", systemImage: "magnifyingglass", description: Text(portee))
-        } else if modele.attend {
+        if modele.attend {
             ProgressView()
                 .modifier(ApresUnDelai(millisecondes: 400))
                 .accessibilityLabel("Recherche en cours")
         } else if let erreur = modele.erreur {
-            ContentUnavailableView {
-                Label("La recherche n’a pas abouti", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer", action: rechercher).buttonStyle(.glassProminent)
-            }
+            EchecDEcran(titre: "La recherche n’a pas abouti", erreur: erreur, phrase: erreur.phrase) { rechercher() }
         } else {
-            ContentUnavailableView.search(text: modele.texte)
+            AucunResultat(texte: modele.texte)
         }
-    }
-
-    private var portee: String {
-        let ou = espaces.slug == EspaceActif.ensemble ? "tous tes espaces" : "l’espace « \(espaces.choisi?.name ?? espaces.slug) »"
-        return "Dans \(ou) : les tâches, les notes, les fichiers, et l’agenda du mois dernier au mois prochain."
     }
 
     private func rechercher() { Task { await modele.chercher() } }
@@ -209,14 +180,14 @@ struct EcranRecherche: View {
 private struct LigneFichierTrouve: View {
     let fichier: Fichier
     let espace: Espace?
+    let vignettes: Vignettes
+    let progression: Double?
+    let espaceDeNoms: Namespace.ID
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: TypeFichier(mime: fichier.mime).symbole)
-                .font(.title3)
-                .foregroundStyle(Jeton.texte2)
-                .frame(minWidth: 32)
-                .accessibilityHidden(true)
+            VignetteFichier(fichier: fichier, vignettes: vignettes, progression: progression)
+                .matchedTransitionSource(id: fichier.id, in: espaceDeNoms)
             VStack(alignment: .leading, spacing: 4) {
                 Text(fichier.name).foregroundStyle(Jeton.texte)
                 HStack(spacing: 6) {

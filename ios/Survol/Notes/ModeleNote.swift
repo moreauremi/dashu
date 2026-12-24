@@ -37,9 +37,13 @@ final class ModeleNote: Identifiable {
     private(set) var attend = false
     var annonce: Annonce?
     /// Bougé seulement par la lecture native ; très haut tant qu'elle n'a pas défilé.
-    var defilement: CGFloat = -.greatestFiniteMagnitude
+    /// Écrit à chaque image du défilement : personne ne doit se redessiner pour lui.
+    @ObservationIgnored var defilement: CGFloat = -.greatestFiniteMagnitude
 
     let editeur: EditeurWeb
+    let photos: PhotosDeNote
+    let images: ImagesDeNote
+    let recherche = RechercheNote()
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
     @ObservationIgnored private let brouillons: Brouillons
@@ -60,7 +64,13 @@ final class ModeleNote: Identifiable {
         self.espaces = espaces
         self.brouillons = brouillons
         self.ouvrirNote = ouvrirNote
-        editeur = EditeurWeb(note: id, client: session.client, serveur: session.serveur)
+        let editeur = EditeurWeb(note: id, client: session.client, serveur: session.serveur)
+        self.editeur = editeur
+        photos = PhotosDeNote(note: id, editeur: editeur, envois: session.envois)
+        images = ImagesDeNote(session: session)
+        photos.dire = { [weak self] in self?.annonce = .message($0) }
+        // Arrivée pendant la lecture : la page, qui l'a, prend la place de la copie, qui ne l'a pas.
+        photos.posee = { [weak self] in self?.passerEnDirect() }
         editeur.recevoir = { [weak self] in self?.recevoir($0) }
         editeur.echouer = { [weak self] in self?.echec($0) }
         editeur.avantDeRecharger = { [weak self] in
@@ -97,16 +107,26 @@ final class ModeleNote: Identifiable {
         if peutModifier { await editeur.ouvrir() }
     }
 
+    /// Une note qu'on vient d'écrire : son texte est déjà là, la lecture n'a rien à attendre.
+    func amorcer(_ note: Note) async { await montrer(note) }
+
     private func montrer(_ lue: Note) async {
+        photos.ecrit(lue.body_md)
         if note?.body_md != lue.body_md { blocs = await Self.decouper(lue.body_md) }
         note = lue
         titre = lue.title
         espace = lue.space
         epinglee = lue.pinned
+        recherche.lire(titre: titre, blocs: blocs)
+    }
+
+    /// « Rechercher dans la note », sans passer en écriture : la barre d'iOS, sur ce qui est affiché.
+    func chercher() {
+        if enDirect { editeur.chercher() } else { recherche.ouvrir() }
     }
 
     /// Une longue note se découpe hors du fil principal.
-    @concurrent private nonisolated static func decouper(_ markdown: String) async -> [BlocNote] { BlocNote.lire(markdown) }
+    @concurrent nonisolated static func decouper(_ markdown: String) async -> [BlocNote] { BlocNote.lire(markdown) }
 
     // MARK: Écrire
 
@@ -116,19 +136,29 @@ final class ModeleNote: Identifiable {
     func modifier() async {
         attend = true
         if editeur.phase == .fermee { await editeur.ouvrir() }
-        if editeur.phase == .prete { commencer() }
+        if editeur.phase == .prete { await commencer() }
     }
 
-    private func commencer() {
+    private func commencer() async {
+        await editeur.dessinee()
+        // Pendant l'attente, la page a pu se fermer ou se recharger.
+        guard attend || ecriture, editeur.phase == .prete else { return }
         attend = false
         ecriture = true
         passerEnDirect()
         editeur.ecrire()
     }
 
+    /// Des photos choisies ou prises ; on reprend ensuite le texte où il en était.
+    func ajouter(photos sources: [URL]) async {
+        await photos.ajouter(sources, espace: espace)
+        if ecriture { editeur.ecrire() }
+    }
+
     /// La page prend la place de la lecture, au même endroit du texte.
     private func passerEnDirect() {
         guard !enDirect else { return }
+        recherche.fermer()
         let vue = editeur.web.scrollView
         let haut = -vue.adjustedContentInset.top
         let bas = max(haut, vue.contentSize.height - vue.bounds.height + vue.adjustedContentInset.bottom)
@@ -145,6 +175,7 @@ final class ModeleNote: Identifiable {
 
     /// On quitte la note : ce qui manque au serveur est dans le brouillon, `ModeleNotes` l'enverra.
     func fermer() async {
+        recherche.fermer()
         if editeur.phase == .prete { await terminer() }
         editeur.fermer()
         enDirect = false
@@ -161,13 +192,18 @@ final class ModeleNote: Identifiable {
     private func recevoir(_ message: MessagePont) {
         switch message {
         case .pret:
-            if attend || ecriture { commencer() }
+            photos.pagePrete()
+            if attend || ecriture { Task { await commencer() } }
         case .pairs(let liste):
             // Quelqu'un est là : on montre le direct plutôt qu'une copie.
-            if !liste.isEmpty, editeur.phase == .prete { passerEnDirect() }
+            guard !liste.isEmpty else { return }
+            Task {
+                await editeur.dessinee()
+                if editeur.phase == .prete, !editeur.pairs.isEmpty { passerEnDirect() }
+            }
         case .brouillon(let titre, let md, let revision):
             aEcrit = true
-            garder(titre, md, revision)
+            if garder(titre, md, revision) { photos.ecrit(md) }
         case .copie(let titre, let md):
             garder(titre, md, nil)
             Task {
@@ -177,6 +213,7 @@ final class ModeleNote: Identifiable {
         case .confirme(let titre, let md):
             // Le serveur a ce texte-là, et pas seulement « tout est enregistré » : la page le dit aussi en s'ouvrant.
             if brouillons.oublier(note: id, si: (titre, md)) { aEcrit = false }
+            photos.ecrit(md)
         case .etat(.horsLigne, _) where attend && editeur.phase == .charge:
             attend = false
             annonce = .message("Impossible d’écrire pour l’instant : Survol ne répond pas. Tu peux lire la note, et réessayer dans un moment.")
@@ -191,22 +228,33 @@ final class ModeleNote: Identifiable {
             editeur.fermer()
             annonce = .message("Vous êtes déjà 20 sur cette note. Tu peux la lire, et réessayer plus tard.")
             Task { await envoyerLeBrouillon() }
-        case .etat, .selection:
+        case .etat(.enregistre, _):
+            // Une photo refusée pendant la coupure se pose maintenant.
+            photos.accorder()
+        case .photo(let action):
+            photos.recevoir(action)
+        case .image(let fichier):
+            images.agrandir(fichier)
+        case .etat, .selection, .menu:
             break
         }
     }
 
-    private func garder(_ titre: String, _ md: String, _ revision: Int?) {
+    /// Vrai : le texte est sur l'iPhone.
+    @discardableResult
+    private func garder(_ titre: String, _ md: String, _ revision: Int?) -> Bool {
         // Un message en vol ne recrée pas un fichier que la déconnexion vient d'effacer.
-        guard session.etat == .connectee else { return }
+        guard session.etat == .connectee else { return false }
         guard let compte = espaces.moi?.id else {
             annonce = .message("Ton texte ne peut pas être gardé sur cet iPhone pour l’instant. Ne ferme pas la note avant qu’elle soit enregistrée.")
-            return
+            return false
         }
         do {
             try brouillons.garder(Brouillon(compte: compte, note: id, espace: espace, titre: titre, md: md, revision: revision))
+            return true
         } catch {
             annonce = .message("L’iPhone n’a plus de place pour garder ton texte. Ne ferme pas la note avant qu’elle soit enregistrée.")
+            return false
         }
     }
 
@@ -259,17 +307,18 @@ final class ModeleNote: Identifiable {
     // MARK: Liens
 
     func ouvrir(_ adresse: URL) {
-        if let lien = LienNote(adresse, serveur: session.serveur) { ouvrir(lien) }
+        ouvrir(LienNote(adresse, serveur: session.serveur))
     }
 
     private(set) var courriel: URL?
     func oublierLeCourriel() { courriel = nil }
 
-    private func ouvrir(_ lien: LienNote) {
+    private func ouvrir(_ lien: LienNote?) {
         switch lien {
         case .note(let id): ouvrirNote(id)
         case .web(let adresse): UIApplication.shared.open(adresse)
         case .courriel(let adresse): courriel = adresse
+        case nil: annonce = .message("Ce lien ne s’ouvre pas depuis une note.")
         }
     }
 

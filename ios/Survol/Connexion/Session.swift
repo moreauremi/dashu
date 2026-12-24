@@ -28,6 +28,13 @@ final class Session {
     let serveur: URL
     /// Les notes y répondent : reste-t-il un texte que le serveur n'a pas ? (Avant « Se déconnecter ».)
     @ObservationIgnored var resteUnBrouillon: () -> Bool = { false }
+    /// La messagerie aussi : un message pas encore parti, ou à moitié écrit.
+    @ObservationIgnored var resteUnMessage: () -> Bool = { false }
+    /// Les fichiers qui partent. Un écran recréé retrouve cette file : la sienne relirait le journal et enverrait tout deux fois.
+    @ObservationIgnored private(set) lazy var envois = EnvoisEnCours(session: self)
+    /// La suppression du compte est partie et sa réponse s'est perdue : si le serveur ne nous connaît plus, c'est qu'il
+    /// l'a faite, et tout s'efface d'ici, brouillons compris. Gardé même si l'app est tuée.
+    @ObservationIgnored var suppressionEnDoute = false { didSet { menage?.douter(suppressionEnDoute) } }
 
     private let coffre: any Coffre
     private let cache: Cache
@@ -47,6 +54,7 @@ final class Session {
         self.essai = essai
         client = ClientAPI(base: serveur, transport: TransportTemoin(interne: transport), coffre: coffre, cache: cache)
         etat = Self.lire(coffre, menage)
+        suppressionEnDoute = menage?.enDoute ?? false
     }
 
     /// Un trousseau illisible n'est pas une déconnexion : seule une entrée vide l'est.
@@ -78,15 +86,8 @@ final class Session {
         defer { connexionEnCours = false }
 
         do {
-            // Un secret PKCE et un `etat` neufs à chaque essai.
-            guard let demande = DemandeConnexion(base: serveur, canal: Self.canal) else { throw ErreurSurvol.illisible }
-            let retour = try await fenetre.authenticate(
-                using: demande.url,
-                callback: .customScheme(DemandeConnexion.schemeRetour),
-                preferredBrowserSession: nil,
-                additionalHeaderFields: [:]
-            )
-            try await client.connecter(code: demande.code(retour: retour), verificateur: demande.pkce.verificateur)
+            let (code, verificateur) = try await demanderCode(fenetre)
+            try await client.connecter(code: code, verificateur: verificateur)
             // Le nouveau jeton a remplacé l'ancien : il n'y a plus rien à effacer au prochain lancement.
             menage?.connexionReussie()
             etat = .connectee
@@ -103,6 +104,19 @@ final class Session {
         } catch {
             message = "Impossible d’ouvrir la page de connexion. Vérifie ta connexion, puis réessaie."
         }
+    }
+
+    /// Un code de connexion, par la page de Survol. `reauth` : une vraie reconnexion, pour prouver qui supprime le compte.
+    func demanderCode(_ fenetre: WebAuthenticationSession, reauth: Bool = false) async throws -> (code: String, verificateur: String) {
+        // Un secret PKCE et un `etat` neufs à chaque essai.
+        guard let demande = DemandeConnexion(base: serveur, canal: Self.canal, reauth: reauth) else { throw ErreurSurvol.illisible }
+        let retour = try await fenetre.authenticate(
+            using: demande.url,
+            callback: .customScheme(DemandeConnexion.schemeRetour),
+            preferredBrowserSession: nil,
+            additionalHeaderFields: [:]
+        )
+        return (try demande.code(retour: retour), demande.pkce.verificateur)
     }
 
     /// Le serveur choisit les moyens de connexion montrés selon le canal.
@@ -122,28 +136,43 @@ final class Session {
         etat = .deconnectee
         // Avant d'attendre quoi que ce soit : l'app peut être tuée pendant la révocation.
         brouillons.effacerTout()
+        ReponsesEnAttente.deLApp.effacerTout()
+        ReponseRetenue.partagee.liberer()
         Partage.effacer()
+        suppressionEnDoute = false
         menage?.effacementDemande()
         await client.deconnecter()
         // Le trousseau a refusé, ou un autre compte s'est déjà connecté : la marque reste comme elle est.
         if let vide = try? coffre.lire(.renouvellement) == nil, vide { menage?.effacementFait() }
     }
 
-    /// Une déconnexion faite sans réseau se révoque ici, puis les écrans se rechargent.
-    func reveiller() async {
+    /// Une déconnexion faite sans réseau se révoque ici, puis les écrans se rechargent, sauf s'ils viennent de le faire
+    /// (`recharger`, faux au lancement).
+    func reveiller(recharger: Bool = true) async {
         relire()
         // L'app peut rester ouverte des semaines : les copies trop vieilles partent ici aussi, pas qu'au lancement.
         cache.effacerSiPerime(maintenant: Date())
         await client.reseauRevenu()
-        reveils += 1
+        // La suppression restée sans réponse : si le serveur nous connaît encore, elle n'a pas eu lieu.
+        if suppressionEnDoute {
+            do {
+                try await client.regler("GET", "/compte")
+                suppressionEnDoute = false
+            } catch { noter(error) }
+        }
+        if recharger { reveils += 1 }
         await client.revoquerEnAttente()
     }
 
-    /// À appeler avec toute erreur reçue d'un appel.
-    func noter(_ erreur: any Error) {
-        guard let erreur = erreur as? ErreurSurvol, erreur == .deconnecte, etat == .connectee else { return }
-        message = erreur.phrase
+    /// À appeler avec toute erreur reçue d'un appel. `message` : ce que dit alors l'écran de connexion.
+    func noter(_ erreur: any Error, message explication: String? = nil) {
+        guard let erreur = erreur as? ErreurSurvol, erreur == .deconnecte else { return }
+        // Un autre écran l'a appris avant : l'explication, plus précise, remplace sa phrase.
+        if etat == .deconnectee, let explication { message = explication }
+        guard etat == .connectee else { return }
+        message = explication ?? erreur.phrase
         etat = .deconnectee
+        if suppressionEnDoute { Task { await seDeconnecter() } }
     }
 }
 

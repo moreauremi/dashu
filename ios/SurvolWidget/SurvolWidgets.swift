@@ -7,6 +7,7 @@ struct SurvolWidgets: WidgetBundle {
     var body: some Widget {
         WidgetProchainCours()
         WidgetAujourdhui()
+        WidgetSeance()
     }
 }
 
@@ -15,10 +16,10 @@ struct WidgetProchainCours: Widget {
         StaticConfiguration(kind: "ProchainCours", provider: Fournisseur()) { moment in
             VueProchainCours(moment: moment)
                 .containerBackground(.background, for: .widget)
-                .widgetURL(URL(string: "survol-widget://agenda"))
+                .widgetURL(moment.agenda)
         }
-        .configurationDisplayName("Prochain cours")
-        .description("La matière, l’heure et la salle.")
+        .configurationDisplayName("Ensuite")
+        .description("Ce qui t’attend, l’heure et le lieu.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -28,12 +29,18 @@ struct WidgetAujourdhui: Widget {
         StaticConfiguration(kind: "Aujourdhui", provider: Fournisseur()) { moment in
             VueAujourdhui(moment: moment)
                 .containerBackground(.background, for: .widget)
-                .widgetURL(URL(string: "survol-widget://agenda"))
+                .widgetURL(URL(string: "survol-widget://agenda?jour=\(moment.extrait?.apresAujourdhui(a: moment.date)?.start.jour ?? Paris.jour(moment.date))"))
         }
         .configurationDisplayName("Aujourd’hui")
-        .description("Le reste de ta journée et tes tâches.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .description("Ta journée et tes tâches.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
+}
+
+/// Le vrai travail est dans l'app (`Survol/Systeme/Coche.swift`) : ici, ni jeton ni réseau. iOS ne passe jamais par là ; s'il le
+/// faisait, la tâche resterait à cocher.
+enum Coche {
+    static func envoyer(_: Int) async {}
 }
 
 /// L'extrait, vu à un instant.
@@ -45,6 +52,12 @@ struct Moment: TimelineEntry {
     init(date: Date, extrait: ExtraitWidget?) {
         self.date = date
         self.extrait = extrait.flatMap { $0.perime(a: date) ? nil : $0 }
+    }
+
+    /// L'agenda, au jour de l'événement montré.
+    var agenda: URL? {
+        let debut = extrait?.prochainCours(a: date)?.evenement.start.jour ?? Paris.jour(date)
+        return URL(string: "survol-widget://agenda?jour=\(max(debut, Paris.jour(date)))")
     }
 }
 

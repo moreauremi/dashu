@@ -32,6 +32,34 @@ import FoundationNetworking
         #expect(accents.map(\.id) == [2], "accents ignorés")
     }
 
+    @Test func unFichierMarkdownDevientUneNoteEtPartDansLaCorbeille() async throws {
+        let a = api()
+        let envoi: EnvoiOuvert = try await a.ecrire(.post, "/files/uploads", NouvelEnvoi(name: "Cours.md", size: 3, space: "ecole"))
+        let (code, octets) = try await a.envoyerOctets(.put, "/files/uploads/\(envoi.upload)", ["offset": "0"], Data("abc".utf8), type: "application/octet-stream")
+        #expect(code == 201)
+        let fichier = try JSONDecoder().decode(Fichier.self, from: octets)
+        #expect(fichier.estMarkdown)
+        let fait = try await a.enNote(fichier: fichier.id)
+        #expect(fait.note.title == "Cours")
+        #expect(fait.note.space == "ecole")
+        let corbeille = try await lire(a, "/trash", [:], [ElementCorbeille].self)
+        #expect(corbeille.map(\.cle) == ["fichier-\(fichier.id)"])
+        await #expect(throws: ErreurSurvol.refus(code: 400, message: "Seul un fichier Markdown (.md) peut devenir une note.")) {
+            _ = try await a.enNote(fichier: 3)
+        }
+    }
+
+    @Test func annulerUneSuppressionRendLeDossierEtSonContenu() async throws {
+        let a = api()
+        let avant = try await lire(a, "/files", ["space": "ecole", "folder": "2"], [Fichier].self)
+        try await a.supprimer("/folders/2")
+        #expect(try await lire(a, "/folders", [:], [Dossier].self).contains { $0.id == 2 } == false)
+        let _: Vide = try await a.ecrire(.post, "/trash/dossier/2/restore", Vide())
+        #expect(try await lire(a, "/folders", [:], [Dossier].self).contains { $0.id == 2 })
+        let apres = try await lire(a, "/files", ["space": "ecole", "folder": "2"], [Fichier].self)
+        #expect(Set(apres.map(\.id)) == Set(avant.map(\.id)))
+    }
+
     @Test func renommerDeplacerSupprimer() async throws {
         let a = api()
         let renomme: Fichier = try await a.ecrire(.patch, "/files/3", ModifFichier(name: "Rapport final"))

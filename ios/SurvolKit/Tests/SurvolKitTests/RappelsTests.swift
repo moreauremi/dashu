@@ -42,6 +42,7 @@ func tache(_ id: Int, _ titre: String, jour: String?, heure: String? = nil, stat
 
     @Test func uneJourneeEntiereNeSonnePas() {
         #expect(programme([evenement("Férié", "2027-01-11T00:00:00+01:00", "2027-01-12T00:00:00+01:00", journee: true)]).isEmpty)
+        #expect(programme([evenement("Congés", "2027-01-11T00:00:00+01:00", "2027-01-11T23:59:00+01:00")]).isEmpty)
     }
 
     /// L'heure change le dimanche 28 mars 2027 : 17:00 reste 17:00 à Paris.
@@ -73,7 +74,7 @@ func tache(_ id: Int, _ titre: String, jour: String?, heure: String? = nil, stat
             [tache(1, "Rendre", jour: "2027-01-11", heure: "17:00"), tache(2, "Lire", jour: "2027-01-12")],
             ReglagesRappels(cours: 60, taches: true, discret: true)
         )
-        #expect(rappels.map(\.titre) == ["Cours dans 1 h", "Une tâche arrive à échéance", "1 tâche à faire aujourd’hui"])
+        #expect(rappels.map(\.titre) == ["Ça commence dans 1 h", "Une tâche arrive à échéance", "1 tâche à faire aujourd’hui"])
         #expect(rappels.allSatisfy { $0.texte.isEmpty })
     }
 

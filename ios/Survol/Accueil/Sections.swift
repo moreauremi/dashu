@@ -14,6 +14,22 @@ struct LigneCalme: View {
     }
 }
 
+/// Ce que l'écran dit quand il n'y a rien à montrer : une phrase, sans carte autour.
+struct PhraseDuMoment: View {
+    let texte: String
+
+    var body: some View {
+        Text(texte)
+            .font(.title3)
+            .foregroundStyle(Jeton.texte)
+            // Alignée sur le titre. La section va d'un bord à l'autre : sinon, son coin arrondi rogne la première lettre.
+            .scenePadding(.horizontal)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+    }
+}
+
 struct LigneEchec: View {
     let erreur: ErreurSurvol
     let reessayer: () -> Void
@@ -46,21 +62,8 @@ struct Fantomes: View {
             .accessibilityLabel("Chargement")
             .accessibilityHidden(rang > 0)
             .listRowBackground(Jeton.carte)
+            // Sans identité à elles, dans une feuille, la première et la dernière restent en trou à la place des vraies lignes.
+            .id("fantome-\(rang)")
         }
-    }
-}
-
-/// N'apparaît que si l'attente dure.
-struct ApresUnDelai: ViewModifier {
-    let millisecondes: Int
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(visible ? 1 : 0)
-            .task {
-                try? await Task.sleep(for: .milliseconds(millisecondes))
-                visible = true
-            }
     }
 }

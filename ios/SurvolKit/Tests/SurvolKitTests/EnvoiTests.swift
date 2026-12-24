@@ -18,6 +18,8 @@ actor FauxEnvoi: ServeurEnvoi {
     var inconnu = false
     /// Répond toujours « reprends à 0 ».
     var toujoursAttendu = false
+    /// Le fichier est déjà rangé : tout morceau rend le même.
+    var fini = false
     var delai: Duration?
 
     init(taille: Int, chunkMax: Int = 64 * 1024 * 1024, dejaRecu: Data = Data()) {
@@ -33,6 +35,8 @@ actor FauxEnvoi: ServeurEnvoi {
         self.delai = delai
     }
 
+    func finir() { fini = true }
+
     func ouvrirEnvoi(_ demande: NouvelEnvoi) async throws -> EnvoiOuvert {
         ouvertures.append(demande)
         contenu = Data()
@@ -44,6 +48,7 @@ actor FauxEnvoi: ServeurEnvoi {
         appels.append((offset, octets.count))
         if let delai { try await Task.sleep(for: delai) }
         if !pannes.isEmpty { throw pannes.removeFirst() }
+        if fini { return .termine(unFichier(taille)) }
         if inconnu { throw ErreurSurvol.refus(code: 404, message: "introuvable") }
         if toujoursAttendu { return .attendu(0) }
         if offset != contenu.count { return .attendu(contenu.count) }
@@ -131,6 +136,41 @@ final class Releves: @unchecked Sendable {
         #expect(appels.dropFirst().map(\.offset) == [10, 20], "puis on reprend à 10 : rien n'est renvoyé")
         #expect(r.ouverts.isEmpty)
         #expect(r.tousLesProgres.first == 10)
+    }
+
+    /// La réponse du dernier morceau s'était perdue : le serveur redit le fichier, rien n'est renvoyé.
+    @Test func unEnvoiDejaRangeNeRepartPas() async throws {
+        let faux = FauxEnvoi(taille: 12)
+        await faux.finir()
+        let r = Releves()
+        let f = try await Televerseur(serveur: faux, morceau: 10, attentes: vite)
+            .envoyer(envoi(12, upload: "u1"), depuis: fichierDe(octets(12)), ouvert: r.ouvert, progression: r.progres)
+        #expect(f.id == 42)
+        #expect(await faux.ouvertures.isEmpty)
+        #expect(await faux.appels.map(\.octets) == [0])
+    }
+
+    /// Un serveur sans mémoire des envois finis répond 404 : l'app ne renvoie pas seule un fichier sans doute arrivé.
+    @Test func uneFinSansReponseNeRepartPasSeule() async throws {
+        let faux = FauxEnvoi(taille: 12)
+        await faux.regler(pannes: [.horsLigne, .refus(code: 404, message: "introuvable")])
+        let source = try fichierDe(octets(12))
+        let fin = Releves()
+        await #expect(throws: ErreurEnvoi.peutEtreArrive) {
+            _ = try await Televerseur(serveur: faux, morceau: 20, attentes: vite)
+                .envoyer(envoi(12), depuis: source, ouvert: { _ in }, finPartie: { fin.progres(1) }, progression: { _ in })
+        }
+        #expect(fin.tousLesProgres == [1])
+
+        await faux.regler(inconnu: true)
+        var partie = envoi(12, upload: "u2")
+        partie.fini = true
+        let relance = partie
+        await #expect(throws: ErreurEnvoi.peutEtreArrive) {
+            _ = try await Televerseur(serveur: faux, morceau: 20, attentes: vite)
+                .envoyer(relance, depuis: source, ouvert: { _ in }, progression: { _ in })
+        }
+        #expect(await faux.ouvertures.count == 1, "au lancement suivant, rien ne se rouvre")
     }
 
     @Test func unEnvoiAbandonneRecommenceDeZero() async throws {

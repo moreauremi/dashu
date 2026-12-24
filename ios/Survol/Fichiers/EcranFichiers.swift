@@ -1,4 +1,3 @@
-import QuickLook
 import SurvolKit
 import SwiftUI
 
@@ -10,6 +9,10 @@ struct EcranFichiers: View {
 
     @State private var modele: ModeleFichiers
     @State private var choisi: String?
+    /// L'espace où l'on est déjà ne se choisit pas une seconde fois ; ensuite, la personne mène.
+    @State private var amorce = false
+    @Namespace private var espaceDeNoms
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -25,10 +28,8 @@ struct EcranFichiers: View {
         } detail: {
             NavigationStack {
                 if let choisi, espaces.espace(choisi) != nil {
-                    VueDossier(lieu: Lieu(espace: choisi, dossier: nil), session: session, espaces: espaces, modele: modele)
-                        .navigationDestination(for: Lieu.self) { lieu in
-                            VueDossier(lieu: lieu, session: session, espaces: espaces, modele: modele)
-                        }
+                    dossier(Lieu(espace: choisi, dossier: nil))
+                        .navigationDestination(for: Lieu.self) { dossier($0) }
                 } else {
                     ContentUnavailableView("Choisis un espace", systemImage: "folder")
                         .background(Jeton.fond)
@@ -38,7 +39,13 @@ struct EcranFichiers: View {
             .id(choisi)
         }
         .navigationSplitViewStyle(.balanced)
-        .quickLookPreview($modele.apercu)
+        .onAppear { modele.ecouterLesEnvois() }
+        .onChange(of: espaces.ouverts.map(\.slug), initial: true) { _, ouverts in
+            guard !amorce, !ouverts.isEmpty else { return }
+            amorce = true
+            if ouverts.count == 1 { choisi = ouverts[0] } else if espaces.slug != EspaceActif.ensemble { choisi = espaces.slug }
+        }
+        .apercu($modele.apercu, depuis: espaceDeNoms, session: session, espaces: espaces) { modele.converti($0) }
         .sheet(item: $modele.presentation) { presentation in
             switch presentation {
             case .partage(let url):
@@ -49,20 +56,27 @@ struct EcranFichiers: View {
         }
     }
 
+    private func dossier(_ lieu: Lieu) -> some View {
+        VueDossier(lieu: lieu, session: session, espaces: espaces, modele: modele, espaceDeNoms: espaceDeNoms)
+    }
+
     private var listeDesEspaces: some View {
         List(selection: $choisi) {
             Section {
                 ForEach(espaces.ouverts) { espace in
-                    HStack(spacing: 12) {
-                        PointEspace(couleur: espace.color)
-                        Text(espace.name)
-                            .foregroundStyle(Jeton.texte)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    NavigationLink(value: espace.slug) {
+                        HStack(spacing: 12) {
+                            PointEspace(couleur: espace.color)
+                            Text(espace.name)
+                                .foregroundStyle(Jeton.texte)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(minHeight: 44)
                     }
-                    .frame(minHeight: 44)
+                    .listRowInsets(.vertical, 0)
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("Ouvre les fichiers de cet espace")
-                    .listRowBackground(choisi == espace.slug ? Color.accentColor.opacity(0.15) : Jeton.carte)
+                    .listRowBackground(choisi == espace.slug ? teinte.opacity(0.15) : Jeton.carte)
                 }
             } header: {
                 EnTete(titre: "Espaces")

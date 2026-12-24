@@ -1088,9 +1088,10 @@ async fn semer(app: &TestApp) -> (String, String) {
     )
     .await;
 
-    // Révisions : une fiche déjà vue, une neuve ; Minuteur : une séance en cours.
+    // Révisions : une fiche déjà vue, une neuve ; Minuteur : une séance en cours ;
+    // Candidatures : une vide, une avec sa réponse, une à relancer.
     let mut c = app.logged_in(ALICE).await;
-    for id in ["revisions", "minuteur", "tableaux"] {
+    for id in ["revisions", "minuteur", "tableaux", "candidatures"] {
         c.post(&format!("/settings/modules/{id}"), &[("actif", "1")])
             .await;
     }
@@ -1118,6 +1119,21 @@ async fn semer(app: &TestApp) -> (String, String) {
         (
             "/minuteur/start",
             json!({ "task_id": 1 }),
+            StatusCode::CREATED,
+        ),
+        (
+            "/candidatures",
+            json!({ "organization": "OVHcloud" }),
+            StatusCode::CREATED,
+        ),
+        (
+            "/candidatures",
+            json!({ "organization": "Lormel", "stage": "answered", "sent_on": jour(-20), "interview_on": jour(-9), "interview_at": "14:00", "answered_on": jour(-7) }),
+            StatusCode::CREATED,
+        ),
+        (
+            "/candidatures",
+            json!({ "organization": "Orange", "stage": "sent", "sent_on": jour(-12) }),
             StatusCode::CREATED,
         ),
     ] {

@@ -25,6 +25,9 @@ extension Jour {
     /// « janvier »
     var nomDuMois: String { Self.moisLongs[mois - 1] }
 
+    /// « janv. »
+    var moisCourt: String { Self.moisCourts[mois - 1] }
+
     /// « 11 janvier », « 1er mars »
     var jourEtMois: String { "\(quantieme) \(nomDuMois)" }
 
@@ -32,13 +35,14 @@ extension Jour {
     var complet: String { "\(nomDuJour) \(jourEtMois) \(annee)" }
 
     /// « hier », « aujourd’hui », « demain », « jeu. 14 janv. », avec l'année si ce n'est pas celle-ci.
-    func relatif(a aujourdhui: Jour) -> String {
+    /// `sansJour` : « 14 janv. », quand la place manque.
+    func relatif(a aujourdhui: Jour, sansJour: Bool = false) -> String {
         switch aujourdhui.jours(jusqua: self) {
         case -1: return "hier"
         case 0: return "aujourd’hui"
         case 1: return "demain"
         default:
-            let court = "\(Self.joursCourts[jourDeSemaine - 1]) \(quantieme) \(Self.moisCourts[mois - 1])"
+            let court = (sansJour ? "" : "\(Self.joursCourts[jourDeSemaine - 1]) ") + "\(quantieme) \(moisCourt)"
             return annee == aujourdhui.annee ? court : "\(court) \(annee)"
         }
     }

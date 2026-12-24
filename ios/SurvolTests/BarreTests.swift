@@ -45,7 +45,7 @@ struct BarreTests {
     }
 
     @Test func toutesLesCombinaisonsGardentUneSelectionValide() {
-        let cles = ["dashboard", "tasks", "notes", "files", "calendar"]
+        let cles = ["dashboard", "tasks", "notes", "files", "calendar", "revisions", "minuteur", "tableaux"]
         for masque in 0..<(1 << cles.count) {
             let choisies = cles.indices.filter { masque & (1 << $0) != 0 }.map { cles[$0] }
             for depart in Onglet.allCases {

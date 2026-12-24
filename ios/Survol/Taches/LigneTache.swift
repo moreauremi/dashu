@@ -9,6 +9,8 @@ struct LigneTache: View {
     let aujourdhui: Jour
     /// Absent en lecture seule.
     let cocher: (() -> Void)?
+    /// Le jour que dit déjà le titre de la section : la puce ne garde que l'heure. VoiceOver dit toujours tout.
+    var sousLeJour: Jour?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -34,24 +36,40 @@ struct LigneTache: View {
         }
     }
 
-    private var enRetard: Bool { !tache.done && tache.due_date.map { $0 < aujourdhui } == true }
-
-    private var echeance: String? {
-        tache.due_date.map { jour in
-            jour.relatif(a: aujourdhui) + (tache.due_time.map { " · \($0)" } ?? "")
+    /// Le serveur ne l'a pas encore (`AjoutsDeTaches`).
+    private var attente: (texte: String, symbole: String)? {
+        switch AjoutsDeTaches.deLApp.marque(tache.id) {
+        case .enAttente: ("en attente", "icloud.and.arrow.up")
+        case .aReessayer: ("à réessayer", "exclamationmark.arrow.circlepath")
+        case nil: nil
         }
+    }
+
+    private var enRetard: Bool { Self.enRetard(tache, aujourdhui: aujourdhui) }
+
+    nonisolated private static func enRetard(_ tache: Tache, aujourdhui: Jour) -> Bool { !tache.done && tache.due_date.map { $0 < aujourdhui } == true }
+
+    private var echeance: String? { Self.echeance(tache, aujourdhui: aujourdhui, sousLeJour: sousLeJour) }
+
+    /// « demain · 14:00 », ou « 14:00 » sous le titre « Demain » ; « 20 déc. » en retard, pour tenir sur une rangée.
+    nonisolated static func echeance(_ tache: Tache, aujourdhui: Jour, sousLeJour: Jour?) -> String? {
+        guard let jour = tache.due_date else { return nil }
+        let heure = tache.due_time?.description
+        if jour == sousLeJour { return heure }
+        return jour.relatif(a: aujourdhui, sansJour: enRetard(tache, aujourdhui: aujourdhui)) + (heure.map { " · \($0)" } ?? "")
     }
 
     private var sousTaches: String? {
         tache.items.isEmpty ? nil : "\(tache.items.count { $0.done })/\(tache.items.count)"
     }
 
-    private var repetition: String { Repetition(regle: tache.repeat).texte }
+    private var repetition: Repetition { Repetition(regle: tache.repeat) }
 
     @ViewBuilder
     private var puces: some View {
-        if echeance != nil || sousTaches != nil || espace != nil || tache.priority != .normal || !repetition.isEmpty {
+        if attente != nil || echeance != nil || sousTaches != nil || espace != nil || tache.priority != .normal || repetition != .jamais {
             ALaLigne(espacement: 6) {
+                if let attente { Puce(texte: attente.texte, symbole: attente.symbole) }
                 if let echeance {
                     Puce(texte: echeance, symbole: "clock", couleur: enRetard ? Jeton.danger : Jeton.texte2)
                 }
@@ -59,7 +77,7 @@ struct LigneTache: View {
                     Puce(texte: tache.priority.titre, symbole: tache.priority == .high ? "exclamationmark.triangle" : "arrow.down")
                 }
                 if let sousTaches { Puce(texte: sousTaches, symbole: "checklist") }
-                if !repetition.isEmpty { Puce(texte: repetition, symbole: "repeat") }
+                if repetition != .jamais { Puce(texte: repetition.enPuce, symbole: "repeat") }
                 if let espace { Puce(texte: espace.name, espace: espace.color) }
             }
         }
@@ -76,9 +94,10 @@ struct LigneTache: View {
         if !tache.items.isEmpty {
             morceaux.append("\(tache.items.count { $0.done }) sous-tâches faites sur \(tache.items.count)")
         }
-        if !repetition.isEmpty { morceaux.append("se répète \(repetition)") }
+        if repetition != .jamais { morceaux.append("se répète \(repetition.texte)") }
         if let espace { morceaux.append("espace \(espace.name)") }
         morceaux.append(tache.status.titre.lowercased())
+        if let attente { morceaux.append(attente.texte) }
         return morceaux.joined(separator: ", ")
     }
 }
@@ -117,7 +136,7 @@ private struct Puce: View {
         HStack(spacing: 4) {
             if let espace { PointEspace(couleur: espace) }
             if let symbole { Image(systemName: symbole).imageScale(.small) }
-            Text(texte).monospacedDigit()
+            Text(texte).monospacedDigit().contentTransition(.numericText())
         }
         .font(.footnote)
         .foregroundStyle(couleur)

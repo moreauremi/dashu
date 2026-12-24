@@ -25,6 +25,8 @@ public protocol ServeurEnvoi: Sendable {
 public enum ErreurEnvoi: Error, Equatable {
     /// Le fichier à envoyer a disparu ou a changé de taille depuis qu'on l'a choisi.
     case fichierIllisible
+    /// Tout est parti, et le serveur ne connaît plus l'envoi : il a sans doute rangé le fichier, sans que sa réponse arrive.
+    case peutEtreArrive
     /// Le serveur n'avance plus (réponses incohérentes).
     case bloque
 }
@@ -47,9 +49,10 @@ public struct Televerseur: Sendable {
     }
 
     /// Envoie (ou reprend) un fichier ; rend le fichier rangé. `ouvert` reçoit l'identifiant de l'envoi dès qu'il existe
-    /// chez le serveur, pour le garder au journal. `progression` reçoit les octets reçus par le serveur.
+    /// chez le serveur, pour le garder au journal. `finPartie` est appelé juste avant le dernier morceau. `progression` reçoit les octets reçus par le serveur.
     public func envoyer(_ envoi: EnvoiEnAttente, depuis source: URL,
                         ouvert: @Sendable (String) -> Void,
+                        finPartie: @Sendable () -> Void = {},
                         progression: @Sendable (Int) -> Void) async throws -> Fichier {
         let taille = envoi.taille
         var identifiant = envoi.upload
@@ -58,9 +61,15 @@ public struct Televerseur: Sendable {
 
         if let id = identifiant {
             // Reprise : où le serveur en est-il ? `nil` : cet envoi n'existe plus chez lui (abandonné après 24 h), on recommence.
-            if let recus = try await sonder(id, taille) {
-                offset = recus
-            } else {
+            switch try await sonder(id, taille) {
+            case .attendu(let recus)?: offset = recus
+            case .termine(let fichier)?:
+                // Tout était arrivé, seule la réponse s'était perdue : rien ne repart.
+                progression(taille)
+                return fichier
+            case .recu?: throw ErreurSurvol.illisible
+            case nil:
+                guard envoi.fini != true else { throw ErreurEnvoi.peutEtreArrive }
                 identifiant = nil
             }
         }
@@ -88,7 +97,14 @@ public struct Televerseur: Sendable {
             // Un fichier plus court que prévu : on ne l'enverra jamais en entier.
             if octets.isEmpty, offset < taille { throw ErreurEnvoi.fichierIllisible }
 
-            let reponse = try await avecReprises { try await serveur.envoyerMorceau(id, offset: offset, octets: octets) }
+            let fin = offset + octets.count >= taille
+            if fin { finPartie() }
+            let reponse: ReponseMorceau
+            do {
+                reponse = try await avecReprises { try await serveur.envoyerMorceau(id, offset: offset, octets: octets) }
+            } catch ErreurSurvol.refus(code: 404, message: _) where fin {
+                throw ErreurEnvoi.peutEtreArrive
+            }
             switch reponse {
             case .termine(let fichier):
                 progression(taille)
@@ -108,13 +124,11 @@ public struct Televerseur: Sendable {
         }
     }
 
-    /// Les octets que le serveur a reçus de cet envoi, ou `nil` s'il ne le connaît plus (404).
-    func sonder(_ id: String, _ taille: Int) async throws -> Int? {
+    /// Où en est cet envoi (`attendu`), le fichier s'il est déjà rangé (`termine`), ou `nil` si le serveur ne le connaît plus (404).
+    func sonder(_ id: String, _ taille: Int) async throws -> ReponseMorceau? {
         do {
             // Aucun `offset` ne vaut `taille + 1` côté serveur : il répond 409 avec `received`, sans lire le corps.
-            let r = try await avecReprises { try await serveur.envoyerMorceau(id, offset: taille + 1, octets: Data()) }
-            if case .attendu(let n) = r { return n }
-            throw ErreurSurvol.illisible
+            return try await avecReprises { try await serveur.envoyerMorceau(id, offset: taille + 1, octets: Data()) }
         } catch ErreurSurvol.refus(code: 404, message: _) {
             return nil
         }
