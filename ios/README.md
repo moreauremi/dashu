@@ -76,14 +76,20 @@ Dans ton compte (le dossier de `claude` ne t'est pas ouvert) :
     git clone https://github.com/moreauremi/dashu.git ~/survol
     open ~/survol/ios/Survol.xcodeproj
 
-Pour récupérer les mises à jour : `cd ~/survol && git pull`. Dans Xcode, choisis un iPhone (par exemple « iPhone 17 ») en haut de la fenêtre et appuie sur ▶ pour voir l'app dans le simulateur.
+Pour récupérer les mises à jour, même si d'anciens correctifs ont été posés dans ce dossier :
+
+    cd ~/survol && git fetch origin && git reset --hard origin/v1
+
+**Cela efface tes modifications locales de ce dossier**, correctifs compris ; `ios/Config/Local.xcconfig` (ta signature) reste. L'app dit sa version tout en bas de Compte : « 0.1.0 (14) » est la version 14.
+
+Dans Xcode, choisis un iPhone (par exemple « iPhone 17 ») en haut de la fenêtre et appuie sur ▶ pour voir l'app dans le simulateur.
 
 ## 9. Installer l'app sur ton iPhone (compte Apple gratuit)
 Dans **ta** session du Mac, pas celle de Claude. Il faut un iPhone en iOS 26 ou plus, et un câble. Compte un quart d'heure la première fois.
 
-1. **Le projet.** Dans le Terminal :
+1. **Le projet.** Dans le Terminal (s'il est déjà là, mets-le d'abord à jour : § 8) :
 
-       [ -d ~/survol ] && git -C ~/survol pull || git clone https://github.com/moreauremi/dashu.git ~/survol
+       [ -d ~/survol ] || git clone https://github.com/moreauremi/dashu.git ~/survol
        open ~/survol/ios/Survol.xcodeproj
 
 2. **Ton compte.** Xcode > Settings > Apple Accounts (ou « Accounts ») > **+** > ton identifiant Apple. Ton équipe porte la mention « (Personal Team) » ; le nom devant peut ne pas être le tien.
