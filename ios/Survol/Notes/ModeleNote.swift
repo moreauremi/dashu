@@ -39,6 +39,8 @@ final class ModeleNote: Identifiable {
     /// Bougé seulement par la lecture native ; très haut tant qu'elle n'a pas défilé.
     /// Écrit à chaque image du défilement : personne ne doit se redessiner pour lui.
     @ObservationIgnored var defilement: CGFloat = -.greatestFiniteMagnitude
+    /// La page se recharge (iOS l'a fermée pendant une longue pause) : là où on en était, la lecture qui revient l'ignore.
+    @ObservationIgnored private var reprise: CGFloat?
 
     let editeur: EditeurWeb
     let photos: PhotosDeNote
@@ -75,6 +77,7 @@ final class ModeleNote: Identifiable {
         editeur.echouer = { [weak self] in self?.echec($0) }
         editeur.avantDeRecharger = { [weak self] in
             // Le temps du chargement, la lecture native revient.
+            if let self, enDirect { reprise = editeur.web.scrollView.contentOffset.y }
             self?.enDirect = false
             await self?.libererLeBrouillon()
         }
@@ -162,7 +165,8 @@ final class ModeleNote: Identifiable {
         let vue = editeur.web.scrollView
         let haut = -vue.adjustedContentInset.top
         let bas = max(haut, vue.contentSize.height - vue.bounds.height + vue.adjustedContentInset.bottom)
-        vue.setContentOffset(CGPoint(x: 0, y: min(max(defilement, haut), bas)), animated: false)
+        vue.setContentOffset(CGPoint(x: 0, y: min(max(reprise ?? defilement, haut), bas)), animated: false)
+        reprise = nil
         enDirect = true
     }
 
@@ -176,6 +180,7 @@ final class ModeleNote: Identifiable {
     /// On quitte la note : ce qui manque au serveur est dans le brouillon, `ModeleNotes` l'enverra.
     func fermer() async {
         recherche.fermer()
+        reprise = nil
         if editeur.phase == .prete { await terminer() }
         editeur.fermer()
         enDirect = false
