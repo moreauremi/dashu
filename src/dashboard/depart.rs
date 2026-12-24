@@ -8,6 +8,9 @@ use sqlx::SqlitePool;
 use crate::auth::session::Ctx;
 use crate::web::AppResult;
 
+/// Où mène l'étape « Ajoute ton emploi du temps ».
+const AGENDA: &str = "/settings/agenda#agendas";
+
 pub struct Etape {
     pub titre: &'static str,
     pub texte: &'static str,
@@ -53,7 +56,7 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
         etapes.push(Etape {
             titre: "Ajoute ton emploi du temps",
             texte: "Colle le lien iCal d'Hyperplanning ou de Pronote\u{a0}: tes cours arrivent tout seuls.",
-            href: "/settings/agenda#agendas",
+            href: AGENDA,
             bouton: "Ajouter",
         });
     }
@@ -86,4 +89,12 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
         etapes,
         entreprise: crate::spaces::proposer_entreprise(ctx),
     }))
+}
+
+/// Le bloc propose déjà d'ajouter l'emploi du temps : « Aujourd'hui », juste
+/// dessous sur le téléphone, ne le redit pas.
+pub async fn propose_l_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
+    Ok(depart(db, ctx)
+        .await?
+        .is_some_and(|d| d.etapes.iter().any(|e| e.href == AGENDA)))
 }

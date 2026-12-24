@@ -114,6 +114,8 @@ struct Aujourdhui {
     agenda_outil: bool,
     /// Il y a un agenda ou un événement à montrer.
     sources: bool,
+    /// Sans agenda : « Pour commencer », au-dessus, propose déjà d'en ajouter un.
+    deja_propose: bool,
     notes: bool,
     /// `None` : le module Tâches est coupé.
     a_rendre: Option<ARendre>,
@@ -335,7 +337,10 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             .map(|e| ligne(&ctx, &toutes, e, now))
             .collect()
     };
+    let deja_propose =
+        agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
     Ok(web::html(Aujourdhui {
+        deja_propose,
         resume: if sources {
             resume(cours, autres)
         } else {

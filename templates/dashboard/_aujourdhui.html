@@ -42,7 +42,7 @@
     </div>
   </dialog>
   {% endif %}
-  {% else if agenda %}
+  {% else if agenda && !deja_propose %}
   <section class="jour-tete jour-vide">
     {% if sources %}
     <h2>Rien d'autre à venir</h2>

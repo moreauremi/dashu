@@ -237,12 +237,19 @@ async fn une_note_de_cours_demande_un_vrai_cours_du_compte() {
 async fn sans_cours_l_etat_dit_quoi_faire() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    alice.get("/e/ecole/").await;
+    // Compte neuf : « Pour commencer », au-dessus, le propose déjà. Une seule fois à l'écran.
+    let accueil = alice.get("/e/ecole/").await.body;
+    assert!(accueil.contains("Pour commencer") && accueil.contains("Ajoute ton emploi du temps"));
+    let vide = jour(&mut alice).await;
+    assert!(!vide.contains("Ajoute ton emploi du temps"));
+    assert!(vide.contains("Rien à rendre cette semaine."));
+
+    // « Pour commencer » fermé : « Aujourd'hui » le dit à son tour.
+    alice.post("/visite", &[]).await;
     let vide = jour(&mut alice).await;
     assert!(
         vide.contains("Ajoute ton emploi du temps") && vide.contains("/settings/agenda#agendas")
     );
-    assert!(vide.contains("Rien à rendre cette semaine."));
 
     // Vacances : le prochain cours, avec son jour.
     let debut = cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
