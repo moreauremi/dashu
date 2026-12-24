@@ -2542,7 +2542,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const root = $("[data-tour]");
     if (!root) return;
     // Recharger la page ne relance pas la visite.
-    history.replaceState(history.state, "", location.pathname);
+    window.history.replaceState(window.history.state, "", location.pathname); // « history » : voir plus haut
     if (tour.done) {
       root.hidden = true;
       return;
