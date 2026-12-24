@@ -191,19 +191,11 @@ pub async fn load(state: &AppState, ctx: &Ctx, key: &str) -> AppResult<Loaded> {
         let Some(files) = state.config.files.as_ref() else {
             return Ok(builtin(true));
         };
-        let file = sqlx::query!(
-            "SELECT name, size, storage_key FROM files WHERE id = ?2 AND expires_at IS NULL
-               AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
-            user,
-            id
-        )
-        .fetch_optional(&state.db)
-        .await?;
-        let Some(file) = file.filter(|f| f.size <= MAX_BYTES) else {
+        let file = crate::files::voir(&state.db, user, id).await?;
+        let Some(file) = file.filter(|f| f.expires_at.is_none() && f.size <= MAX_BYTES) else {
             return Ok(builtin(true));
         };
-        let path = crate::files::stored_path(&files.dir, &file.storage_key);
-        return Ok(match tokio::fs::read(&path).await {
+        return Ok(match tokio::fs::read(file.contenu.chemin(files)).await {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
                 Loaded {
@@ -236,21 +228,25 @@ pub async fn reference_docx(
         return Ok(None);
     };
     let user = ctx.user.id;
-    let file = sqlx::query!(
-        r#"SELECT id AS "id!", size, storage_key FROM files
+    let id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM files
            WHERE folder_id = ?2 AND expires_at IS NULL AND lower(name) LIKE '%.docx'
              AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
-           ORDER BY updated_at DESC, id DESC LIMIT 1"#,
-        user,
-        folder
+           ORDER BY updated_at DESC, id DESC LIMIT 1",
     )
+    .bind(user)
+    .bind(folder)
     .fetch_optional(&state.db)
     .await?;
-    let Some(file) = file.filter(|f| f.size <= REFERENCE_MAX_BYTES) else {
+    let Some(id) = id else {
         return Ok(None);
     };
-    let path = crate::files::stored_path(&files.dir, &file.storage_key);
-    match tokio::fs::read(&path).await {
+    let file = crate::files::voir(&state.db, user, id).await?;
+    let Some(file) = file.filter(|f| f.expires_at.is_none() && f.size <= REFERENCE_MAX_BYTES)
+    else {
+        return Ok(None);
+    };
+    match tokio::fs::read(file.contenu.chemin(files)).await {
         Ok(bytes) if bytes.starts_with(b"PK\x03\x04") => Ok(Some(bytes)),
         Ok(_) => {
             tracing::warn!("document de référence Word : pas un fichier ZIP");

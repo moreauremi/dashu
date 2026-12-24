@@ -270,51 +270,13 @@ pub(crate) async fn shared_files(db: &SqlitePool, user: i64) -> AppResult<HashSe
 // Page publique
 // ---------------------------------------------------------------------
 
-/// Un fichier atteint par un lien valable.
-struct Shared {
-    name: String,
-    size: i64,
-    storage_key: String,
-    expires_at: i64,
-}
-
 /// Le fichier d'un jeton, si le lien est valable : bon format, connu, ni
 /// expiré ni révoqué, fichier toujours là et rangé.
-async fn lookup(db: &SqlitePool, token: &str) -> AppResult<Option<Shared>> {
+async fn lookup(db: &SqlitePool, token: &str) -> AppResult<Option<super::acces::Partage>> {
     if !super::is_token(token) {
         return Ok(None);
     }
-    let token_hash = hash(token);
-    let now = time::now();
-    let suspendu: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM share_links l JOIN users u ON u.id = l.user_id
-                         WHERE l.token_hash = ? AND u.suspended_at IS NOT NULL)",
-    )
-    .bind(&token_hash)
-    .fetch_one(db)
-    .await?;
-    if suspendu {
-        return Ok(None);
-    }
-    // Le créateur du lien doit encore avoir accès à l'espace du fichier : un
-    // fichier sorti d'un espace partagé vers l'espace privé d'un autre membre,
-    // ou un membre parti, ne laisse pas de lien ouvert derrière lui.
-    Ok(sqlx::query!(
-        r#"SELECT f.name, f.size, f.storage_key, l.expires_at
-           FROM share_links l JOIN files f ON f.id = l.file_id
-           WHERE l.token_hash = ? AND l.revoked_at IS NULL AND l.expires_at > ? AND f.expires_at IS NULL
-             AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = l.user_id)"#,
-        token_hash,
-        now
-    )
-    .fetch_optional(db)
-    .await?
-    .map(|row| Shared {
-        name: row.name,
-        size: row.size,
-        storage_key: row.storage_key,
-        expires_at: row.expires_at,
-    }))
+    Ok(super::acces::par_lien(db, &hash(token), time::now()).await?)
 }
 
 #[derive(Template)]
@@ -371,7 +333,7 @@ pub async fn download(
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
     let shared = lookup(&state.db, &token).await?.ok_or(AppError::NotFound)?;
     let mut response =
-        super::attachment_response(files, &shared.name, shared.size, &shared.storage_key).await?;
+        super::attachment_response(files, &shared.name, shared.size, &shared.contenu).await?;
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),

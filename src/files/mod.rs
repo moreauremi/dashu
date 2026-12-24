@@ -9,12 +9,18 @@
 //!   chacun écrit sur le disque au fil de l'eau : la mémoire de dashu ne
 //!   dépend pas de la taille du fichier.
 //! * L'accès se décide par l'espace (vue `space_access`), sauf pour Temporaire,
-//!   qui reste à son auteur (`user_id`).
+//!   qui reste à son auteur (`user_id`). Une seule fonction la décide,
+//!   [`voir`], et rien ne s'ouvre sans elle (`acces.rs`).
 
+mod acces;
 pub(crate) mod en_note;
 pub mod quota;
 pub mod share;
 pub mod tags;
+
+pub(crate) use acces::{
+    Contenu, Fichier, fichier_visible, pour_export, pour_vignette, remove_stored, voir,
+};
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
@@ -968,27 +974,17 @@ pub(crate) async fn rename_to(
     id: i64,
     typed: &str,
 ) -> AppResult<Option<String>> {
-    let old = sqlx::query_scalar!(
-        "SELECT name FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-        user,
-        id
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let Some(name) = renamed(&old, typed) else {
+    let old = voir(db, user, id).await?.ok_or(AppError::NotFound)?;
+    let Some(name) = renamed(&old.name, typed) else {
         return Ok(None);
     };
-    sqlx::query!(
-        "UPDATE files SET name = ?2 WHERE id = ?3
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-        user,
-        name,
-        id
-    )
+    sqlx::query(concat!(
+        "UPDATE files SET name = ?2 WHERE id = ?3 AND ",
+        fichier_visible!()
+    ))
+    .bind(user)
+    .bind(&name)
+    .bind(id)
     .execute(db)
     .await?;
     Ok(Some(name))
@@ -1005,15 +1001,14 @@ pub(crate) async fn move_into(
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
     let folder = crate::folders::target(db, user, space, folder).await?;
-    let moved = sqlx::query!(
-        "UPDATE files SET space_id = ?2, folder_id = ?3 WHERE id = ?4
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-        user,
-        space,
-        folder,
-        id
-    )
+    let moved = sqlx::query(concat!(
+        "UPDATE files SET space_id = ?2, folder_id = ?3 WHERE id = ?4 AND ",
+        fichier_visible!()
+    ))
+    .bind(user)
+    .bind(space)
+    .bind(folder)
+    .bind(id)
     .execute(db)
     .await?
     .rows_affected();
@@ -1530,8 +1525,9 @@ async fn finish(
         .context("empreinte d'un fichier reçu")?;
     let size = tokio::fs::metadata(&part).await?.len() as i64;
 
-    let key = web::csrf::random_token();
-    let dest = stored_path(&files.dir, &key);
+    let contenu = Contenu::nouveau();
+    let key = contenu.cle();
+    let dest = contenu.chemin(files);
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
@@ -1785,17 +1781,10 @@ pub async fn download(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
-    let row = sqlx::query!(
-        "SELECT name, size, storage_key FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-        ctx.user.id,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    attachment_response(files, &row.name, row.size, &row.storage_key).await
+    let row = voir(&state.db, ctx.user.id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    attachment_response(files, &row.name, row.size, &row.contenu).await
 }
 
 /// Un fichier servi en téléchargement, jamais comme une page : type
@@ -1805,10 +1794,9 @@ pub(crate) async fn attachment_response(
     files: &FilesConfig,
     name: &str,
     size: i64,
-    key: &str,
+    contenu: &Contenu,
 ) -> AppResult<Response> {
-    let path = stored_path(&files.dir, key);
-    let file = tokio::fs::File::open(&path)
+    let file = tokio::fs::File::open(contenu.chemin(files))
         .await
         .context("fichier absent du disque")?;
 
@@ -1916,19 +1904,6 @@ pub async fn delete(
         Some(next) => web::local_path(Some(next)),
         None => "/files",
     }))
-}
-
-/// Efface du disque le contenu d'un fichier, sa vignette et son grand aperçu.
-/// À appeler une fois la ligne de `files` supprimée.
-pub async fn remove_stored(config: &FilesConfig, key: &str) {
-    let path = stored_path(&config.dir, key);
-    for path in [thumb_path(&path), preview_path(&path), path] {
-        if let Err(error) = tokio::fs::remove_file(&path).await
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, "suppression d'un fichier du disque");
-        }
-    }
 }
 
 // ---------------------------------------------------------------------
@@ -2136,17 +2111,7 @@ pub(crate) async fn origin_label(
                         t
                     }
                 }),
-                (None, Some(id)) => {
-                    sqlx::query_scalar!(
-                        "SELECT name FROM files WHERE id = ?2
-                           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-                        ctx.user.id,
-                        id
-                    )
-                    .fetch_optional(db)
-                    .await?
-                }
+                (None, Some(id)) => voir(db, ctx.user.id, id).await?.map(|f| f.name),
                 _ => Some("Retour".to_string()),
             };
             match title {
@@ -2167,18 +2132,9 @@ pub async fn view(
 ) -> AppResult<Response> {
     let depuis = valid_origin(query.depuis.as_deref());
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
-    let row = sqlx::query!(
-        r#"SELECT space_id, folder_id, name, mime, size, storage_key, updated_at, thumb, preview, expires_at,
-                  from_link AS "from_link!: bool"
-           FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))"#,
-        ctx.user.id,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = voir(&state.db, ctx.user.id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     // Fichier d'un autre espace : il s'ouvre dans le sien (sauf ceux de
     // l'onglet Outils, qui n'appartiennent encore à aucune liste). Depuis
     // Perso, la vue d'ensemble, il s'ouvre sur place, avec la pastille de son
@@ -2217,8 +2173,7 @@ pub async fn view(
             _ => "none",
         },
         m if is_text(m) => {
-            let path = stored_path(&files.dir, &row.storage_key);
-            let text = read_start(&path, TEXT_PREVIEW_BYTES).await?;
+            let text = read_start(&row.contenu.chemin(files), TEXT_PREVIEW_BYTES).await?;
             truncated = row.size as u64 > TEXT_PREVIEW_BYTES;
             if m == "text/markdown" {
                 text_html = crate::notes::markdown::render(&text);
@@ -2352,16 +2307,9 @@ pub async fn raw(
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
-    let row = sqlx::query!(
-        "SELECT name, mime, size, storage_key FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-        ctx.user.id,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = voir(&state.db, ctx.user.id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let (content_type, disposition_kind) = raw_kind(&row.mime).ok_or(AppError::NotFound)?;
     let total = row.size as u64;
     let wanted = parse_range(
@@ -2380,7 +2328,7 @@ pub async fn raw(
         }
     };
 
-    let path = stored_path(&files.dir, &row.storage_key);
+    let path = row.contenu.chemin(files);
     let mut response = (status, file_body(&path, start, len).await?).into_response();
     let h = response.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(content_type)?);
@@ -2497,25 +2445,15 @@ pub(crate) async fn derived_image(
     big: bool,
 ) -> AppResult<Response> {
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
-    let row = sqlx::query!(
-        "SELECT storage_key, thumb, preview FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-           OR (expires_at IS NOT NULL AND user_id = ?1))",
-        user,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = voir(&state.db, user, id).await?.ok_or(AppError::NotFound)?;
     let ready = if big { row.preview } else { row.thumb };
     if ready != 1 {
         return Err(AppError::NotFound);
     }
-    let stored = stored_path(&files.dir, &row.storage_key);
     let path = if big {
-        preview_path(&stored)
+        row.contenu.apercu(files)
     } else {
-        thumb_path(&stored)
+        row.contenu.vignette(files)
     };
     let len = tokio::fs::metadata(&path)
         .await
@@ -2549,21 +2487,6 @@ pub fn prepare_storage(config: &FilesConfig) {
     if let Err(error) = std::fs::create_dir_all(config.dir.join(INCOMING)) {
         tracing::warn!(%error, dir = %config.dir.display(), "dossier des fichiers inutilisable");
     }
-}
-
-/// Emplacement du contenu d'un fichier : `<dossier>/<ab>/<abcdef…>`.
-pub fn stored_path(dir: &FsPath, key: &str) -> PathBuf {
-    dir.join(&key[..2]).join(key)
-}
-
-/// Vignette d'un fichier, à côté de lui : `<clé>.thumb.jpg`.
-pub fn thumb_path(stored: &FsPath) -> PathBuf {
-    stored.with_extension("thumb.jpg")
-}
-
-/// Grand aperçu d'un fichier, à côté de lui : `<clé>.preview.jpg`.
-pub fn preview_path(stored: &FsPath) -> PathBuf {
-    stored.with_extension("preview.jpg")
 }
 
 // ---------------------------------------------------------------------
@@ -2886,14 +2809,5 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), Wanted::Full);
         assert_eq!(parse_range(Some("octets=0-1"), 100), Wanted::Full);
         assert_eq!(parse_range(Some("bytes=0-"), 0), Wanted::Unsatisfiable);
-    }
-
-    #[test]
-    fn chemin_de_stockage() {
-        let key = "abcdef0123";
-        assert_eq!(
-            stored_path(FsPath::new("/srv/f"), key),
-            PathBuf::from("/srv/f/ab/abcdef0123")
-        );
     }
 }

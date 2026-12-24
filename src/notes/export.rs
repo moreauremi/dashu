@@ -374,16 +374,16 @@ async fn avec_photos(state: &AppState, user: i64, markdown: &str) -> AppResult<O
         if citee.place.start < fait {
             continue;
         }
-        let Some((cle, taille)) = trouver_photo(state, user, citee.fichier).await? else {
+        let Some(photo) = trouver_photo(state, user, citee.fichier).await? else {
             continue;
         };
-        let source = files::stored_path(&files.dir, &cle);
-        if octets + taille > PHOTOS_MAX_OCTETS
+        let source = photo.contenu.chemin(files);
+        if octets + photo.size > PHOTOS_MAX_OCTETS
             || !tokio::fs::try_exists(&source).await.unwrap_or(false)
         {
             continue;
         }
-        octets += taille;
+        octets += photo.size;
         let nom = format!("{marque}-{:02}", photos.len() + 1);
         out.push_str(&markdown[fait..citee.adresse.start]);
         out.push_str(&nom);
@@ -407,19 +407,11 @@ async fn avec_photos(state: &AppState, user: i64, markdown: &str) -> AppResult<O
     }))
 }
 
-/// Où est une image et combien elle pèse, avec le contrôle de
-/// `GET /files/{id}/raw`.
-async fn trouver_photo(state: &AppState, user: i64, id: i64) -> AppResult<Option<(String, i64)>> {
-    Ok(sqlx::query_as(
-        "SELECT storage_key, size FROM files WHERE id = ? AND expires_at IS NULL
-           AND mime LIKE 'image/%' AND size <= ?
-           AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-    )
-    .bind(id)
-    .bind(PHOTO_MAX_OCTETS)
-    .bind(user)
-    .fetch_optional(&state.db)
-    .await?)
+/// Une image que `user` voit, rangée (pas de Temporaire) et pas trop lourde.
+async fn trouver_photo(state: &AppState, user: i64, id: i64) -> AppResult<Option<files::Fichier>> {
+    Ok(files::voir(&state.db, user, id).await?.filter(|f| {
+        f.expires_at.is_none() && f.mime.starts_with("image/") && f.size <= PHOTO_MAX_OCTETS
+    }))
 }
 
 /// Réponse de téléchargement : jamais affichée comme une page (même en-têtes

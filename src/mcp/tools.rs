@@ -1413,13 +1413,13 @@ async fn read_file(state: &AppState, user: &ApiUser, read: FileRead) -> Result<V
             .files
             .as_ref()
             .ok_or_else(|| ApiError::bad_request("fichiers désactivés sur ce serveur"))?;
-        let (_, size, key) = api::stored(&state.db, user, read.id).await?;
-        if usize::try_from(size).unwrap_or(usize::MAX) > MCP_FILE_MAX {
+        let fichier = api::stored(&state.db, user, read.id).await?;
+        if usize::try_from(fichier.size).unwrap_or(usize::MAX) > MCP_FILE_MAX {
             return Err(ApiError::bad_request(
                 "fichier de plus de 10 Mo : télécharge-le par l'API (GET /api/v1/files/{id}/download) ou sur le site",
             ));
         }
-        let bytes = tokio::fs::read(crate::files::stored_path(&config.dir, &key))
+        let bytes = tokio::fs::read(fichier.contenu.chemin(config))
             .await
             .map_err(|e| ApiError::internal(e.into()))?;
         value["content_base64"] = Value::String(BASE64.encode(bytes));

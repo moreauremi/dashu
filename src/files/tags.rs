@@ -127,17 +127,10 @@ async fn fragment(db: &SqlitePool, user: i64, id: i64) -> AppResult<Response> {
 /// 404 si le fichier n'existe pas ou n'est pas accessible (espace d'un autre,
 /// ou Temporaire d'un autre).
 async fn ensure_owned(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
-    sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-                OR (expires_at IS NOT NULL AND user_id = ?1))"#,
-        user,
-        id
-    )
-    .fetch_optional(db)
-    .await?
-    .map(|_| ())
-    .ok_or(AppError::NotFound)
+    super::voir(db, user, id)
+        .await?
+        .map(|_| ())
+        .ok_or(AppError::NotFound)
 }
 
 /// Les tags d'un fichier, par nom.

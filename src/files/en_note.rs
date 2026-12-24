@@ -4,7 +4,7 @@
 
 use sqlx::{SqliteConnection, SqlitePool};
 
-use super::stored_path;
+use super::voir;
 use crate::AppState;
 use crate::notes::{self, cle};
 use crate::time;
@@ -48,9 +48,6 @@ impl From<Echec> for crate::api::ApiError {
         }
     }
 }
-
-/// Le fichier lu : espace, dossier, nom, type, taille, clé de stockage, expiration.
-type Ligne = (i64, Option<i64>, String, String, i64, String, Option<i64>);
 
 /// La note obtenue, et si la demande était un rejeu.
 pub(crate) struct Fait {
@@ -186,35 +183,27 @@ async fn utilise(db: &SqlitePool, id: i64, space: i64, now: i64) -> Result<Optio
 pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<Fait, Echec> {
     let db = &state.db;
     let files = state.config.files.as_ref().ok_or(Echec::NotFound)?;
-    let row: Option<Ligne> = sqlx::query_as(
-        "SELECT space_id, folder_id, name, mime, size, storage_key, expires_at FROM files WHERE id = ?2
-           AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-             OR (expires_at IS NOT NULL AND user_id = ?1))",
-    )
-    .bind(who.user)
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
-    let Some((space, folder, name, mime, size, key, expires_at)) = row else {
+    let Some(fichier) = voir(db, who.user, id).await? else {
         return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
     };
-    if expires_at.is_some() {
+    let space = fichier.space_id;
+    if fichier.expires_at.is_some() {
         return Err(Echec::Conflit(
             "Garde d'abord ce fichier dans un dossier (Ranger), puis modifie-le comme une note."
                 .into(),
         ));
     }
-    let title = titre_du_nom(&name).filter(|_| mime == "text/markdown");
+    let title = titre_du_nom(&fichier.name).filter(|_| fichier.mime == "text/markdown");
     let Some(title) = title else {
         return Err(Echec::Mauvais(
             "Seul un fichier Markdown (.md) peut devenir une note.".into(),
         ));
     };
     // 4 octets au plus par caractère, plus le BOM.
-    if size > 4 * crate::api::BODY_MAX_CHARS as i64 + 3 {
+    if fichier.size > 4 * crate::api::BODY_MAX_CHARS as i64 + 3 {
         return Err(trop_gros());
     }
-    let body = lire_texte(tokio::fs::read(stored_path(&files.dir, &key)).await?)?;
+    let body = lire_texte(tokio::fs::read(fichier.contenu.chemin(files)).await?)?;
     let title: String = title.trim().chars().take(notes::TITLE_MAX_CHARS).collect();
     if let Some(message) = utilise(db, id, space, time::now()).await? {
         return Err(Echec::Conflit(message));
@@ -231,21 +220,17 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     )
     .bind(who.user)
     .bind(space)
-    .bind(folder)
+    .bind(fichier.folder_id)
     .bind(now)
     .bind(now)
     .bind(id)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
-    let live: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM files WHERE id = ? AND space_id = ? AND deleted_at IS NULL",
-    )
-    .bind(id)
-    .bind(space)
-    .fetch_one(&mut *tx)
-    .await?;
-    if live == 0 {
+    let encore = voir(&mut *tx, who.user, id)
+        .await?
+        .filter(|f| f.space_id == space && f.expires_at.is_none());
+    if encore.is_none() {
         drop(tx);
         return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
     }

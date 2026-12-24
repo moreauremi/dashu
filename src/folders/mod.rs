@@ -1047,16 +1047,9 @@ pub async fn picker(
             )
         }
         (None, Some(id), _) => {
-            let file = sqlx::query!(
-                "SELECT space_id, folder_id, name, expires_at FROM files WHERE id = ?2
-                   AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
-                   OR (expires_at IS NOT NULL AND user_id = ?1))",
-                user,
-                id
-            )
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or(AppError::NotFound)?;
+            let file = crate::files::voir(&state.db, user, id)
+                .await?
+                .ok_or(AppError::NotFound)?;
             // Fichier de l'onglet Outils, pas encore rangé : le garder.
             if file.expires_at.is_some() {
                 (

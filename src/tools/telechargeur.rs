@@ -39,7 +39,7 @@ use crate::auth::session::Ctx;
 use crate::config::FilesConfig;
 use crate::files;
 use crate::time;
-use crate::web::{self, AppError, AppResult, see_other};
+use crate::web::{AppError, AppResult, see_other};
 
 /// Dossier des téléchargements, dans `WORK_DIR`.
 pub const DIR: &str = "downloads";
@@ -458,8 +458,9 @@ async fn store(
     let mime = files::mime_for(&name);
 
     let sha256 = files::hash_file(taken.to_path_buf()).await?;
-    let key = web::csrf::random_token();
-    let dest = files::stored_path(&files.dir, &key);
+    let contenu = files::Contenu::nouveau();
+    let key = contenu.cle();
+    let dest = contenu.chemin(files);
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }

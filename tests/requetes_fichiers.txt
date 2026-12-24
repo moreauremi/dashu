@@ -1,0 +1,103 @@
+# Garde des requêtes sur les fichiers, vérifiée par
+# tests/integration/fichiers_acces.rs (garde_des_requetes_sur_les_fichiers).
+#
+# L'accès à un fichier se décide dans src/files/acces.rs : `files::voir` pour un
+# compte. Avant d'ajouter une requête ici, voir si `voir` suffit ; pour une
+# liste ou une écriture, reprendre la règle avec `files::fichier_visible!()`.
+#
+# Une ligne par requête qui touche la table `files` :
+# « <source> <empreinte> : <raison> », la raison disant pourquoi personne n'y
+# voit le fichier d'un autre. Une requête ajoutée ou modifiée change
+# d'empreinte et fait échouer le test, qui affiche la ligne à recopier ici.
+
+src/api/contenu.rs 712418df0d87 : liste de l'API : la règle complète, coupée en deux (rangés ou Temporaire) pour garder les index
+src/api/contenu.rs ee9423ebbb7b : efface un fichier du Temporaire du compte ; un fichier rangé passe par trash::file
+src/appli/editeur.rs b9382d9c1d54 : resserre une session d'éditeur aux images rangées dans l'espace de sa note (booléen) ; la route appelée fait ensuite son propre contrôle (voir)
+src/candidatures/mod.rs e1cfb4a7e1aa : fichiers à joindre : règle commune (fichier_visible!)
+src/candidatures/mod.rs 510093c3c99d : fichiers joints : règle commune (fichier_visible!)
+src/commands/mod.rs 8857cf75ed97 : recherche de la palette : fichiers rangés dans un espace du compte (space_access)
+src/commands/recherche.rs 8a5d045c49e4 : recherche partout : fichiers rangés dans un espace non archivé du compte (space_access)
+src/dashboard/mod.rs 6ca38a02efd1 : widget Fichiers : rangés dans un espace du compte (space_access)
+src/dashboard/mod.rs b3d1da7f1011 : leur nombre, même filtre
+src/dashboard/mod.rs 0998fd78eb78 : widget des liens : fichiers rangés dans un espace du compte (space_access)
+src/dashboard/mod.rs 53cee3430133 : nombre et taille seulement ; la règle complète
+src/files/acces.rs 0ff378c7194a : voir : le contrôle unique (fichier_visible!)
+src/files/acces.rs 29a33a6b75f4 : par_lien : le jeton du lien tient lieu de compte ; son auteur doit encore voir l'espace
+src/files/acces.rs fb1f06bdac36 : pour_export : espaces dont le compte est propriétaire
+src/files/acces.rs 7f93cc9dcdf5 : pour_vignette : service de conversion, rien n'est rendu à un compte
+src/files/mod.rs 640e70e3b108 : liste : fichiers rangés dans un espace du compte (space_access)
+src/files/mod.rs 2e6c9c28fbc2 : recherche par nom : numéros seulement, space_access, puis croisés avec la liste ci-dessus
+src/files/mod.rs 14597e265387 : liste du Temporaire du compte (user_id)
+src/files/mod.rs e8ecd8f2d028 : liste d'un dossier : space_access
+src/files/mod.rs f91af9db55df : nombre de fichiers par espace du compte (space_access)
+src/files/mod.rs 4d96d9414937 : nombre de fichiers du Temporaire du compte (user_id)
+src/files/mod.rs 15a9519ad61b : garder un fichier : sa taille, dans le Temporaire du compte (user_id)
+src/files/mod.rs 01a65cb5c9c9 : garder un fichier : du Temporaire du compte (user_id) vers un espace vérifié par folders::target
+src/files/mod.rs 7da56909cfca : renommer : règle commune dans l'écriture (fichier_visible!)
+src/files/mod.rs 6fbb67eb0e19 : ranger : règle commune dans l'écriture (fichier_visible!), arrivée vérifiée par folders::target
+src/files/mod.rs 0eedaf0e7e94 : fin d'envoi redemandée : numéro du fichier, envoi du compte et space_access
+src/files/mod.rs 7d0f818c0be3 : arrivée d'un fichier : espace et dossier vérifiés à l'ouverture de l'envoi
+src/files/mod.rs 6b8817a3c74a : purge du Temporaire échu : clés à effacer du disque, rien n'est rendu
+src/files/mod.rs ee9423ebbb7b : efface un fichier du Temporaire du compte ; un fichier rangé passe par trash::file
+src/files/quota.rs a14378e26909 : place prise par le compte lui-même (somme)
+src/files/quota.rs e30eccf67d38 : place réservée par le compte lui-même (somme)
+src/files/quota.rs b3da6620ae79 : console dashu quota (Rémi) : somme de l'installation
+src/files/share.rs 87368c6444c4 : liens d'un fichier : space_access, aucun nom rendu
+src/files/share.rs 8c0d114dc4a6 : créer un lien : plus strict que voir (rangé seulement ; dans une école, l'auteur ou le propriétaire de l'espace)
+src/files/share.rs 95006244e60b : créer un lien : booléen, juste après le contrôle ci-dessus
+src/files/share.rs 3cb0b66d8305 : révoquer un lien : space_access dans l'écriture
+src/files/share.rs 5a121d7003be : nombre de liens coupés par un déplacement que le compte vient de faire
+src/files/share.rs 5db2611950d3 : marque « partagé » des listes : numéros, space_access
+src/files/tags.rs 9fbcf38d6dfd : tags par fichier pour les listes : space_access ; les listes n'en prennent que leurs fichiers
+src/folders/mod.rs 6a32e13735ea : nombre de fichiers par dossier : space_access
+src/folders/mod.rs 5e88aadc7d57 : suppression d'un dossier du compte : ses fichiers remontent, rien n'est rendu
+src/folders/mod.rs 306f284eac80 : déplacement d'un dossier du compte : ses conversions suivent, rien n'est rendu
+src/folders/mod.rs ff5f210de038 : déplacement d'un dossier du compte : ses fichiers suivent, rien n'est rendu
+src/notes/mod.rs 0403a666da57 : images d'une note rangée ailleurs : numéro seulement, puis files::move_into refait le contrôle
+src/notes/mod.rs 2ba41133eef6 : noms de tags proposés : space_access
+src/onelife/clients/mod.rs 14da08a92b57 : fichiers du dossier d'un client : space_access
+src/onelife/templates.rs 78d400392749 : modèles du dossier choisi : space_access
+src/onelife/templates.rs b0be21a037ef : document Word de référence : numéro seulement, space_access, puis files::voir
+src/push/mod.rs 7c7bd4cf4639 : notification de fin de conversion : nom du résultat, envoyée au seul compte qui a lancé la conversion
+src/settings/donnees.rs 1a8bb3ee427b : place prise par les fichiers du compte lui-même (sommes par espace)
+src/settings/donnees.rs 8b695ac91478 : place prise par le Temporaire du compte lui-même
+src/settings/suppression.rs 2ff5bd4cad3c : suppression de compte : ses tags passent au propriétaire de l'espace, rien n'est rendu
+src/settings/suppression.rs 937a1941286f : suppression de compte : ses tags passent au propriétaire de l'espace, rien n'est rendu
+src/settings/suppression.rs 5caa97446a88 : suppression de compte : ses fichiers chez les autres passent au propriétaire de l'espace
+src/settings/suppression.rs ee7d6b03e8de : suppression de compte : clés à effacer du disque
+src/signalements.rs dfb8b06f866f : espace fermé après un signalement : ses liens sont révoqués, rien n'est rendu
+src/spaces/mod.rs 15a9519ad61b : changer d'espace : ce fichier est-il dans le Temporaire du compte (user_id)
+src/spaces/mod.rs 9b00af950d19 : contenu d'un espace avant de le supprimer : nombre et taille
+src/spaces/mod.rs 696e099be871 : suppression d'un espace par son propriétaire : ses fichiers vont dans un autre de ses espaces
+src/spaces/mod.rs c0bef5eaba74 : départ d'un membre : ses liens sont révoqués, rien n'est rendu
+src/tools/mod.rs 0785c6ddcaba : règles d'un espace à l'arrivée d'un fichier : type seulement, space_access ; la conversion passe par files::voir
+src/tools/mod.rs 56a41fbbb20c : service de conversion : marque « pas de vignette », rien n'est rendu
+src/tools/mod.rs 58d891c863dd : rattrapage des vignettes au démarrage : numéros, pour files::pour_vignette
+src/tools/mod.rs 97fca935c761 : service de conversion : place et échéance de l'original, pour ranger le résultat
+src/tools/mod.rs db951e6ff8ed : arrivée du résultat d'une conversion, au compte et dans l'espace de sa tâche
+src/tools/mod.rs 4c4cc1fac3ed : service de conversion : marque « vignette prête », rien n'est rendu
+src/tools/mod.rs 363df6b4e619 : suivi des conversions du compte (j.user_id) : taille du résultat seulement
+src/tools/mod.rs 572f79745f55 : remplacer l'original : dans la transaction où files::voir l'a contrôlé
+src/tools/mod.rs abec70e15ef3 : remplacer l'original : dans la transaction où files::voir a contrôlé l'original et le résultat
+src/tools/mod.rs 832942c2c713 : conversions en cours du compte (j.user_id) : nombres et espace, aucun nom
+src/tools/mod.rs ffc38ff95ae5 : fin d'une conversion du compte (j.user_id) : le nom du résultat ne s'affiche qu'après files::voir
+src/tools/mod.rs f07340f93846 : onglet Outils : Temporaire du compte (user_id)
+src/tools/telechargeur.rs b98b1d0008fc : arrivée d'un téléchargement, dans le Temporaire du compte de sa tâche
+src/trash/mod.rs 2c2f14c391cd : durée de garde d'un fichier (nombre de jours), après sa mise à la corbeille
+src/trash/mod.rs bf2be85f23c4 : prochain numéro d'opération, aucun fichier rendu
+src/trash/mod.rs 6b540db4ffb6 : mettre à la corbeille : rangé et space_access, dans la transaction qui déplace
+src/trash/mod.rs e86a4318492f : mettre à la corbeille : appelé après un contrôle dans la même transaction
+src/trash/mod.rs e2a77e83afc7 : dossier mis à la corbeille : les fichiers de cette opération
+src/trash/mod.rs b4bcb37595d5 : dossier mis à la corbeille : ses liens sont révoqués, rien n'est rendu
+src/trash/mod.rs dfb8b06f866f : espace mis à la corbeille : ses liens sont révoqués, rien n'est rendu
+src/trash/mod.rs 07cc857482dd : restaurer : lu avant origin(), qui contrôle trash_access ; rien n'est rendu avant
+src/trash/mod.rs 42b61cd57a70 : restaurer, après ce contrôle : nombre de liens révoqués
+src/trash/mod.rs 8765b4764cb0 : restaurer, après ce contrôle : retour à l'espace d'origine
+src/trash/mod.rs 58a293795215 : restaurer un dossier : les fichiers de cette opération
+src/trash/mod.rs b78aea58f3ce : effacer de la corbeille : trash_access dans l'écriture, clé à effacer du disque
+src/trash/mod.rs 9a3fe9aeeabb : effacer un dossier de la corbeille : opération contrôlée par trash_access, clés à effacer du disque
+src/trash/mod.rs 9adf3432107a : effacer un espace : clés à effacer du disque
+src/trash/mod.rs de2609a13b03 : effacer un espace : ses lignes
+src/trash/mod.rs 2a26c37da573 : purge de la corbeille échue : clés à effacer du disque
+src/trash/page.rs 432fc1843a1e : liste de la corbeille : trash_access
+src/trash/page.rs 35a038e3a29e : ce qu'un dossier de la corbeille du compte a emporté : nombres seulement

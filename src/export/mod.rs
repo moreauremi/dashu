@@ -268,21 +268,10 @@ async fn write<W: AsyncWrite + Unpin>(
     // Fichiers, lus sur le disque au fil de l'eau.
     let mut missing = Vec::new();
     if let Some(files) = &state.config.files {
-        let rows = sqlx::query!(
-            r#"SELECT f.space_id, f.folder_id, f.name, f.storage_key, f.updated_at
-               FROM files f JOIN spaces s ON s.id = f.space_id
-               WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
-                 AND f.deleted_at IS NULL AND f.expires_at IS NULL
-               ORDER BY f.id"#,
-            user
-        )
-        .fetch_all(db)
-        .await?;
-        for file in rows {
+        for file in crate::files::pour_export(db, user).await? {
             let dir = place("fichiers", file.space_id, file.folder_id);
             let path = names.unique(&format!("{dir}/{}", clean(&file.name, "fichier")));
-            let stored = crate::files::stored_path(&files.dir, &file.storage_key);
-            match tokio::fs::File::open(&stored).await {
+            match tokio::fs::File::open(file.contenu.chemin(files)).await {
                 Ok(content) => {
                     zip.add_reader(&path, modified(file.updated_at), content)
                         .await?;

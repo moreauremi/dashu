@@ -44,16 +44,7 @@ fn item_id(page: &str, prefix: &str) -> Option<i64> {
 /// l'utilisateur, ou rien de tel.
 pub async fn opened(ctx: &Ctx, state: &AppState, page: &str) -> AppResult<Opened> {
     if let Some(id) = item_id(page, "/files/").filter(|_| !ctx.tools.is_cut("files")) {
-        let file = sqlx::query!(
-            "SELECT space_id, name, mime, expires_at FROM files
-             WHERE id = ?1 AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2))
-                             OR (expires_at IS NOT NULL AND user_id = ?2))",
-            id,
-            ctx.user.id
-        )
-        .fetch_optional(&state.db)
-        .await?;
-        if let Some(file) = file {
+        if let Some(file) = crate::files::voir(&state.db, ctx.user.id, id).await? {
             return Ok(Opened::File {
                 id,
                 space_id: file.space_id,

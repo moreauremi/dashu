@@ -627,6 +627,51 @@ async fn les_fichiers_joints_sont_des_liens_vers_ses_fichiers() {
 }
 
 #[tokio::test]
+async fn un_fichier_de_temporaire_ne_se_joint_que_par_son_auteur() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    allumer(&mut alice).await;
+    allumer(&mut bob).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    // Bob dépose dans l'onglet Outils, depuis l'espace partagé.
+    let envoi = bob
+        .post(
+            &format!("/files/uploads?name=brouillon-bob.pdf&size=4&tools=1&space={ecole}"),
+            &[],
+        )
+        .await;
+    assert_eq!(envoi.status, StatusCode::CREATED, "{}", envoi.body);
+    let recu = bob.put_chunk(&envoi.body, 0, b"%PDF", true).await;
+    assert_eq!(recu.status, StatusCode::CREATED, "{}", recu.body);
+    let (fichier, espace): (i64, i64) =
+        sqlx::query_as("SELECT id, space_id FROM files WHERE name = 'brouillon-bob.pdf'")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(espace, ecole);
+
+    let chez_alice = ajouter(&mut alice, ORGANISME).await;
+    let page = alice.get(&format!("/candidatures/{chez_alice}")).await;
+    assert!(!page.body.contains("brouillon-bob.pdf"));
+    let fichier = fichier.to_string();
+    let joint = [("file_id", fichier.as_str())];
+    let r = alice
+        .post(&format!("/candidatures/{chez_alice}/fichiers"), &joint)
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    let chez_bob = ajouter(&mut bob, "Chez-Bob").await;
+    let page = bob.get(&format!("/candidatures/{chez_bob}")).await;
+    assert!(page.body.contains("brouillon-bob.pdf"));
+    let r = bob
+        .post(&format!("/candidatures/{chez_bob}/fichiers"), &joint)
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+}
+
+#[tokio::test]
 async fn l_api_cree_lit_modifie_et_efface() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
