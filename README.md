@@ -97,7 +97,7 @@ Sans question, pour automatiser : `bash install.sh --non-interactif --acces loca
 
 Il faut [Rust](https://rustup.rs) (rustup installe tout seul la version de `rust-toolchain.toml`) et un compilateur C (gcc, clang ou MSVC : SQLite est compilé avec le projet). Node n'est pas nécessaire.
 
-**Changer la version de Rust** : remplacer l'ancien numéro dans tous les fichiers que donne `git grep -lF 1.101.0` (`tests/deploy/atelier.sh` vérifie qu'ils disent tous le même), puis relancer l'installeur de l'atelier et `sudo pc-root maj <commit>` sur le PC, qui ont leur propre copie.
+**Changer la version de Rust** : vérifier d'abord que l'image `rust:<version>-alpine` existe sur Docker Hub (elle sort après Rust ; sans elle, rien ne se publie), remplacer l'ancien numéro dans tous les fichiers que donne `git grep -lF 1.100.1` (`tests/deploy/atelier.sh` vérifie qu'ils disent tous le même), puis relancer l'installeur de l'atelier et `sudo pc-root maj <commit>` sur le PC, qui ont leur propre copie.
 
 ```bash
 git clone -b v1 https://github.com/moreauremi/dashu.git

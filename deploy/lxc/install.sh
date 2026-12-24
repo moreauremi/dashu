@@ -209,7 +209,7 @@ compiler() {
   export RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo
   export PATH="/opt/rust/cargo/bin:$PATH"
   command -v cargo >/dev/null ||
-    curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.101.0 --no-modify-path
+    curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1 --no-modify-path
   install -d /opt/dashu
   [ -d /opt/dashu/src/.git ] || git clone -q --depth 1 --branch "$branche" "$REPO_URL.git" /opt/dashu/src
   (cd /opt/dashu/src && DASHU_COMMIT="$(git rev-parse HEAD)" nice -n 10 cargo build --release --locked)

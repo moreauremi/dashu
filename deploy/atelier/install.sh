@@ -290,7 +290,7 @@ filtre_seccomp() {
 # À vérifier sur place : cargo avec CARGO_HOME=/srv/atelier/cache/cargo et les
 # proxys de rustup dans /home/atelier/.cargo/bin.
 installer_rust() {
-  local version=1.101.0
+  local version=1.100.1
   say "Rust $version (rustup, sous atelier)"
   local env_rust=(env -i HOME=/home/atelier USER=atelier PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin
     RUSTUP_HOME=/home/atelier/.rustup CARGO_HOME=/home/atelier/.cargo LANG=C.UTF-8)
