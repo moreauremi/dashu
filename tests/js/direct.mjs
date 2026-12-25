@@ -302,7 +302,7 @@ for (const suite of ["", "cd"]) {
 {
   const p = ouvrir({ complet: true });
   assert.equal(p.lecture, true);
-  assert.match(p.texte, /40 personnes/);
+  assert.match(p.texte, /Trop de pages/);
   for (let i = 0; i < 5; i += 1) mock.timers.tick(1000);
   assert.equal(serveur.attente.length, 0);
 }

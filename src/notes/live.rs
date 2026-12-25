@@ -55,8 +55,11 @@ use crate::web::{AppError, AppResult};
 const MAX_MESSAGE: usize = 1 << 20;
 /// Étapes au plus par envoi.
 const MAX_STEPS_PER_MESSAGE: usize = 1000;
-/// Personnes au plus sur une même note : une classe.
+/// Pages au plus sur une même note : une classe.
 const MAX_PEERS: usize = 40;
+/// Pages au plus d'un même compte sur une même note : ses onglets, son
+/// téléphone, et celles qu'une coupure laisse comptées une minute au plus.
+const MAX_PEERS_PER_USER: usize = 10;
 /// Mémoire des étapes reçues entre deux photos du document.
 const PHOTO: usize = 1024 * 1024;
 /// Une page n'a pas répondu : une autre est sollicitée après autant d'étapes.
@@ -420,6 +423,7 @@ fn grace_for(rooms: &HashMap<i64, Room>, note: i64) -> Duration {
 /// Une page connectée. Le nom et la couleur viennent du compte, jamais de ce
 /// qu'envoie la page.
 struct Peer {
+    user_id: i64,
     name: String,
     initials: String,
     color: String,
@@ -522,8 +526,9 @@ impl Live {
 
     /// Entre dans la session de la note (créée au besoin). Renvoie
     /// l'identifiant de la connexion et le message `init`, ou `None` si la
-    /// note a déjà trop de monde, ou part d'une photo que cette page, chargée
-    /// avant une mise à jour de dashu, ne saurait pas lire.
+    /// note a déjà trop de monde, ou trop de pages de ce compte, ou part d'une
+    /// photo que cette page, chargée avant une mise à jour de dashu, ne saurait
+    /// pas lire.
     fn join(&self, note: i64, who: &Who, file: File, loaded: &Loaded) -> Option<(u64, Utf8Bytes)> {
         let mut rooms = self.rooms();
         let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
@@ -536,13 +541,18 @@ impl Live {
         {
             *room = Room::new(loaded);
         }
-        if room.peers.len() >= MAX_PEERS || (room.base > 0 && !who.photos) {
+        let own = room.peers.values().filter(|p| p.user_id == who.user_id);
+        if room.peers.len() >= MAX_PEERS
+            || own.count() >= MAX_PEERS_PER_USER
+            || (room.base > 0 && !who.photos)
+        {
             return None;
         }
         let conn = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         room.peers.insert(
             conn,
             Peer {
+                user_id: who.user_id,
                 name: who.name.clone(),
                 initials: who.initials.clone(),
                 color: who.color.clone(),
@@ -1249,9 +1259,9 @@ mod tests {
         }
     }
 
-    fn who(photos: bool) -> Who {
+    fn who(user_id: i64, photos: bool) -> Who {
         Who {
-            user_id: 1,
+            user_id,
             session: None,
             name: String::new(),
             initials: String::new(),
@@ -1263,6 +1273,10 @@ mod tests {
     type Messages = tokio::sync::mpsc::Receiver<Utf8Bytes>;
 
     fn join(live: &Live, note: i64, photos: bool) -> Option<(u64, Value, Messages)> {
+        join_as(live, note, 1, photos)
+    }
+
+    fn join_as(live: &Live, note: i64, user: i64, photos: bool) -> Option<(u64, Value, Messages)> {
         let (file, rx) = File::new(FILE);
         let loaded = Loaded {
             title: String::new(),
@@ -1270,7 +1284,7 @@ mod tests {
             revision: 0,
             created_at: 0,
         };
-        let (conn, init) = live.join(note, &who(photos), file, &loaded)?;
+        let (conn, init) = live.join(note, &who(user, photos), file, &loaded)?;
         Some((conn, serde_json::from_str(init.as_str()).unwrap(), rx))
     }
 
@@ -1302,10 +1316,28 @@ mod tests {
     #[test]
     fn quarante_personnes_sur_une_note_pas_quarante_et_une() {
         let live = Live::default();
-        let peers: Vec<_> = (0..MAX_PEERS).map(|_| join(&live, 1, true)).collect();
+        let peers: Vec<_> = (1..=MAX_PEERS as i64)
+            .map(|user| join_as(&live, 1, user, true))
+            .collect();
         assert!(peers.iter().all(Option::is_some));
+        assert!(join_as(&live, 1, 41, true).is_none());
+        assert!(join_as(&live, 2, 41, true).is_some());
+    }
+
+    #[test]
+    fn un_compte_a_dix_pages_au_plus_sur_une_note() {
+        let live = Arc::new(Live::default());
+        let mut pages: Vec<_> = (0..MAX_PEERS_PER_USER)
+            .map(|_| join(&live, 1, true).expect("page ouverte"))
+            .collect();
         assert!(join(&live, 1, true).is_none());
+        // Ni les autres personnes, ni ses autres notes ne sont touchées.
+        pages.push(join_as(&live, 1, 2, true).unwrap());
         assert!(join(&live, 2, true).is_some());
+        // Une page fermée rend sa place.
+        live.leave(1, pages[0].0);
+        assert!(join(&live, 1, true).is_some());
+        assert!(join(&live, 1, true).is_none());
     }
 
     #[test]

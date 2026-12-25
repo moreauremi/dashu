@@ -966,17 +966,20 @@ async fn un_identifiant_de_page_trop_long_est_ignore() {
 }
 
 #[tokio::test]
-async fn la_quarante_et_unieme_page_lit_la_note_sans_y_ecrire() {
-    let (_app, addr, alice, mut bob, note) = setup().await;
+async fn la_onzieme_page_d_un_compte_lit_la_note_sans_y_ecrire() {
+    let (_app, addr, mut alice, bob, note) = setup().await;
     let mut ouvertes = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..10 {
         let mut ws = open(addr, &alice, note, None).await.unwrap();
         assert_eq!(recv(&mut ws).await["type"], "init");
         ouvertes.push(ws);
     }
-    let mut de_trop = open(addr, &bob, note, None).await.unwrap();
+    let mut de_trop = open(addr, &alice, note, None).await.unwrap();
     assert_eq!(recv(&mut de_trop).await["type"], "full");
-    let page = bob.get(&format!("/notes/{note}")).await;
+    // Les autres personnes entrent toujours.
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    assert_eq!(recv(&mut b).await["type"], "init");
+    let page = alice.get(&format!("/notes/{note}")).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("Bonjour"));
 }

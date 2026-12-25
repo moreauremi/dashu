@@ -347,7 +347,7 @@ export function startLive(hooks) {
         if (direct) return stop("Trop de monde sur la note", "complet");
         // Pas de repli : enregistrer hors du direct le fermerait à tous les autres.
         // Après une coupure, la place peut se libérer : le texte reste, on réessaie.
-        if (!view) stop("40 personnes sont déjà sur cette note : tu peux la lire. Recharge la page pour réessayer", "complet");
+        if (!view) stop("Trop de pages sont ouvertes sur cette note : tu peux la lire. Ferme celles que tu n'utilises plus, puis recharge", "complet");
         return;
       default:
         // « reset » : la session repart de zéro, la reconnexion s'en charge.
