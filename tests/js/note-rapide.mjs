@@ -151,14 +151,21 @@ try {
   assert.ok(await existe(id), "gardée");
   await s.api("DELETE", `/notes/${id}`);
 
-  etape = "un mot tapé, fermée aussitôt, serveur lent";
-  await p.keyboard.press("n");
-  id = await editeur(p);
-  await p.keyboard.type("Vite");
-  await p.click("[data-retour]");
-  await p.waitForSelector(".toast");
-  await attendre(1500);
-  assert.equal((await note(id)).body_md.trim(), "Vite");
+  for (const [par, partir] of [
+    ["lien du menu", () => p.click('.nav a[data-tool="tasks"]')],
+    ["« < »", () => p.click("[data-retour]")],
+    ["retour du navigateur", () => p.goBack()],
+  ]) {
+    etape = `un mot tapé, fermée aussitôt : ${par}`;
+    await p.goto(`${s.base}/e/perso/files`);
+    await p.keyboard.press("n");
+    id = await editeur(p);
+    await p.keyboard.type("Vite");
+    await partir();
+    await p.waitForSelector(".toast");
+    await attendre(1500);
+    assert.equal((await note(id))?.body_md.trim(), "Vite", par);
+  }
 
   etape = "un second onglet écrit sans réseau";
   await p.goto(`${s.base}/e/perso/files`);
