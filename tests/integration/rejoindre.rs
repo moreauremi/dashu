@@ -2,6 +2,7 @@
 //! de vérification part par le faux serveur SMTP, `GET` vérifie et `POST`
 //! consomme, le compte naît comme `organisations::creer`.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -87,9 +88,25 @@ async fn demander(app: &TestApp, lien: &str, email: &str) -> TestResponse {
     demander_avec(app, lien, &[("email", email)]).await
 }
 
+/// Comme [`confirmer_brut`], avec un nom d'utilisateur différent à chaque
+/// compte (il est obligatoire), sauf si `champs` en donne un.
+async fn confirmer(navigateur: &mut Client, jeton: &str, champs: &[(&str, &str)]) -> TestResponse {
+    static SUITE: AtomicUsize = AtomicUsize::new(0);
+    let nom = format!("eleve.{}", SUITE.fetch_add(1, Ordering::Relaxed) + 1);
+    let mut tous = champs.to_vec();
+    if !tous.iter().any(|(champ, _)| *champ == "username") {
+        tous.push(("username", nom.as_str()));
+    }
+    confirmer_brut(navigateur, jeton, &tous).await
+}
+
 /// Ouvre la page de confirmation puis envoie le mot de passe. Rend la page si
 /// elle n'est pas servie.
-async fn confirmer(navigateur: &mut Client, jeton: &str, champs: &[(&str, &str)]) -> TestResponse {
+async fn confirmer_brut(
+    navigateur: &mut Client,
+    jeton: &str,
+    champs: &[(&str, &str)],
+) -> TestResponse {
     let page = navigateur
         .get(&format!("/inscription/confirmer?t={jeton}"))
         .await;
@@ -997,27 +1014,73 @@ async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
         }
     };
 
-    // Saisie vide : un nom neutre, jamais la partie locale de l'adresse (un
-    // numéro d'élève deviendrait public dans l'annuaire). La page le propose.
+    // Le champ est vide : jamais prérempli, ni « membre », ni la partie locale
+    // de l'adresse (un numéro d'élève deviendrait public dans l'annuaire).
+    // La page donne un exemple inventé.
     let jeton = jeton_pour(1, "xk42@ecole-a.test").await;
     let page = p
         .app
         .client()
         .get(&format!("/inscription/confirmer?t={jeton}"))
         .await;
+    let champ = between(&page.body, "<input type=\"text\" name=\"username\"", ">").unwrap();
     assert!(
-        page.body.contains("value=\"membre\"") && !page.body.contains("xk42\""),
-        "{}",
-        page.body
+        champ.contains("value=\"\"")
+            && champ.contains(" required")
+            && !page.body.contains("xk42\""),
+        "{champ}"
     );
-    let reponse = confirmer(&mut p.app.client(), &jeton, &BONS).await;
-    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
-    assert_eq!(nom("xk42@ecole-a.test").await.as_deref(), Some("membre"));
+    assert!(!page.body.contains("value=\"membre"), "{}", page.body);
+    assert!(page.body.contains("mia.lune"), "{}", page.body);
 
-    // Un nom choisi : rangé en minuscules. Un nom pris ou réservé : refus,
-    // rien n'est créé et le jeton reste valable.
+    // Vide, ou seulement des espaces : refusé par le serveur, avec
+    // son propre message (pas celui d'un nom pris), rien n'est créé et le
+    // jeton reste valable. Le message ne dit rien d'un nom pris.
+    let vide = dashu::noms::VIDE.replace('\'', "&#39;");
+    for rien in ["", "   "] {
+        let mut champs = BONS.to_vec();
+        champs.push(("username", rien));
+        let reponse = confirmer_brut(&mut p.app.client(), &jeton, &champs).await;
+        assert_eq!(reponse.status, StatusCode::BAD_REQUEST, "{rien:?}");
+        assert!(reponse.body.contains(&vide), "{rien:?}");
+        assert!(
+            !reponse
+                .body
+                .contains(&dashu::noms::REFUS.replace('\'', "&#39;"))
+        );
+        assert_eq!(nom("xk42@ecole-a.test").await, None, "{rien:?}");
+    }
+    // Sans le champ du tout : de même.
+    let reponse = confirmer_brut(&mut p.app.client(), &jeton, &BONS).await;
+    assert_eq!(reponse.status, StatusCode::BAD_REQUEST);
+    assert!(reponse.body.contains(&vide));
+    // Une erreur garde ce qui a été tapé.
+    let champs = [
+        ("password", MDP),
+        ("password2", "autre mot de passe"),
+        ("adulte", "on"),
+        ("cgu", "on"),
+        ("username", "Mia.Lune"),
+    ];
+    let reponse = confirmer_brut(&mut p.app.client(), &jeton, &champs).await;
+    assert_eq!(reponse.status, StatusCode::BAD_REQUEST);
+    assert!(
+        reponse.body.contains("value=\"Mia.Lune\""),
+        "{}",
+        reponse.body
+    );
+    assert_eq!(nom("xk42@ecole-a.test").await, None);
+    // Le nom choisi : rangé en minuscules.
+    let mut champs = BONS.to_vec();
+    champs.push(("username", "Mia.Lune"));
+    let reponse = confirmer_brut(&mut p.app.client(), &jeton, &champs).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    assert_eq!(nom("xk42@ecole-a.test").await.as_deref(), Some("mia.lune"));
+
+    // Un nom pris (même en majuscules), réservé ou trop court : refus, rien
+    // n'est créé et le jeton reste valable.
     let jeton = jeton_pour(2, "lea@ecole-a.test").await;
-    for refuse in ["Membre", "admin", "x"] {
+    for refuse in ["MIA.lune", "admin", "x"] {
         let mut champs = BONS.to_vec();
         champs.push(("username", refuse));
         let reponse = confirmer(&mut p.app.client(), &jeton, &champs).await;

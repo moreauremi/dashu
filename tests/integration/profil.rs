@@ -5,7 +5,7 @@
 use crate::common::{ALICE, BOB, TestApp};
 use crate::organisations::{A1, deux_ecoles};
 use axum::http::StatusCode;
-use dashu::noms::REFUS;
+use dashu::noms::{REFUS, VIDE};
 
 /// Le texte tel que le gabarit l'écrit (apostrophe échappée).
 fn html(texte: &str) -> String {
@@ -135,7 +135,9 @@ async fn un_nom_vide_ou_interdit_est_refuse() {
             )
             .await;
         assert_eq!(response.status, StatusCode::OK, "{brut:?}");
-        assert!(response.body.contains(&html(REFUS)), "{brut:?}");
+        // Rien de tapé : son propre message ; les autres refus gardent le leur.
+        let attendu = if brut.is_empty() { VIDE } else { REFUS };
+        assert!(response.body.contains(&html(attendu)), "{brut:?}");
         assert_eq!(colonnes(&app, ALICE).await.0, None, "{brut:?}");
     }
 }

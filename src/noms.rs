@@ -28,6 +28,8 @@ const RESULTATS: i64 = 8;
 /// Refus de format, de réservation ou de nom déjà pris : un seul texte pour
 /// ne pas dire lequel (on ne sonde pas les noms pris).
 pub const REFUS: &str = "Ce nom est déjà pris ou n'est pas permis.";
+/// Rien n'a été saisi à l'inscription d'un compte d'école, où le nom se choisit : ce n'est pas un nom refusé.
+pub const VIDE: &str = "Choisis ton nom d'utilisateur : il est obligatoire.";
 pub const AIDE: &str = "3 à 24 signes : lettres minuscules, chiffres, point, tiret, tiret bas.";
 /// Réponse unique à une invitation par nom, faite ou non.
 pub const INVITATION_PAR_NOM: &str =
@@ -110,11 +112,12 @@ fn nettoyer(brut: &str) -> String {
     base.chars().take(MAX - 2).collect()
 }
 
-/// Le premier nom libre : `base`, puis `base2`, `base3`…, sinon « membre »
-/// et ses numéros (base vide ou préfixe réservé comme `survol`) ; vide si 99
-/// essais de chaque sont pris.
-async fn premier_libre(db: &SqlitePool, base: &str) -> sqlx::Result<String> {
-    for base in [base, "membre"] {
+/// Le premier nom libre : `base`, puis `base2`, `base3`…, sinon (`repli`)
+/// « membre » et ses numéros (base vide ou préfixe réservé comme `survol`) ;
+/// vide si 99 essais de chaque sont pris.
+async fn premier_libre(db: &SqlitePool, base: &str, repli: bool) -> sqlx::Result<String> {
+    let bases: &[&str] = if repli { &[base, "membre"] } else { &[base] };
+    for &base in bases {
         for n in 1..100 {
             let essai = if n == 1 {
                 base.to_string()
@@ -135,17 +138,18 @@ async fn premier_libre(db: &SqlitePool, base: &str) -> sqlx::Result<String> {
 /// l'adresse, nettoyée, avec un numéro si le nom est déjà pris.
 pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
     let local = email.split('@').next().unwrap_or_default();
-    premier_libre(db, &nettoyer(local)).await
+    premier_libre(db, &nettoyer(local), true).await
 }
 
 /// Le nom proposé à un compte d'école : `prenom.nom` sans accents, avec un
 /// numéro si le nom est déjà pris. Jamais tiré de l'adresse : l'annuaire de
 /// l'école montre le `@nom` à tous, et le domaine de l'école est connu (un
-/// numéro d'élève en tête d'adresse deviendrait public). Sans prénom ni nom :
-/// « membre » et son numéro.
+/// numéro d'élève en tête d'adresse deviendrait public). Sans prénom ni nom,
+/// ou si `prenom.nom` est réservé : rien (vide), la personne choisit. Jamais
+/// « membre » : 40 élèves nommés `membre`, `membre2`… ne se reconnaîtraient plus.
 pub async fn proposer_ecole(db: &SqlitePool, prenom: &str, nom: &str) -> sqlx::Result<String> {
     let base = format!("{}.{}", fold(prenom.trim()), fold(nom.trim()));
-    premier_libre(db, &nettoyer(&base)).await
+    premier_libre(db, &nettoyer(&base), false).await
 }
 
 /// Le nom d'un compte qu'on crée : celui de la saisie (refusé s'il n'est pas
@@ -160,14 +164,20 @@ pub async fn a_la_creation(
 }
 
 /// Comme [`a_la_creation`] pour un compte d'école : la proposition vient du
-/// prénom et du nom (voir [`proposer_ecole`]), jamais de l'adresse.
+/// prénom et du nom (voir [`proposer_ecole`]), jamais de l'adresse. Saisie
+/// vide et rien à proposer : [`VIDE`], pas un refus de nom.
 pub async fn a_la_creation_ecole(
     db: &SqlitePool,
     saisie: &str,
     prenom: &str,
     nom: &str,
 ) -> sqlx::Result<Result<String, &'static str>> {
-    a_la_creation_avec(db, saisie, proposer_ecole(db, prenom, nom)).await
+    let nom = a_la_creation_avec(db, saisie, proposer_ecole(db, prenom, nom)).await?;
+    Ok(if saisie.trim().is_empty() && nom.is_err() {
+        Err(VIDE)
+    } else {
+        nom
+    })
 }
 
 async fn a_la_creation_avec(
@@ -210,6 +220,10 @@ pub async fn poser_a_la_creation(
 /// un nouveau changement attend ensuite [`DELAI_JOURS`] jours. Rend le nom
 /// enregistré, ou le refus à montrer.
 pub async fn choisir(db: &SqlitePool, user: i64, brut: &str) -> AppResult<Result<String, String>> {
+    // Rien de tapé : ce n'est pas un nom refusé, et ça ne compte pas comme une recherche.
+    if brut.trim().trim_start_matches('@').is_empty() {
+        return Ok(Err(VIDE.into()));
+    }
     // Chaque essai compte comme une recherche : sans cela, ce formulaire dit
     // sans limite si un nom est pris.
     if !recherche_permise(db, user).await? {

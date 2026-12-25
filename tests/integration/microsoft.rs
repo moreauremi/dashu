@@ -2,6 +2,8 @@
 //! d'attaque de la spec (§ 5), « Microsoft seul », déclencheurs. Tout passe
 //! par le faux émetteur local (common/entra.rs) : aucun appel à Microsoft.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use axum::http::StatusCode;
 use dashu::organisations::{self, Refusees};
 
@@ -130,12 +132,29 @@ pub(crate) fn membre_a(p: &Pilote, depart: &Depart, oid: &str, adresse: &str) ->
 
 /// La page « Créer ton compte », puis son envoi (avec ou sans les cases).
 pub(crate) async fn creer(navigateur: &mut Client, cases: bool) -> TestResponse {
+    creer_nom(navigateur, cases, None).await
+}
+
+/// La création de compte. `nom` : ce que la personne tape dans le champ ; sans lui, comme un navigateur : le nom
+/// proposé (prénom.nom) part tel quel, et sans proposition la personne en choisit un.
+pub(crate) async fn creer_nom(
+    navigateur: &mut Client,
+    cases: bool,
+    nom: Option<&str>,
+) -> TestResponse {
+    static SUITE: AtomicUsize = AtomicUsize::new(0);
     let page = navigateur.get("/auth/microsoft/creer").await;
     if page.status != StatusCode::OK {
         return page;
     }
     let csrf = csrf_de(&page);
-    let mut form = vec![("_csrf", csrf.as_str())];
+    let propose = between(&page.body, "name=\"username\" value=\"", "\"").unwrap_or_default();
+    let nom = match nom {
+        Some(nom) => nom.to_string(),
+        None if !propose.is_empty() => propose.to_string(),
+        None => format!("eleve.{}", SUITE.fetch_add(1, Ordering::Relaxed) + 1),
+    };
+    let mut form = vec![("_csrf", csrf.as_str()), ("username", nom.as_str())];
     if cases {
         form.extend([("adulte", "on"), ("cgu", "on")]);
     }
@@ -1442,11 +1461,32 @@ async fn le_nom_d_utilisateur_vient_du_prenom_et_du_nom_jamais_de_l_adresse() {
         nom_de("xk42@ecole-a.test").await.as_deref(),
         Some("helene.muller")
     );
-    // Sans prénom ni nom : un nom neutre, pas la partie locale de l'adresse.
-    inscrire(&p, "oid-nu", "jean.martin@ecole-a.test").await;
+    // Sans prénom ni nom : le champ est vide (ni « membre », ni la partie locale
+    // de l'adresse). Rien tapé : refusé avec son message, aucun compte créé.
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = membre_a(&p, &depart, "oid-nu", "jean.martin@ecole-a.test");
+    revenir(&p, &mut navigateur, &depart, &jeton).await;
+    let page = navigateur.get("/auth/microsoft/creer").await.body;
+    assert!(page.contains("name=\"username\" value=\"\""), "{page}");
+    assert!(page.contains("mia.lune"), "{page}");
+    let avant = comptes(&p.app).await;
+    let vide = creer_nom(&mut navigateur, true, Some("")).await;
+    assert_eq!(vide.status, StatusCode::BAD_REQUEST, "{}", vide.body);
+    assert!(
+        vide.body
+            .contains(&dashu::noms::VIDE.replace('\'', "&#39;"))
+    );
+    assert_eq!(comptes(&p.app).await, avant);
+    assert_eq!(
+        creer_nom(&mut navigateur, true, Some("Jean.M"))
+            .await
+            .location(),
+        "/"
+    );
     assert_eq!(
         nom_de("jean.martin@ecole-a.test").await.as_deref(),
-        Some("membre")
+        Some("jean.m")
     );
 }
 

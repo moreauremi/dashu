@@ -13,8 +13,8 @@
       <p class="muted setup-hint">Compte Microsoft de l'école : <strong>{{ email }}</strong>. Tu te connecteras toujours avec ce compte, sans mot de passe Survol.</p>
       <label class="field">
         <span class="field-label">Nom d'utilisateur</span>
-        <input type="text" name="username" value="{{ username }}" minlength="3" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">
-        <span id="username-hint" class="hint">{{ crate::noms::AIDE }} Tes camarades t'invitent avec ce nom, sans voir ton adresse.</span>
+        <input type="text" name="username" value="{{ username }}" required minlength="3" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">
+        <span id="username-hint" class="hint">{% if username.is_empty() %}À toi de le choisir, par exemple « mia.lune ». {% endif %}{{ crate::noms::AIDE }} Tes camarades t'invitent avec ce nom, sans voir ton adresse.</span>
       </label>
       {% include "_annuaire_info.html" %}
       <label class="check-row"><input type="checkbox" name="adulte" required><span>J'ai 18 ans ou plus</span></label>

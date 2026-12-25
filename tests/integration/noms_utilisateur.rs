@@ -5,7 +5,7 @@
 use crate::common::{ALICE, BOB, Client, TestApp};
 use crate::organisations::{A1, A2, A3, B1, deux_ecoles};
 use axum::http::StatusCode;
-use dashu::noms::{INVITATION_PAR_NOM, RECHERCHES_EPUISEES, RECHERCHES_PAR_HEURE, REFUS};
+use dashu::noms::{INVITATION_PAR_NOM, RECHERCHES_EPUISEES, RECHERCHES_PAR_HEURE, REFUS, VIDE};
 
 /// Le texte tel que le gabarit l'écrit (apostrophe échappée).
 fn html(texte: &str) -> String {
@@ -96,6 +96,13 @@ async fn le_format_du_nom_est_verifie_et_le_nom_se_range_en_minuscules() {
         let page = nommer(&mut alice, mauvais).await;
         assert!(page.contains(&html(REFUS)), "{mauvais} : accepté ou muet");
         assert_eq!(username(&app, ALICE).await, None, "{mauvais}");
+    }
+    // Rien de tapé : son propre message, pas celui d'un nom pris.
+    for rien in ["", "  ", "@"] {
+        let page = nommer(&mut alice, rien).await;
+        assert!(page.contains(&html(VIDE)), "{rien:?}");
+        assert!(!page.contains(&html(REFUS)), "{rien:?}");
+        assert_eq!(username(&app, ALICE).await, None, "{rien:?}");
     }
     // Le bon nom : minuscules, `@` initial ôté.
     let page = nommer(&mut alice, " @Alice.Martin ").await;
@@ -519,8 +526,9 @@ async fn la_proposition_d_un_compte_d_ecole_vient_du_prenom_et_du_nom() {
         ("Hélène", "Müller", "helene.muller"),
         ("Marie Claire", "Durand", "marie-claire.durand"),
         ("Zoé", "", "zoe"),
-        ("", "", "membre"),
-        ("Survol", "Fan", "membre"),
+        // Rien à proposer : vide, jamais « membre » (40 élèves ne se reconnaîtraient plus).
+        ("", "", ""),
+        ("Survol", "Fan", ""),
     ] {
         let propose = dashu::noms::proposer_ecole(db, prenom, nom).await.unwrap();
         assert_eq!(propose, attendu, "{prenom} {nom}");
@@ -538,4 +546,16 @@ async fn la_proposition_d_un_compte_d_ecole_vient_du_prenom_et_du_nom() {
         .await
         .unwrap();
     assert_eq!(nom, Ok("helene.muller2".to_string()));
+    // Saisie vide et rien à proposer : « à choisir », pas un nom refusé ni « membre ».
+    for (saisie, prenom) in [("", ""), ("  ", ""), ("", "Survol")] {
+        let nom = dashu::noms::a_la_creation_ecole(db, saisie, prenom, "")
+            .await
+            .unwrap();
+        assert_eq!(nom, Err(dashu::noms::VIDE), "{saisie:?} {prenom:?}");
+    }
+    // Un nom pris reste un refus, au même texte qu'avant.
+    let pris = dashu::noms::a_la_creation_ecole(db, "helene.muller", "", "")
+        .await
+        .unwrap();
+    assert_eq!(pris, Err(dashu::noms::REFUS));
 }

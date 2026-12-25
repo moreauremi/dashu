@@ -266,8 +266,7 @@ pub async fn confirmer_page(
         autre => autre?,
     };
     let csrf = crate::auth::csrf_anonyme(&session).await?;
-    // Pas de prénom ni de nom à l'inscription : jamais tiré de l'adresse.
-    let username = crate::noms::proposer_ecole(&state.db, "", "").await?;
+    // Le nom se choisit : champ vide, jamais tiré de l'adresse (un numéro d'élève deviendrait public).
     Ok(prive(
         StatusCode::OK,
         web::html(ConfirmerPage {
@@ -275,7 +274,7 @@ pub async fn confirmer_page(
             ecole: &ecole,
             email: &email,
             jeton: &query.t,
-            username: &username,
+            username: "",
             error: None,
         }),
     ))
@@ -286,7 +285,7 @@ pub struct ConfirmerForm {
     t: String,
     password: String,
     password2: String,
-    /// Nom d'utilisateur ; vide : celui qu'on propose (jamais d'après l'adresse).
+    /// Nom d'utilisateur : obligatoire (vide, [`crate::noms::VIDE`]), jamais proposé d'après l'adresse.
     #[serde(default)]
     username: String,
     /// Cases à cocher : présentes (« on ») seulement si cochées.
