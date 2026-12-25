@@ -150,6 +150,21 @@ try {
   p = await ouvrir(bureau, "/e/perso/files");
   assert.equal(await visible(p, ".mnav"), false, "pas d'en-tête de verre sur le bureau");
   assert.equal(await visible(p, ".page-head h1"), true, "le grand titre du bureau");
+
+  // ---- La suite arrive au défilement : chaque élément une fois, chaque période une fois
+  for (let i = 1; i <= 90; i++) await s.api("POST", "/notes", { title: `Séance ${i}`, body_md: "Compte rendu.", space: "perso" });
+  await p.goto(`${s.base}/e/perso/files`);
+  const total = 30 + Number((await p.locator("#suite").innerText()).match(/\d+/)[0]);
+  const liens = () => p.locator(".file-list > li > a:first-child").evaluateAll((l) => l.map((a) => a.getAttribute("href")));
+  while ((await liens()).length < total) {
+    const avant = (await liens()).length;
+    await p.locator("#suite").scrollIntoViewIfNeeded();
+    await p.waitForFunction((n) => document.querySelectorAll(".file-list > li").length > n, avant, { timeout: 8000 });
+  }
+  assert.equal(new Set(await liens()).size, total, "aucun doublon");
+  assert.equal(await p.locator("#suite").count(), 0, "plus de suite à la fin");
+  const titres = await p.locator("h2.periode").allInnerTexts();
+  assert.equal(new Set(titres).size, titres.length, `chaque période une fois : ${titres}`);
   await p.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur de page");
