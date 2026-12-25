@@ -415,6 +415,15 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
 - Actions : télécharger, renommer, déplacer vers un autre espace, ajouter un tag, supprimer (avec confirmation).
 - Le dashboard gagne un widget « Fichiers récents » (5 derniers).
 
+### Note rapide
+
+« Note rapide » (25 décembre 2026) remplace « Nouvelle note » : dans le menu de toutes les pages, à la touche `N`, dans « Nouveau » de Fichiers et, au téléphone, en pilule dans Fichiers et sur l'Accueil (pas dans la barre du bas, sauf si on y met ce raccourci). Un clic crée la note dans l'espace et le dossier ouverts, le curseur dans le texte. « < » ramène à la page quittée.
+
+- **« Où ranger cette note ? »** : une ligne au-dessus du texte, seulement pour une note créée depuis la racine de Perso, quand un autre espace est ouvert à l'écriture. Elle propose Perso, le dernier dossier choisi sur cet appareil, deux autres espaces au plus et « Autre dossier… ». Un choix range la note sur place : la page ne se recharge pas, le curseur reste dans le texte, rien de ce qu'on tape ne se perd. Sans réponse, la note reste dans Perso et la page suivante propose « Ranger ailleurs ».
+- **Titre automatique** : une note sans titre porte sa première ligne écrite (60 signes au plus, sans le Markdown), ou « Note du 25 déc. » si elle est vide. Ce nom est calculé à l'affichage et jamais écrit. Il est le même partout sur le site : listes, tri par nom, recherche, Accueil, corbeille. `/api/v1` rend toujours le titre tel qu'il est, vide compris ; le nom d'un fichier téléchargé aussi (« Sans titre »).
+- **Note vide** : fermée sans avoir jamais servi, elle s'efface, sans passer par la corbeille. Le serveur décide, jamais la page : il faut qu'elle n'ait eu aucun enregistrement, ni titre, ni texte, ni étiquette, ni épingle, qu'elle soit à celui qui la ferme et qu'aucune autre page, personne ou app ne l'ait ouverte. Au moindre doute, et après un redémarrage du serveur, elle reste. Une note vidée après coup reste. Fermer l'onglet ne l'efface pas : la prochaine « Note rapide » la reprend.
+- **Sans réseau**, « Note rapide » dit que la note n'a pas été créée. Pas de brouillon hors ligne.
+
 ### Aperçu et sécurité du contenu
 
 Un fichier envoyé est une donnée, jamais une page. Toute réponse qui sert un fichier porte `X-Content-Type-Options: nosniff` et `Content-Security-Policy: sandbox`.
@@ -853,7 +862,7 @@ Demandé par Rémi le 13 novembre 2026. Il revient sur la décision du 11 novemb
 
 - **Déplacer un dossier entier**, avec son contenu et ses sous-dossiers, dans un autre dossier ou un autre espace. Les trois niveaux restent la règle : un dossier qui a des sous-dossiers ne va que directement dans un espace ; un dossier sans sous-dossier peut aussi devenir le sous-dossier d'un dossier du premier niveau. Un dossier ne va pas dans lui-même, ni là où un voisin porte déjà son nom (message clair, rien ne bouge). Changer d'espace emmène tout son contenu, conversions en cours comprises.
 - **Glisser-déposer** dans l'onglet Fichiers : un fichier, une note ou un dossier lâché sur un dossier (une ligne de la liste, le dossier d'un espace à la racine, ou un pas du fil d'Ariane) y est rangé. Des fichiers venus de l'ordinateur lâchés sur un dossier y sont envoyés. C'est un raccourci de la souris : la fenêtre « Ranger » reste le chemin au clavier et au doigt.
-- **Créer une note depuis Fichiers** : un bouton « Nouvelle note » dans le dossier d'un espace et dans un dossier ; la note naît dans le dossier ouvert et l'éditeur s'ouvre.
+- **Créer une note depuis Fichiers** : « Note rapide » (voir cette section) dans le dossier d'un espace et dans un dossier ; la note naît dans le dossier ouvert et l'éditeur s'ouvre.
 
 **Ce qui ne change pas** : les tags, la recherche, la barre de commandes, l'API. Une note créée par Hermès va à la racine ; une note déplacée par l'API va à la racine de son nouvel espace.
 
@@ -888,7 +897,7 @@ Les dossiers n'existent que dans la base. Sur le disque, un fichier garde son no
 - [ ] Supprimer un espace en gardant son contenu emmène ses dossiers
 - [ ] Un dossier se déplace dans un autre espace avec ses notes, ses fichiers et ses sous-dossiers ; un dossier qui a des sous-dossiers ne va pas dans un dossier ; un dossier ne va ni dans lui-même ni à côté d'un homonyme
 - [ ] Un fichier, une note ou un dossier lâché sur un dossier y est rangé ; des fichiers de l'ordinateur lâchés sur un dossier y arrivent
-- [ ] « Nouvelle note » dans un dossier de Fichiers crée la note dans ce dossier ; un dossier d'un autre espace est refusé
+- [ ] « Note rapide » dans un dossier de Fichiers crée la note dans ce dossier ; un dossier d'un autre espace est refusé
 - [ ] Chaque point a ses tests d'intégration ; STATUS et README à jour
 
 ## Décisions
@@ -1727,7 +1736,7 @@ Un **outil** est une entrée de la barre latérale : Dashboard, Notes, Fichiers,
 - **Un registre unique** (`src/registry.rs`) déclare chaque outil : identifiant, nom, icône, adresse, raccourci clavier, mot de la barre de commandes, affiché par défaut ou non, masquable ou non, réservé ou non. La barre latérale, la barre de commandes (`/go`), les réglages et l'API en sont tirés ; la barre de raccourcis du téléphone le suit. Ajouter un outil = ajouter une entrée, plus ses pages.
 - **Réglages › Espaces** : dans chaque espace, la liste des outils, avec un interrupteur affiché / masqué pour chacun. Le changement s'enregistre tout de suite (htmx), sans bouton « Enregistrer », et la barre latérale suit.
 - **Le Dashboard (l'accueil de l'espace) et les Réglages ne se masquent pas.**
-- **Un outil masqué** disparaît, dans cet espace seulement, de la barre latérale, de `/go` dans la barre de commandes et de la barre de raccourcis du téléphone (« Nouvelle note » suit Notes).
+- **Un outil masqué** disparaît, dans cet espace seulement, de la barre latérale, de `/go` dans la barre de commandes et de la barre de raccourcis du téléphone (« Note rapide » suit Notes).
 - **Ouvrir l'adresse d'un outil masqué** (`/e/ecole/files`) ramène à l'accueil de l'espace, avec le message « Cet outil est masqué dans cet espace » et un lien vers les réglages.
 - **Masquer ne supprime rien.** Notes, fichiers et événements restent en base, et réapparaissent quand on réaffiche l'outil.
 - **C'est un réglage d'affichage, pas une permission.** Une note ou un fichier s'ouvre toujours par son adresse, par `/open` ou depuis Perso ; l'API, le connecteur Claude et Hermès travaillent sur tous les outils, même masqués. Les widgets du dashboard ne changent pas : ils se retirent dans la disposition du dashboard.
@@ -4267,7 +4276,7 @@ Demandé par Rémi : des rappels par notifications web, et des modèles de notes
 
 ## Hors de ce lot
 
-Rappel par tâche, heures calmes, récap du soir (voir « Lot 4 — Rappels avancés »). Pas de modèle proposé par « Nouvelle note » dans la barre latérale ni par `N` : ils créent une note vide.
+Rappel par tâche, heures calmes, récap du soir (voir « Lot 4 — Rappels avancés »). Pas de modèle proposé par « Note rapide » dans la barre latérale ni par `N` : ils créent une note vide.
 
 # dashu — Journal d'alternance
 

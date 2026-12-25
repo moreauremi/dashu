@@ -39,6 +39,12 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 - **Peu d'éléments, peu d'interface** : à 8 ou moins, ni filtres ni périodes ; un compte neuf n'a qu'une invitation.
 - « Note », jamais « .md ».
 
+**Note rapide** (`frontend/editor/neuve.js`, `.note-ou` et `.gbtn-note`) : on écrit d'abord, on range ensuite.
+
+- Une question tient sur une ligne, à la place de la puce de l'endroit : jamais une fenêtre, et le texte ne bouge pas quand elle s'en va.
+- Un choix ne prend pas le curseur au texte.
+- Le bouton du téléphone porte ses mots, à gauche du « + » : un crayon seul ne dit pas ce qu'il fait.
+
 ## Couleurs
 
 - Une couleur s'écrit une fois, en variable, avec `light-dark(clair, sombre)`, en tête de `static/css/app.css`. Jamais de code couleur dans une règle ou un gabarit.

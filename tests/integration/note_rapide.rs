@@ -154,10 +154,10 @@ async fn la_note_d_un_autre_ne_s_efface_pas() {
     let mut bob = app.logged_in(BOB).await;
     app.share_space(ALICE, "ecole", BOB).await;
 
-    let (id, _) = neuve(&mut alice, "/e/ecole/notes").await;
+    let (ecole, _) = neuve(&mut alice, "/e/ecole/notes").await;
     // Bob, membre de l'espace, dit la note vide : elle n'est pas à lui.
-    assert_eq!(fermer(&mut bob, id, VIDE).await["effacee"], false);
-    assert!(existe(&app, id).await);
+    assert_eq!(fermer(&mut bob, ecole, VIDE).await["effacee"], false);
+    assert!(existe(&app, ecole).await);
 
     // Bob l'a ouverte : Alice ne l'efface plus en la fermant.
     let (id, _) = neuve(&mut alice, "/e/entreprise/notes").await;
@@ -167,6 +167,8 @@ async fn la_note_d_un_autre_ne_s_efface_pas() {
         "un compte sans accès"
     );
     assert!(existe(&app, id).await);
+    // La note vierge d'École serait resservie : on repart d'une neuve.
+    alice.post(&format!("/notes/{ecole}/delete"), &[]).await;
     let seconde = alice.post("/e/ecole/notes", &[]).await;
     let id = note_id(&seconde);
     alice.get(&format!("/e/ecole/notes/{id}")).await;
