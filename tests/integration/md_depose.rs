@@ -446,3 +446,23 @@ async fn une_note_ouverte_ailleurs_n_est_pas_remplacee() {
     assert!(dit["note"].is_i64());
     assert_eq!(titres(&app).await, ["Plan", "Plan (2)"]);
 }
+
+/// Fichiers coupé, sa page montre encore les notes : l'envoi et la question,
+/// eux, n'existent plus.
+#[tokio::test]
+async fn fichiers_coupe_ni_question_ni_envoi() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    deposer(&mut alice, "Plan.md", b"ancien", ecole, "").await;
+    let debut = alice.start_upload_in("Plan.md", 1, ecole).await;
+    alice.post("/settings/modules/files", &[]).await;
+    assert_eq!(alice.get("/files").await.status, StatusCode::OK);
+
+    let demande = json!({ "noms": ["Plan.md"], "space": ecole });
+    let r = alice.post_json("/files/memes-noms", &demande).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = alice.put_site(&debut.body, b"b", "").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(titres(&app).await, ["Plan"]);
+}

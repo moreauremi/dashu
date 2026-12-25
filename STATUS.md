@@ -1348,3 +1348,10 @@ SPEC : « Page Fichiers ». Sans migration.
 
 - [x] `/notes` mène à Fichiers avec ses filtres et son espace, bandeau une fois par compte, barre du site sans changer l'API, menu, notes seules quand Fichiers est masqué, retour vers le dossier. Tests `tests/integration/notes_dans_fichiers.rs`.
 - [x] À l'écran (téléphone et ordinateur) : `tests/js/notes-ios.mjs`, `verre-ios.mjs`, `reglages-ios.mjs`.
+
+## Un fichier Markdown devient une note (25 décembre 2026)
+
+SPEC : « Un fichier Markdown devient une note ». Sans migration.
+
+- [x] Conversion à l'arrivée depuis le site, question « même nom », résumé, page d'un `.md` resté fichier. Tests `tests/integration/md_depose.rs`.
+- [x] À l'écran (téléphone et ordinateur) : `tests/js/depot-md.mjs`.
