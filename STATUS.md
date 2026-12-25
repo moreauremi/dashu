@@ -1346,5 +1346,5 @@ SPEC : « Emploi du temps ». `src/calendar/ajout.rs`, sans migration ni requêt
 
 SPEC : « Page Fichiers ». Sans migration.
 
-- [ ] `/notes` mène à Fichiers avec ses filtres et son espace, bandeau une fois par compte, barre du site sans changer l'API, menu, notes seules quand Fichiers est masqué, retour vers le dossier. Tests `tests/integration/notes_dans_fichiers.rs`.
-- [ ] À l'écran (téléphone et ordinateur) : `tests/js/notes-ios.mjs`, `verre-ios.mjs`, `reglages-ios.mjs`.
+- [x] `/notes` mène à Fichiers avec ses filtres et son espace, bandeau une fois par compte, barre du site sans changer l'API, menu, notes seules quand Fichiers est masqué, retour vers le dossier. Tests `tests/integration/notes_dans_fichiers.rs`.
+- [x] À l'écran (téléphone et ordinateur) : `tests/js/notes-ios.mjs`, `verre-ios.mjs`, `reglages-ios.mjs`.
