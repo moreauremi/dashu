@@ -16,7 +16,8 @@ try {
   const contexte = (l) => s.nav.newContext({ viewport: { width: l, height: 844 }, storageState: s.etat, hasTouch: l < 600, isMobile: l < 600 });
   const ouvrir = async (ctx, chemin) => {
     const p = await ctx.newPage();
-    p.on("pageerror", (e) => erreurs.push(`${etape} : ${e}`));
+    // Deux pages coup sur coup : le navigateur saute l'animation de la première et le signale, rien de plus.
+    p.on("pageerror", (e) => /Transition was skipped/.test(e) || erreurs.push(`${etape} : ${e}`));
     await p.goto(`${s.base}${chemin}`);
     await p.waitForSelector(".splash", { state: "detached", timeout: 8000 }).catch(() => {});
     return p;
