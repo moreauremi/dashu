@@ -30,14 +30,14 @@ async fn export_de_la_demo() {
     for page in [
         "index.html",
         "e/perso/index.html",
-        "e/perso/notes/index.html",
+        "e/perso/files/_q/type-notes/index.html",
         "e/ecole/index.html",
-        "e/ecole/notes/index.html",
+        "e/ecole/files/_q/type-notes/index.html",
         "e/ecole/tasks/index.html",
         "e/perso/tasks/index.html",
         "e/ecole/calendar/index.html",
         "e/ecole/files/index.html",
-        "e/entreprise/notes/index.html",
+        "e/entreprise/files/_q/type-notes/index.html",
         "e/entreprise/tools/index.html",
         "e/perso/settings/index.html",
         // La page « Plus » du téléphone : liée depuis la barre du bas de chaque page.
@@ -107,7 +107,8 @@ async fn export_de_la_demo() {
     assert!(pages > 30, "trop peu de pages exportées : {pages}");
 
     // Des données des fixtures, rendues par les vrais gabarits.
-    let notes = std::fs::read_to_string(out.join("e/entreprise/notes/index.html")).unwrap();
+    let notes =
+        std::fs::read_to_string(out.join("e/entreprise/files/_q/type-notes/index.html")).unwrap();
     assert!(
         notes.contains("Menuiserie Valtaine"),
         "notes d'Entreprise sans les clients fictifs"

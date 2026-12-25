@@ -8,9 +8,9 @@
 //!
 //! Correspondance adresse → fichier (même règle dans `frontend/js/demo.js`) :
 //!
-//!   /e/ecole/notes            e/ecole/notes/index.html
-//!   /e/ecole/notes?tag=Cours  e/ecole/notes/_q/tag-Cours/index.html
-//!   /e/ecole/files/3/raw      e/ecole/files/3/raw.pdf (extension du type)
+//!   /e/ecole/files             e/ecole/files/index.html
+//!   /e/ecole/files?type=notes  e/ecole/files/_q/type-notes/index.html
+//!   /e/ecole/files/3/raw       e/ecole/files/3/raw.pdf (extension du type)
 //!
 //! Les paramètres sont triés par nom, les vides retirés, puis tout ce qui
 //! n'est ni lettre ASCII, ni chiffre, ni « . _ - » devient « - ».
