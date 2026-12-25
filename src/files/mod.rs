@@ -928,7 +928,7 @@ pub async fn list(
     let partout =
         (searching && !matches!(view, View::Root)).then(|| filter_url("racine", &q, None, None));
     let search_label = match &view {
-        View::Root => "Rechercher dans tous tes fichiers".to_string(),
+        View::Root => "Rechercher partout".to_string(),
         View::Folder(f) => format!("Rechercher dans {}", f.name),
         _ => format!("Rechercher dans {}", space.name),
     };

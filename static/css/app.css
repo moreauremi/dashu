@@ -6570,6 +6570,10 @@ input.note-title[type="text"],
   display: none;
 }
 
+.searchbar input::placeholder {
+  text-overflow: ellipsis;
+}
+
 .pop-menu > nav > a > .chip-count {
   margin-left: auto;
   padding-left: 16px;
