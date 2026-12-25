@@ -173,7 +173,8 @@
 <dialog id="sheet-pdf" class="sheet" aria-labelledby="sheet-pdf-t">
   <form method="get" action="/notes/{{ id }}/download.pdf" hx-boost="false" data-note-export="pdf">
     <div class="sheet-group">
-      <p class="sheet-head"><b id="sheet-pdf-t">Télécharger en PDF</b></p>
+      {#- Le focus va au titre : sur la liste qui suit, l'iPhone la déplierait tout seul. -#}
+      <p class="sheet-head"><b id="sheet-pdf-t" tabindex="-1" autofocus>Télécharger en PDF</b></p>
       <label class="ios-row"><span class="ios-n">Taille du texte</span>
         <select name="zoom">
           {%- for zoom in zooms %}

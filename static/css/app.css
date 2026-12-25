@@ -9552,7 +9552,7 @@ ol.setup-hint {
  *
  * Verre : un voile et le flou natif de Safari (backdrop-filter), jamais sur ce
  * qui défile ni sur ce qui change de forme pendant un mouvement ; les feuilles
- * n'ont pas de flou (voile opaque à 94 %). Transparence réduite ou contraste
+ * n'ont pas de flou (fond plein : rien ne se lit au travers). Transparence réduite ou contraste
  * renforcé : voile plein, sans flou. Rien ne copie une signature d'Apple :
  * l'accent de la page est l'unique couleur d'action, les couleurs vives sont
  * celles des espaces (règle de la maquette v11).
@@ -9915,7 +9915,7 @@ ol.setup-hint {
   margin-bottom: 8px;
   overflow: hidden;
   border-radius: 30px;
-  background-color: var(--glass-o);
+  background-color: var(--glass-solid);
   box-shadow:
     inset 0 0.5px 0 var(--glass-hi),
     inset 0 0 0 0.5px var(--glass-rim);
@@ -9933,6 +9933,7 @@ ol.setup-hint {
 }
 
 .sheet-head b {
+  outline: none;
   display: block;
   color: var(--text);
   font: 600 17px/22px var(--font-sys);

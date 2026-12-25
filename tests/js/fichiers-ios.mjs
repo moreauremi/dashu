@@ -68,6 +68,8 @@ try {
   // « + » : la feuille envoie dans l'espace choisi.
   await p.tap("[data-sheet-open=sheet-fichiers]");
   await p.waitForSelector("#sheet-fichiers[open]");
+  // Sur la liste des espaces, l'iPhone la déplierait par-dessus la feuille.
+  assert.equal(await p.evaluate(() => document.activeElement.id), "sheet-fichiers-t", "le focus va au titre de la feuille");
   const ecole = await p.locator("[data-upload-select] option", { hasText: "École" }).getAttribute("value");
   await p.selectOption("[data-upload-select]", ecole);
   const ouvert = p.waitForRequest((q) => q.method() === "POST" && q.url().includes("/files/uploads?"));

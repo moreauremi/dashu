@@ -299,7 +299,8 @@
 </div>
 <dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t">
   <div class="sheet-group">
-    <p class="sheet-head"><b id="sheet-fichiers-t">Ajouter</b>{% if upload_folder.is_some() %}Dans {{ place }} · {% endif %}{{ max_size }} au plus par fichier</p>
+    {#- Le focus va au titre : sur la liste qui suit, l'iPhone la déplierait tout seul. -#}
+    <p class="sheet-head"><b id="sheet-fichiers-t" tabindex="-1" autofocus>Ajouter</b>{% if upload_folder.is_some() %}Dans {{ place }} · {% endif %}{{ max_size }} au plus par fichier</p>
     {% if upload_folder.is_none() %}
     <label class="ios-row"><span class="ios-n">Envoyer dans</span>
       <select data-upload-select autocomplete="off">
