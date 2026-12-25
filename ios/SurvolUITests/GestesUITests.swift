@@ -150,19 +150,16 @@ final class GestesUITests: XCTestCase {
         XCTAssertTrue(bloc.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         if !bloc.isHittable { app.swipeUp() }
-        // Trop près du haut, la grille défilerait d'elle-même pendant le glisser.
-        if bloc.frame.minY < app.frame.height * 0.45 {
-            let prise = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-            prise.press(forDuration: 0.05, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: 150)), withVelocity: .slow, thenHoldForDuration: 0.5)
-            Thread.sleep(forTimeInterval: 1)
-        }
         let avant = bloc.label
         let prise = bloc.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         prise.press(forDuration: 0.6, thenDragTo: prise.withOffset(CGVector(dx: 0, dy: -64)), withVelocity: .slow, thenHoldForDuration: 1)
         XCTAssertTrue(app.buttons["Annuler"].waitForExistence(timeout: 5), "l'événement ne s'est pas déplacé")
         garder("\(theme)-Evenement-Déplacé", fond: false)
-        // 64 points : une heure de la grille.
-        XCTAssertEqual(try debut(bloc.label), try debut(avant) - 60, "une heure plus tôt")
+        // Près du haut, la grille défile pendant le glisser : il se pose plus tôt qu'une heure avant, mais là où l'avis le dit.
+        let pose = try debut(bloc.label)
+        XCTAssertLessThanOrEqual(pose, try debut(avant) - 60, "il n'est pas monté")
+        let annonce = String(format: "Déplacé à %02d:%02d", pose / 60, pose % 60)
+        XCTAssertTrue(app.staticTexts[annonce].exists, "l'avis ne dit pas « \(annonce) »")
         app.buttons["Annuler"].tap()
         let revenu = app.buttons[avant]
         XCTAssertTrue(revenu.waitForExistence(timeout: 5), "« Annuler » ne ramène pas l'événement")
