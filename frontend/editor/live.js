@@ -152,7 +152,7 @@ const passe = (step) => lot([step.toJSON()]).length > 0;
 
 /** La même modification que `tr`, en étapes qui tiennent chacune dans un envoi : annuler l'effacement d'une longue
  *  note, coller un long cours. Null si un seul morceau, une image dans le texte, n'y tient pas. L'historique la
- *  compte comme une frappe : annuler de nouveau la défait. */
+ *  compte comme une frappe : annuler encore ne remonte pas plus loin qu'elle. */
 function decouper(state, tr) {
   if (tr.steps.every(passe)) return tr;
   const avant = state.doc;
