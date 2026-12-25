@@ -27,6 +27,7 @@
       </label>
       <label class="check-row"><input type="checkbox" name="adulte" required><span>J'ai 18 ans ou plus</span></label>
       <label class="check-row"><input type="checkbox" name="cgu" required><span>J'ai lu la <a href="/confidentialite">note d'information</a> et j'accepte les <a href="/cgu">CGU de Survol</a></span></label>
+      {% include "_partage.html" %}
       <button class="btn btn-primary btn-block" type="submit">Créer mon compte</button>
       {% if google %}
       <button class="btn btn-block" type="submit" formaction="/invitation/google" formnovalidate>Continuer avec Google</button>

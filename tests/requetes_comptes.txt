@@ -63,6 +63,7 @@ dynamique src/annonces.rs 15 : annonces : un compte ne lit que ses propres dates
 dynamique src/api/mod.rs 3 : clés d'envoi des tâches et des notes (task_envois, note_envois) : toujours user_id = le compte du jeton ; la tâche ou la note rendue passe par space_access
 dynamique src/abonnement.rs 31 : abonnement Stripe et droits de son niveau : chaque requête porte sur un seul compte par identifiant (le connecté, celui d'un jeton ou d'un client Stripe d'un événement signé, ou l'adresse donnée en console) et sa propre ligne d'abonnement ou ses propres pages de paiement ; son organisation n'est lue que pour ses options Premium ; aucune liste de comptes lue (l'octroi unique du premier allumage écrit les autorisations des comptes personnels sans essai, sans rien en lire)
 dynamique src/auth/google.rs 7 : tests unitaires de C3 et du profil pré-rempli (base jetable)
+dynamique src/auth/partage.rs 2 : « Ordinateur partagé » : la fin de la session en cours, lue et repoussée par son propre identifiant (table sessions seulement) ; aucune lecture de users
 dynamique src/auth/profil_externe.rs 7 : profil pré-rempli par Google ou Microsoft : le compte qui vient de se connecter lui-même (id), jamais un autre ; tests sur base jetable
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
 dynamique src/courrier/mod.rs 4 : courrier_envois (plafonds d'envoi, part d'un envoi en nombre, et rendre une place) seulement, aucune lecture de users

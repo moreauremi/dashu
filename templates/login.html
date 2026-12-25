@@ -21,7 +21,7 @@
     {% endif %}
 
     {#- Formulaire classique, sans htmx : le jeton CSRF part dans le champ caché. -#}
-    <form class="stack" method="post" action="/login">
+    <form class="stack" id="connexion" method="post" action="/login">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <label class="field">
         <span class="field-label">E-mail</span>
@@ -31,21 +31,23 @@
         <span class="field-label">Mot de passe</span>
         <input type="password" name="password" autocomplete="current-password" required>
       </label>
+      {#- L'app iPhone tient par son propre jeton : la case n'y vaudrait rien. -#}
+      {% if !app %}
+      {% include "_partage.html" %}
+      {% endif %}
       <button class="btn btn-primary btn-block" type="submit">Se connecter</button>
     </form>
 
+    {#- Des boutons du formulaire ci-dessus : ils emportent la case « Ordinateur partagé ». -#}
     {% if google_enabled || microsoft_enabled %}
     <p class="divider"><span>ou</span></p>
     <div class="stack">
       {% if google_enabled %}
-      <a class="btn btn-block" href="/auth/google">Continuer avec Google</a>
+      <button class="btn btn-block" type="submit" form="connexion" formaction="/auth/google" formnovalidate>Continuer avec Google</button>
       {% endif %}
       {% if microsoft_enabled %}
       {#- L'élève choisit son compte chez Microsoft ; l'école se trouve au retour. -#}
-      <form method="post" action="/auth/microsoft">
-        <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button class="btn btn-block" type="submit">Se connecter avec Microsoft</button>
-      </form>
+      <button class="btn btn-block" type="submit" form="connexion" formaction="/auth/microsoft" formnovalidate>Se connecter avec Microsoft</button>
       {% endif %}
     </div>
     {% endif %}

@@ -773,6 +773,11 @@ pub async fn subscribe(
     headers: axum::http::HeaderMap,
     Json(body): Json<SubscriptionIn>,
 ) -> AppResult<Response> {
+    if crate::auth::partage::est_partagee(&ctx.session).await? {
+        return Ok(refused(
+            "Pas de notifications sur un ordinateur partagé : les suivants les verraient.",
+        ));
+    }
     if let Err(why) = check_endpoint(&body.endpoint, &test_origins(&state)) {
         tracing::warn!("notifications : abonnement refusé ({why})");
         return Ok(refused("Ce service de notification n'est pas accepté."));

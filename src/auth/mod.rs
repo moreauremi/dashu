@@ -10,6 +10,7 @@
 
 pub mod google;
 pub mod microsoft;
+pub mod partage;
 pub mod password;
 mod profil_externe;
 pub mod ratelimit;
@@ -32,6 +33,10 @@ use session::{ANONYMOUS_HOURS, sign_in};
 /// ou que l'adresse ne soit pas autorisée : le formulaire ne révèle rien.
 const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
 
+/// Après la déconnexion d'un ordinateur partagé : ce que Survol ne peut pas
+/// effacer lui-même.
+const SORTI: &str = "Tu es déconnecté de Survol. L'historique du navigateur et tes téléchargements restent sur cet ordinateur. Si tu es passé par Google ou Microsoft, déconnecte-toi aussi chez eux.";
+
 #[derive(Template)]
 #[template(path = "login.html")]
 struct LoginPage<'a> {
@@ -49,6 +54,8 @@ struct LoginPage<'a> {
     app: bool,
     /// Le ciel de l'heure, sur téléphone (`_ciel.html`).
     ciel: &'static str,
+    /// « Ordinateur partagé » reste coché après un mot de passe refusé.
+    partage: bool,
 }
 
 /// Reconnexion demandée par une page qui veut une connexion récente
@@ -134,6 +141,7 @@ pub struct LoginQuery {
     /// Code d'erreur posé par le retour de Google.
     e: Option<String>,
     /// `supprime` : le compte vient d'être supprimé (`settings::suppression`).
+    /// `sorti` : déconnexion d'un ordinateur partagé ([`logout`]).
     compte: Option<String>,
 }
 
@@ -158,10 +166,14 @@ pub async fn login_page(
         Some("microsoft-refuse") => Some("Ce compte Microsoft n'a pas accès à Survol."),
         _ => None,
     };
-    let notice = (query.compte.as_deref() == Some("supprime")).then_some(
-        "Ton compte est supprimé. Il disparaît aussi des sauvegardes au plus tard dans 30 jours.",
-    );
-    render_login(&state, &session, "", error, notice, StatusCode::OK).await
+    let notice = match query.compte.as_deref() {
+        Some("supprime") => Some(
+            "Ton compte est supprimé. Il disparaît aussi des sauvegardes au plus tard dans 30 jours.",
+        ),
+        Some("sorti") => Some(SORTI),
+        _ => None,
+    };
+    render_login(&state, &session, "", error, notice, false, StatusCode::OK).await
 }
 
 /// Le jeton CSRF d'une page de formulaire sans compte connecté : il vit dans
@@ -179,6 +191,7 @@ async fn render_login(
     email: &str,
     error: Option<&str>,
     notice: Option<&str>,
+    partage: bool,
     status: StatusCode,
 ) -> AppResult<Response> {
     let csrf = csrf_anonyme(session).await?;
@@ -198,6 +211,7 @@ async fn render_login(
         oauth_client,
         app: canal.is_some(),
         ciel: web::error::ciel_du_moment(),
+        partage,
     };
     let mut response = web::html(page);
     if microsoft_enabled {
@@ -210,6 +224,8 @@ async fn render_login(
 pub struct LoginForm {
     email: String,
     password: String,
+    /// « Ordinateur partagé » : présent seulement si la case est cochée.
+    partage: Option<String>,
 }
 
 /// `POST /login`
@@ -220,6 +236,7 @@ pub async fn login(
     axum::Form(form): axum::Form<LoginForm>,
 ) -> AppResult<Response> {
     let email = form.email.trim().to_lowercase();
+    let partage = form.partage.is_some();
     let ip = ratelimit::adresse(&parts.headers, &parts.extensions);
     if let Err(attente) = state.connexions.essai(ip, &email) {
         return Ok(ratelimit::trop_d_essais(attente));
@@ -253,6 +270,7 @@ pub async fn login(
             &email,
             Some(microsoft::MOT_DE_PASSE_REFUSE),
             None,
+            partage,
             StatusCode::UNAUTHORIZED,
         )
         .await;
@@ -260,7 +278,7 @@ pub async fn login(
 
     match user {
         Some(user) if password_ok && allowed => {
-            sign_in(&state, &session, user.id).await?;
+            sign_in(&state, &session, user.id, partage).await?;
             tracing::info!("connexion par identifiants");
             Ok(see_other(&after_sign_in(&session).await?))
         }
@@ -272,6 +290,7 @@ pub async fn login(
                 &email,
                 Some(BAD_CREDENTIALS),
                 None,
+                partage,
                 StatusCode::UNAUTHORIZED,
             )
             .await
@@ -281,9 +300,14 @@ pub async fn login(
 
 /// `POST /logout`
 pub async fn logout(session: Session) -> AppResult<Response> {
+    let suite = if partage::est_partagee(&session).await? {
+        "/login?compte=sorti"
+    } else {
+        "/login"
+    };
     // Supprime la session côté serveur et le cookie.
     session.flush().await?;
-    Ok(see_other("/login"))
+    Ok(see_other(suite))
 }
 
 /// `GET /session` : 204 si la page qui demande (son jeton CSRF, propre à une

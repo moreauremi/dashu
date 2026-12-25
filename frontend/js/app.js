@@ -28,27 +28,81 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // réseau, on la recharge : la connexion, le compte du moment, ou « Pas de
   // connexion ».
   const racine = document.documentElement.classList;
+  const PARTAGE = "survol.partage";
   const jetonDePage = () => !$(".demo-banner") && $('form[action="/logout"] [name="_csrf"]')?.value;
   let verification = 0;
 
-  async function verifierSession() {
+  // « Ordinateur partagé » (src/auth/partage.rs) : le serveur ferme la session
+  // 2 h après le dernier geste. La page dit les gestes (`POST /session`, une
+  // fois par minute au plus) et s'en va quand la session est finie.
+  const partagee = () => !!$("#app[data-partage]") && !!jetonDePage();
+  let dernierGeste = Date.now();
+  let gesteEnvoye = 0;
+  const tropTard = () => partagee() && Date.now() - dernierGeste > 2 * 3600_000;
+
+  async function direLeGeste(event) {
+    if (!event.isTrusted || !partagee()) return;
+    // L'ordinateur sort de veille : le serveur dit d'abord si la session vaut encore.
+    if (tropTard()) return veiller();
+    dernierGeste = Date.now();
+    if (dernierGeste - gesteEnvoye < 60_000) return;
+    gesteEnvoye = dernierGeste;
+    try {
+      const reponse = await fetch("/session", {
+        method: "POST",
+        headers: { "HX-Request": "true", "X-CSRF-Token": jetonDePage() },
+        // Le geste peut être le clic qui quitte la page.
+        keepalive: true,
+      });
+      if (reponse.ok) return;
+    } catch {}
+    gesteEnvoye = 0;
+  }
+  for (const geste of ["pointerdown", "keydown", "wheel"])
+    addEventListener(geste, direLeGeste, { capture: true, passive: true });
+
+  function veiller() {
+    if (!partagee()) return;
+    if (tropTard()) racine.add("gelee");
+    verifierSession(true);
+  }
+  setInterval(veiller, 60_000);
+  document.addEventListener("visibilitychange", () => document.hidden || veiller());
+  // Un autre onglet vient de quitter ce compte (`tenirLeStockage`).
+  addEventListener("storage", (event) => (event.key === null || event.key === PARTAGE) && veiller());
+
+  /** `veille` : la page est à l'écran, une coupure du réseau ne la retire pas. */
+  async function verifierSession(veille = false) {
     const numero = ++verification;
-    let ouverte = false;
+    let statut = 0;
     try {
       const reponse = await fetch("/session", {
         headers: { "HX-Request": "true", "X-CSRF-Token": jetonDePage() },
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       });
-      ouverte = reponse.status === 204;
+      statut = reponse.status;
     } catch {}
     // Une page quittée puis revue entre-temps a sa propre vérification.
     if (numero !== verification) return;
-    racine.toggle("gelee", !ouverte);
-    if (!ouverte) location.reload();
+    if (veille && statut !== 204 && statut !== 401 && !racine.contains("gelee")) return;
+    racine.toggle("gelee", statut !== 204);
+    if (statut === 204) {
+      // Un autre onglet a servi pendant ce temps.
+      if (tropTard()) dernierGeste = Date.now();
+    } else if (partagee()) {
+      // La connexion, sans page d'arrivée.
+      location.replace("/login");
+    } else {
+      location.reload();
+    }
   }
 
-  addEventListener("pagehide", () => jetonDePage() && racine.add("gelee"));
+  addEventListener("pagehide", () => {
+    if (jetonDePage()) racine.add("gelee");
+    // La page de connexion se quitte vide.
+    $$('#connexion :is([name="email"], [name="password"])').forEach((champ) => (champ.value = ""));
+  });
   addEventListener("pageshow", (event) => {
     if (!event.persisted || !jetonDePage()) return;
     racine.add("gelee");
@@ -98,6 +152,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   function onPage() {
     const app = $("#app");
+    if (app || location.pathname === "/login") tenirLeStockage(app);
     if (location.pathname === "/login") oublierLeCompte();
 
     // Le thème choisi est porté par #app (remplacé à chaque navigation) ; on
@@ -1419,6 +1474,20 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     } catch {}
   }
 
+  /** Un compte ouvert sur un ordinateur partagé marque ce que garde le
+   *  navigateur ; la première page qui n'est plus à lui l'efface, même quand la
+   *  session a fini sans déconnexion. */
+  function tenirLeStockage(app) {
+    const compte = app?.dataset.partage === undefined ? "" : app.dataset.compte;
+    try {
+      for (const stockage of [localStorage, sessionStorage]) {
+        const avant = stockage.getItem(PARTAGE);
+        if (avant && avant !== compte) stockage.clear();
+        if (compte) stockage.setItem(PARTAGE, compte);
+      }
+    } catch {}
+  }
+
   /** Sur la page de connexion : le compte suivant ne voit ni les commandes ni
    *  les pages parcourues par le précédent. */
   function oublierLeCompte() {
@@ -2439,7 +2508,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   async function pushRelier() {
     const jeton = pushJeton();
-    if (pushEssaye === jeton || !pushSupported() || Notification.permission !== "granted") return;
+    if (partagee() || pushEssaye === jeton || !pushSupported() || Notification.permission !== "granted") return;
     try {
       if (!aRelier(localStorage.getItem(PUSH_MARQUE), $("#app")?.dataset.compte, jeton)) return;
       pushEssaye = jeton;
@@ -2458,6 +2527,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       on.hidden = !enable;
       off.hidden = !disable;
     };
+    if (partagee()) {
+      show("Pas de notifications sur un ordinateur partagé.", false, false);
+      return;
+    }
     if (!pushSupported()) {
       show(
         standalone

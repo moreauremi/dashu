@@ -294,6 +294,7 @@ struct ConfirmerPage<'a> {
     username: &'a str,
     google: bool,
     error: Option<&'a str>,
+    partage: bool,
 }
 
 #[derive(Deserialize)]
@@ -339,6 +340,7 @@ pub async fn confirmer_page(
             username: &username,
             google: state.google.is_some(),
             error: None,
+            partage: false,
         }),
     ))
 }
@@ -355,6 +357,8 @@ pub struct ConfirmerForm {
     /// Cases à cocher : présentes (« on ») seulement si cochées.
     adulte: Option<String>,
     cgu: Option<String>,
+    /// « Ordinateur partagé » (`auth::partage`).
+    partage: Option<String>,
 }
 
 /// Le jeton ne sert qu'à un serveur dont la liste des adresses est en base
@@ -398,6 +402,7 @@ pub async fn confirmer(
                 username: &form.username,
                 google: state.google.is_some(),
                 error: Some(erreur),
+                partage: form.partage.is_some(),
             }),
         ))
     };
@@ -458,7 +463,7 @@ pub async fn confirmer(
     tx.commit().await?;
 
     tracing::info!("compte créé par une invitation");
-    sign_in(&state, &session, user).await?;
+    sign_in(&state, &session, user, form.partage.is_some()).await?;
     let app = crate::appli::connexion::suite(&session).await?;
     Ok(see_other(app.unwrap_or("/")))
 }
@@ -511,11 +516,16 @@ pub async fn google(
                 username: &form.username,
                 google: true,
                 error: Some("Coche les deux cases pour continuer."),
+                partage: form.partage.is_some(),
             }),
         ));
     }
     session.insert(SESSION, form.t).await?;
-    Ok(see_other("/auth/google"))
+    Ok(see_other(if form.partage.is_some() {
+        "/auth/google?partage=on"
+    } else {
+        "/auth/google"
+    }))
 }
 
 /// Au retour de Google : si la session porte un jeton d'invitation et que

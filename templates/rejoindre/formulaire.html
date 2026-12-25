@@ -8,6 +8,8 @@
     {% if microsoft %}
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}/microsoft">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {% let partage = false %}
+      {% include "_partage.html" %}
       <button class="btn btn-primary btn-block" type="submit">Se connecter avec Microsoft</button>
     </form>
     <p class="divider"><span>Pas de compte Microsoft d'école ? Inscris-toi par e-mail</span></p>

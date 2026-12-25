@@ -42,6 +42,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tower_sessions::Session;
 
+use super::partage::Choix;
 use super::profil_externe;
 use super::session::{self, Ctx, dater, set_flash, sign_in};
 use crate::AppState;
@@ -216,6 +217,9 @@ struct Flux {
     /// `Some(compte)` : liaison demandée depuis les Réglages par ce compte.
     lier: Option<i64>,
     cree_le: i64,
+    /// « Ordinateur partagé », coché au départ.
+    #[serde(default)]
+    partage: bool,
 }
 
 /// Identité vérifiée sans compte : la page « Créer ton compte » l'attend.
@@ -230,6 +234,9 @@ struct Attente {
     /// Prénom, nom et photo (JPEG déjà relu) pour pré-remplir le profil.
     #[serde(default)]
     profil: ProfilRecu,
+    /// Le choix du départ ([`Flux`]) : la page le montre, son envoi décide.
+    #[serde(default)]
+    partage: bool,
 }
 
 /// Ce que Microsoft donne pour pré-remplir le profil (`profil_externe`).
@@ -332,6 +339,7 @@ impl MicrosoftOidc {
         organisation_id: Option<i64>,
         lier: Option<i64>,
         reconnecter: bool,
+        partage: bool,
     ) -> (String, Flux) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         let demande = self
@@ -366,6 +374,7 @@ impl MicrosoftOidc {
                 organisation_id,
                 lier,
                 cree_le: crate::time::now(),
+                partage,
             },
         )
     }
@@ -593,12 +602,13 @@ async fn partir(
     session: &Session,
     organisation_id: Option<i64>,
     lier: Option<i64>,
+    partage: bool,
 ) -> AppResult<Response> {
     let Some(microsoft) = &state.microsoft else {
         return Err(AppError::NotFound);
     };
     let reconnecter = super::reconnexion_demandee(session).await?;
-    let (url, flux) = microsoft.depart(organisation_id, lier, reconnecter);
+    let (url, flux) = microsoft.depart(organisation_id, lier, reconnecter, partage);
     session.insert(FLUX, flux).await?;
     Ok(see_other(&url))
 }
@@ -608,8 +618,9 @@ async fn partir(
 pub async fn depart_connexion(
     State(state): State<AppState>,
     session: Session,
+    axum::Form(choix): axum::Form<Choix>,
 ) -> AppResult<Response> {
-    partir(&state, &session, None, None).await
+    partir(&state, &session, None, None, choix.coche()).await
 }
 
 /// `POST /rejoindre/<jeton>/microsoft` : l'école est celle du lien.
@@ -617,6 +628,7 @@ pub async fn depart_rejoindre(
     State(state): State<AppState>,
     session: Session,
     Path(jeton): Path<String>,
+    axum::Form(choix): axum::Form<Choix>,
 ) -> AppResult<Response> {
     let lien = organisations::lien_trouver(&state.db, &jeton, crate::time::now())
         .await?
@@ -624,7 +636,7 @@ pub async fn depart_rejoindre(
     let ecole = ecole(&state.db, lien.organisation_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    partir(&state, &session, Some(ecole.id), None).await
+    partir(&state, &session, Some(ecole.id), None, choix.coche()).await
 }
 
 /// `POST /settings/microsoft/lier` : un compte d'école connecté par mot de
@@ -638,7 +650,8 @@ pub async fn depart_liaison(
     let ecole = ecole(&state.db, organisation)
         .await?
         .ok_or(AppError::NotFound)?;
-    partir(&state, &session, Some(ecole.id), Some(ctx.user.id)).await
+    // La session ne change pas : partagée, elle le reste.
+    partir(&state, &session, Some(ecole.id), Some(ctx.user.id), false).await
 }
 
 #[derive(Deserialize)]
@@ -792,7 +805,7 @@ pub async fn retour(
         if let Err(error) = complete {
             tracing::warn!(error = %error, "profil Microsoft non pré-rempli");
         }
-        sign_in(&state, &session, user_id).await?;
+        sign_in(&state, &session, user_id, flux.partage).await?;
         dater(&session, connecte_le).await?;
         session.insert(PAR_MICROSOFT, true).await?;
         tracing::info!("connexion Microsoft");
@@ -830,6 +843,7 @@ pub async fn retour(
                 cree_le: crate::time::now(),
                 connecte_le,
                 profil: microsoft.profil(&claims, &acces).await,
+                partage: flux.partage,
             },
         )
         .await?;
@@ -925,6 +939,7 @@ struct CreerPage<'a> {
     /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
     username: &'a str,
     error: Option<&'a str>,
+    partage: bool,
 }
 
 /// L'identité en attente, si elle a moins de 10 minutes, et le nom de son
@@ -965,6 +980,7 @@ pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppR
             email: &attente.identite.email,
             username: &username,
             error: None,
+            partage: attente.partage,
         }),
     ))
 }
@@ -976,6 +992,7 @@ pub struct CreerForm {
     username: String,
     adulte: Option<String>,
     cgu: Option<String>,
+    partage: Option<String>,
 }
 
 /// `POST /auth/microsoft/creer` : le compte naît comme par le lien
@@ -1009,6 +1026,7 @@ pub async fn creer(
                 email: &attente.identite.email,
                 username: &form.username,
                 error: Some(error),
+                partage: form.partage.is_some(),
             }),
         ));
     }
@@ -1085,6 +1103,7 @@ pub async fn creer(
                 email,
                 username: &form.username,
                 error: Some(crate::noms::REFUS),
+                partage: form.partage.is_some(),
             }),
         ));
     }
@@ -1107,7 +1126,7 @@ pub async fn creer(
     }
 
     tracing::info!("compte créé par Microsoft");
-    sign_in(&state, &session, user).await?;
+    sign_in(&state, &session, user, form.partage.is_some()).await?;
     dater(&session, attente.connecte_le).await?;
     session.insert(PAR_MICROSOFT, true).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))

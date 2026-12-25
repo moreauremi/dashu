@@ -20,7 +20,7 @@
   <div class="ios-list">
     <a class="ios-row has-avatar" href="/settings/compte">
       {% include "_avatar.html" %}
-      <span class="ios-t"><span class="ios-n">Compte</span><span class="ios-s">{{ shell.name }}{% if shell.name != shell.email %} · {{ shell.email }}{% endif %}</span></span>
+      <span class="ios-t"><span class="ios-n">Compte</span><span class="ios-s">{% if shell.partage %}Ordinateur partagé · {% endif %}{{ shell.name }}{% if shell.name != shell.email %} · {{ shell.email }}{% endif %}</span></span>
       {{ crate::assets::icon("chevron-right")|safe }}
     </a>
   </div>

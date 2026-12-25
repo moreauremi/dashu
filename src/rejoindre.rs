@@ -69,6 +69,7 @@ struct ConfirmerPage<'a> {
     /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
     username: &'a str,
     error: Option<&'a str>,
+    partage: bool,
 }
 
 /// Une page de ce parcours : ni mise en cache ni trace dans un moteur de
@@ -276,6 +277,7 @@ pub async fn confirmer_page(
             jeton: &query.t,
             username: "",
             error: None,
+            partage: false,
         }),
     ))
 }
@@ -291,6 +293,8 @@ pub struct ConfirmerForm {
     /// Cases à cocher : présentes (« on ») seulement si cochées.
     adulte: Option<String>,
     cgu: Option<String>,
+    /// « Ordinateur partagé » (`auth::partage`).
+    partage: Option<String>,
 }
 
 /// `POST /inscription/confirmer`.
@@ -339,6 +343,7 @@ pub async fn confirmer(
                 jeton: &form.t,
                 username: &form.username,
                 error: Some(error),
+                partage: form.partage.is_some(),
             }),
         ));
     }
@@ -411,6 +416,7 @@ pub async fn confirmer(
                 jeton: &form.t,
                 username: &form.username,
                 error: Some(crate::noms::REFUS),
+                partage: form.partage.is_some(),
             }),
         ));
     }
@@ -426,7 +432,7 @@ pub async fn confirmer(
     tx.commit().await?;
 
     tracing::info!("compte créé par le lien d'une école");
-    sign_in(&state, &session, user).await?;
+    sign_in(&state, &session, user, form.partage.is_some()).await?;
     let app = crate::appli::connexion::suite(&session).await?;
     Ok(see_other(app.unwrap_or("/")))
 }

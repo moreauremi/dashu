@@ -906,6 +906,12 @@ html.app-android {
   white-space: nowrap;
 }
 
+/* « Ordinateur partagé », sous le nom. */
+.account-name small {
+  display: block;
+  font-size: 11px;
+}
+
 /* Avatar : photo ronde, ou initiales sur l'accent tiré pour le compte. */
 .avatar {
   display: inline-grid;
@@ -8879,6 +8885,31 @@ a.cal-allday.is-own:hover {
 
 .wordmark-lg .logo {
   --logo-h: 64px;
+}
+
+/* « Ordinateur partagé » (_partage.html) : l'aide dit ce que fait la case. */
+.partage {
+  display: grid;
+  gap: 4px;
+}
+
+.partage .hint {
+  margin: 0;
+}
+
+.partage .check-row {
+  min-height: 24px;
+}
+
+@media (max-width: 860px) {
+  .partage .check-row {
+    min-height: 44px;
+  }
+}
+
+.partage:has(:checked) .si-prive,
+.partage:not(:has(:checked)) .si-partage {
+  display: none;
 }
 
 /* Connexion sur téléphone : le ciel de l'heure et la courbe (_ciel.html), puis

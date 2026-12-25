@@ -45,6 +45,7 @@ struct NouveauPage<'a> {
     email: &'a str,
     jeton: &'a str,
     error: Option<&'a str>,
+    partage: bool,
 }
 
 /// `GET /mot-de-passe-oublie`.
@@ -148,6 +149,7 @@ pub async fn nouveau_page(
             email: &verifie.email,
             jeton: &query.t,
             error: None,
+            partage: false,
         }),
     ))
 }
@@ -157,6 +159,8 @@ pub struct NouveauForm {
     t: String,
     password: String,
     password2: String,
+    /// « Ordinateur partagé » (`auth::partage`).
+    partage: Option<String>,
 }
 
 /// `POST /mot-de-passe/nouveau`.
@@ -186,6 +190,7 @@ pub async fn nouveau(
                 email: &verifie.email,
                 jeton: &form.t,
                 error: Some(error),
+                partage: form.partage.is_some(),
             }),
         ));
     }
@@ -229,7 +234,7 @@ pub async fn nouveau(
     tx.commit().await?;
 
     tracing::info!("mot de passe changé par le lien reçu par courriel");
-    sign_in(&state, &session, user).await?;
+    sign_in(&state, &session, user, form.partage.is_some()).await?;
     let app = crate::appli::connexion::suite(&session).await?;
     Ok(see_other(app.unwrap_or("/")))
 }

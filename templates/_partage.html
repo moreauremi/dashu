@@ -1,0 +1,6 @@
+{#- « Ordinateur partagé » (src/auth/partage.rs), dans un formulaire de connexion. Variable attendue : `partage`, la
+    case déjà cochée (la page revient après une erreur). -#}
+<div class="partage">
+  <label class="check-row"><input type="checkbox" name="partage" autocomplete="off" aria-describedby="partage-aide"{% if partage %} checked{% endif %}><span>Ordinateur partagé</span></label>
+  <p id="partage-aide" class="hint"><span class="si-prive">Coche-la au CDI, en salle informatique ou sur l'ordinateur d'un ami.</span><span class="si-partage">Survol te déconnectera après 2 h sans rien faire. Déconnecte-toi quand même avant de partir.</span></p>
+</div>

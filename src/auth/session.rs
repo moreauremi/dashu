@@ -16,6 +16,7 @@ use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
 use crate::appli::editeur::{self, Editeur};
+use crate::auth::partage;
 use crate::dashboard::jour::rail;
 use crate::messagerie::accord::Ouverture;
 use crate::registry::{self, Tool};
@@ -255,6 +256,9 @@ pub struct Shell {
     pub signalement: bool,
     /// Le rail du jour (voir [`Ctx::rail`]).
     pub rail: Option<rail::Cadre>,
+    /// Session ouverte avec « Ordinateur partagé » : le rappel sous le nom, et
+    /// `data-partage` (app.js).
+    pub partage: bool,
 }
 
 impl Shell {
@@ -344,6 +348,7 @@ impl Ctx {
             invitations: self.invitations,
             signalement: self.signalement,
             rail: self.rail.clone(),
+            partage: partage::est_partagee(&self.session).await?,
         })
     }
 
@@ -457,9 +462,18 @@ pub(crate) async fn dater(session: &Session, auth_time: Option<i64>) -> AppResul
     Ok(())
 }
 
-/// Ouvre la session d'un utilisateur qui vient de s'authentifier.
-pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppResult<()> {
-    if let Some(ancienne) = session.id()
+/// Ouvre la session d'un utilisateur qui vient de s'authentifier. `partage` : il
+/// a coché « Ordinateur partagé » pour cette connexion (voir `auth::partage`).
+pub async fn sign_in(
+    state: &AppState,
+    session: &Session,
+    user_id: i64,
+    partage: bool,
+) -> AppResult<()> {
+    // Sur un ordinateur partagé, l'abonnement aux notifications part avec
+    // l'ancienne session.
+    if !partage
+        && let Some(ancienne) = session.id()
         && session.get::<i64>(USER_ID).await? == Some(user_id)
     {
         crate::push::detacher(&state.db, &ancienne.to_string(), user_id).await?;
@@ -483,6 +497,13 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
     session.insert(SIGNED_IN_AT, crate::time::now()).await?;
     session.remove::<String>(ACTIVE_SPACE).await?;
     csrf::rotate(session).await?;
+    // Le choix de cette connexion, jamais celui de la précédente.
+    if partage {
+        session.insert(partage::PARTAGE, true).await?;
+    } else {
+        session.remove::<bool>(partage::PARTAGE).await?;
+    }
+    // Partagée : `partage::tenir` remplace cette durée.
     session.set_expiry(Some(Expiry::OnInactivity(Duration::days(LOGGED_IN_DAYS))));
     // Les espaces de départ existent dès la première connexion.
     spaces::ensure_defaults(&state.db, user_id).await?;

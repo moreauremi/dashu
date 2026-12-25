@@ -15,7 +15,9 @@ use std::sync::Arc;
 use anyhow::{Context, anyhow, bail};
 use axum::extract::{Query, State};
 use axum::response::Response;
-use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
+use openidconnect::core::{
+    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreProviderMetadata,
+};
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge,
     PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, reqwest,
@@ -24,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 use tower_sessions::Session;
 
+use super::partage::Choix;
 use super::profil_externe;
 use super::session::{Compte, compte, dater, set_flash, sign_in};
 use crate::AppState;
@@ -49,6 +52,9 @@ struct Flow {
     state: String,
     nonce: String,
     pkce_verifier: String,
+    /// « Ordinateur partagé », coché au départ.
+    #[serde(default)]
+    partage: bool,
 }
 
 /// Identité renvoyée par Google, une fois le jeton vérifié.
@@ -81,6 +87,11 @@ impl GoogleOidc {
         }))
     }
 
+    /// Un faux Google, pour les tests : ni variable ni route n'y mène.
+    pub fn metadonnees_d_essai(&self, metadata: CoreProviderMetadata) {
+        let _ = self.metadata.set(metadata);
+    }
+
     async fn metadata(&self) -> anyhow::Result<&CoreProviderMetadata> {
         self.metadata
             .get_or_try_init(|| async {
@@ -95,7 +106,7 @@ impl GoogleOidc {
     }
 
     /// Étape 1 : URL de Google vers laquelle envoyer le navigateur.
-    async fn start(&self) -> anyhow::Result<(String, Flow)> {
+    async fn start(&self, partage: bool) -> anyhow::Result<(String, Flow)> {
         let client = CoreClient::from_provider_metadata(
             self.metadata().await?.clone(),
             self.client_id.clone(),
@@ -104,7 +115,7 @@ impl GoogleOidc {
         .set_redirect_uri(self.redirect_url.clone());
 
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (url, state, nonce) = client
+        let demande = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 CsrfToken::new_random,
@@ -113,13 +124,20 @@ impl GoogleOidc {
             .add_scope(Scope::new("email".to_string()))
             // Prénom, nom et photo, pour pré-remplir le profil.
             .add_scope(Scope::new("profile".to_string()))
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_pkce_challenge(challenge);
+        // Ordinateur partagé : Google demande quel compte ouvrir.
+        let demande = if partage {
+            demande.add_prompt(CoreAuthPrompt::SelectAccount)
+        } else {
+            demande
+        };
+        let (url, state, nonce) = demande.url();
 
         let flow = Flow {
             state: state.secret().clone(),
             nonce: nonce.secret().clone(),
             pkce_verifier: verifier.secret().clone(),
+            partage,
         };
         Ok((url.to_string(), flow))
     }
@@ -186,11 +204,15 @@ impl GoogleOidc {
 }
 
 /// `GET /auth/google`
-pub async fn start(State(state): State<AppState>, session: Session) -> AppResult<Response> {
+pub async fn start(
+    State(state): State<AppState>,
+    session: Session,
+    axum::Form(choix): axum::Form<Choix>,
+) -> AppResult<Response> {
     let Some(google) = &state.google else {
         return Err(AppError::NotFound);
     };
-    match google.start().await {
+    match google.start(choix.coche()).await {
         Ok((url, flow)) => {
             session.insert(FLOW_KEY, flow).await?;
             Ok(see_other(&url))
@@ -240,6 +262,7 @@ pub async fn callback(
         return Ok(see_other("/login?e=google"));
     }
 
+    let partage = flow.partage;
     let identity = match google.finish(flow, code).await {
         Ok(identity) => identity,
         Err(error) => {
@@ -300,7 +323,7 @@ pub async fn callback(
     if let Err(error) = completer_profil(&state.db, &google.http, user_id, &identity).await {
         tracing::warn!(error = %error, "profil Google non pré-rempli");
     }
-    sign_in(&state, &session, user_id).await?;
+    sign_in(&state, &session, user_id, partage).await?;
     dater(&session, identity.connecte_le).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))
 }

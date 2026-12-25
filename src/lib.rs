@@ -366,7 +366,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/login", get(auth::login_page).post(auth::login))
         .route(
             "/auth/google",
-            get(auth::google::start).layer(rejoindre_limit()),
+            get(auth::google::start)
+                .post(auth::google::start)
+                .layer(rejoindre_limit()),
         )
         .route(
             "/auth/google/callback",
@@ -1141,10 +1143,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Guide de style
         .route("/styleguide", get(web::styleguide::page))
-        .route("/session", get(auth::session_ouverte))
+        .route(
+            "/session",
+            get(auth::session_ouverte).post(auth::partage::geste),
+        )
         .fallback(web::error::not_found)
         .layer(from_fn(web::csrf::protect))
+        .layer(from_fn_with_state(state.clone(), auth::partage::tenir))
         .layer(sessions)
+        .layer(from_fn(auth::partage::cookie_de_session))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024));
 
     // --- Routes sans session, puis middlewares communs --------------------

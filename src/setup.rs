@@ -359,7 +359,7 @@ pub async fn finish(
     tx.commit().await?;
     state.installed.store(true, Ordering::Relaxed);
 
-    sign_in(&state, &session, user_id).await?;
+    sign_in(&state, &session, user_id, false).await?;
     session.remove::<bool>(CODE_OK).await?;
     tracing::info!(
         google = valid.google.is_some(),

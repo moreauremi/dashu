@@ -32,7 +32,7 @@
     « reduced » coupe les animations (et la View Transition des changements
     de page) ; data-note-width et data-note-font, la largeur et la police
     des notes. -#}
-<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-compte="{{ shell.compte }}" data-espace="{{ shell.active.color }}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if let Some(rail) = shell.rail %} data-rail="{% if rail.replie %}replie{% else %}ouvert{% endif %}"{% if rail.large %} data-rail-large{% endif %}{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.messages.unwrap_or(0) > 0 %} data-messages{% endif %}{% if shell.invitations > 0 %} data-invitations{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
+<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-compte="{{ shell.compte }}"{% if shell.partage %} data-partage{% endif %} data-espace="{{ shell.active.color }}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if let Some(rail) = shell.rail %} data-rail="{% if rail.replie %}replie{% else %}ouvert{% endif %}"{% if rail.large %} data-rail-large{% endif %}{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.messages.unwrap_or(0) > 0 %} data-messages{% endif %}{% if shell.invitations > 0 %} data-invitations{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
   <a class="skip-link" href="#main">Aller au contenu</a>
   {#- Démo statique de survol.dev/demo (feature `demo`, src/demo) : rappel
       permanent que rien n'est réel, retour au site, remise à zéro (demo.js). -#}
@@ -118,7 +118,7 @@
       <div class="account">
         <a class="account-link" href="/settings/compte" title="{{ shell.email }}">
           {% include "_avatar.html" %}
-          <span class="account-name">{{ shell.name }}</span>
+          <span class="account-name">{{ shell.name }}{% if shell.partage %}<small>Ordinateur partagé</small>{% endif %}</span>
         </a>
         {#- Déconnexion sans htmx : une vraie navigation, pour repartir d'une page vierge. -#}
         <form method="post" action="/logout" hx-boost="false">
