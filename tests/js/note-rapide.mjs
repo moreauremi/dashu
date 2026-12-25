@@ -263,7 +263,7 @@ try {
   assert.equal(await p.locator(".gbtn-note").isVisible(), false, "le coin est à « + » pendant la modification");
 
   etape = "téléphone, sans réseau";
-  for (const chemin of ["/e/perso/files", "/e/perso/notes", "/e/perso/"]) {
+  for (const chemin of ["/e/perso/files", "/e/perso/files?type=notes", "/e/perso/"]) {
     await p.goto(`${s.base}${chemin}`);
     await attendre(300);
     await tel.setOffline(true);

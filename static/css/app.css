@@ -3462,6 +3462,12 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   flex: 1;
 }
 
+/* « Tes notes sont ici maintenant » (Fichiers) : le titre, puis la phrase. */
+.notes-ici strong {
+  display: block;
+  color: var(--text);
+}
+
 .space-rules {
   display: flex;
   flex-direction: column;

@@ -137,7 +137,7 @@ const ECRANS = [
   ["connexion", "/login", { sans: true }],
   ["dashboard", "/"],
   ["taches", "/tasks"],
-  ["notes", "/notes"],
+  ["notes", "/files?type=notes"],
   ["editeur", `/notes/${ids[0]}`],
   ["agenda", "/calendar"],
   ["fichiers", "/files"],
@@ -264,7 +264,7 @@ if (!SEUL || process.env.PARCOURS) {
   await attendre(1200);
   p("tâche", n > 0 && (await page.locator("text=Tâche saisie au clavier").count()) > 0, `(${n} Tab jusqu'au champ ; tâche visible après Entrée : ${(await page.locator("text=Tâche saisie au clavier").count()) > 0})`);
   // 2. Écrire une note : « Note rapide » de la barre latérale, puis l'éditeur.
-  await page.goto(`${BASE}/notes`);
+  await page.goto(`${BASE}/files?type=notes`);
   n = await tabJusqua("button.new-note");
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/notes\/\d+/, { timeout: 5000 }).catch(() => {});

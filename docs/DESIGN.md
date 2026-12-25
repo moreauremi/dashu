@@ -22,7 +22,7 @@ Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo e
 
 ## Le rail du jour (ordinateur)
 
-À droite de l'Accueil, de Notes, de Fichiers, de l'Agenda et des Tâches. Code : `src/dashboard/jour/rail.rs`, `templates/dashboard/_rail*.html`, « Rail du jour » dans `static/css/app.css`.
+À droite de l'Accueil, de Fichiers, de l'Agenda et des Tâches. Code : `src/dashboard/jour/rail.rs`, `templates/dashboard/_rail*.html`, « Rail du jour » dans `static/css/app.css`.
 
 - **Chaque chose une seule fois** : le rail dit aujourd'hui, la courbe dit la semaine, les widgets disent le reste. Avant d'ajouter une information, vérifier qu'elle n'est pas déjà à l'écran.
 - **Toujours le même ordre** : maintenant, la suite, à rendre. Un seul bloc teinté, un seul grand titre : « maintenant ».
@@ -38,6 +38,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 - **Une ligne dit ce que la page ne dit pas** : pas le nom de l'espace où l'on est, pas le dossier ouvert, pas soi-même comme auteur.
 - **Peu d'éléments, peu d'interface** : à 8 ou moins, ni filtres ni périodes ; un compte neuf n'a qu'une invitation.
 - « Note », jamais « .md ».
+- **Un seul endroit pour les notes** : le filtre « Notes », pas un onglet. Ce qui a déménagé se dit une fois, dans un bandeau, avec un bouton « Compris ».
 
 **Note rapide** (`frontend/editor/neuve.js`, `.note-ou` et `.gbtn-note`) : on écrit d'abord, on range ensuite.
 
@@ -72,7 +73,7 @@ La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-
 
 **Téléphone** (« Interface du téléphone » dans `static/css/app.css`, `frontend/js/verre.js`) :
 
-- Barre du bas : quatre raccourcis au choix, puis « Plus ». Retour par « < » ou le geste du bord, laissé à iOS.
+- Barre du bas : quatre raccourcis au choix (Accueil, Fichiers, Agenda, Tâches d'office), puis « Plus ». Retour par « < » ou le geste du bord, laissé à iOS.
 - On prend **le langage d'iOS** (listes en cartes, feuilles, verre, grands titres), jamais ses écrans signatures, ses couleurs ni ses icônes.
 - Le verre va aux barres et aux boutons, jamais au contenu.
 - Cibles de 44 px au moins, champs de 16 px au moins (sinon iOS zoome).

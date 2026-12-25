@@ -1,4 +1,5 @@
-// Notes sur téléphone (étape 2 de la refonte iOS), dans un vrai navigateur et contre le vrai dashu : la liste par date,
+// Notes sur téléphone (étape 2 de la refonte iOS), dans un vrai navigateur et contre le vrai dashu : la liste dans
+// Fichiers et le bandeau de l'ancienne adresse,
 // la note en lecture, Modifier / OK (barre du bas cachée, barre de mise en forme), la feuille « … » et sa confirmation,
 // le « < » (vrai retour d'historique), « Partager », et le bureau inchangé. Un test d'intégration ne voit pas le CSS ni
 // app.js.
@@ -33,32 +34,29 @@ try {
   };
   const visible = (p, sel) => p.locator(sel).first().isVisible();
 
-  // ---- Téléphone : la liste
+  // ---- Téléphone : la liste, dans Fichiers
   const tel = await contexte(390);
   await tel.addInitScript(() => {
     // La feuille de partage du système n'existe pas dans Chromium : un faux, qui note ce qu'on lui donne.
     navigator.share = async (d) => void (window.__partage = d);
   });
-  const p = await ouvrir(tel, "/e/perso/notes");
-  assert.equal(await p.locator(".mnav-t h1").first().innerText(), "Notes");
-  assert.equal(await visible(p, ".desk-list"), false, "la liste par dossier du bureau est cachée");
-  assert.equal(await visible(p, ".page-head"), false);
-  assert.deepEqual(await p.locator(".ios-notes .ios-label").allTextContents(), ["Épinglées", "Toutes les notes"]);
-  assert.equal(await p.locator(".ios-notes .ios-note").count(), 3);
-  assert.ok(await visible(p, ".ios-plus button"));
-  // « Depuis un modèle » : une feuille d'actions, qui se ferme.
-  await p.tap("[data-sheet-open=sheet-modeles]");
-  await p.waitForSelector("#sheet-modeles[open]");
-  assert.ok((await p.locator("#sheet-modeles form").count()) > 0, "les modèles sont dans la feuille");
-  await p.tap("#sheet-modeles .sheet-cancel");
-  await p.waitForFunction(() => !document.querySelector("#sheet-modeles").open);
-  // La recherche (mêmes routes htmx) filtre la liste du téléphone.
-  await p.fill(".searchbar input", "probabilit");
-  await p.waitForFunction(() => document.querySelectorAll(".ios-notes .ios-note").length === 1);
+  const p = await ouvrir(tel, "/e/perso/files?type=notes");
+  assert.equal(await p.locator(".note-file-row").count(), 3);
+  assert.match(await p.locator(".file-list").first().innerText(), /Réseaux/, "l'épinglée d'abord");
+
+  // ---- L'ancienne adresse : Fichiers, le bandeau une seule fois, et « Compris » l'enlève
+  await p.goto(`${s.base}/e/perso/notes?q=`);
+  assert.match(p.url(), /\/e\/perso\/files\?type=notes$/);
+  assert.ok(await visible(p, ".notes-ici"));
+  assert.equal(await visible(p, ".notes-ici .file-bureau"), false, "pas de touche N sur un téléphone");
+  assert.ok((await p.locator(".notes-ici .btn").boundingBox()).height >= 44);
+  await p.tap(".notes-ici .btn");
+  await p.waitForFunction(() => !document.querySelector(".notes-ici"));
+  assert.equal(await p.locator(".note-file-row").count(), 3, "le filtre reste");
 
   // ---- Une note, en lecture
-  await p.goto(`${s.base}/e/perso/notes`);
-  await p.tap(".ios-note:has-text('Réseaux')");
+  await p.goto(`${s.base}/e/perso/files?type=notes`);
+  await p.tap(".note-file-name:has-text('Réseaux')");
   await p.waitForSelector(".editor-page");
   const page = p.locator(".editor-page");
   assert.equal(await page.getAttribute("data-mode"), "lecture");
@@ -137,51 +135,39 @@ try {
   // ---- « < » : un vrai retour d'historique
   const avant = await p.evaluate(() => history.length);
   await p.tap(".editor-head > a[data-retour]");
-  await p.waitForSelector(".ios-notes");
+  await p.waitForSelector(".file-list");
   assert.equal(await p.evaluate(() => history.length), avant, "retour : pas de nouvelle entrée d'historique");
-  assert.match(p.url(), /\/notes$/);
+  assert.match(p.url(), /\/files\?type=notes$/);
 
   // ---- Supprimer pour de bon, par la confirmation
-  await p.tap(".ios-note:has-text('Anglais')");
+  await p.tap(".note-file-name:has-text('Anglais')");
   await p.waitForSelector(".editor-page");
   await p.tap("[data-sheet-open=sheet-note]");
   await p.tap("#sheet-note [data-sheet-open=sheet-supprimer]");
   const entrees = await p.evaluate(() => history.length);
   await p.tap("#sheet-supprimer button[type=submit]");
-  await p.waitForSelector(".ios-notes");
-  assert.equal(await p.locator(".ios-note:has-text('Anglais')").count(), 0, "la note est à la corbeille");
+  await p.waitForSelector(".file-list");
+  assert.equal(await p.locator(".note-file-name:has-text('Anglais')").count(), 0, "la note est à la corbeille");
   // La liste remplace la note dans l'historique : un retour arrière ne mène pas à une note supprimée (404).
   assert.equal(await p.evaluate(() => history.length), entrees, "supprimer : pas de nouvelle entrée d'historique");
   assert.doesNotMatch(p.url(), /\/notes\/\d+/);
   await p.goBack();
-  await p.waitForSelector(".ios-notes");
+  await p.waitForSelector(".file-list");
   assert.doesNotMatch(p.url(), /\/notes\/\d+/, "le retour arrière ne revient pas à la note supprimée");
 
   // ---- Une note neuve s'ouvre en édition
-  await p.tap(".ios-plus button");
+  await p.tap(".gbtn-note");
   await p.waitForSelector(".editor-page");
   assert.equal(await p.locator(".editor-page").getAttribute("data-mode"), "edition");
   await p.locator(".tabbar").waitFor({ state: "hidden", timeout: 3000 });
-  // « Depuis un modèle » : le formulaire de la feuille part avec le jeton CSRF de htmx.
-  await p.goto(`${s.base}/e/perso/notes`);
-  await p.tap("[data-sheet-open=sheet-modeles]");
-  await p.waitForSelector("#sheet-modeles[open]");
-  const [reponse] = await Promise.all([
-    p.waitForResponse((r) => r.url().endsWith("/notes/modeles/utiliser")),
-    p.tap("#sheet-modeles form button >> nth=0"),
-  ]);
-  // 303 : le serveur a accepté le jeton (sans lui, 403) ; selon le modèle, la note s'ouvre ou un message revient à la liste.
-  assert.equal(reponse.status(), 303, "le formulaire de la feuille porte le jeton CSRF");
   await tel.close();
 
   // ---- Bureau
   const bureau = await contexte(1280);
-  const b = await ouvrir(bureau, "/e/perso/notes");
+  const b = await ouvrir(bureau, "/e/perso/files?type=notes");
   assert.equal(await visible(b, ".ios-head"), false);
-  assert.equal(await visible(b, ".ios-notes"), false);
   assert.ok(await visible(b, ".page-head"));
-  assert.ok(await visible(b, ".note-group"));
-  await b.click(".note-row >> nth=0");
+  await b.click(".note-file-name >> nth=0");
   await b.waitForSelector(".editor-page");
   assert.equal(await visible(b, ".ios-nav"), false);
   assert.equal(await visible(b, ".fmt-bar"), false);

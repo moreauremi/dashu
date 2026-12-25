@@ -158,7 +158,8 @@ Règles :
 | `/auth/google`, `/auth/google/callback` | Flux OpenID Connect |
 | `/logout` | Déconnexion (POST) |
 | `/` | Dashboard de l'espace actif |
-| `/notes`, `/notes/new`, `/notes/{id}` | Liste, création, édition d'une note |
+| `/notes/new`, `/notes/{id}` | Création, édition d'une note |
+| `/notes` | Ancienne liste : mène à Fichiers, filtre « Notes » |
 | `/calendar` | Emploi du temps, vue semaine par défaut |
 | `/settings` | Mot de passe, compte Google lié, sources iCal |
 | `/health` | Réponse `ok` pour la supervision, sans authentification |
@@ -199,8 +200,8 @@ Règles :
   - *Clavier* : Entrée, ou Tab en bout de ligne, juste au-dessus du total ajoute une ligne avant lui. Pas de total sur une seule colonne ni avec des cellules fusionnées (le bouton s'efface).
 - Le Markdown reste le format enregistré : seuls existent les blocs que le Markdown sait écrire. Le serveur le met en forme (nettoyé par ammonia) en attendant le chargement de l'éditeur.
 - Sauvegarde automatique toutes les 2 secondes après une modification, indicateur « Enregistré ».
-- Tags ajoutables depuis l'éditeur, filtre par tag dans la liste.
-- Recherche plein texte avec extrait surligné du passage trouvé.
+- Tags ajoutables depuis l'éditeur.
+- La liste, le filtre par tag et la recherche sont dans Fichiers (« Page Fichiers »).
 - Épingler, supprimer (avec confirmation), déplacer vers un autre espace.
 - Support : titres, listes, cases à cocher, code (coloré dans le rendu du serveur), tableaux, liens, images.
 
@@ -411,6 +412,13 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
   - 30 lignes, puis 50 à chaque suite, au défilement. Un élément n'apparaît jamais deux fois, même s'il change entre deux pages. Seul le texte des notes de la page est lu et déchiffré.
   - La recherche lit le nom des fichiers et le titre et le texte des notes, dans l'endroit montré et tout ce qu'il contient ; le passage trouvé est surligné, tout le reste est échappé. Sans résultat, un bouton cherche dans tous les espaces.
   - Rien d'autre que ce que le compte peut lire : ses espaces en service et ceux qu'on partage avec lui, le temps qu'il en est membre. Le module Notes coupé, il n'y a que les fichiers. Temporaire et la corbeille gardent leur page.
+- **L'onglet Notes a disparu** (25 décembre 2026) : sa liste est celle de Fichiers, filtre « Notes ».
+  - `/notes` y mène (303) avec sa recherche, son tag, son dossier et son espace ; un favori marche toujours. `/notes/new`, `/notes/{id}`, `/notes/modeles`, l'API et le connecteur n'ont pas changé.
+  - Plus de ligne « Notes » dans le menu ni dans « Plus » ; `G` puis `N` et `/go notes` ouvrent le filtre. Une note se referme sur son dossier.
+  - La barre du téléphone est, par défaut, Accueil, Fichiers, Agenda, Tâches. Une barre choisie qui contient Notes montre Fichiers à la place, une seule fois : la valeur enregistrée n'est pas réécrite, et l'API rend toujours `notes` à l'app iPhone. Enregistrer la barre depuis le site y met `files`.
+  - Qui arrive par l'ancienne adresse et a déjà des notes lit une fois « Tes notes sont ici maintenant » (une ligne `notes:deplacees` de `tool_grants` le retient).
+  - L'outil Notes reste dans les réglages : il allume Note rapide et le filtre. Coupé, `/notes` répond 404 et rien n'y mène. **Fichiers masqué, coupé ou pas installé, Notes affiché** : la ligne « Notes » revient, et la même page s'ouvre sur les notes seules, sans envoi ni Temporaire.
+  - Perdu, et assumé : la vue groupée par dossier, le nombre de notes en tête, les tags tous visibles.
 - Les noms de fichiers apparaissent dans la palette `Ctrl+K`.
 - Actions : télécharger, renommer, déplacer vers un autre espace, ajouter un tag, supprimer (avec confirmation).
 - Le dashboard gagne un widget « Fichiers récents » (5 derniers).
@@ -854,7 +862,7 @@ Demandé par Rémi le 13 novembre 2026. Il revient sur la décision du 11 novemb
 - Dans l'éditeur, à côté des tags, un sélecteur « Dossier » propose la racine de l'espace de la note et les dossiers du premier niveau de cet espace (pas les sous-dossiers). Sans choix, une note est à la racine de son espace.
 - En bas du sélecteur, **Voir plus…** ouvre une fenêtre avec l'arborescence complète : tous les espaces, tous les dossiers et sous-dossiers. Choisir un autre espace y déplace la note.
 - Une note apparaît dans son dossier de l'onglet Fichiers, à côté des fichiers, et dans tout ce qui le contient (voir « Page Fichiers »).
-- L'onglet Notes regroupe les notes par dossier du premier niveau : d'abord celles sans dossier, puis une section par dossier. Une note d'un sous-dossier compte dans la section de son dossier, avec le nom du sous-dossier. Recherche, tags et « Seulement Perso » marchent comme avant.
+- (Remplacé le 25 décembre 2026 : « Page Fichiers ».) L'onglet Notes regroupe les notes par dossier du premier niveau : d'abord celles sans dossier, puis une section par dossier. Une note d'un sous-dossier compte dans la section de son dossier, avec le nom du sous-dossier. Recherche, tags et « Seulement Perso » marchent comme avant.
 
 **Un seul sélecteur pour ranger.** La même fenêtre sert à déplacer un fichier (liste et aperçu), à garder un fichier de Temporaire ou de l'onglet Outils, à déplacer une note (bouton de l'en-tête de l'éditeur) et à déplacer un dossier. La barre de commandes garde `/move <espace>` et `/keep <espace>`, qui rangent à la racine de l'espace.
 
@@ -1848,7 +1856,7 @@ Le problème central : **l'en-tête `X-Espace` de l'onglet passe avant la sessio
 **Lot 4 : Perso, Notes et Fichiers parlent la même langue.**
 
 - Dans Perso, les widgets et les listes ne disent plus « dans cet espace » quand ils montrent tous les espaces. Les notes épinglées du widget portent leur pastille d'espace et tiennent dans le widget.
-- Dans l'onglet Notes, le titre d'une section de dossier s'ouvre sur ce dossier (`/notes?dossier=N`, avec un fil d'Ariane et un lien vers Fichiers). Une ligne de note a un menu : Ranger, Épingler, Mettre à la corbeille.
+- (Remplacé le 25 décembre 2026 : « Page Fichiers ».) Dans l'onglet Notes, le titre d'une section de dossier s'ouvre sur ce dossier (`/notes?dossier=N`, avec un fil d'Ariane et un lien vers Fichiers). Une ligne de note a un menu : Ranger, Épingler, Mettre à la corbeille.
 - La recherche de Fichiers trouve aussi les notes du dossier. Le filtre par tag des notes se normalise comme celui des fichiers.
 - Un widget ne mène plus à un outil masqué. Masquer un outil met aussi à jour la barre du téléphone. L'indicateur de conversions mène à l'onglet Outils, qui les montre toutes.
 
@@ -4261,7 +4269,7 @@ Demandé par Rémi : des rappels par notifications web, et des modèles de notes
 
 - **Rappels (déjà en place, inchangés).** Les événements de l'agenda et les cours des agendas iCal sont rappelés 5, 10, 15, 30 ou 60 minutes avant (15 pour les événements, cours coupés par défaut), une fois chacun (`push_sent`, qui survit à un redémarrage). Un compte sans appareil abonné ne reçoit rien : les rappels ne changent donc rien tant qu'il n'a pas activé les notifications sur un appareil. Chaque type a son interrupteur dans Réglages › Notifications.
 - **Récapitulatif du matin (ajout).** À l'heure choisie (8 h par défaut, heure de Paris), une notification : « 3 tâches aujourd'hui, 1 en retard » (« 2 tâches en retard » s'il n'y a que des retards). Une tâche en retard : non faite, échéance avant aujourd'hui, dans un espace non archivé. Rien ne part s'il n'y a ni tâche du jour ni retard. Une fois par jour.
-- **Modèles de notes.** Un nom et du Markdown, par compte (table `note_templates`, migration 0042, effacée avec le compte). `#date` et `#cours` sont remplacés par `commands::expand` (`#cours` refusé hors d'un cours) ; la première ligne `# Titre` est le titre de la note. Trois modèles d'origine, dans le code : « Cours », « Réunion », « Fiche E5 » ; un modèle du compte de même nom (sans tenir compte des majuscules) les remplace, et le supprimer rend l'original. Page `/notes/modeles` (créer, modifier, supprimer), menu « Depuis un modèle » sur la page Notes, et `/add note [titre] [@espace] [%modèle]` dans la barre (le signe `%` suit `@espace` et `+jour` ; un titre tapé remplace celui du modèle).
+- **Modèles de notes.** Un nom et du Markdown, par compte (table `note_templates`, migration 0042, effacée avec le compte). `#date` et `#cours` sont remplacés par `commands::expand` (`#cours` refusé hors d'un cours) ; la première ligne `# Titre` est le titre de la note. Trois modèles d'origine, dans le code : « Cours », « Réunion », « Fiche E5 » ; un modèle du compte de même nom (sans tenir compte des majuscules) les remplace, et le supprimer rend l'original. Page `/notes/modeles` (créer, modifier, supprimer), un bouton par modèle pour écrire une note avec, « Note depuis un modèle » dans Fichiers, et `/add note [titre] [@espace] [%modèle]` dans la barre (le signe `%` suit `@espace` et `+jour` ; un titre tapé remplace celui du modèle).
 
 ## Sécurité
 

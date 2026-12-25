@@ -2,17 +2,17 @@
 {% block title %}Modèles de notes · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
-{% let ios_back_href = "/notes" %}
+{% let ios_back_href = "/files?type=notes" %}
 {% let ios_back_label = "Retour aux notes" %}
 {% let ios_title = "Modèles de notes" %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
   <h1>Modèles de notes</h1>
-  <a class="btn" href="/notes">Retour aux notes</a>
+  <a class="btn" href="/files?type=notes">Retour aux notes</a>
 </header>
 <div class="stack">
-<p class="hint">Un modèle est un texte Markdown qui sert de départ à une note. <code>#date</code> devient la date du jour et <code>#cours</code> la matière du cours en cours ; la première ligne <code># Titre</code> donne son titre à la note. « Nouvelle note » propose les modèles sur la page Notes, et la barre de commandes les prend avec <code>/add note %cours</code>.</p>
+<p class="hint">Un modèle est un texte Markdown qui sert de départ à une note. <code>#date</code> devient la date du jour et <code>#cours</code> la matière du cours en cours ; la première ligne <code># Titre</code> donne son titre à la note. La barre de commandes les prend aussi avec <code>/add note %cours</code>.</p>
 
 {% for template in templates %}
 <section class="card" aria-labelledby="m-{{ loop.index }}">
@@ -27,6 +27,10 @@
       <div class="files-actions">
         <button class="btn btn-primary" type="submit">Enregistrer</button>
       </div>
+    </form>
+    <form method="post" action="/notes/modeles/utiliser">
+      <input type="hidden" name="name" value="{{ template.name }}">
+      <button class="btn" type="submit">{{ crate::assets::icon("pencil")|safe }}<span>Écrire une note avec ce modèle</span></button>
     </form>
     {% if template.custom %}
     <form method="post" action="/notes/modeles/supprimer"{% if !template.restores %} hx-confirm="Supprimer ce modèle ?"{% endif %}>

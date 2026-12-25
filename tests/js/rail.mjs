@@ -124,7 +124,7 @@ try {
 
   // ---- Téléphone : rien, et aucune demande de plus.
   demandes.length = 0;
-  p = await ouvrir(390, "/e/ecole/notes", false);
+  p = await ouvrir(390, "/e/ecole/files?type=notes", false);
   await p.waitForLoadState("networkidle");
   assert.equal(await p.locator("#rail").isVisible(), false);
   assert.deepEqual(demandes, []);

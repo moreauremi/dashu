@@ -1,4 +1,4 @@
-// Menu « … » commun de la liste des notes (frontend/js/app.js) : dans un vrai navigateur, avec le vrai htmx et le
+// Menu « … » commun des notes de Fichiers (frontend/js/app.js) : dans un vrai navigateur, avec le vrai htmx et le
 // vrai app.js, Épingler / Désépingler / Supprimer / Ranger visent la note de la ligne ouverte. Un test d'intégration
 // ne le voit pas : il ne lit que le HTML, jamais l'action que htmx envoie.
 //
@@ -13,7 +13,7 @@ const { chromium } = await import(
   process.env.PLAYWRIGHT_CORE ? pathToFileURL(join(process.env.PLAYWRIGHT_CORE, "index.mjs")).href : "playwright-core"
 );
 const statique = (f) => readFileSync(new URL(`../../static/js/${f}`, import.meta.url), "utf8");
-// Le balisage de templates/notes/list.html : #app boosté, deux lignes (la 2e épinglée), un menu, la fenêtre « Ranger ».
+// Le balisage de templates/files/list.html : #app boosté, deux lignes (la 2e épinglée), un menu, la fenêtre « Ranger ».
 const page = `<!doctype html><html><body>
 <div id="app" hx-boost="true" hx-headers='{"X-CSRF-Token":"t","X-Espace":"ecole"}'>
 <ul>

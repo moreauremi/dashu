@@ -129,7 +129,7 @@ try {
   const picker = "[data-tab-picker]";
   const dans = () => p.locator(`${picker} [data-tab-in] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
   const hors = () => p.locator(`${picker} [data-tab-out] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
-  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "tasks"]);
+  assert.deepEqual(await dans(), ["dashboard", "files", "calendar", "tasks"]);
   assert.equal(await p.locator(`${picker} [data-tab-prev] span`).count(), 5, "l'aperçu : 4 raccourcis et « Plus »");
   assert.match(await p.locator(`${picker} [data-tab-prev] .is-plus`).innerText(), /Plus/);
   assert.match(await p.locator(`${picker} .tab-fixe`).innerText(), /Plus[\s\S]*Toujours là/, "« Plus » est toujours là");
@@ -140,20 +140,20 @@ try {
   assert.equal(await soon.locator("input").count(), 0, "pas de case pour « Messages »");
   assert.equal(await p.locator(`${picker} [name="tab_messages"]`).count(), 0);
   const couleur = (sel) => p.locator(sel).first().evaluate((e) => getComputedStyle(e).color);
-  assert.notEqual(await couleur(`${picker} .tab-soon span:nth-child(2)`), await couleur(`${picker} [data-key="notes"] .tab-choice span`), "grisé : une autre couleur que les raccourcis");
+  assert.notEqual(await couleur(`${picker} .tab-soon span:nth-child(2)`), await couleur(`${picker} [data-key="files"] .tab-choice span`), "grisé : une autre couleur que les raccourcis");
   // Quatre au plus : les cases des autres sont désactivées et le message est visible.
   assert.equal(await p.locator(`${picker} [data-tab-out] input:not(:disabled)`).count(), 0, "les autres cases sont désactivées à 4");
   assert.ok(await visible(p, `${picker} [data-tab-limit]`), "« Quatre au plus »");
   // En retirer un libère les autres ; l'aperçu et le compteur suivent.
   await p.tap(`${picker} [data-key="tasks"] .tab-choice`);
-  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar"]);
+  assert.deepEqual(await dans(), ["dashboard", "files", "calendar"]);
   assert.ok((await hors()).includes("tasks"));
   assert.equal(await p.locator(`${picker} [data-tab-prev] span`).count(), 4);
   assert.match(await p.locator(`${picker} .tab-h`).first().innerText(), /3 sur 4/);
   assert.equal(await visible(p, `${picker} [data-tab-limit]`), false);
   // En ajouter un (« Réglages ») : il arrive en bas de la barre.
   await p.tap(`${picker} [data-key="settings"] .tab-choice`);
-  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "settings"]);
+  assert.deepEqual(await dans(), ["dashboard", "files", "calendar", "settings"]);
 
   assert.equal(await p.evaluate(() => document.activeElement?.name), "tab_settings", "le focus suit la case qui change de liste");
 
@@ -163,22 +163,22 @@ try {
   await grip.focus();
   await p.keyboard.press("ArrowUp");
   await p.keyboard.press("ArrowUp");
-  assert.deepEqual(await dans(), ["dashboard", "settings", "notes", "calendar"]);
+  assert.deepEqual(await dans(), ["dashboard", "settings", "files", "calendar"]);
   assert.match(await p.locator(`${picker} [data-tab-say]`).innerText(), /Réglages, position 2 sur 4/);
   assert.equal(await p.evaluate(() => document.activeElement?.classList.contains("tab-grip")), true, "le focus reste sur la poignée");
   await p.keyboard.press("ArrowUp");
   await p.keyboard.press("ArrowUp");
-  assert.deepEqual(await dans(), ["settings", "dashboard", "notes", "calendar"], "pas plus haut que le premier");
+  assert.deepEqual(await dans(), ["settings", "dashboard", "files", "calendar"], "pas plus haut que le premier");
 
-  // Le glisser : « Agenda » (dernier) est tiré au-dessus de « Notes », avec le pointeur.
+  // Le glisser : « Agenda » (dernier) est tiré au-dessus de « Fichiers », avec le pointeur.
   const g = await p.locator(`${picker} [data-key="calendar"] .tab-grip`).boundingBox();
-  const cible = await p.locator(`${picker} [data-key="notes"]`).boundingBox();
+  const cible = await p.locator(`${picker} [data-key="files"]`).boundingBox();
   await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
   await p.mouse.down();
   await p.mouse.move(g.x + g.width / 2, cible.y + 4, { steps: 8 });
   await p.mouse.up();
-  assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "notes"]);
-  assert.equal(await p.locator(`${picker} [data-tab-order]`).inputValue(), "settings,dashboard,calendar,notes");
+  assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "files"]);
+  assert.equal(await p.locator(`${picker} [data-tab-order]`).inputValue(), "settings,dashboard,calendar,files");
   // Un glisser interrompu (pointercancel) ne laisse rien de coincé.
   assert.equal(await p.locator(`${picker} .is-drag`).count(), 0);
 
@@ -186,9 +186,9 @@ try {
   await p.tap(`${picker} button[type=submit]`);
   await p.waitForSelector("text=Raccourcis enregistrés"); // la page rechargée, pas l'ancienne (même adresse)
   assert.match(p.url(), /settings\/barre$/, "on reste sur la page de la barre");
-  assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "notes"], "ordre relu après l'enregistrement");
+  assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "files"], "ordre relu après l'enregistrement");
   const barre = await p.locator("nav.tabbar .tab .lb").evaluateAll((l) => l.map((e) => e.textContent));
-  assert.deepEqual(barre.slice(0, 4).map((t) => t.trim()), ["Réglages", "Accueil", "Agenda", "Notes"], "la vraie barre suit");
+  assert.deepEqual(barre.slice(0, 4).map((t) => t.trim()), ["Réglages", "Accueil", "Agenda", "Fichiers"], "la vraie barre suit");
   assert.equal(await p.locator("nav.tabbar .tab .lb").last().textContent(), "Plus", "« Plus » reste à droite");
   await p.close();
 

@@ -86,7 +86,7 @@ try {
     ["/e/perso/files?dossier=temporaire", "Temporaire", null],
     ["/journal", "Journal", "/plus"],
     ["/journal/semaine", null, "/journal"],
-    ["/notes/modeles", "Modèles de notes", "/notes"],
+    ["/notes/modeles", "Modèles de notes", "/files?type=notes"],
     ["/calendar/events/new", "Événement", "/calendar"],
     ["/inviter", "Inviter sur Survol", "/settings"],
     [fiche, "Cabinet Martin", null],
