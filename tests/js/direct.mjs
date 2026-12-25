@@ -19,7 +19,7 @@ globalThis.window = ecouteurs;
 
 /** Le serveur : une session, une page. `muet` : les messages reçus attendent `traiter()` ; `perdre` : enregistrements ignorés. */
 const serveur = {};
-const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, sauve: 0, envois: 0, base: 0, photo: "", complet: false, epoch: "e", md: "" });
+const vider = () => Object.assign(serveur, { etapes: [], ids: [], note: "", titre: "", titreEnDirect: "", muet: false, attente: [], ws: null, ferme: false, perdre: 0, tard: 0, sauve: 0, envois: 0, base: 0, photo: "", complet: false, coupures: 0, epoch: "e", md: "" });
 
 globalThis.WebSocket = class {
   static OPEN = 1;
@@ -40,6 +40,10 @@ globalThis.WebSocket = class {
     if (this.readyState === 1) this.onmessage({ data: JSON.stringify(message) });
   }
   send(texte) {
+    if (Buffer.byteLength(texte) > 1 << 20) {
+      serveur.coupures += 1;
+      return void setTimeout(() => this.close(), 1);
+    }
     serveur.attente.push(JSON.parse(texte));
     // Jamais dans l'appel : une réponse arrive toujours après.
     if (!serveur.muet) setTimeout(traiter, 1);
@@ -407,6 +411,48 @@ for (const autre of [false, true]) {
   assert.equal(Boolean(p.lecture), autre);
   assert.equal(p.vue.state.doc.textContent, "abcd");
   p.live.close();
+}
+
+// ---- Très longs textes : le serveur coupe un envoi de plus de 1 Mio, la page ne lui en fait jamais
+{
+  const p = ouvrir();
+  const ajout = (n) => p.vue.state.tr.insertText("m".repeat(n), 1);
+  const attendre = (fois) => {
+    for (let i = 0; i < fois; i += 1) mock.timers.tick(1000);
+  };
+  // Un collage qui ne partirait jamais n'entre pas dans la note, et la page le dit ; la suite s'enregistre.
+  assert.equal(p.live.refuse(ajout(1 << 20)), true);
+  assert.match(p.texte, /Trop long pour être collé/);
+  assert.equal(p.live.unsaved(), false);
+  assert.equal(p.live.refuse(ajout(600_000)), false);
+  p.taper("cours");
+  attendre(5);
+  assert.equal(serveur.note.trim(), "cours");
+  assert.equal(p.etat, "saved");
+  // Deux longs collages pendant une coupure : ils partent en deux envois. Le texte, lui, ne tient plus dans un.
+  serveur.ferme = true;
+  serveur.ws.close();
+  p.vue.dispatch(ajout(600_000));
+  p.vue.dispatch(ajout(600_000));
+  serveur.ferme = false;
+  attendre(40);
+  assert.equal(session().length, 1_200_005);
+  assert.match(p.texte, /Note trop longue/);
+  assert.equal(p.etat, "error");
+  assert.ok(p.live.unsaved() && !p.live.offline());
+  // Raccourcie, elle s'enregistre.
+  p.vue.dispatch(p.vue.state.tr.delete(1, 600_001));
+  attendre(5);
+  assert.equal(serveur.note.trim().length, 600_005);
+  assert.equal(p.etat, "saved");
+  // Page quittée juste après un long collage : la session a tout, même si le texte ne part pas avec.
+  serveur.muet = true;
+  p.vue.dispatch(ajout(300_000));
+  p.live.close();
+  traiter();
+  mock.timers.tick(10);
+  assert.equal(session().length, 900_005);
+  assert.equal(serveur.coupures, 0);
 }
 
 console.log("direct : ok");

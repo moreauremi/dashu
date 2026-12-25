@@ -45,6 +45,9 @@ const RESEND_DELAY = 2500; // étapes envoyées sans retour : renvoi
 const MAX_RETRY_DELAY = 15000; // reconnexion : 1 s, 2 s, 4 s… jusqu'à 15 s
 const MAX_STEPS = 1000; // étapes par envoi : au-delà, le serveur les ignore (MAX_STEPS_PER_MESSAGE)
 const MAX_MESSAGE = 1 << 20; // taille d'un envoi : au-delà, le serveur coupe
+const MAX_LOT = MAX_MESSAGE - 1024; // les étapes d'un envoi, sans ce qui les entoure
+const COLLAGE_REFUSE = "Trop long pour être collé d'un coup : colle en plusieurs fois, et ajoute les images comme fichiers";
+export const NOTE_TROP_LONGUE = "Note trop longue pour être enregistrée : retire une image collée, ou coupe-la en deux notes";
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 // App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
 const INIT_TIMEOUT = 10000; // connexion sans réponse : on recommence
@@ -129,6 +132,21 @@ function caret(peer) {
   return el;
 }
 
+// ------------------------------------------------------------- Taille des envois
+
+const octets = (valeur) => new Blob([JSON.stringify(valeur)]).size;
+const tient = (message) => octets(message) <= MAX_MESSAGE;
+
+/** Le début de `steps` (en JSON) qui tient dans un envoi ; vide si la première est déjà trop longue. */
+function lot(steps) {
+  let n = 0;
+  for (let reste = MAX_LOT; n < steps.length && n < MAX_STEPS; n += 1) {
+    reste -= octets(steps[n]) + 1;
+    if (reste < 0) break;
+  }
+  return steps.slice(0, n);
+}
+
 // ------------------------------------------------------------- Étapes reçues
 
 /** Applique des étapes du serveur à `state` ; `apply(state, tr)` rend l'état
@@ -197,6 +215,7 @@ export function startLive(hooks) {
   let crowd = 0; // combien d'autres écrivaient avant lui
   let savedMd = null; // le dernier Markdown enregistré que l'on connaisse
   let whole = false; // notre reprise remplace tout le texte, et n'est pas encore confirmée (app)
+  let refus = false; // le dernier collage, trop long, n'est pas entré dans la note
   let hiddenAt = Infinity;
   const timers = {};
 
@@ -444,7 +463,7 @@ export function startLive(hooks) {
     if (!view) return;
     const message = { type: "photo", version: getVersion(view.state), doc: JSON.stringify(confirmedDoc()) };
     // Trop long pour un envoi : une session trop lourde repartira du texte enregistré.
-    if (new Blob([JSON.stringify(message)]).size <= MAX_MESSAGE) send(message);
+    if (tient(message)) send(message);
   }
 
   /** Nouvelle session (tout le monde était parti, ou le serveur a redémarré)
@@ -552,7 +571,7 @@ export function startLive(hooks) {
     } catch {
       // Déjà revenue et passée autrement, ou illisible : rien à ajouter.
     }
-    if (answer.doc && new Blob([JSON.stringify(answer)]).size > MAX_MESSAGE) {
+    if (answer.doc && !tient(answer)) {
       // Trop long d'un coup : les étapes seules, puis l'enregistrement habituel.
       delete answer.doc;
       dirty = true;
@@ -605,7 +624,7 @@ export function startLive(hooks) {
     writers = new Set();
     unplanSave();
     if (dirty || behind()) planSave(dirty);
-    if (!dirty) setStatus("saved", `Enregistré à ${message.at}`);
+    if (!dirty) setStatus(refus ? "error" : "saved", refus ? COLLAGE_REFUSE : `Enregistré à ${message.at}`, "enregistre");
   }
 
   function setRevision(revision) {
@@ -617,8 +636,10 @@ export function startLive(hooks) {
     if (!view || !open()) return;
     const sendable = sendableSteps(view.state);
     if (!sendable || inflight === sendable.version) return;
-    const steps = sendable.steps.slice(0, MAX_STEPS);
-    send({ type: "steps", version: sendable.version, steps: steps.map((s) => s.toJSON()), clientID });
+    const steps = lot(sendable.steps.slice(0, MAX_STEPS).map((s) => s.toJSON()));
+    // Une reprise de toute une longue note (`resume`) : elle ne partirait jamais.
+    if (!steps.length) return giveUp();
+    send({ type: "steps", version: sendable.version, steps, clientID });
     inflight = sendable.version;
     later("resend", RESEND_DELAY, () => {
       inflight = null;
@@ -637,7 +658,10 @@ export function startLive(hooks) {
     unplanSave();
     if (!view || !open() || !(dirty || behind())) return;
     sent = { version: getVersion(view.state), doc: hooks.toMarkdown(confirmedDoc()) };
-    send({ type: "save", ...sent, title: title.value });
+    const message = { type: "save", ...sent, title: title.value };
+    // Le serveur couperait, et la page se reconnecterait sans fin. La prochaine modification réessaie.
+    if (!tient(message)) return setStatus("error", NOTE_TROP_LONGUE);
+    send(message);
     if (dirty) setStatus("saving", "Enregistrement…");
     // Refusé sans un mot (version dépassée, base occupée) : on recommence.
     later("answer", SAVE_TIMEOUT, direct ? cut : saveNow);
@@ -696,10 +720,18 @@ export function startLive(hooks) {
   connect();
 
   return {
+    /** Une modification (un collage) trop longue pour un envoi ne partirait jamais : vrai si elle est à écarter. */
+    refuse(tr) {
+      if (!tr.docChanged || isRemote(tr) || tr.steps.every((step) => lot([step.toJSON()]).length)) return false;
+      refus = true;
+      setStatus("error", COLLAGE_REFUSE, dirty ? undefined : "enregistre");
+      return true;
+    },
     /** Une transaction vient d'être appliquée à la vue. */
     afterTransaction(tr) {
       if (tr.docChanged && !isRemote(tr)) {
         dirty = true;
+        refus = false;
         setStatus("dirty", "Modifications en cours…");
         maybeSend();
       }
@@ -725,11 +757,17 @@ export function startLive(hooks) {
       const steps = sendable ? sendable.steps.map((s) => s.toJSON()) : [];
       let version = getVersion(view.state);
       // Depuis la dernière version confirmée : le serveur reconnaît celles qu'il a déjà.
-      for (; steps.length > MAX_STEPS; version += MAX_STEPS) {
-        send({ type: "steps", version, steps: steps.splice(0, MAX_STEPS), clientID, more: true });
+      const last = () => ({ type: "steps", version, steps, clientID, ...end });
+      while (steps.length > MAX_STEPS || (steps.length && !tient(last()))) {
+        const { length } = lot(steps);
+        if (!length) return !dirty;
+        // `more` : la suite, ou le texte s'il est trop long pour partir avec ; la session garde les étapes.
+        send({ type: "steps", version, steps: steps.splice(0, length), clientID, more: true });
+        version += length;
+        if (!steps.length) return true;
       }
-      if (steps.length) send({ type: "steps", version, steps, clientID, ...end });
-      else send({ type: "save", version, ...end });
+      const message = steps.length ? last() : { type: "save", version, ...end };
+      if (tient(message)) send(message);
       return true;
     },
     /** La page est remplacée : fin de la session. */

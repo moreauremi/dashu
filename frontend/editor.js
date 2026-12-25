@@ -31,7 +31,7 @@ import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, edito
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { totaux } from "./editor/total.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
-import { startLive, liveCursors } from "./editor/live.js";
+import { startLive, liveCursors, NOTE_TROP_LONGUE } from "./editor/live.js";
 import { lireSession, suivreSession } from "./editor/session.js";
 import { mobileMode } from "./editor/mobile.js";
 import { creerPont } from "./editor/pont.js";
@@ -279,6 +279,7 @@ function initEditor() {
   const classicState = (doc, selection) => EditorState.create({ doc, plugins, selection });
 
   function dispatchTransaction(tr) {
+    if (live?.refuse(tr)) return;
     view.updateState(view.state.apply(tr));
     if (live) {
       if (tr.docChanged) textarea.value = toMarkdown(view.state.doc);
@@ -474,7 +475,8 @@ function initEditor() {
 
   // Fermer l'onglet perdrait ce qui n'a pas pu partir : le navigateur demande.
   function onUnload(event) {
-    const stuck = live ? live.unsaved() && live.offline() : dirty && status?.dataset.state === "error";
+    const erreur = status?.dataset.state === "error";
+    const stuck = live ? live.unsaved() && (live.offline() || erreur) : dirty && erreur;
     if (stuck && !pont) event.preventDefault();
   }
 
@@ -507,7 +509,7 @@ function initEditor() {
       // Le serveur n'a rien écrit et sa réponse, déjà affichée, dit quoi
       // faire : on la garde.
       if (e.detail.xhr?.status !== 409) {
-        status.textContent = "Échec de l'enregistrement";
+        status.textContent = e.detail.xhr?.status === 413 ? NOTE_TROP_LONGUE : "Échec de l'enregistrement";
       }
       // 403 : la session a disparu ou changé, le jeton de la page ne vaut plus rien (src/web/csrf.rs).
       if (e.detail.xhr?.status === 403) session.refusee(form.dataset.csrf).then((neuf) => neuf && flush());
