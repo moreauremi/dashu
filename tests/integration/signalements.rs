@@ -488,7 +488,12 @@ async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
     // L'ancienne session reste morte ; une connexion neuve retrouve la note.
     assert_eq!(bob.get("/").await.location(), "/login");
     let mut bob = app.logged_in(BOB).await;
-    assert!(bob.get("/e/ecole/notes").await.body.contains("Potins"));
+    assert!(
+        bob.get("/e/ecole/files?type=notes")
+            .await
+            .body
+            .contains("Potins")
+    );
     assert_eq!(inconnu.get(&lien).await.status, StatusCode::OK);
 }
 

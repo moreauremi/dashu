@@ -215,6 +215,24 @@ async fn la_suite_arrive_page_par_page() {
 }
 
 #[tokio::test]
+async fn la_suite_d_un_compte_ne_montre_rien_a_un_autre() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    for i in 1..=35 {
+        note(&mut alice, "perso", &format!("Secret {i:02}"), "zebre").await;
+    }
+    // Une recherche se pagine comme la liste.
+    let (vues, pages) = tout_lire(&mut alice, "/files?type=notes&q=zebre").await;
+    assert_eq!((vues.len(), pages), (35, 2));
+    let lien = suite(&alice.get("/files?type=notes").await.body).unwrap();
+    // Le curseur d'Alice ne mène nulle part chez Bob.
+    let mut bob = app.logged_in(BOB).await;
+    let chez_bob = bob.get_fragment(&lien).await;
+    assert_eq!(chez_bob.status, StatusCode::OK);
+    assert!(lignes(&chez_bob.body).is_empty() && !chez_bob.body.contains("Secret"));
+}
+
+#[tokio::test]
 async fn les_filtres_et_la_recherche() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

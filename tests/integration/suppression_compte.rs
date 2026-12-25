@@ -210,7 +210,7 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
         1,
         "le tag reste sur la note"
     );
-    let list = alice.get("/e/ecole/notes").await;
+    let list = alice.get("/e/ecole/files?type=notes").await;
     assert!(list.body.contains("Note de Bob chez Alice"));
 
     // Ce qui était chez Bob est parti, disque compris : seul le fichier

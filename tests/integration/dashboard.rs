@@ -409,7 +409,13 @@ async fn ecran_de_lancement_au_chargement_seulement() {
     // Il passe avant le reste de la page, pour être affiché en premier.
     assert!(page.body.find("data-splash") < page.body.find("id=\"app\""));
     // Aussi sur les autres pages, quand on les ouvre directement.
-    assert!(alice.get("/notes").await.body.contains("data-splash"));
+    assert!(
+        alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("data-splash")
+    );
 
     // Pendant une navigation htmx (lien hx-boost, retour arrière) ou pour un
     // fragment, il ne revient pas.
@@ -419,7 +425,7 @@ async fn ecran_de_lancement_au_chargement_seulement() {
     assert!(!page.body.contains("data-splash"));
     assert!(
         !alice
-            .get_boosted("/notes")
+            .get_boosted("/files?type=notes")
             .await
             .body
             .contains("data-splash")

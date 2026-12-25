@@ -7,9 +7,9 @@ use axum::http::StatusCode;
 async fn une_page_inchangee_repond_304_et_une_page_modifiee_200() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    alice.get("/notes").await; // la première page de la session peut poser un cookie
+    alice.get("/files?type=notes").await; // la première page de la session peut poser un cookie
 
-    let page = alice.get("/notes").await;
+    let page = alice.get("/files?type=notes").await;
     assert_eq!(page.status, StatusCode::OK);
     let etag = page.header("etag").to_string();
     assert!(etag.starts_with("W/\""), "ETag faible attendu : {etag:?}");
@@ -20,7 +20,7 @@ async fn une_page_inchangee_repond_304_et_une_page_modifiee_200() {
     let encore = alice
         .with_header("if-none-match", &etag)
         .with_header("accept-encoding", "gzip")
-        .get("/notes")
+        .get("/files?type=notes")
         .await;
     assert_eq!(encore.status, StatusCode::NOT_MODIFIED);
     assert!(encore.bytes.is_empty());
@@ -34,7 +34,7 @@ async fn une_page_inchangee_repond_304_et_une_page_modifiee_200() {
     let liste = format!("W/\"autre\", {}", &etag[2..]);
     let encore = alice
         .with_header("if-none-match", &liste)
-        .get("/notes")
+        .get("/files?type=notes")
         .await;
     assert_eq!(encore.status, StatusCode::NOT_MODIFIED);
 
@@ -48,7 +48,7 @@ async fn une_page_inchangee_repond_304_et_une_page_modifiee_200() {
         .await;
     let changee = alice
         .with_header("if-none-match", &etag)
-        .get("/notes")
+        .get("/files?type=notes")
         .await;
     assert_eq!(changee.status, StatusCode::OK);
     assert_ne!(changee.header("etag"), etag);
@@ -61,16 +61,24 @@ async fn l_etag_d_un_compte_ne_donne_jamais_de_304_a_un_autre() {
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     for client in [&mut alice, &mut bob] {
-        client.get("/notes").await;
+        client.get("/files?type=notes").await;
     }
-    let etag_alice = alice.get("/notes").await.header("etag").to_string();
-    let etag_bob = bob.get("/notes").await.header("etag").to_string();
+    let etag_alice = alice
+        .get("/files?type=notes")
+        .await
+        .header("etag")
+        .to_string();
+    let etag_bob = bob
+        .get("/files?type=notes")
+        .await
+        .header("etag")
+        .to_string();
     assert_ne!(
         etag_alice, etag_bob,
         "les pages de deux comptes se distinguent"
     );
 
-    for page in ["/notes", "/", "/settings"] {
+    for page in ["/files?type=notes", "/", "/settings"] {
         let reponse = bob
             .with_header("if-none-match", &etag_alice)
             .get(page)
@@ -79,7 +87,10 @@ async fn l_etag_d_un_compte_ne_donne_jamais_de_304_a_un_autre() {
         assert_ne!(reponse.header("etag"), etag_alice, "{page}");
     }
     // `*` : « la page existe » ; Bob reçoit un 304 de sa propre page, sans rien d'Alice.
-    let tout = bob.with_header("if-none-match", "*").get("/notes").await;
+    let tout = bob
+        .with_header("if-none-match", "*")
+        .get("/files?type=notes")
+        .await;
     assert_eq!(tout.status, StatusCode::NOT_MODIFIED);
     assert_eq!(tout.header("etag"), etag_bob);
 }
@@ -88,9 +99,9 @@ async fn l_etag_d_un_compte_ne_donne_jamais_de_304_a_un_autre() {
 async fn pas_d_etag_sur_un_fragment_une_reponse_a_cookie_ou_un_fichier_statique() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    alice.get("/notes").await;
+    alice.get("/files?type=notes").await;
 
-    let fragment = alice.get_fragment("/notes").await;
+    let fragment = alice.get_fragment("/files?type=notes").await;
     assert_eq!(fragment.status, StatusCode::OK);
     assert_eq!(fragment.header("etag"), "");
 

@@ -290,7 +290,6 @@ async fn on_sait_toujours_dans_quel_espace_on_est() {
     alice.post("/space", &[("slug", "ecole")]).await;
 
     for (path, title) in [
-        ("/notes", "<title>Notes · École · Survol</title>"),
         ("/files", "<title>Fichiers · École · Survol</title>"),
         ("/calendar", "<title>Agenda · École · Survol</title>"),
         ("/", "<title>Accueil · École · Survol</title>"),
@@ -299,7 +298,7 @@ async fn on_sait_toujours_dans_quel_espace_on_est() {
         assert!(page.body.contains(title), "{path}");
     }
     // Au-dessus du titre des pages d'un espace, son nom.
-    let notes = alice.get("/notes").await;
+    let notes = alice.get("/files?type=notes").await;
     assert!(notes.body.contains(
         "<p class=\"space-kicker\"><span class=\"dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">Espace </span>École</p>"
     ));
@@ -355,16 +354,22 @@ async fn perso_montre_tous_les_espaces() {
     let files = alice.get_fragment("/widgets/files").await;
     assert!(files.body.contains("td.pdf") && files.body.contains(tag));
 
-    let list = alice.get("/notes").await;
+    let list = alice.get("/files?type=notes").await;
     assert!(list.body.contains("Cours de réseau") && list.body.contains("Liste de courses"));
     assert!(list.body.contains(tag));
     assert!(list.body.contains("Seulement Perso"));
     assert!(!list.body.contains("Note de Bob"));
     // La recherche aussi couvre tous les espaces.
-    assert!(alice.get("/notes?q=reseau").await.body.contains("Cours de"));
+    assert!(
+        alice
+            .get("/files?type=notes&q=reseau")
+            .await
+            .body
+            .contains("Cours de")
+    );
 
     // « Seulement Perso » : le contenu propre de Perso.
-    let only = alice.get("/notes?seul=1").await;
+    let only = alice.get("/files?type=notes&seul=1").await;
     assert!(only.body.contains("Liste de courses"));
     assert!(!only.body.contains("Cours de réseau"));
     let root = alice.get("/files").await;
@@ -380,7 +385,7 @@ async fn perso_montre_tous_les_espaces() {
 
     // Dans École : seulement École, sans pastille ni filtre.
     alice.post("/space", &[("slug", "ecole")]).await;
-    let ecole_notes = alice.get("/notes").await;
+    let ecole_notes = alice.get("/files?type=notes").await;
     assert!(ecole_notes.body.contains("Cours de réseau"));
     assert!(!ecole_notes.body.contains("Liste de courses"));
     assert!(!ecole_notes.body.contains("space-of"));

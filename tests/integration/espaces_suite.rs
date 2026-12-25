@@ -67,7 +67,13 @@ async fn archiver_puis_restaurer_un_espace() {
     assert!(!home.body.contains("name=\"slug\" value=\"entreprise\""));
     assert!(home.body.contains("<title>Accueil · Perso"));
     // Ni dans la vue d'ensemble de Perso…
-    assert!(!alice.get("/notes").await.body.contains("Compte rendu"));
+    assert!(
+        !alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("Compte rendu")
+    );
     // … mais cherchable par la barre de commandes (/open), et ouvert par son adresse.
     assert!(
         alice
@@ -76,7 +82,7 @@ async fn archiver_puis_restaurer_un_espace() {
             .body
             .contains("rendu de stage")
     );
-    let opened = alice.get("/e/entreprise/notes").await;
+    let opened = alice.get("/e/entreprise/files?type=notes").await;
     assert_eq!(opened.status, StatusCode::OK);
     assert!(opened.body.contains("Espace archivé"));
     assert!(opened.body.contains("Compte rendu de stage"));
@@ -114,7 +120,13 @@ async fn archiver_puis_restaurer_un_espace() {
             .contains("Entreprise est de retour")
     );
     assert!(alice.get("/").await.body.contains("title=\"Entreprise\""));
-    assert!(alice.get("/notes").await.body.contains("Compte rendu"));
+    assert!(
+        alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("Compte rendu")
+    );
 }
 
 #[tokio::test]

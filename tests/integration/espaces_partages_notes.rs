@@ -45,14 +45,14 @@ async fn le_membre_lit_modifie_epingle_et_deplace() {
     let slug = app.share_space(ALICE, "ecole", BOB).await;
 
     // La liste de l'espace partagé et le Perso de Bob montrent la note.
-    let list = bob.get(&format!("/e/{slug}/notes")).await;
+    let list = bob.get(&format!("/e/{slug}/files?type=notes")).await;
     assert_eq!(list.status, StatusCode::OK);
     assert!(list.body.contains("Cours de réseau"));
     assert!(!list.body.contains("Dossier privé"));
-    let perso = bob.get("/notes").await;
+    let perso = bob.get("/files?type=notes").await;
     assert!(perso.body.contains("Cours de réseau"));
     // La recherche la trouve aussi.
-    let found = bob.get(&format!("/e/{slug}/notes?q=vlan")).await;
+    let found = bob.get(&format!("/e/{slug}/files?type=notes&q=vlan")).await;
     assert!(found.body.contains("Cours de réseau"));
 
     // Il l'ouvre depuis son Perso, sur place ; depuis un autre de ses
@@ -152,9 +152,11 @@ async fn tags_de_meme_nom_communs() {
     assert_eq!(on_note, 1);
 
     // Bob voit le tag d'Alice et une seule pastille.
-    let list = bob.get(&format!("/e/{slug}/notes")).await;
+    let list = bob.get(&format!("/e/{slug}/files?type=notes")).await;
     assert_eq!(list.body.matches("tag=bts").count(), 1, "{}", list.body);
-    let filtered = bob.get(&format!("/e/{slug}/notes?tag=bts")).await;
+    let filtered = bob
+        .get(&format!("/e/{slug}/files?type=notes&tag=bts"))
+        .await;
     assert!(filtered.body.contains("Cours"));
     // Le nom est proposé à Bob en suggestion sur la page de la note.
     let page = bob.get(&format!("/e/{slug}/notes/{id}")).await;
@@ -176,7 +178,7 @@ async fn tags_de_meme_nom_communs() {
     .execute(&app.state.db)
     .await
     .unwrap();
-    let list = bob.get(&format!("/e/{slug}/notes")).await;
+    let list = bob.get(&format!("/e/{slug}/files?type=notes")).await;
     assert_eq!(list.body.matches("tag=bts").count(), 1);
     let page = bob.get(&format!("/e/{slug}/notes/{id}")).await;
     assert_eq!(page.body.matches("/tags/").count(), 1, "{}", page.body);
@@ -299,12 +301,12 @@ async fn l_auteur_d_une_note_s_affiche_dans_un_espace_partage_seulement() {
         .await
         .unwrap();
     // Espace pas encore partagé : rien à montrer.
-    let avant = alice.get("/e/ecole/notes").await;
+    let avant = alice.get("/e/ecole/files?type=notes").await;
     assert!(!avant.body.contains("note-auteur"));
     let slug = app.share_space(ALICE, "ecole", BOB).await;
 
     // Bob voit « SK Sarah » sur la liste et sur la page de la note.
-    let list = bob.get(&format!("/e/{slug}/notes")).await;
+    let list = bob.get(&format!("/e/{slug}/files?type=notes")).await;
     assert!(list.body.contains("note-auteur"), "{}", list.body);
     assert!(list.body.contains("Sarah") && !list.body.contains("Kessler"));
     let page = bob.get(&format!("/notes/{id}")).await;
@@ -314,7 +316,7 @@ async fn l_auteur_d_une_note_s_affiche_dans_un_espace_partage_seulement() {
 
     // Alice, sur sa propre note, n'a pas de pastille ; ni dans l'espace
     // où personne d'autre n'écrit.
-    let siens = alice.get("/e/ecole/notes").await;
+    let siens = alice.get("/e/ecole/files?type=notes").await;
     assert!(!siens.body.contains("note-auteur"));
     assert!(
         !alice
@@ -324,7 +326,7 @@ async fn l_auteur_d_une_note_s_affiche_dans_un_espace_partage_seulement() {
             .contains("note-auteur")
     );
     assert!(
-        !bob.get("/e/perso/notes?seul=1")
+        !bob.get("/e/perso/files?type=notes&seul=1")
             .await
             .body
             .contains("note-auteur")

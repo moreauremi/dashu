@@ -70,7 +70,7 @@ async fn nom_prenom_et_initiales() {
     // Le fond ne change plus d'une page à l'autre.
     assert!(
         alice
-            .get("/notes")
+            .get("/files?type=notes")
             .await
             .body
             .contains(&format!("data-accent=\"{color}\" aria-hidden=\"true\">A<"))
@@ -165,7 +165,7 @@ async fn taille_et_barre_detachee() {
         .post("/settings/size", &[("size", "large"), ("next", "/notes")])
         .await;
     assert_eq!(changed.location(), "/notes");
-    let page = alice.get("/notes").await;
+    let page = alice.get("/files?type=notes").await;
     assert!(page.body.contains("data-size=\"large\""));
     let reglages = alice.get("/settings/apparence").await;
     assert!(

@@ -21,7 +21,7 @@
         <label class="switch-row">
           <input class="switch" type="checkbox" role="switch" name="actif" value="1"{% match l.etat %}{% when EtatCompte::Actif %} checked{% else %}{% endmatch %}>
           {{ crate::assets::icon(l.tool.icon)|safe }}
-          <span>{{ l.tool.name }}</span>
+          <span>{{ l.tool.name }}{% if l.tool.id == "notes" %} et Note rapide{% endif %}</span>
         </label>
         {% if l.tool.id == "journal" %}
         <p class="hint">Tes données restent, outil éteint ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>

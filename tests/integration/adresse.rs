@@ -24,16 +24,25 @@ async fn une_adresse_ouvre_son_espace() {
     alice.post("/space", &[("slug", "entreprise")]).await;
 
     // La session est sur Entreprise ; l'adresse demande École.
-    let page = alice.get("/e/ecole/notes").await;
+    let page = alice.get("/e/ecole/files?type=notes").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("<title>Notes · École · Survol</title>"));
+    assert!(
+        page.body
+            .contains("<title>Fichiers · École · Survol</title>")
+    );
     assert!(page.body.contains("Cours de réseau"));
     // Les liens de la page gardent l'espace, et htmx le joint à ses requêtes.
-    assert!(page.body.contains("href=\"/e/ecole/notes\""));
+    assert!(page.body.contains("href=\"/e/ecole/files\""));
     assert!(page.body.contains("href=\"/e/ecole/\""));
     assert!(page.body.contains("\"X-Espace\":\"ecole\""));
     // L'adresse devient le dernier espace utilisé.
-    assert!(alice.get("/notes").await.body.contains("Notes · École"));
+    assert!(
+        alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("Fichiers · École")
+    );
 
     // Le dashboard, avec ou sans barre finale.
     for path in ["/e/entreprise/", "/e/entreprise"] {
@@ -49,11 +58,14 @@ async fn une_adresse_ouvre_son_espace() {
     )
     .await;
     assert_eq!(
-        alice.get("/e/sport/notes").await.status,
+        alice.get("/e/sport/files?type=notes").await.status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(alice.get("/e/inconnu/").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(bob.get("/e/sport/notes").await.status, StatusCode::OK);
+    assert_eq!(
+        bob.get("/e/sport/files?type=notes").await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -88,24 +100,24 @@ async fn chaque_onglet_garde_son_espace() {
     // Un lien sans préfixe suivi par htmx : l'historique garde l'espace.
     let page = alice
         .with_header("x-espace", "ecole")
-        .get_boosted("/notes")
+        .get_boosted("/files?type=notes")
         .await;
-    assert_eq!(page.header("hx-push-url"), "/e/ecole/notes");
+    assert_eq!(page.header("hx-push-url"), "/e/ecole/files?type=notes");
     // Page inchangée (304, ETag) : l'historique garde aussi l'espace. La page
     // ci-dessus a consommé un message flash : on part de la suivante.
     let page = alice
         .with_header("x-espace", "ecole")
-        .get_boosted("/notes")
+        .get_boosted("/files?type=notes")
         .await;
     let etag = page.header("etag").to_string();
     assert!(!etag.is_empty());
     let encore = alice
         .with_header("x-espace", "ecole")
         .with_header("if-none-match", &etag)
-        .get_boosted("/notes")
+        .get_boosted("/files?type=notes")
         .await;
     assert_eq!(encore.status, StatusCode::NOT_MODIFIED);
-    assert_eq!(encore.header("hx-push-url"), "/e/ecole/notes");
+    assert_eq!(encore.header("hx-push-url"), "/e/ecole/files?type=notes");
 }
 
 #[tokio::test]
@@ -120,11 +132,11 @@ async fn les_redirections_gardent_l_espace() {
         .with_header("x-espace", "ecole")
         .post(&format!("{path}/delete"), &[])
         .await;
-    assert_eq!(deleted.location(), "/e/ecole/notes");
+    assert_eq!(deleted.location(), "/e/ecole/files?type=notes");
     // Sans espace d'onglet (formulaire classique), l'adresse ne change pas.
     let path = note(&mut alice, "Autre").await;
     let deleted = alice.post(&format!("{path}/delete"), &[]).await;
-    assert_eq!(deleted.location(), "/notes");
+    assert_eq!(deleted.location(), "/files?type=notes");
 
     // Changer d'espace : l'adresse du nouvel espace, même page.
     let switched = alice
@@ -134,7 +146,7 @@ async fn les_redirections_gardent_l_espace() {
     let switched = alice
         .post("/space", &[("slug", "perso"), ("next", "/notes/12")])
         .await;
-    assert_eq!(switched.location(), "/e/perso/notes");
+    assert_eq!(switched.location(), "/e/perso/files?type=notes");
     let switched = alice
         .post("/space", &[("slug", "perso"), ("next", "/settings")])
         .await;

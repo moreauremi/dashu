@@ -83,6 +83,7 @@ fn masked_links(ctx: &Ctx) -> Vec<&'static str> {
         .iter()
         .filter_map(|kind| kind.link.map(|(href, _)| href))
         .filter(|href| crate::registry::at(href).is_some_and(|tool| !ctx.tools.is_shown(tool.id)))
+        .filter(|href| *href != crate::notes::LISTE || !ctx.tools.notes_seules())
         .collect()
 }
 

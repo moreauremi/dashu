@@ -2282,7 +2282,7 @@ async fn service_lent_le_delai_est_respecte() {
     clean("/memoire", &page);
     // Le reste de dashu n'attend pas le service.
     let started = Instant::now();
-    assert_eq!(alice.get("/notes").await.status, StatusCode::OK);
+    assert_eq!(alice.get("/files?type=notes").await.status, StatusCode::OK);
     assert!(started.elapsed() < Duration::from_secs(1));
 }
 

@@ -89,7 +89,7 @@ async fn titre_et_texte_chiffres_recherche_et_api_inchangees() {
     assert_eq!(found[0]["id"], id);
     assert!(found[0]["excerpt"].as_str().unwrap().contains("sésame"));
     let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/notes?q=zanzi").await;
+    let page = alice.get("/files?type=notes&q=zanzi").await;
     assert!(page.body.contains("<mark>Zanzibar</mark>"), "{}", page.body);
 
     // Une modification est réindexée : l'ancien mot ne trouve plus rien.

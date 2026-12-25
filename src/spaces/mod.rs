@@ -276,7 +276,7 @@ async fn switch_target(
     // Une note ou un fichier ouvert appartient à l'ancien espace : on revient
     // à la liste ; un fichier de Temporaire, à l'onglet Outils où il attend.
     if path.starts_with("/notes/") {
-        return Ok("/notes".into());
+        return Ok(crate::notes::LISTE.into());
     }
     if let Some(id) = path.strip_prefix("/files/") {
         let temporary = match id.parse::<i64>() {
@@ -295,12 +295,11 @@ async fn switch_target(
     }
     // Un outil masqué dans le nouvel espace : son accueil, sans message
     // d'erreur (changer d'espace n'est pas une faute).
-    if let Some(tool) = crate::registry::at(path)
-        && !crate::registry::load(state, ctx.user.id, target.id)
-            .await?
-            .is_shown(tool.id)
-    {
-        return Ok("/".into());
+    if let Some(tool) = crate::registry::at(path) {
+        let tools = crate::registry::load(state, ctx.user.id, target.id).await?;
+        if !tools.is_shown(tool.id) && !(tool.id == "files" && tools.notes_seules()) {
+            return Ok("/".into());
+        }
     }
     // Un dossier appartient à l'ancien espace : on garde « racine » ou
     // « temporaire », un numéro de dossier mène à la racine du nouvel espace

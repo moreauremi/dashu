@@ -49,38 +49,38 @@ async fn cycle_de_vie_d_une_note() {
         .await;
     assert!(tags.body.contains("#réseau"));
     alice.post(&format!("{url}/tags"), &[("name", "bts")]).await;
-    let list = alice.get("/notes?tag=bts").await;
+    let list = alice.get("/files?type=notes&tag=bts").await;
     assert!(list.body.contains("Révisions réseau"));
     assert!(
         !alice
-            .get("/notes?tag=inconnu")
+            .get("/files?type=notes&tag=inconnu")
             .await
             .body
             .contains("Révisions réseau")
     );
 
     // --- Recherche plein texte, avec extrait surligné ---
-    let found = alice.get("/notes?q=trunk").await;
+    let found = alice.get("/files?type=notes&q=trunk").await;
     assert!(found.body.contains("Révisions réseau"));
     assert!(found.body.contains("<mark>trunk</mark>"));
     // Préfixe et accents : « reseau » trouve « réseau », « tru » trouve « trunk ».
     assert!(
         alice
-            .get("/notes?q=reseau")
+            .get("/files?type=notes&q=reseau")
             .await
             .body
             .contains("<mark>réseau</mark>")
     );
     assert!(
         alice
-            .get("/notes?q=tru")
+            .get("/files?type=notes&q=tru")
             .await
             .body
             .contains("<mark>trunk</mark>")
     );
     assert!(
         !alice
-            .get("/notes?q=introuvable")
+            .get("/files?type=notes&q=introuvable")
             .await
             .body
             .contains("Révisions réseau")
@@ -113,14 +113,14 @@ async fn cycle_de_vie_d_une_note() {
         list.body
             .contains("<span class=\"dot\" aria-hidden=\"true\"></span>École</span>")
     );
-    let only = alice.get("/notes?seul=1").await;
+    let only = alice.get("/files?type=notes&seul=1").await;
     assert!(
         !only.body.contains("Révisions réseau</span>"),
         "la note a quitté l'espace Perso"
     );
     assert!(
         !alice
-            .get("/notes?q=trunk&seul=1")
+            .get("/files?type=notes&q=trunk&seul=1")
             .await
             .body
             .contains("<mark>")
@@ -140,7 +140,7 @@ async fn cycle_de_vie_d_une_note() {
     assert!(page.body.contains("#bts"));
     assert!(
         alice
-            .get("/notes?q=trunk")
+            .get("/files?type=notes&q=trunk")
             .await
             .body
             .contains("<mark>trunk</mark>")
@@ -156,7 +156,13 @@ async fn cycle_de_vie_d_une_note() {
             .contains("Note mise dans la corbeille")
     );
     assert_eq!(alice.get(&url).await.status, StatusCode::NOT_FOUND);
-    assert!(!alice.get("/notes?q=trunk").await.body.contains("<mark>"));
+    assert!(
+        !alice
+            .get("/files?type=notes&q=trunk")
+            .await
+            .body
+            .contains("<mark>")
+    );
     // Effacée pour de bon depuis la corbeille : l'index de recherche et les
     // tags orphelins sont nettoyés.
     let erased = alice
@@ -205,8 +211,8 @@ async fn une_note_ne_peut_pas_injecter_de_script() {
     // Partout où la note apparaît : éditeur, liste, recherche, widget.
     let pages = [
         alice.get(&url).await,
-        alice.get("/notes").await,
-        alice.get("/notes?q=alert").await,
+        alice.get("/files?type=notes").await,
+        alice.get("/files?type=notes&q=alert").await,
         alice.get("/widgets/notes").await,
     ];
     for (index, page) in pages.iter().enumerate() {
@@ -390,7 +396,7 @@ async fn la_recherche_resiste_aux_saisies_tordues() {
         "a\"b",
     ] {
         let encoded: String = form_urlencoded::byte_serialize(q.as_bytes()).collect();
-        let list = alice.get(&format!("/notes?q={encoded}")).await;
+        let list = alice.get(&format!("/files?type=notes&q={encoded}")).await;
         assert_eq!(list.status, StatusCode::OK, "recherche {q:?}");
         let open = alice
             .get_fragment(&format!("/cmd/suggest?q={encoded}"))

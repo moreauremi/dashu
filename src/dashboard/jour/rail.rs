@@ -78,7 +78,7 @@ pub fn cadre(chemin: &str, tools: &crate::registry::Shown, choix: Option<bool>) 
 fn page_de(chemin: &str) -> Option<(Page, Option<i64>)> {
     let numero = |debut: &str| chemin.strip_prefix(debut)?.parse::<i64>().ok();
     match chemin {
-        "/" | "/notes" | "/files" => Some((Page::Accueil, None)),
+        "/" | "/files" => Some((Page::Accueil, None)),
         "/calendar" => Some((Page::Agenda, None)),
         "/tasks" => Some((Page::Taches, None)),
         _ => numero("/notes/")

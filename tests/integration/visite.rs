@@ -123,7 +123,13 @@ async fn la_visite_ne_part_que_depuis_l_aide() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     assert!(!accueil(&mut alice).await.contains("data-tour"));
-    assert!(!alice.get("/notes").await.body.contains("data-tour"));
+    assert!(
+        !alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("data-tour")
+    );
 
     let aide = alice.get("/aide").await.body;
     assert!(aide.contains("href=\"/?visite=1\""));

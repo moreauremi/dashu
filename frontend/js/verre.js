@@ -170,18 +170,6 @@ function replierBarre(replie) {
     $("[data-mb=tab]")?.animate([{ opacity: 0, transform: "scale(0.85)" }, { opacity: 1, transform: "none" }], { duration: d * 0.7, delay: d * 0.3, easing: MORPH, fill: "backwards" });
     $("[data-mb=search]")?.animate([{ opacity: 0, transform: "translateX(-28px) scale(0.6)" }, { opacity: 1, transform: "none" }], { duration: d * 0.8, delay: d * 0.2, easing: MORPH, fill: "backwards" });
   }
-  // La capsule de recherche se resserre vers sa loupe avant que la rangée ne s'efface.
-  const sc = $(".bar-search .sc");
-  if (sc) {
-    const w = sc.offsetWidth;
-    const f = "inset(0px 0px 0px 0px round 24px)";
-    const c = `inset(0px ${w - 48}px 0px 0px round 24px)`;
-    sc.animate({ clipPath: replie ? [f, c] : [c, f] }, o);
-    $("input", sc)?.animate(
-      replie ? [{ opacity: 1, offset: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 1 }] : [{ opacity: 0, offset: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1, offset: 1 }],
-      o,
-    );
-  }
 }
 
 function plierBarre(m) {
@@ -219,8 +207,7 @@ export function initVerre() {
       const avant = nav.hasAttribute("data-sc");
       nav.toggleAttribute("data-sc", sorti);
       if (avant !== sorti && aAnimer()) replierPastille(nav, sorti);
-      // Jamais pendant une recherche : cacher le champ lui ferait perdre le clavier.
-      if (nav.hasAttribute("data-mini")) plierBarre(sorti && !$(".bar-search input:focus"));
+      if (nav.hasAttribute("data-mini")) plierBarre(sorti);
       initial = false;
     });
     observateur.observe(sentinelle);
@@ -255,13 +242,7 @@ document.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
   dernier = { el: e.target, t: Date.now() };
   if (e.target.closest("[data-mb=tab]")) plierBarre(false);
-  if (e.target.closest("[data-mb=search]")) {
-    const champ = $(".bar-search input");
-    if (champ?.getClientRects().length) {
-      plierBarre(false);
-      setTimeout(() => champ.focus(), 0);
-    } else $("[data-cmd-open]")?.click();
-  }
+  if (e.target.closest("[data-mb=search]")) $("[data-cmd-open]")?.click();
 }, true);
 document.addEventListener("submit", (e) => (dernier = { el: e.target, t: Date.now() }), true);
 

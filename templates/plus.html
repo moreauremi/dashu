@@ -37,7 +37,7 @@
   <h2 class="ios-label">Outils</h2>
   <div class="ios-list" data-plus-tools>
     {% let row_base = shell.base.as_str() %}
-    {% for tool in shell.tools %}
+    {% for tool in crate::registry::lignes(shell.tools) %}
     {% let row_scoped = tool.scoped %}
     {% let row_href = tool.route %}
     {% let row_icon = tool.icon %}

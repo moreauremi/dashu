@@ -240,13 +240,13 @@ async fn un_membre_ne_voit_pas_le_bouton_restaurer() {
         .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
         .await;
 
-    let owner = alice.get("/e/entreprise/notes").await;
+    let owner = alice.get("/e/entreprise/files?type=notes").await;
     assert!(
         owner
             .body
             .contains(&format!("/settings/spaces/{entreprise}/restore"))
     );
-    let member = bob.get(&format!("/e/{slug}/notes")).await;
+    let member = bob.get(&format!("/e/{slug}/files?type=notes")).await;
     assert_eq!(member.status, StatusCode::OK);
     assert!(!member.body.contains("/restore"));
     assert!(member.body.contains("archivé par son propriétaire"));
@@ -458,10 +458,10 @@ async fn la_connexion_ramene_a_la_page_demandee() {
     let app = TestApp::new().await;
     app.logged_in(ALICE).await;
     let mut visitor = app.client();
-    let asked = visitor.get("/e/ecole/notes?q=vlan").await;
+    let asked = visitor.get("/e/ecole/files?type=notes&q=vlan").await;
     assert_eq!(asked.location(), "/login");
     let signed = visitor.login(ALICE, crate::common::PASSWORD).await;
-    assert_eq!(signed.location(), "/e/ecole/notes?q=vlan");
+    assert_eq!(signed.location(), "/e/ecole/files?type=notes&q=vlan");
 
     // Une seule fois : la connexion suivante ouvre l'accueil.
     let mut again = app.client();
@@ -712,7 +712,7 @@ async fn un_widget_ne_mene_pas_a_un_outil_masque() {
 }
 
 #[tokio::test]
-async fn les_sections_de_dossier_des_notes_s_ouvrent() {
+async fn les_notes_d_un_dossier_se_filtrent() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let math = folder(&app, &mut alice, "ecole", "Math").await;
@@ -722,23 +722,23 @@ async fn les_sections_de_dossier_des_notes_s_ouvrent() {
         .post(&format!("/notes/{id}/tags"), &[("name", "bts")])
         .await;
 
-    let list = alice.get("/e/ecole/notes").await;
-    assert!(
-        list.body
-            .contains(&format!("href=\"/notes?dossier={math}\""))
-    );
-    let opened = alice.get(&format!("/e/ecole/notes?dossier={math}")).await;
+    let list = alice.get("/e/ecole/files?type=notes").await;
+    let opened = alice
+        .get(&format!("/e/ecole/files?type=notes&dossier={math}"))
+        .await;
     assert!(opened.body.contains("École / Math"));
-    assert!(opened.body.contains("Voir dans Fichiers"));
     assert!(opened.body.contains("Fiche VLAN") && !opened.body.contains("Hors dossier"));
     // Hors de Perso, un dossier d'un autre espace s'ouvre dans le sien.
     let moved = alice
-        .get(&format!("/e/entreprise/notes?dossier={math}"))
+        .get(&format!("/e/entreprise/files?type=notes&dossier={math}"))
         .await;
-    assert_eq!(moved.location(), format!("/e/ecole/notes?dossier={math}"));
+    assert_eq!(
+        moved.location(),
+        format!("/e/ecole/files?type=notes&dossier={math}")
+    );
 
     // « #BTS » trouve le tag « bts », comme dans Fichiers.
-    let tagged = alice.get("/e/ecole/notes?tag=%23BTS").await;
+    let tagged = alice.get("/e/ecole/files?type=notes&tag=%23BTS").await;
     assert!(tagged.body.contains("Fiche VLAN"));
 
     // Le menu d'une ligne épingle sans ouvrir la note, et revient à la liste.
@@ -746,9 +746,12 @@ async fn les_sections_de_dossier_des_notes_s_ouvrent() {
     assert!(list.body.contains(&format!("data-note=\"{id}\"")));
     assert!(list.body.contains("data-act=\"pin\""));
     let pinned = alice
-        .post(&format!("/notes/{id}/pin"), &[("next", "/notes")])
+        .post(
+            &format!("/notes/{id}/pin"),
+            &[("next", "/files?type=notes")],
+        )
         .await;
-    assert_eq!(pinned.location(), "/notes");
+    assert_eq!(pinned.location(), "/files?type=notes");
     let page = alice.follow(pinned).await;
     assert!(page.body.contains("Note épinglée"));
 }
@@ -790,7 +793,7 @@ async fn l_indicateur_mene_a_l_espace_de_la_conversion() {
     .await
     .expect("conversion");
     // Depuis Entreprise, l'indicateur mène aux fichiers d'École, où est son suivi.
-    let page = alice.get("/e/entreprise/notes").await;
+    let page = alice.get("/e/entreprise/files?type=notes").await;
     let indicator =
         crate::common::between(&page.body, "id=\"jobs-indicator\"", "</a>").unwrap_or_default();
     assert!(indicator.contains("href=\"/e/ecole/files\""), "{indicator}");

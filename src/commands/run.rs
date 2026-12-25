@@ -74,7 +74,7 @@ pub async fn run(
         }
         Action::GoPage(path) => go(path, &here),
         Action::GoAgenda => go(&agenda_path(&arg, today)?, &here),
-        Action::Search => go(&format!("/notes?{}", query(&[("q", &arg)])), &here),
+        Action::Search => go(&format!("/files?{}", query(&[("q", &arg)])), &here),
         Action::Open => {
             let hit = super::hits(&ctx, &state, &arg)
                 .await?

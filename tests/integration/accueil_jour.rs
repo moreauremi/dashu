@@ -447,7 +447,7 @@ async fn le_rail_suit_la_page_et_manque_aux_autres() {
     assert!(
         accueil.contains("en retard · hier") && accueil.contains(r#"id="rail-n-dit" hidden>1 "#)
     );
-    for page in ["/e/ecole/notes", "/e/ecole/files"] {
+    for page in ["/e/ecole/files?type=notes", "/e/ecole/files"] {
         assert!(rail(&mut alice, page).await.unwrap().contains("Fiche E5"));
     }
 

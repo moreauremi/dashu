@@ -227,8 +227,14 @@ fn shorten(crumbs: &mut [Crumb]) {
 #[template(path = "files/list.html")]
 struct ListPage {
     shell: Shell,
-    /// Faux si `FILES_DIR` n'est pas configuré.
+    /// Faux si `FILES_DIR` n'est pas configuré : la page le dit.
+    installe: bool,
+    /// Il y a une liste : des fichiers, ou au moins les notes.
     enabled: bool,
+    /// On peut envoyer des fichiers ici.
+    envoi: bool,
+    /// « Tes notes sont ici maintenant » (voir [`NOTES_ICI`]).
+    notes_ici: bool,
     /// Taille maximale d'un fichier, lisible (« 2 Go ») et en octets (pour
     /// refuser tout de suite, dans le navigateur, un fichier trop gros).
     max_size: String,
@@ -309,6 +315,9 @@ struct SuitePage {
 /// raccourci : gardé par connexion, pas sur le compte (il faudrait une
 /// migration) ; à changer si le choix doit suivre d'un appareil à l'autre.
 const TRI: &str = "files_tri";
+/// Clé de session du bandeau « Tes notes sont ici maintenant », posée par
+/// l'ancienne adresse de Notes (`notes::list`) et retirée dès qu'il est montré.
+pub(crate) const NOTES_ICI: &str = "notes_ici";
 
 #[derive(Deserialize)]
 pub struct ListQuery {
@@ -347,8 +356,11 @@ pub async fn list(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> AppResult<Response> {
+    // Fichiers masqué, coupé ou pas installé, Notes affiché : les notes seules.
+    let seules =
+        ctx.tools.notes_seules() || (state.config.files.is_none() && ctx.tools.is_shown("notes"));
     // Outil masqué dans cet espace : retour à l'accueil (SPEC, « Outils par espace »).
-    if let Some(back) = crate::registry::guard(&ctx, "files").await? {
+    if !seules && let Some(back) = crate::registry::guard(&ctx, "files").await? {
         return Ok(back);
     }
     use crate::folders::{self, view_url};
@@ -373,7 +385,10 @@ pub async fn list(
             // Dossier d'un autre espace : il s'ouvre dans le sien.
             if folder.space_id != ctx.active.id {
                 let space = ctx.space_by_id(folder.space_id).ok_or(AppError::NotFound)?;
-                return Ok(see_other(&view_url(&space.slug, Some(folder.id))));
+                // Recherche et filtres gardés (une ancienne adresse de Notes).
+                let q = query.q.as_deref().unwrap_or_default();
+                let vers = filter_url(raw, q, query.tag.as_deref(), query.kind.as_deref());
+                return Ok(see_other(&crate::spaces::url::prefixed(&space.slug, &vers)));
             }
             View::Folder(folder.clone())
         }
@@ -385,7 +400,11 @@ pub async fn list(
     let now = time::now();
     let tools = state.config.work_dir.is_some();
     let root_crumb = Crumb {
-        label: "Fichiers".into(),
+        label: if ctx.tools.notes_seules() {
+            "Notes".into()
+        } else {
+            "Fichiers".into()
+        },
         href: Some("/files?dossier=racine".into()),
         drop: None,
         mid: false,
@@ -488,14 +507,18 @@ pub async fn list(
     let accueil = matches!(view, View::Root) && space.is_overview();
     let contents = folders::contents(&state.db, user, &all).await?;
     // Le module Notes coupé, une tuile ne compte que ce que la liste montre.
-    let compte_de = |c: &folders::Contents| c.files + if notes_cut { 0 } else { c.notes };
+    let compte_de = |c: &folders::Contents| {
+        (if seules { 0 } else { c.files }) + if notes_cut { 0 } else { c.notes }
+    };
+    // Fichiers coupé : les dossiers s'ouvrent, leurs actions n'existent plus.
+    let files_cut = ctx.tools.is_cut("files");
     let dossiers_de = |parent: Option<i64>| -> Vec<FolderRow> {
         all.iter()
             .filter(|f| f.space_id == space.id && f.parent_id == parent)
             .map(|f| {
                 let content = contents.get(&f.id).copied().unwrap_or_default();
                 FolderRow {
-                    id: Some(f.id),
+                    id: (!files_cut).then_some(f.id),
                     name: f.name.clone(),
                     href: view_url(&space.slug, Some(f.id)),
                     summary: content.describe(),
@@ -520,6 +543,10 @@ pub async fn list(
                 // Après les espaces, avant Temporaire et la corbeille.
                 let fin = rows.len() - 2;
                 rows.splice(fin..fin, dossiers_de(None));
+            }
+            if seules {
+                // Temporaire n'a que des fichiers.
+                rows.remove(rows.len() - 2);
             }
             rows
         }
@@ -558,7 +585,9 @@ pub async fn list(
         View::Folder(_) => space_id == space.id && folder_id.is_some_and(|id| below.contains(&id)),
         View::Temp => false,
     };
-    let files_rows: Vec<DirFileRow> = if temp {
+    let files_rows: Vec<DirFileRow> = if seules {
+        Vec::new()
+    } else if temp {
         sqlx::query_as!(
             DirFileRow,
             r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at, space_id, folder_id
@@ -899,7 +928,7 @@ pub async fn list(
     let filtres = (!temp && (total > liste::PEU || searching || filtre)).then(|| {
         let tag = tag.as_deref();
         Filtres {
-            types: if notes_cut {
+            types: if notes_cut || seules {
                 Vec::new()
             } else {
                 [
@@ -941,6 +970,7 @@ pub async fn list(
         View::Space | View::Folder(_) => folders::label(&space.name, &all, inside.flatten()),
     };
     let new_folder = match &view {
+        _ if files_cut => None,
         View::Root if accueil => Some((space.id, None)),
         View::Space => Some((space.id, None)),
         View::Folder(f) if folders::depth(&all, Some(f.id)) < folders::MAX_DEPTH => {
@@ -956,7 +986,7 @@ pub async fn list(
         _ => None,
     };
     let files = state.config.files.as_ref();
-    let quota = match files {
+    let quota = match files.filter(|_| !seules) {
         Some(f) => Some(quota::usage(&state.db, user, f.default_quota_bytes).await?),
         None => None,
     };
@@ -968,7 +998,10 @@ pub async fn list(
         .unwrap_or_default();
     let page = ListPage {
         shell: ctx.shell("files").await?,
-        enabled: files.is_some(),
+        installe: files.is_some(),
+        enabled: files.is_some() || seules,
+        envoi: files.is_some() && !seules && !temp,
+        notes_ici: ctx.session.remove(NOTES_ICI).await?.unwrap_or(false),
         max_size: files
             .map(|f| human_size(i64::try_from(f.max_upload_bytes).unwrap_or(i64::MAX)))
             .unwrap_or_default(),
@@ -2438,7 +2471,6 @@ pub(crate) async fn origin_label(
             }
         }
         "/" => "Accueil".to_string(),
-        "/notes" => "Notes".to_string(),
         "/calendar" => "Agenda".to_string(),
         "/tools" => "Convertir".to_string(),
         other => {

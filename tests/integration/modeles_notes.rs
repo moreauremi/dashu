@@ -29,7 +29,7 @@ async fn count(app: &TestApp, sql: &str) -> i64 {
 async fn les_trois_modeles_d_origine_sont_proposes() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let list = alice.get("/notes").await;
+    let list = alice.get("/notes/modeles").await;
     for name in ["Cours", "Réunion", "Fiche E5"] {
         assert!(
             list.body
@@ -37,7 +37,8 @@ async fn les_trois_modeles_d_origine_sont_proposes() {
             "{name}"
         );
     }
-    assert!(list.body.contains("href=\"/notes/modeles\""));
+    let fichiers = alice.get("/files?type=notes").await;
+    assert!(fichiers.body.contains("href=\"/notes/modeles\""));
     let page = alice.get("/notes/modeles").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("## Contexte"));
@@ -68,10 +69,10 @@ async fn le_modele_cours_demande_un_cours_en_cours() {
     let refused = alice
         .post("/notes/modeles/utiliser", &[("name", "Cours")])
         .await;
-    assert_eq!(refused.location(), "/notes");
+    assert_eq!(refused.location(), "/files?type=notes");
     assert!(
         alice
-            .get("/notes")
+            .get("/files?type=notes")
             .await
             .body
             .contains("Aucun cours en ce moment")

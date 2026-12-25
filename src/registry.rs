@@ -364,6 +364,12 @@ impl Shown {
         self.tools.iter().any(|(t, s)| t.id == id && *s)
     }
 
+    /// Fichiers est masqué ou coupé, mais Notes affiché : la page de Fichiers
+    /// s'ouvre quand même, sur les notes seules. C'est leur seule liste.
+    pub fn notes_seules(&self) -> bool {
+        self.is_shown("notes") && !self.is_shown("files")
+    }
+
     /// Le compte peut régler cet outil : il existe, et s'il est réservé, le
     /// compte y est autorisé. Un outil réservé à d'autres répond comme un
     /// outil inconnu.
@@ -479,6 +485,15 @@ pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx:
 /// voudrait dire « jamais touché ». Elle n'est jamais rendue par [`granted`] ni listée (`dashu tools`).
 const TABLEAUX_COUPE: &str = "tableaux:coupe";
 
+/// Ligne de `tool_grants` qui retient que le compte a vu où sont passées ses
+/// notes (le bandeau de Fichiers). Jamais rendue par [`granted`] non plus.
+const NOTES_DEPLACEES: &str = "notes:deplacees";
+
+/// Retient le passage du bandeau. Vrai la première fois seulement.
+pub async fn noter_notes_deplacees(db: &SqlitePool, user: i64) -> Result<bool, sqlx::Error> {
+    put_row(db, user, NOTES_DEPLACEES).await
+}
+
 /// [`granted`], et si Tableaux n'est allumé que d'office : compte d'école sans ligne `tableaux` ni coupure retenue
 /// (voir [`load`]). Un compte d'école voit Tableaux sans réglage ; un compte qui l'a coupé (`TABLEAUX_COUPE`) ou qui
 /// a déjà sa ligne garde son choix ; un compte sans école, ou qui la quitte, retrouve la règle commune.
@@ -497,7 +512,7 @@ async fn granted_detail(db: &SqlitePool, user_id: i64) -> Result<(Vec<String>, b
     let coupe = rows.iter().any(|r| r.tool == TABLEAUX_COUPE);
     let mut granted: Vec<String> = rows
         .into_iter()
-        .filter(|r| r.tool != TABLEAUX_COUPE)
+        .filter(|r| ![TABLEAUX_COUPE, NOTES_DEPLACEES].contains(&r.tool.as_str()))
         .filter(|r| !(r.organisation && get(&r.tool).is_none_or(|t| t.acces != Acces::Tous)))
         .map(|r| r.tool)
         .collect();
@@ -714,6 +729,15 @@ pub fn contains(tools: &[&Tool], id: &str) -> bool {
     tools.iter().any(|t| t.id == id)
 }
 
+/// Les lignes du menu : Notes n'en a pas, sa liste est dans Fichiers. Elle la
+/// garde là où Fichiers est masqué ([`Shown::notes_seules`]).
+pub fn lignes<'a>(tools: &'a [&'static Tool]) -> impl Iterator<Item = &'static Tool> + 'a {
+    tools
+        .iter()
+        .copied()
+        .filter(|t| t.id != "notes" || !contains(tools, "files"))
+}
+
 /// L'entrée de menu mise en avant (`Shell::nav`) est cet outil.
 pub fn is_current(nav: &str, tool: &Tool) -> bool {
     nav == tool.id
@@ -847,7 +871,7 @@ mod tests {
         ];
         let shown = Shown::from_rows(&rows, &[]);
         assert!(!shown.is_shown("files"));
-        assert!(shown.is_shown("notes"));
+        assert!(shown.is_shown("notes") && shown.notes_seules());
         // L'accueil ne se masque pas, même avec une ligne en base.
         assert!(shown.is_shown("dashboard"));
         assert!(!shown.is_shown("inconnu") && shown.tool("inconnu").is_none());
@@ -856,6 +880,11 @@ mod tests {
         let shown = Shown::from_rows(&[], &off);
         assert!(shown.tool("notes").is_none() && !shown.is_shown("notes"));
         assert!(shown.is_shown("dashboard") && shown.is_shown("tasks"));
+        assert!(!shown.notes_seules());
+        let ids = |tools: &[&'static Tool]| lignes(tools).map(|t| t.id).collect::<Vec<_>>();
+        let tous: Vec<_> = ["notes", "files"].iter().filter_map(|id| get(id)).collect();
+        assert_eq!(ids(&tous), ["files"]);
+        assert_eq!(ids(&tous[..1]), ["notes"]);
         assert_eq!(at("/files?q=x").map(|t| t.id), Some("files"));
         assert_eq!(tool_of_tab("new-note"), Some("notes"));
         assert_eq!(tool_of_tab("search"), None);

@@ -614,7 +614,7 @@ async fn inviter_et_creer_depuis_l_espace_ouvert() {
     assert_eq!(page.matches(&membres).count(), 4);
     assert_eq!(
         alice
-            .get("/e/ecole/notes")
+            .get("/e/ecole/files?type=notes")
             .await
             .body
             .matches(&membres)

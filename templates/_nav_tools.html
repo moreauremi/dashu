@@ -6,10 +6,12 @@
     nav_tools (outils affichés), nav_oob. -#}
 <div id="nav-tools" class="nav-tools"{% if nav_oob %} hx-swap-oob="true"{% endif %}>
   <ul class="nav" role="list">
-    {% for tool in nav_tools %}
+    {% for tool in crate::registry::lignes(nav_tools) %}
     <li><a href="{% if tool.scoped %}{{ nav_base }}{% endif %}{{ tool.route }}"{% if !tool.key.is_empty() %} data-key="{{ tool.key }}"{% endif %}{% if crate::registry::is_current(nav_current, tool) %} aria-current="page"{% endif %} data-tool="{{ tool.id }}">{{ crate::assets::icon(tool.icon)|safe }}<span>{{ tool.name }}</span></a></li>
     {% endfor %}
   </ul>
+  {#- Notes n'a plus de ligne : ses touches G puis N ouvrent Fichiers sur les notes. -#}
+  {% if crate::registry::contains(nav_tools, "notes") && crate::registry::contains(nav_tools, "files") %}<a href="{{ nav_base }}{{ crate::notes::LISTE }}" data-key="g n" hidden></a>{% endif %}
   {#- « Note rapide » suit Notes : un clic crée la note dans l'espace, et le dossier
       de Fichiers ouvert (app.js, « Note rapide »). -#}
   {% if crate::registry::contains(nav_tools, "notes") %}

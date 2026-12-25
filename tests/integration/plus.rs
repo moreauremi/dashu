@@ -37,12 +37,12 @@ async fn les_outils_de_plus_sont_ceux_de_la_barre_laterale() {
     assert_eq!(plus(&page.body), sidebar(&home.body));
     assert_eq!(
         plus(&page.body),
-        ["dashboard", "tasks", "notes", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "files", "calendar", "tools"]
     );
     // Les adresses suivent l'espace ; l'onglet Outils vaut pour tous.
     assert!(
         page.body
-            .contains(r#"href="/e/ecole/notes" data-tool="notes""#)
+            .contains(r#"href="/e/ecole/files" data-tool="files""#)
     );
     assert!(page.body.contains(r#"href="/tools" data-tool="tools""#));
     // « Accueil » remplace « Dashboard » dans l'interface.
@@ -126,7 +126,7 @@ async fn l_espace_actif_est_nomme_et_la_feuille_des_espaces_est_la() {
     // ligne de la liste) ; sur une page d'onglet elle l'est, et sur Réglages
     // ni la pastille ni la feuille.
     assert!(!page.body.contains("pastille"));
-    let notes = alice.get("/e/ecole/notes").await;
+    let notes = alice.get("/e/ecole/files?type=notes").await;
     assert!(notes.body.contains(r#"class="gbtn glass pastille""#));
     assert!(notes.body.contains("Espace École : changer d"));
     let reglages = alice.get("/settings").await;
@@ -168,7 +168,7 @@ async fn l_onglet_plus_ferme_la_barre_et_s_allume_sur_sa_page() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    let notes = alice.get("/e/perso/notes").await;
+    let notes = alice.get("/e/perso/files?type=notes").await;
     let barre = between(&notes.body, r#"class="tabbar glass""#, "</nav>").unwrap();
     // Fixe, toujours le dernier : après les raccourcis choisis.
     let dernier_raccourci = barre.rfind(r#"class="tab""#).unwrap();
@@ -179,9 +179,9 @@ async fn l_onglet_plus_ferme_la_barre_et_s_allume_sur_sa_page() {
         plus.body
             .contains(r#"class="tab tab-plus" href="/plus" aria-current="page""#)
     );
-    // Une page sans raccourci dans la barre (Fichiers, par défaut) s'ouvre depuis Plus : il s'allume aussi.
-    let fichiers = alice.get("/e/perso/files").await;
-    let barre = between(&fichiers.body, r#"class="tabbar glass""#, "</nav>").unwrap();
+    // Une page sans raccourci dans la barre (Outils, par défaut) s'ouvre depuis Plus : il s'allume aussi.
+    let outils = alice.get("/tools").await;
+    let barre = between(&outils.body, r#"class="tabbar glass""#, "</nav>").unwrap();
     assert!(barre.contains(r#"href="/plus" aria-current="page""#));
     assert_eq!(barre.matches("aria-current").count(), 1);
     // Un seul onglet est courant.

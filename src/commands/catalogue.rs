@@ -139,7 +139,11 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                             .values(agenda_words.clone()),
                         )
                     } else {
-                        Node::new(tool.command, tool.name, Action::GoPage(tool.route))
+                        let page = match tool.id {
+                            "notes" => notes::LISTE,
+                            _ => tool.route,
+                        };
+                        Node::new(tool.command, tool.name, Action::GoPage(page))
                     };
                     node.aliases(tool.aliases)
                 })
@@ -158,7 +162,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         )),
         Node::new(
             "search",
-            "Chercher dans les notes de l'espace",
+            "Chercher dans les notes et les fichiers de l'espace",
             Action::Search,
         )
         .arg(Arg::new(Mode::Free, "<texte>", true).values(with_vars(Vec::new()))),

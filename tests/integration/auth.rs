@@ -579,7 +579,13 @@ async fn le_changement_d_espace_filtre_le_contenu() {
             .body
             .contains("Arroser les plantes")
     );
-    assert!(alice.get("/notes").await.body.contains("Liste de courses"));
+    assert!(
+        alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("Liste de courses")
+    );
     assert!(
         alice
             .get("/widgets/notes")
@@ -596,7 +602,7 @@ async fn le_changement_d_espace_filtre_le_contenu() {
     // L'adresse nomme désormais l'espace (/e/<slug>/…).
     assert_eq!(response.location(), "/e/ecole/notes");
 
-    let notes = alice.get("/notes").await;
+    let notes = alice.get("/files?type=notes").await;
     assert!(notes.body.contains("data-accent=\"blue\""));
     assert!(!notes.body.contains("Liste de courses"));
     assert!(
@@ -616,7 +622,13 @@ async fn le_changement_d_espace_filtre_le_contenu() {
 
     // Retour à Perso : tout est là.
     alice.post("/space", &[("slug", "perso")]).await;
-    assert!(alice.get("/notes").await.body.contains("Liste de courses"));
+    assert!(
+        alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("Liste de courses")
+    );
 
     // Un espace inconnu est refusé, et l'URL de retour ne sort jamais du site.
     assert_eq!(

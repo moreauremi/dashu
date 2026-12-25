@@ -152,7 +152,7 @@ pub async fn crawl(
         for page in [
             "/",
             "/tasks",
-            "/notes",
+            "/files?type=notes",
             "/files",
             "/calendar",
             "/tools",

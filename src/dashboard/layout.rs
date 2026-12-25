@@ -78,7 +78,7 @@ pub const KINDS: [Kind; 12] = [
         module: Some("notes"),
         icon: "notes",
         min_h: 1,
-        link: Some(("/notes", "Toutes les notes")),
+        link: Some((crate::notes::LISTE, "Toutes les notes")),
     },
     Kind {
         key: "files",
@@ -105,7 +105,7 @@ pub const KINDS: [Kind; 12] = [
         module: Some("notes"),
         icon: "pencil",
         min_h: 1,
-        link: Some(("/notes", "Toutes les notes")),
+        link: Some((crate::notes::LISTE, "Toutes les notes")),
     },
     Kind {
         key: "settings",

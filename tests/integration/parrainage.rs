@@ -738,7 +738,10 @@ async fn l_essai_fini_le_compte_est_en_lecture_seule_mais_l_export_reste() {
         page.body
     );
     // Lire reste possible.
-    assert_eq!(filleul.get("/notes").await.status, StatusCode::OK);
+    assert_eq!(
+        filleul.get("/files?type=notes").await.status,
+        StatusCode::OK
+    );
     // Toute écriture est refusée côté serveur : site, API, connecteur.
     let avant = nombre(&banc.app, "SELECT COUNT(*) FROM notes").await;
     for (chemin, champs) in [

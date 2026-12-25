@@ -277,7 +277,7 @@ pub async fn create(
         Ok(id) => Ok(see_other(&format!("/notes/{id}"))),
         Err(message) => {
             ctx.flash_error(message).await?;
-            Ok(see_other("/notes"))
+            Ok(see_other(super::LISTE))
         }
     }
 }

@@ -56,7 +56,7 @@
       </form>
     </div>
     {% endif %}
-    {% if view != "temporaire" %}
+    {% if envoi %}
     {#- Le champ est caché visuellement mais reste dans le label : un clic ou
         Entrée sur le bouton ouvre le sélecteur de fichiers. -#}
     <label class="btn btn-primary file-pick">
@@ -68,18 +68,28 @@
   {% endif %}
 </header>
 
+{% if notes_ici %}
+{#- Une seule fois, pour qui arrive par l'ancienne adresse de Notes : « Compris » recharge sans lui. -#}
+<div class="archived-banner notes-ici" role="status">
+  {{ crate::assets::icon("notes")|safe }}
+  <span><strong>Tes notes sont ici maintenant</strong> Elles n'ont pas changé de dossier. Le filtre « Notes » ne montre qu'elles<span class="file-bureau">, et la touche N écrit toujours une note</span>.</span>
+  <a class="btn" href="{{ here }}">Compris</a>
+</div>
+{% endif %}
+
 {#- La jauge est sous la liste ; presque pleine, elle passe devant. -#}
 {% if let Some(usage) = quota %}{% if usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
 
-{% if !enabled %}
+{% if !installe %}
 <div class="empty-state">
   {{ crate::assets::icon("files")|safe }}
   <p>Les fichiers ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> (voir le README).</p>
 </div>
-{% else %}
-{% if view != "temporaire" %}
+{% endif %}
+{% if enabled %}
+{% if envoi %}
 <ul class="upload-queue" role="list" aria-live="polite" data-upload-queue></ul>
-{% else %}
+{% else if view == "temporaire" %}
 <p class="muted files-hint">Les fichiers déposés dans <a href="/tools">Convertir</a> arrivent ici tant qu'ils ne sont pas rangés. Ils sont effacés 24 heures après leur dépôt.</p>
 {% endif %}
 
@@ -252,7 +262,7 @@
     <p>Temporaire est vide : un fichier déposé dans Convertir y reste 24 heures.</p>
     {% else %}
     {{ crate::assets::icon("folder")|safe }}
-    <p><strong>Rien dans {{ place }} pour l'instant</strong>Écris une note ici, ou glisse des fichiers sur la page.</p>
+    <p><strong>Rien dans {{ place }} pour l'instant</strong>Écris une note ici{% if envoi %}, ou glisse des fichiers sur la page{% endif %}.</p>
     {% include "files/_inviter.html" %}
     {% endif %}
   </div>
@@ -261,7 +271,7 @@
   {% if view != "temporaire" %}{% include "notes/_actions.html" %}{% endif %}
 </div>
 
-{% if view != "temporaire" %}
+{% if envoi %}
 {#- Un envoi arrive dans le dossier montré. À la racine et dans le dossier
     d'un espace, on peut choisir un autre espace (sa racine). La page entière
     reçoit les fichiers : ce pied dit où ils vont, et reste en vue pendant
@@ -300,8 +310,8 @@
 <dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t">
   <div class="sheet-group">
     {#- Le focus va au titre : sur la liste qui suit, l'iPhone la déplierait tout seul. -#}
-    <p class="sheet-head"><b id="sheet-fichiers-t" tabindex="-1" autofocus>Ajouter</b>{% if upload_folder.is_some() %}Dans {{ place }} · {% endif %}{{ max_size }} au plus par fichier</p>
-    {% if upload_folder.is_none() %}
+    <p class="sheet-head"><b id="sheet-fichiers-t" tabindex="-1" autofocus>Ajouter</b>{% if upload_folder.is_some() || !envoi %}Dans {{ place }}{% endif %}{% if envoi %}{% if upload_folder.is_some() %} · {% endif %}{{ max_size }} au plus par fichier{% endif %}</p>
+    {% if envoi && upload_folder.is_none() %}
     <label class="ios-row"><span class="ios-n">Envoyer dans</span>
       <select data-upload-select autocomplete="off">
         {%- for space in spaces %}
@@ -310,7 +320,9 @@
       </select>
     </label>
     {% endif %}
+    {% if envoi %}
     <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Envoyer des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>
+    {% endif %}
     {% if new_note.is_some() %}
     <a class="ios-row has-icon" href="/notes/modeles" data-sheet-close>{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Note depuis un modèle</span></span></a>
     {% endif %}

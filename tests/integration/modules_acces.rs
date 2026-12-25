@@ -242,7 +242,10 @@ async fn les_ecritures_et_fragments_d_un_module_coupe_sont_fermes() {
     assert_eq!(count(&app, "tasks").await, 0);
     // Bob et les autres modules d'Alice : rien ne change.
     assert_eq!(bob.get_fragment("/tasks").await.status, StatusCode::OK);
-    assert_eq!(alice.get_fragment("/notes").await.status, StatusCode::OK);
+    assert_eq!(
+        alice.get_fragment("/files?type=notes").await.status,
+        StatusCode::OK
+    );
 }
 
 /// Notes et fichiers proposés par `/open réseau`.

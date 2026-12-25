@@ -40,8 +40,8 @@ async fn les_notes_d_alice_sont_invisibles_et_intouchables_pour_bob() {
         StatusCode::NOT_FOUND
     );
     for path in [
-        "/notes",
-        "/notes?tag=prive",
+        "/files?type=notes",
+        "/files?type=notes&tag=prive",
         "/cmd/suggest?q=",
         "/cmd/catalogue",
         "/widgets/notes",
@@ -64,9 +64,9 @@ async fn les_notes_d_alice_sont_invisibles_et_intouchables_pour_bob() {
     }
     // Recherche du mot exact, dans la liste et dans /open : aucun résultat.
     // (Le mot lui-même réapparaît dans le champ de recherche de Bob, c'est normal.)
-    let list = bob.get(&format!("/notes?q={SECRET}")).await;
-    assert!(list.body.contains("Aucune note ne correspond\u{a0}:"));
-    assert!(!list.body.contains("note-row") && !list.body.contains("Journal"));
+    let list = bob.get(&format!("/files?type=notes&q={SECRET}")).await;
+    assert!(list.body.contains("Rien ne correspond"));
+    assert!(!list.body.contains("note-file-row") && !list.body.contains("Journal"));
     let open = bob.get_fragment(&format!("/cmd/suggest?q={SECRET}")).await;
     assert_eq!(open.body, r#"{"items":[]}"#);
     let refused = bob.command(&format!("/open {SECRET}"), "/").await;
@@ -74,10 +74,10 @@ async fn les_notes_d_alice_sont_invisibles_et_intouchables_pour_bob() {
     // Alice, elle, retrouve bien sa note avec la même recherche.
     assert!(
         alice
-            .get(&format!("/notes?q={SECRET}"))
+            .get(&format!("/files?type=notes&q={SECRET}"))
             .await
             .body
-            .contains("note-row")
+            .contains("note-file-row")
     );
 
     // Écriture : toutes les actions répondent 404 et ne changent rien.

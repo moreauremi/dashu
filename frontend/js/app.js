@@ -2669,9 +2669,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       },
     },
     {
-      title: "Tes notes",
-      text: (t, c) => `Écris et retrouve tes notes, rangées dans l'espace actif.${t ? "" : " La touche N en crée une."}${c.menu ? inMenu(t) : ""}`,
-      find: toolTarget("notes", "/notes"),
+      title: "Tes notes et tes fichiers",
+      text: (t, c) => `Tout est rangé ici, dans l'espace actif.${t || !$(".new-note") ? "" : " La touche N écrit une note."}${c.menu ? inMenu(t) : ""}`,
+      find: () => toolTarget("files", "/files")() || toolTarget("notes", "/notes")(),
     },
     {
       title: "Tes tâches",

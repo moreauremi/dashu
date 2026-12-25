@@ -73,8 +73,10 @@ async fn couper_un_module_le_retire_partout_puis_le_reactive() {
         .post("/settings/modules/notes", &[("actif", "1")])
         .await;
     assert!(rows(&app, ALICE).await.is_empty());
-    assert!(sidebar(&alice.get("/e/ecole/").await.body).contains(&"notes".to_string()));
-    assert_eq!(alice.get("/e/ecole/notes").await.status, StatusCode::OK);
+    assert_eq!(
+        alice.get("/e/ecole/notes").await.location(),
+        "/e/ecole/files?type=notes"
+    );
 }
 
 #[tokio::test]

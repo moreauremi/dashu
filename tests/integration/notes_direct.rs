@@ -499,7 +499,7 @@ async fn une_note_supprimee_ferme_la_session() {
     let mut a = open(addr, &alice, note, None).await.unwrap();
     recv(&mut a).await;
 
-    alice.get("/e/ecole/notes").await;
+    alice.get("/e/ecole/files?type=notes").await;
     let deleted = alice.post(&format!("/notes/{note}/delete"), &[]).await;
     assert_eq!(deleted.status, StatusCode::SEE_OTHER);
 
@@ -991,7 +991,7 @@ async fn rien_n_est_recale_sans_acces_a_la_note() {
     let (_app, addr, mut alice, bob, note) = setup().await;
     let mut b = alice_part(addr, &alice, &bob, note).await;
     let relay = recv_type(&mut b, "relay").await;
-    alice.get("/e/ecole/notes").await;
+    alice.get("/e/ecole/files?type=notes").await;
     alice.post(&format!("/notes/{note}/delete"), &[]).await;
     send(&mut b, recale(&relay, &[step(2)], "Encore là ?")).await;
     assert!(recv_type(&mut b, "steps").await.is_null());

@@ -314,7 +314,7 @@ pub async fn load(
             .await?;
         // Le jeton de la session ouverte (celui de la page de connexion ne
         // vaut plus) : celui que htmx envoie, lu dans la page.
-        let page = eleve.get("/notes", super::Mode::Plain, None).await?;
+        let page = eleve.get("/files", super::Mode::Plain, None).await?;
         let csrf = super::between(&page.text(), "\"X-CSRF-Token\":\"", "\"")
             .context("jeton CSRF de la session du camarade")?
             .to_string();

@@ -170,7 +170,7 @@ async fn la_page_taches_suit_le_langage_atelier() {
     assert!(css.contains("counter-increment: col;"));
 }
 
-/// Page Notes : ligne de 44 px à flèche, actions au survol seulement, liens
+/// Notes : ligne de 44 px à flèche (Mémoire), liens
 /// du texte en pointillé, titre de l'éditeur en grand.
 #[test]
 fn les_notes_suivent_le_langage_atelier() {
@@ -178,8 +178,6 @@ fn les_notes_suivent_le_langage_atelier() {
     let row = between(&css, "\n.note-row {", "}").expect("ligne de note");
     assert!(row.contains("min-height: 44px"));
     assert!(css.contains(".note-row:hover::after {"));
-    let actions = between(&css, "\n.note-actions {", "\n.note-group-title").expect("actions");
-    assert!(actions.contains("@media (hover: hover)"));
     let link = between(&css, "\n.prose a {", "}").expect("lien du texte");
     assert!(link.contains("1px dotted"));
     let title = between(

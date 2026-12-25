@@ -297,6 +297,13 @@ impl Ctx {
     /// voir [`Shell::is_settings`]).
     pub async fn shell(&self, nav: &'static str) -> AppResult<Shell> {
         let flash = self.session.remove::<Flash>(FLASH).await?;
+        // Une note est dans Fichiers : c'est son entrée qui s'allume.
+        let fichiers = self.tools.is_shown("files");
+        let nav = match nav {
+            "notes" if fichiers => "files",
+            "files" if self.tools.notes_seules() => "notes",
+            nav => nav,
+        };
         Ok(Shell {
             compte: self.user.id,
             nav,
@@ -315,7 +322,7 @@ impl Ctx {
             csrf: self.csrf.clone(),
             path: self.path.clone(),
             flash,
-            tabs: tabbar::selected(self.user.mobile_tabs.as_deref())
+            tabs: tabbar::du_site(self.user.mobile_tabs.as_deref(), fichiers)
                 .into_iter()
                 .filter(|tab| {
                     registry::tool_of_tab(tab.key).is_none_or(|id| self.tools.is_shown(id))
@@ -784,7 +791,9 @@ impl FromRequestParts<AppState> for Ctx {
             .map_err(internal)?;
         // Module coupé (Réglages › Modules) : aucune de ses adresses n'existe
         // pour ce compte, pages, fragments et écritures comprises.
-        if registry::module_of_path(parts.uri.path()).is_some_and(|id| tools.is_cut(id)) {
+        // Fichiers coupé, sa page reste la liste des notes (`Shown::notes_seules`).
+        let notes = parts.uri.path() == "/files" && tools.notes_seules();
+        if !notes && registry::module_of_path(parts.uri.path()).is_some_and(|id| tools.is_cut(id)) {
             return Err(AppError::NotFound.into_response());
         }
 

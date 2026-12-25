@@ -187,7 +187,7 @@
     const slug = form.elements.slug?.value;
     if (!slug) return;
     const next = (form.elements.next?.value || "/").split("?")[0];
-    const page = ["/", "/notes", "/files", "/calendar"].includes(next) ? next : "/";
+    const page = ["/", "/files", "/calendar"].includes(next) ? next : "/";
     const url = mapGet(`/e/${slug}${page}`);
     if (window.htmx) {
       window.htmx.ajax("GET", url, {

@@ -118,7 +118,7 @@ async fn aller_a_une_page() {
 
     // La page s'ouvre comme un lien : dans l'espace de l'onglet, en page entière.
     let go = hx_location(&alice.command("/go notes", "/").await);
-    assert_eq!(go["path"], "/e/perso/notes");
+    assert_eq!(go["path"], "/e/perso/files?type=notes");
     assert_eq!(go["target"], "body");
     assert_eq!(go["headers"]["X-Espace"], "perso");
     assert_eq!(go["headers"]["HX-Boosted"], "true");
@@ -158,10 +158,10 @@ async fn aller_a_une_page() {
             today().format("%Y")
         )
     );
-    // La recherche dans les notes, adresse encodée.
+    // La recherche dans les notes et les fichiers, adresse encodée.
     assert_eq!(
         hx_location(&alice.command("/search réseau vlan", "/").await)["path"],
-        "/e/perso/notes?q=r%C3%A9seau+vlan"
+        "/e/perso/files?q=r%C3%A9seau+vlan"
     );
 
     // Ce qui ne peut pas aboutir est refusé avec un message clair.
@@ -324,7 +324,7 @@ async fn agir_sur_la_note_ou_le_fichier_ouvert() {
     let created = alice.post("/notes", &[]).await;
     let note = created.location().to_string();
     let moved = hx_location(&alice.command("/move entreprise", &note).await);
-    assert_eq!(moved["path"], "/e/perso/notes");
+    assert_eq!(moved["path"], "/e/perso/files?type=notes");
     let space: i64 = sqlx::query_scalar("SELECT space_id FROM notes")
         .fetch_one(&app.state.db)
         .await
@@ -332,7 +332,7 @@ async fn agir_sur_la_note_ou_le_fichier_ouvert() {
     assert_eq!(space, entreprise);
     assert!(
         alice
-            .get("/notes")
+            .get("/files?type=notes")
             .await
             .body
             .contains("Note déplacée vers Entreprise")
@@ -539,7 +539,7 @@ async fn la_note_au_clavier() {
         "Supprimer la note « Réseaux » ? Entrée encore pour confirmer."
     );
     let deleted = hx_location(&alice.command("/delete", &note).await);
-    assert_eq!(deleted["path"], "/e/perso/notes");
+    assert_eq!(deleted["path"], "/e/perso/files?type=notes");
     // Dans la corbeille, plus nulle part ailleurs.
     assert_eq!(
         count(&app, "SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL").await,

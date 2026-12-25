@@ -217,7 +217,13 @@ async fn supprimer_un_espace_en_transferant_son_contenu() {
     }
     assert_eq!(app.stored_files().len(), 1);
     assert!(alice.get("/files").await.body.contains("devis.pdf"));
-    assert!(alice.get("/notes").await.body.contains("Compte rendu"));
+    assert!(
+        alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("Compte rendu")
+    );
 }
 
 #[tokio::test]
@@ -261,7 +267,13 @@ async fn supprimer_un_espace_avec_son_contenu() {
     // Dans la corbeille, plus rien ne se voit ; puis l'effacer pour de bon
     // efface tout, fichier du disque compris.
     assert_eq!(app.stored_files().len(), 1);
-    assert!(!alice.get("/notes").await.body.contains("motconfidentiel"));
+    assert!(
+        !alice
+            .get("/files?type=notes")
+            .await
+            .body
+            .contains("motconfidentiel")
+    );
     let erased = alice
         .post(&format!("/settings/trash/espace/{entreprise}/erase"), &[])
         .await;
@@ -523,9 +535,9 @@ async fn ancienne_adresse_taff_renvoie_vers_entreprise() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    let old = alice.get("/e/taff/notes?q=x").await;
+    let old = alice.get("/e/taff/files?type=notes&q=x").await;
     assert_eq!(old.status, StatusCode::PERMANENT_REDIRECT);
-    assert_eq!(old.location(), "/e/entreprise/notes?q=x");
+    assert_eq!(old.location(), "/e/entreprise/files?type=notes&q=x");
     assert_eq!(alice.get("/e/inconnu/").await.status, StatusCode::NOT_FOUND);
 
     // Un espace créé sous le nom « Taff » prend ce slug : plus de renvoi.

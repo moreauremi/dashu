@@ -88,11 +88,11 @@ async fn une_note_supprimee_disparait_de_partout_puis_revient_a_sa_place() {
         StatusCode::NOT_FOUND
     );
     for page in [
-        "/e/ecole/notes",
-        "/e/perso/notes",
-        "/e/ecole/notes?q=motintrouvable",
-        "/e/perso/notes?q=motintrouvable",
-        "/e/ecole/notes?tag=geometrie",
+        "/e/ecole/files?type=notes",
+        "/e/perso/files?type=notes",
+        "/e/ecole/files?type=notes&q=motintrouvable",
+        "/e/perso/files?type=notes&q=motintrouvable",
+        "/e/ecole/files?type=notes&tag=geometrie",
         "/e/ecole/",
     ] {
         let body = alice.get(page).await.body;
@@ -155,14 +155,14 @@ async fn une_note_supprimee_disparait_de_partout_puis_revient_a_sa_place() {
     assert_eq!((space, folder), (ecole, Some(math)));
     assert!(
         alice
-            .get("/e/ecole/notes?q=motintrouvable")
+            .get("/e/ecole/files?type=notes&q=motintrouvable")
             .await
             .body
             .contains("Théorème")
     );
     assert!(
         alice
-            .get("/e/ecole/notes?tag=geometrie")
+            .get("/e/ecole/files?type=notes&tag=geometrie")
             .await
             .body
             .contains("Théorème")
@@ -297,10 +297,9 @@ async fn un_dossier_part_avec_son_contenu_et_revient_avec_lui() {
     assert_eq!(deleted.status, StatusCode::SEE_OTHER, "{}", deleted.body);
     let page = alice.get("/e/ecole/files?dossier=espace").await;
     assert!(!page.body.contains(&format!("dossier={math}\"")));
-    // (Le menu « Depuis un modèle » de la page contient le mot « Cours » : on cherche la note.)
     assert!(
         !alice
-            .get("/e/ecole/notes")
+            .get("/e/ecole/files?type=notes")
             .await
             .body
             .contains(&format!("href=\"/notes/{cours}\""))
@@ -365,7 +364,7 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     note(&mut alice, "Budget", "motduentreprise").await;
     let entreprise = app.space_id(ALICE, "entreprise").await;
     assert_eq!(
-        bob.get(&format!("/e/{slug}/notes")).await.status,
+        bob.get(&format!("/e/{slug}/files?type=notes")).await.status,
         StatusCode::OK
     );
 
@@ -378,16 +377,16 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     assert_eq!(deleted.status, StatusCode::SEE_OTHER);
     // Plus d'accès pour personne, ni de trace dans l'agenda ou la recherche.
     assert_eq!(
-        alice.get("/e/entreprise/notes").await.status,
+        alice.get("/e/entreprise/files?type=notes").await.status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        bob.get(&format!("/e/{slug}/notes")).await.status,
+        bob.get(&format!("/e/{slug}/files?type=notes")).await.status,
         StatusCode::NOT_FOUND
     );
     assert!(
         !alice
-            .get("/e/perso/notes?q=motduentreprise")
+            .get("/e/perso/files?type=notes&q=motduentreprise")
             .await
             .body
             .contains("Budget")
@@ -467,7 +466,7 @@ async fn la_corbeille_d_un_espace_partage_est_commune() {
     assert_eq!(restored.status, StatusCode::SEE_OTHER);
     assert!(
         alice
-            .get("/e/ecole/notes")
+            .get("/e/ecole/files?type=notes")
             .await
             .body
             .contains("Notes de Bob")

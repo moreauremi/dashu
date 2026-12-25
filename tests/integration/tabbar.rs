@@ -17,12 +17,15 @@ fn tabbar(body: &str) -> Vec<String> {
 async fn quatre_raccourcis_par_defaut() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/notes").await;
-    assert_eq!(tabbar(&page.body), ["Accueil", "Notes", "Agenda", "Tâches"]);
+    let page = alice.get("/files?type=notes").await;
+    assert_eq!(
+        tabbar(&page.body),
+        ["Accueil", "Fichiers", "Agenda", "Tâches"]
+    );
     // La page courante est signalée ; « Rechercher », choisi, ouvre la barre.
     assert!(
         page.body
-            .contains(r#"<a class="tab" href="/e/perso/notes" aria-current="page">"#)
+            .contains(r#"<a class="tab" href="/e/perso/files" aria-current="page">"#)
     );
     alice
         .post(
@@ -30,7 +33,7 @@ async fn quatre_raccourcis_par_defaut() {
             &[("tab_dashboard", "on"), ("tab_search", "on")],
         )
         .await;
-    let page = alice.get("/notes").await;
+    let page = alice.get("/files?type=notes").await;
     assert_eq!(tabbar(&page.body), ["Accueil", "Rechercher"]);
     assert!(
         page.body
@@ -60,13 +63,13 @@ async fn choix_enregistre_sur_le_compte() {
     assert!(page.body.contains("Raccourcis enregistrés"));
     // Les cases cochées reflètent le choix.
     assert!(page.body.contains(r#"name="tab_calendar" checked"#));
-    assert!(!page.body.contains(r#"name="tab_notes" checked"#));
+    assert!(!page.body.contains(r#"name="tab_files" checked"#));
 
     // Le choix est propre au compte : Bob garde la barre par défaut.
     let mut bob = app.logged_in(BOB).await;
     assert_eq!(
         tabbar(&bob.get("/").await.body),
-        ["Accueil", "Notes", "Agenda", "Tâches"]
+        ["Accueil", "Fichiers", "Agenda", "Tâches"]
     );
 }
 
@@ -82,18 +85,18 @@ async fn l_ordre_choisi_est_enregistre_puis_relu() {
             &[
                 ("tab_settings", "on"),
                 ("tab_calendar", "on"),
-                ("tab_notes", "on"),
-                ("order", "settings,notes,calendar"),
+                ("tab_files", "on"),
+                ("order", "settings,files,calendar"),
             ],
         )
         .await;
     let page = alice.follow(saved).await;
-    assert_eq!(tabbar(&page.body), ["Réglages", "Notes", "Agenda"]);
+    assert_eq!(tabbar(&page.body), ["Réglages", "Fichiers", "Agenda"]);
     // La page des réglages liste « Dans la barre » dans cet ordre, puis « Plus · Toujours là ».
     let dans = between(&page.body, "data-tab-in", "data-tab-out").expect("liste de la barre");
     let (r, n, a) = (
         dans.find(r#"name="tab_settings""#).expect("réglages"),
-        dans.find(r#"name="tab_notes""#).expect("notes"),
+        dans.find(r#"name="tab_files""#).expect("fichiers"),
         dans.find(r#"name="tab_calendar""#).expect("agenda"),
     );
     assert!(r < n && n < a, "ordre enregistré : {r} {n} {a}");
@@ -113,18 +116,18 @@ async fn l_ordre_ne_remplace_pas_les_cases() {
         .post(
             "/settings/tabs",
             &[
-                ("tab_notes", "on"),
+                ("tab_files", "on"),
                 ("tab_settings", "on"),
-                ("order", "settings,files, settings ,licorne"),
+                ("order", "settings,calendar, settings ,licorne"),
                 ("barre", "1"),
             ],
         )
         .await;
     assert_eq!(saved.location(), "/settings/barre");
     let page = alice.follow(saved).await;
-    assert_eq!(tabbar(&page.body), ["Réglages", "Notes"]);
+    assert_eq!(tabbar(&page.body), ["Réglages", "Fichiers"]);
 
-    let saved = alice.post("/settings/tabs", &[("tab_notes", "on")]).await;
+    let saved = alice.post("/settings/tabs", &[("tab_files", "on")]).await;
     assert_eq!(saved.location(), "/settings/apparence");
 }
 
@@ -138,19 +141,19 @@ async fn messages_est_seulement_affiche() {
     assert!(page.body.contains("bientôt"));
     assert!(!page.body.contains(r#"name="tab_messages""#), "pas de case");
 
-    // Une valeur forgée est ignorée : « Notes » seule est enregistrée.
+    // Une valeur forgée est ignorée : « Fichiers » seule est enregistrée.
     let saved = alice
         .post(
             "/settings/tabs",
             &[
-                ("tab_notes", "on"),
+                ("tab_files", "on"),
                 ("tab_messages", "on"),
-                ("order", "messages,notes"),
+                ("order", "messages,files"),
             ],
         )
         .await;
     let page = alice.follow(saved).await;
-    assert_eq!(tabbar(&page.body), ["Notes"]);
+    assert_eq!(tabbar(&page.body), ["Fichiers"]);
 
     // Seul, il ne vaut pas un choix : refusé comme un choix vide.
     let refused = alice
@@ -158,7 +161,7 @@ async fn messages_est_seulement_affiche() {
         .await;
     let page = alice.follow(refused).await;
     assert!(page.body.contains("Choisis au moins un raccourci."));
-    assert_eq!(tabbar(&page.body), ["Notes"]);
+    assert_eq!(tabbar(&page.body), ["Fichiers"]);
 }
 
 #[tokio::test]
@@ -168,7 +171,7 @@ async fn ni_vide_ni_plus_de_quatre() {
 
     let five = [
         ("tab_dashboard", "on"),
-        ("tab_notes", "on"),
+        ("tab_files", "on"),
         ("tab_calendar", "on"),
         ("tab_search", "on"),
         ("tab_settings", "on"),
@@ -182,7 +185,10 @@ async fn ni_vide_ni_plus_de_quatre() {
     let refused = alice.post("/settings/tabs", &[("tab_inconnu", "on")]).await;
     let page = alice.follow(refused).await;
     assert!(page.body.contains("Choisis au moins un raccourci."));
-    assert_eq!(tabbar(&page.body), ["Accueil", "Notes", "Agenda", "Tâches"]);
+    assert_eq!(
+        tabbar(&page.body),
+        ["Accueil", "Fichiers", "Agenda", "Tâches"]
+    );
 }
 
 #[tokio::test]
@@ -212,13 +218,16 @@ async fn un_module_entre_dans_la_barre_une_fois_allume() {
     alice
         .post(
             "/settings/tabs",
-            &[("tab_notes", "on"), ("tab_minuteur", "on")],
+            &[("tab_files", "on"), ("tab_minuteur", "on")],
         )
         .await;
     assert_eq!(
-        tabbar(&alice.get("/notes").await.body),
-        ["Notes", "Minuteur"]
+        tabbar(&alice.get("/files?type=notes").await.body),
+        ["Fichiers", "Minuteur"]
     );
     alice.post("/settings/modules/minuteur", &[]).await;
-    assert_eq!(tabbar(&alice.get("/notes").await.body), ["Notes"]);
+    assert_eq!(
+        tabbar(&alice.get("/files?type=notes").await.body),
+        ["Fichiers"]
+    );
 }

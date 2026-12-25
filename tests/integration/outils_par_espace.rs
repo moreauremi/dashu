@@ -71,7 +71,7 @@ async fn masquer_puis_reafficher_un_outil_sans_rien_perdre() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "tasks", "notes", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "files", "calendar", "tools"]
     );
 
     let hidden = toggle(&mut alice, ecole, "files", false).await;
@@ -130,11 +130,12 @@ async fn notes_masquees_retirent_aussi_les_raccourcis_qui_en_dependent() {
 
     toggle(&mut alice, ecole, "notes", false).await;
     let page = alice.get("/e/ecole/").await;
-    assert_eq!(tabbar(&page.body), ["Agenda"]);
+    // La barre garde Fichiers, qui tient lieu de Notes.
+    assert_eq!(tabbar(&page.body), ["Fichiers", "Agenda"]);
     assert!(!page.body.contains("btn btn-block new-note"));
     // Ailleurs, rien ne change.
     let page = alice.get("/e/perso/").await;
-    assert_eq!(tabbar(&page.body), ["Notes", "Agenda", "Note rapide"]);
+    assert_eq!(tabbar(&page.body), ["Fichiers", "Agenda", "Note rapide"]);
     assert!(page.body.contains("btn btn-block new-note"));
 }
 
@@ -196,14 +197,14 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
         let page = alice.get(&format!("/e/{other}/")).await;
         assert_eq!(
             sidebar(&page.body),
-            ["dashboard", "tasks", "notes", "files", "calendar", "tools"],
+            ["dashboard", "tasks", "files", "calendar", "tools"],
             "{other}"
         );
     }
     // Bob, son propre École : rien de masqué. Et il ne règle pas l'espace
     // d'Alice.
     let page = bob.get("/e/ecole/").await;
-    assert_eq!(sidebar(&page.body).len(), 6);
+    assert_eq!(sidebar(&page.body).len(), 5);
     assert_eq!(
         toggle(&mut bob, ecole, "notes", false).await.status,
         StatusCode::NOT_FOUND
@@ -212,7 +213,7 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
     // Espace partagé : chaque membre a son réglage.
     let slug = app.share_space(ALICE, "ecole", BOB).await;
     let page = bob.get(&format!("/e/{slug}/")).await;
-    assert_eq!(sidebar(&page.body).len(), 6, "Bob garde tout");
+    assert_eq!(sidebar(&page.body).len(), 5, "Bob garde tout");
     assert_eq!(
         toggle(&mut bob, ecole, "notes", false).await.status,
         StatusCode::SEE_OTHER
@@ -312,16 +313,9 @@ async fn chaque_outil_du_registre_apparait_partout() {
         .iter()
         .filter(|t| t.acces == Acces::Tous && t.default_shown && t.actif_par_defaut)
     {
-        assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
         assert!(
             words.contains(&tool.command.to_string()),
             "/go : {}",
-            tool.id
-        );
-        assert!(
-            page.body
-                .contains(&format!(">{}</span></a></li>", tool.name)),
-            "nom : {}",
             tool.id
         );
         if tool.maskable {
@@ -333,6 +327,17 @@ async fn chaque_outil_du_registre_apparait_partout() {
                 tool.id
             );
         }
+        // Notes n'a pas de ligne : sa liste est dans Fichiers.
+        if tool.id == "notes" {
+            continue;
+        }
+        assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
+        assert!(
+            page.body
+                .contains(&format!(">{}</span></a></li>", tool.name)),
+            "nom : {}",
+            tool.id
+        );
     }
 }
 
@@ -349,7 +354,7 @@ async fn la_migration_ne_masque_rien() {
         let page = alice.get(&format!("/e/{space}/")).await;
         assert_eq!(
             sidebar(&page.body),
-            ["dashboard", "tasks", "notes", "files", "calendar", "tools"]
+            ["dashboard", "tasks", "files", "calendar", "tools"]
         );
     }
 }
@@ -468,7 +473,7 @@ async fn le_connecteur_claude_lit_et_regle_les_outils() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "tasks", "notes", "files", "tools"]
+        ["dashboard", "tasks", "files", "tools"]
     );
 
     let result = call("lire_outils_espace", json!({ "space": "ecole" })).await;

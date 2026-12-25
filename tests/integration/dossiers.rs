@@ -733,38 +733,21 @@ async fn une_note_rangee_se_voit_dans_fichiers_et_dans_notes() {
     let row = crate::common::between(&root.body, &format!("dossier={math}\""), "</li>").unwrap();
     assert!(row.contains("1 dossier et 2 notes"));
 
-    // Dans Notes : sans dossier d'abord, puis une section par dossier du
-    // premier niveau, par nom ; la note d'un sous-dossier dans celle de son
-    // dossier, avec le nom du sous-dossier.
-    let list = alice.get("/notes").await.body;
-    let loose = list.find("<span>Sans dossier</span>").unwrap();
-    let french = list.find("aria-label=\"Dossier Français\"").unwrap();
-    let maths = list.find("aria-label=\"Dossier Math\"").unwrap();
-    assert!(loose < french && french < maths);
-    assert!(list[loose..french].contains("Idées en vrac"));
-    assert!(list[french..maths].contains("Dictée"));
-    let section = &list[maths..];
-    assert!(section.contains("Cours VLAN") && section.contains("Exo routage"));
-    let row = crate::common::between(section, "Exo routage", "</li>").unwrap();
-    assert!(row.contains("class=\"note-sub\""));
-    assert!(row.contains("Exercices"));
-    // La recherche garde les sections.
-    let found = alice.get("/notes?q=vlan").await.body;
-    assert!(found.contains("aria-label=\"Dossier Math\"") && found.contains("Cours"));
-    assert!(!found.contains("Dictée"));
+    // Le filtre « Notes » trouve aussi celle d'un sous-dossier, avec son chemin.
+    let list = alice.get("/files?type=notes").await.body;
+    for titre in ["Idées en vrac", "Dictée", "Cours VLAN", "Exo routage"] {
+        assert!(list.contains(titre), "{titre}");
+    }
+    let row = crate::common::between(&list, "Exo routage", "</li>").unwrap();
+    assert!(row.contains("Math / Exercices"), "{row}");
+    let found = alice.get("/files?type=notes&q=vlan").await.body;
+    assert!(found.contains("Cours") && !found.contains("Dictée"));
 
-    // Perso montre tout : la section d'un dossier d'École porte son nom.
+    // Perso montre tout : le dossier d'École porte son nom.
     alice.post("/space", &[("slug", "perso")]).await;
-    let list = alice.get("/notes").await.body;
-    let section = crate::common::between(&list, "aria-label=\"Dossier Math\"", "</h2>").unwrap();
-    assert!(section.contains("École</span>"));
-
-    // Un espace sans dossier : la liste d'un seul tenant, sans titre.
-    alice.post("/space", &[("slug", "entreprise")]).await;
-    note(&mut alice, "Réunion").await;
-    let list = alice.get("/notes").await.body;
-    assert!(list.contains("Réunion"));
-    assert!(!list.contains("note-group-title"));
+    let list = alice.get("/files?type=notes").await.body;
+    let row = crate::common::between(&list, "Exo routage", "</li>").unwrap();
+    assert!(row.contains("École / Math / Exercices"), "{row}");
 }
 
 #[tokio::test]
@@ -2016,17 +1999,14 @@ async fn le_contenu_compte_tous_les_niveaux() {
         .await;
     assert!(!elsewhere.body.contains("corrige.pdf"));
 
-    // L'onglet Notes : la note du 5e niveau est dans la section de Math,
-    // avec le chemin qui y mène.
-    let list = alice.get("/notes").await.body;
-    let section = &list[list.find("aria-label=\"Dossier Math\"").unwrap()..];
-    let row = crate::common::between(section, "Exo de limites", "</li>").unwrap();
-    assert!(row.contains("class=\"note-sub\""));
+    // Le filtre « Notes » : la note du 5e niveau, avec le chemin qui y mène.
+    let list = alice.get("/files?type=notes").await.body;
+    let row = crate::common::between(&list, "Exo de limites", "</li>").unwrap();
     assert!(
         row.contains("Analyse / Chapitre 1 / Exercices / Corrigés"),
         "{row}"
     );
-    let row = crate::common::between(section, "Cours de limites", "</li>").unwrap();
+    let row = crate::common::between(&list, "Cours de limites", "</li>").unwrap();
     assert!(row.contains("Analyse"));
 }
 

@@ -125,7 +125,7 @@ async fn une_conversion_va_jusqu_au_resultat() {
     assert_eq!((kind.as_str(), target.as_str()), ("convert", "jpg"));
 
     // En cours : la barre latérale le dit sur toutes les pages.
-    for path in ["/", "/notes", "/calendar"] {
+    for path in ["/", "/files", "/calendar"] {
         let page = alice.get(path).await;
         assert!(page.body.contains("1 conversion en cours"), "{path}");
         assert!(
@@ -156,7 +156,7 @@ async fn une_conversion_va_jusqu_au_resultat() {
     assert!(!done.body.contains("every 3s"));
     assert!(
         !alice
-            .get("/notes")
+            .get("/files?type=notes")
             .await
             .body
             .contains("conversion en cours")

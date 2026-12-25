@@ -50,6 +50,6 @@ async fn les_reglages_n_ont_ni_ile_ni_couleur_d_espace() {
     assert!(settings.body.contains("data-accent=\"blue\""));
 
     // Retour à une page d'espace : l'île revient.
-    let notes = alice.get("/e/ecole/notes").await;
+    let notes = alice.get("/e/ecole/files?type=notes").await;
     assert!(notes.body.contains("data-island"));
 }

@@ -457,7 +457,8 @@ async fn render(
             }
         }
         "apparence" | BARRE => {
-            let current: Vec<_> = tabbar::selected(ctx.user.mobile_tabs.as_deref())
+            let fichiers = !ctx.tools.is_cut("files");
+            let current: Vec<_> = tabbar::du_site(ctx.user.mobile_tabs.as_deref(), fichiers)
                 .into_iter()
                 .filter(|tab| tab.permis(ctx.messages.is_some()))
                 .collect();
@@ -470,7 +471,8 @@ async fn render(
                     tabbar::ALL
                         .iter()
                         .filter(|tab| !current.contains(tab) && tab.permis(ctx.messages.is_some()))
-                        // Un module coupé ne se propose pas.
+                        // Fichiers tient lieu de Notes ; un module coupé ne se propose pas.
+                        .filter(|tab| !fichiers || tab.key != "notes")
                         .filter(|tab| {
                             registry::tool_of_tab(tab.key).is_none_or(|id| !ctx.tools.is_cut(id))
                         })

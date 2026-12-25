@@ -1195,20 +1195,6 @@ html.app-android {
   display: none;
 }
 
-/* Les résultats de recherche des notes apparaissent en fondu (htmx pose
-   .htmx-added un court instant). Seulement ce fragment-là : lors d'un
-   changement de page (hx-boost), c'est #app entier qui reçoit .htmx-added, et
-   une règle générale le rendait invisible le temps d'une image, d'où un flash
-   du fond de page. Les widgets, eux, n'apparaissent qu'au premier chargement
-   (data-reveal, posé par atelier.js) : une action ne les fait pas clignoter. */
-#note-results {
-  transition: opacity var(--fast) var(--ease);
-}
-
-#note-results.htmx-added {
-  opacity: 0;
-}
-
 /* Changement de page : fondu enchaîné court du contenu (View Transitions,
    déclenchées par hx-swap="… transition:true" sur #app). La barre latérale et
    la barre du haut ne bougent pas : elles changent sans animation. */
@@ -3453,10 +3439,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   height: 6px;
 }
 
-.scope-filter {
-  margin: 20px 0 12px;
-}
-
 /* Espace archivé ouvert par son adresse. */
 .archived-banner {
   display: flex;
@@ -5067,7 +5049,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border-top: 1px solid var(--border);
 }
 
-/* Une note et son menu d'actions (Ranger, Épingler, Supprimer), côte à côte. */
 .note-item {
   display: flex;
   align-items: center;
@@ -5076,37 +5057,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 .note-item > .note-row {
   flex: 1;
   min-width: 0;
-}
-
-.note-actions {
-  flex: none;
-  padding-right: 8px;
-}
-
-/* Les actions d'une ligne n'apparaissent qu'au survol ou au clavier, sur les
-   écrans qui ont un survol ; ailleurs elles restent visibles. */
-@media (hover: hover) {
-  .note-actions .icon-btn {
-    opacity: 0;
-    transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
-  }
-
-  .note-item:hover .note-actions .icon-btn,
-  .note-item:focus-within .note-actions .icon-btn,
-  .note-actions .icon-btn:popover-open {
-    opacity: 1;
-  }
-}
-
-.note-group-title a {
-  color: inherit;
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-.note-group-title a:hover {
-  color: var(--accent-text);
-}
 }
 
 /* Une note est une ligne de 44 px : titre, début du texte, métadonnées en
@@ -5601,7 +5551,7 @@ input.note-title[type="text"],
   }
 }
 
-/* Liste des notes : une section par dossier du premier niveau. */
+/* Sections d'une liste de notes (Mémoire). */
 .note-group + .note-group {
   margin-top: 24px;
 }
@@ -5620,21 +5570,6 @@ input.note-title[type="text"],
   width: 16px;
   height: 16px;
   color: var(--text-3);
-}
-
-.note-sub {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-2);
-  font: 400 var(--fs-meta)/1 var(--font-mono);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
-.note-sub .i {
-  width: 12px;
-  height: 12px;
 }
 
 /* Auteur d'une note d'un espace partagé : pastille d'initiales et prénom. */
@@ -9645,8 +9580,7 @@ ol.setup-hint {
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }}
 
-.ios-page,
-.ios-notes {
+.ios-page {
   font: var(--f-body);
 }
 
@@ -10320,67 +10254,8 @@ ol.setup-hint {
     pointer-events: none;
   }
 
-  /* La recherche prend le clavier : la barre d'onglets descend, la capsule prend sa place. */
-  .app:has(.bar-search input:focus) > .tabbar {
-    transform: translateY(calc(100% + 40px));
-  }
-
-  .app:has(.bar-search input:focus) .bar-search {
-    transform: translateY(68px);
-  }
-
   .tabbar {
     transition: transform 420ms var(--push);
-  }
-
-  .sc {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: 11px;
-    min-width: 0;
-    height: 48px;
-    margin: 0;
-    padding: 0 18px 0 16px;
-    border-radius: 24px;
-    color: var(--text);
-  }
-
-  .sc .i {
-    width: 20px;
-    height: 20px;
-    color: var(--text);
-    stroke-width: 2.6;
-  }
-
-  .sc:focus-within {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .sc input[type="search"] {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    color: var(--text);
-    font: 400 17px/22px var(--font-sys);
-    outline: 0;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
-  .sc input::-webkit-search-cancel-button {
-    display: none;
-  }
-
-  /* Le formulaire de recherche du bureau devient la capsule : l'icône est dans le flux. */
-  .sc > .i {
-    position: static;
-    flex: none;
   }
 
   .gbtn-big {
@@ -13077,7 +12952,7 @@ ol.month-grid {
   font-size: var(--fs-meta);
 }
 
-/* Notes : « Voir plus » sous la liste (défilement infini) ; un menu « … » commun garde caché le choix d'épingle qui ne s'applique pas. */
+/* Fichiers : « Voir la suite » sous la liste (défilement infini) ; un menu « … » commun garde caché le choix d'épingle qui ne s'applique pas. */
 .note-more {
   display: flex;
   justify-content: center;
@@ -13233,20 +13108,16 @@ html {
 
 /* ---------- Notes, téléphone (lot 1 de la refonte v14) ----------
  *
- * La liste des notes (templates/notes/list.html : .ios-head, .ios-notes,
- * .bar-search) et la note (edit.html : .editor-head, .ios-nav, .fmt-bar, les
+ * L'en-tête des listes (.ios-head), leur barre (.bar-search) et la note (edit.html : .editor-head, .ios-nav, .fmt-bar, les
  * feuilles). Sur ordinateur, ces éléments n'existent pas à l'écran
  * (display: none, ou display: contents pour .bar-search) et rien ne change.
  * Les composants sont ceux de « Interface du téléphone » (.mnav, .gbtn,
  * .ios-*, .sheet, .bar-search). */
 
 .ios-head,
-.ios-notes,
 .ios-nav,
 .ios-seul,
-.ios-plus,
 .fmt-bar,
-.sc-ph,
 .minibar {
   display: none;
 }
@@ -13260,12 +13131,7 @@ html {
 }
 
 @media (max-width: 860px) {
-  .ios-head,
-  .ios-notes {
-    display: block;
-  }
-
-  .ios-plus {
+  .ios-head {
     display: block;
   }
 
@@ -13275,8 +13141,6 @@ html {
   }
 
   .main:has(.ios-head) .page-head,
-  .desk-list,
-  .ios-hide,
   .main:has(.ios-head) > .space-kicker {
     display: none;
   }
@@ -13299,28 +13163,7 @@ html {
     letter-spacing: 0;
   }
 
-  .chips ~ .ios-notes > .ios-label:first-child {
-    margin-top: 20px;
-  }
-
-  /* Le libellé long de la recherche reste celui des lecteurs d'écran ; à l'écran, « Rechercher » (.sc-ph). */
-  .sc input[type="search"]::placeholder {
-    color: transparent;
-  }
-
-  .sc-ph {
-    position: absolute;
-    left: 47px;
-    color: var(--text-2);
-    font: 400 17px/22px var(--font-sys);
-    pointer-events: none;
-  }
-
-  .sc:has(input:placeholder-shown) .sc-ph {
-    display: block;
-  }
-
-  /* La liste passe sous la capsule de recherche et la barre : elle s'efface en bas. */
+  /* La liste passe sous les boutons et la barre : elle s'efface en bas. */
   .bar-search::before {
     content: "";
     position: absolute;
@@ -13331,55 +13174,9 @@ html {
     pointer-events: none;
   }
 
-  .ios-notes > .ios-label:first-child {
-    margin-top: 8px;
-  }
-
-  /* Une note : titre, début du texte, puis la pastille de son espace et la date. */
-  .ios-note {
-    min-height: 70px;
-    padding-block: 9px;
-    padding-left: 28px;
-  }
-
-  .ios-list > .ios-note + .ios-note::before {
-    left: 28px;
-  }
-
-  .ios-note .ios-n {
-    font-weight: 700;
-  }
-
-  .ios-note .ios-s {
-    font: var(--f-sub);
-  }
-
-  .ios-m {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 1px;
-    overflow: hidden;
-    color: var(--text-2);
-    font: var(--f-foot);
-    white-space: nowrap;
-  }
-
-  .ios-m .dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-
   .ios-row > .ios-d {
     flex: none;
     color: var(--text-2);
-  }
-
-  .ios-apres {
-    margin-top: 35px;
   }
 
   /* Bouton d'une feuille de confirmation : le libellé au centre. */
@@ -14489,7 +14286,7 @@ html {
     gap: 5px;
   }
 
-  .file-tools .file-bureau,
+  :is(.file-tools, .notes-ici) .file-bureau,
   .file-tri {
     display: none;
   }
@@ -17254,7 +17051,7 @@ li > .msg-boutons {
     color: var(--on-accent);
   }
 
-  /* Même capsule que la recherche des Notes (.sc). */
+  /* Capsule de recherche. */
   .msg-saisie textarea.glass {
     min-height: 48px;
     padding: 13px 18px;

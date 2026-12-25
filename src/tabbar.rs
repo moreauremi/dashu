@@ -148,6 +148,25 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
     }
 }
 
+/// La barre du site : Fichiers (`fichiers` : il est affiché) tient lieu de
+/// Notes, une seule fois. La valeur enregistrée et l'API ([`selected`]) gardent
+/// `notes` : l'app iPhone a toujours cet onglet.
+pub fn du_site(stored: Option<&str>, fichiers: bool) -> Vec<&'static Tab> {
+    let mut tabs: Vec<&'static Tab> = Vec::new();
+    for tab in selected(stored) {
+        let key = match tab.key {
+            "notes" if fichiers => "files",
+            key => key,
+        };
+        if let Some(tab) = ALL.iter().find(|t| t.key == key)
+            && !tabs.contains(&tab)
+        {
+            tabs.push(tab);
+        }
+    }
+    tabs
+}
+
 /// Valeur à enregistrer pour ces identifiants (dans cet ordre), ou un message
 /// d'erreur. Un identifiant inconnu est ignoré.
 pub fn encode(keys: &[&str]) -> Result<String, String> {
@@ -195,6 +214,20 @@ mod tests {
         );
         // Valeur abîmée : on retombe sur le choix par défaut.
         assert_eq!(keys(&selected(Some(""))), keys(&selected(None)));
+    }
+
+    #[test]
+    fn fichiers_tient_lieu_de_notes_sur_le_site() {
+        assert_eq!(
+            keys(&du_site(None, true)),
+            ["dashboard", "files", "calendar", "tasks"]
+        );
+        assert_eq!(
+            keys(&du_site(Some("files,search,notes"), true)),
+            ["files", "search"]
+        );
+        // Là où Fichiers est masqué, Notes garde sa liste.
+        assert_eq!(keys(&du_site(None, false)), keys(&selected(None)));
     }
 
     #[test]
