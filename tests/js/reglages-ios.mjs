@@ -71,7 +71,7 @@ try {
   await ecarts(p, "Réglages");
   await p.close();
   const pages = {
-    compte: "Compte", apparence: "Apparence", espaces: "Espaces", modules: "Outils", agenda: "Agenda",
+    compte: "Compte", apparence: "Personnaliser", espaces: "Espaces", modules: "Outils", agenda: "Agenda",
     notifications: "Notifications", connexions: "Connexions", donnees: "Données",
     abonnement: "Abonnement", instance: "Instance",
   };
@@ -98,18 +98,41 @@ try {
     await p.close();
   }
 
-  // ---- Apparence : interrupteurs (de vraies cases), segmentés, onglet « Plus » dans la couleur de l'espace
+  // ---- Personnaliser : interrupteurs (de vraies cases), segmentés, pastilles, onglet « Plus » dans la couleur de l'espace
   p = await ouvrir(tel, "/settings/apparence");
   const inter = p.locator("input[name=reduce_motion]");
   assert.deepEqual(await inter.evaluate((e) => [e.type, e.offsetWidth, e.offsetHeight]), ["checkbox", 51, 31]);
   await p.tap(".check-row:has([name=reduce_motion])");
   assert.equal(await inter.isChecked(), true, "le libellé bascule l'interrupteur");
-  await p.tap("#affichage button[type=submit]");
   await p.waitForFunction(() => document.querySelector("#app").dataset.motion === "reduced");
-  assert.equal(await inter.isChecked(), true, "enregistré");
+  assert.equal(await inter.isChecked(), true, "enregistré au toucher");
   await p.tap(".check-row:has([name=reduce_motion])");
-  await p.tap("#affichage button[type=submit]");
   await p.waitForFunction(() => document.querySelector("#app").dataset.motion !== "reduced");
+  // Les mots du thème tiennent, même à la plus grande taille.
+  await p.tap("#taille-large");
+  await p.waitForFunction(() => document.querySelector("#app").dataset.size === "large");
+  assert.deepEqual(await p.locator(".perso .segmented button").evaluateAll((l) => l.map((b) => [b.textContent.trim(), b.scrollWidth <= b.clientWidth])),
+    ["Automatique", "Clair", "Sombre", "Petite", "Normale", "Grande"].map((t) => [t, true]));
+  await tient(p, "Personnaliser à 112 %");
+  await p.tap("#taille-normal");
+  await p.waitForFunction(() => !document.querySelector("#app").dataset.size);
+  // Une couleur s'enregistre au toucher, sans que la page remonte ; 44 px d'une pastille à la suivante.
+  const pas = await p.locator("#tes-espaces form").first().locator("button").evaluateAll((l) => l.map((b) => b.getBoundingClientRect().left));
+  assert.ok(pas.slice(1).every((x, i) => x - pas[i] >= 44), `pastilles à 44 px : ${pas}`);
+  const ici = () => p.evaluate(() => Math.round(scrollY));
+  const verte = p.locator("#tes-espaces form").first().locator("[value=green]");
+  await verte.scrollIntoViewIfNeeded();
+  const avant = await ici();
+  assert.ok(avant > 100, "la page est défilée");
+  await verte.tap();
+  await p.waitForFunction(() => document.querySelector("#app").dataset.espace === "green");
+  await p.waitForTimeout(400);
+  assert.ok(Math.abs((await ici()) - avant) <= 2, `la page ne remonte pas : ${avant}, ${await ici()}`);
+  assert.equal(await verte.getAttribute("aria-pressed"), "true");
+  await p.tap("#moi-rose");
+  await p.waitForSelector("text=te voient en rose");
+  assert.equal(await p.locator(".moi-apercu").getAttribute("data-accent"), "rose");
+  assert.equal(await p.locator(".moi-apercu .live-name").textContent(), "Camille");
   const accent = (sel) => p.locator(sel).evaluate((e) => getComputedStyle(e).getPropertyValue("--accent").trim());
   assert.equal(await accent("#tabbar"), await accent("#app"), "sur téléphone, Réglages a la couleur de l'espace, comme la barre");
   assert.notEqual(await accent("#app"), await p.evaluate(() => getComputedStyle(document.body).color), "l'accent n'est pas le texte (neutre du bureau)");
@@ -120,8 +143,8 @@ try {
   assert.equal(await fond("#affichage button[type=submit]"), accentRendu, "bouton principal : l'accent");
   assert.equal(await visible(p, "[data-tab-picker]"), false, "la barre se règle sur sa page");
 
-  // ---- Barre du bas : sa page, ouverte depuis Apparence
-  await p.tap(".tab-lien");
+  // ---- Barre du bas : sa page, ouverte depuis Personnaliser
+  await p.tap(".lieux a[href='/settings/barre']");
   await p.waitForURL(/settings\/barre$/);
   assert.equal(await titre(p), "Barre du bas");
   assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings/apparence");
@@ -213,7 +236,7 @@ try {
 
   // ---- Bureau : les raccourcis restent des puces dans l'ordre de la liste, sans poignée ni aperçu ; Plus est une page simple
   const bureau = await contexte(1280);
-  p = await ouvrir(bureau, "/settings/apparence");
+  p = await ouvrir(bureau, "/settings/barre");
   assert.equal(await visible(p, ".mnav"), false);
   assert.equal(await visible(p, "[data-tab-prev]"), false, "pas d'aperçu sur le bureau");
   assert.equal(await visible(p, ".tab-grip"), false, "pas de poignée sur le bureau");

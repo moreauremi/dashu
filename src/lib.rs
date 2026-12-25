@@ -924,6 +924,10 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/profil/trouvable",
             post(settings::profile::save_findable),
         )
+        .route(
+            "/settings/profil/couleur",
+            post(settings::profile::save_couleur),
+        )
         .route("/settings/avatar", post(settings::profile::upload_avatar))
         .route(
             "/settings/avatar/delete",
@@ -932,6 +936,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/profile/avatar", get(settings::profile::avatar))
         .route("/settings/size", post(settings::profile::set_size))
         .route("/settings/display", post(settings::display::save))
+        .route(
+            "/settings/display/animations",
+            post(settings::display::animations),
+        )
+        .route(
+            "/settings/display/origine",
+            post(settings::display::origine),
+        )
         .route("/settings/agenda/affichage", post(settings::agenda::save))
         .route(
             "/settings/donnees/corbeille",
@@ -1079,6 +1091,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/settings/spaces", post(spaces::create))
         .route("/settings/spaces/{id}", post(spaces::update))
+        .route("/settings/spaces/{id}/couleur", post(spaces::update_color))
         .route("/settings/spaces/{id}/archive", post(spaces::archive))
         // Outils affichés dans un espace (registre : src/registry.rs)
         .route(

@@ -130,6 +130,28 @@ pub async fn save_findable(
     Ok(see_other(BACK))
 }
 
+#[derive(Deserialize)]
+pub struct CouleurForm {
+    pub(crate) color: String,
+}
+
+/// `POST /settings/profil/couleur` : « Ta couleur », celle de la pastille et du
+/// curseur que voient les autres quand on écrit à plusieurs.
+pub async fn save_couleur(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<CouleurForm>,
+) -> AppResult<Response> {
+    let color = crate::spaces::parse_color(&form.color).map_err(AppError::BadRequest)?;
+    sqlx::query("UPDATE users SET avatar_color = ? WHERE id = ?")
+        .bind(color)
+        .bind(ctx.user.id)
+        .execute(&state.db)
+        .await?;
+    ctx.flash_ok("Couleur enregistrée").await?;
+    Ok(see_other(super::display::PERSONNALISER))
+}
+
 /// Relit l'image envoyée et la réenregistre en JPEG carré de 256 px.
 pub(crate) fn normalize_avatar(bytes: &[u8]) -> Result<Vec<u8>, String> {
     const UNREADABLE: &str = "Cette image n'a pas pu être lue (JPEG, PNG ou WebP).";

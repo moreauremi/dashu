@@ -10,6 +10,7 @@ const BLOC: &str = "id=\"depart-titre\"";
 const AGENDA: &str = "Ajoute ton emploi du temps";
 const NOTE: &str = "Écris ta première note";
 const GROUPE: &str = "Travaille à plusieurs";
+const MAIN: &str = "Mets Survol à ta main";
 const INVITATION: &str = "class=\"invite\"";
 
 async fn vue_le(app: &TestApp, email: &str) -> Option<i64> {
@@ -55,7 +56,7 @@ async fn chaque_etape_disparait_une_fois_faite() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let page = accueil(&mut alice).await;
-    for texte in [BLOC, "Ton compte est prêt", AGENDA, NOTE, GROUPE] {
+    for texte in [BLOC, "Ton compte est prêt", AGENDA, NOTE, GROUPE, MAIN] {
         assert!(page.contains(texte), "{texte}");
     }
     // Un compte personnel garde ses trois espaces de départ.
@@ -76,9 +77,10 @@ async fn chaque_etape_disparait_une_fois_faite() {
     .await
     .unwrap();
     let page = accueil(&mut alice).await;
-    assert!(!page.contains(AGENDA) && page.contains(GROUPE));
+    assert!(!page.contains(AGENDA) && page.contains(GROUPE) && page.contains(MAIN));
 
-    // Tout est fait : le bloc part, sans que personne l'ait fermé.
+    // Tout est fait : le bloc part, sans que personne l'ait fermé ; « Mets Survol
+    // à ta main » ne le garde pas ouvert.
     inviter_bob(&app).await;
     assert!(!accueil(&mut alice).await.contains(BLOC));
     assert_eq!(vue_le(&app, ALICE).await, None);

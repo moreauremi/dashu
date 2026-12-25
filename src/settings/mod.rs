@@ -56,8 +56,8 @@ pub const MENUS: &[Menu] = &[
     },
     Menu {
         slug: "apparence",
-        label: "Apparence",
-        hint: "Thème, taille, raccourcis du téléphone",
+        label: "Personnaliser",
+        hint: "Thème, taille, ta couleur, raccourcis",
         icon: "sun",
     },
     Menu {
@@ -110,7 +110,7 @@ pub const MENUS: &[Menu] = &[
     },
 ];
 
-/// « Barre du bas » : une sous-page d'Apparence pour le téléphone, hors du menu.
+/// « Barre du bas » du téléphone : une sous-page de Personnaliser, hors du menu.
 const BARRE: &str = "barre";
 const BARRE_HREF: &str = "/settings/barre";
 
@@ -151,8 +151,17 @@ struct SettingsPage {
     ecole: bool,
     /// Le compte a des applications autorisées et des jetons (menu Connexions).
     connexions: bool,
-    /// Écran de lancement gardé (menu Apparence).
+    /// Écran de lancement gardé (menu Personnaliser).
     launch_screen: bool,
+    /// Personnaliser : un compte d'école ; le nom de sa couleur (« violet ») ;
+    /// celui que les autres lisent sur son curseur.
+    compte_ecole: bool,
+    ma_couleur: String,
+    nom_curseur: String,
+    /// Personnes de chaque espace partagé, propriétaire compris.
+    personnes: HashMap<i64, i64>,
+    /// « Le reste se règle sur place ».
+    lieux: Vec<Lieu>,
     /// Agenda et tâches : règle des tâches cochées, semaine, heures de la
     /// grille proposées (voir `agenda`).
     done_tasks: String,
@@ -244,6 +253,10 @@ struct SettingsPage {
     /// Outils de chaque espace en service : réglables, et affichés ou non.
     space_tools: HashMap<i64, Shown>,
 }
+
+/// Une ligne de « Le reste se règle sur place » : icône, nom, valeur du
+/// moment, adresse.
+type Lieu = (&'static str, &'static str, String, &'static str);
 
 pub(crate) struct InvitationRow {
     pub(crate) id: i64,
@@ -378,6 +391,11 @@ async fn render(
         menus,
         ecole: crate::ecole::require_org_admin(&ctx).is_ok(),
         launch_screen: ctx.user.launch_screen,
+        compte_ecole: ctx.user.organisation_id.is_some(),
+        ma_couleur: String::new(),
+        nom_curseur: String::new(),
+        personnes: HashMap::new(),
+        lieux: Vec::new(),
         done_tasks: ctx.user.done_tasks.clone(),
         cal_week: ctx.user.cal_week.clone(),
         start_choices: Vec::new(),
@@ -456,7 +474,26 @@ async fn render(
                 page.messages_demandes = Some(recevoir.await? == Some(true));
             }
         }
-        "apparence" | BARRE => {
+        "apparence" => {
+            page.ma_couleur = spaces::COLORS
+                .iter()
+                .find(|(key, _)| *key == ctx.user.avatar_color)
+                .map(|(_, nom)| nom.to_lowercase())
+                .unwrap_or_default();
+            page.nom_curseur = crate::notes::live::nom_vu(state, &ctx).await?;
+            page.personnes = sqlx::query_as::<_, (i64, i64)>(
+                "SELECT space_id, count(*) + 1 FROM space_members
+                  WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
+                  GROUP BY space_id",
+            )
+            .bind(ctx.user.id)
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .collect();
+            page.lieux = lieux(state, &ctx).await?;
+        }
+        BARRE => {
             let fichiers = !ctx.tools.is_cut("files");
             let current: Vec<_> = tabbar::du_site(ctx.user.mobile_tabs.as_deref(), fichiers)
                 .into_iter()
@@ -655,6 +692,100 @@ async fn sharing_labels(state: &AppState, ctx: &Ctx) -> AppResult<HashMap<i64, S
     Ok(shared)
 }
 
+/// Personnaliser, « Le reste se règle sur place » : ce qui se règle ailleurs, et
+/// sa valeur du moment.
+async fn lieux(state: &AppState, ctx: &Ctx) -> AppResult<Vec<Lieu>> {
+    let (db, user) = (&state.db, &ctx.user);
+    let caches = crate::dashboard::layout::hidden(state, user.id).await?;
+    let blocs = crate::dashboard::layout::load(db, user.id, ctx.active.id, &caches)
+        .await?
+        .len();
+    let raccourcis: Vec<_> =
+        tabbar::du_site(user.mobile_tabs.as_deref(), !ctx.tools.is_cut("files"))
+            .into_iter()
+            .filter(|tab| tab.permis(ctx.messages.is_some()))
+            .map(|tab| tab.label)
+            .collect();
+    let (allumes, outils) = modules::compte(state, user.id).await?;
+    // Même condition que l'Accueil (`dashboard::page`).
+    let sans_cours = user
+        .moment_space
+        .filter(|_| !ctx.tools.is_cut("calendar"))
+        .and_then(|id| ctx.spaces.iter().find(|s| s.id == id));
+    Ok(vec![
+        (
+            "dashboard",
+            "Accueil",
+            format!(
+                "{blocs} bloc{} dans {} · bouton «\u{a0}Modifier\u{a0}», en haut de l'Accueil",
+                if blocs > 1 { "s" } else { "" },
+                ctx.active.name
+            ),
+            "/",
+        ),
+        (
+            "more",
+            "Barre du bas du téléphone",
+            raccourcis.join(", "),
+            BARRE_HREF,
+        ),
+        (
+            "tools",
+            "Outils",
+            format!(
+                "{allumes} allumé{} sur {outils} · par espace dans Espaces",
+                if allumes > 1 { "s" } else { "" }
+            ),
+            "/settings/modules",
+        ),
+        (
+            "notes",
+            "Notes",
+            format!(
+                "Largeur {}, {}, correcteur {}",
+                if user.note_width == "wide" {
+                    "large"
+                } else {
+                    "normale"
+                },
+                match user.note_font.as_str() {
+                    "serif" => "avec empattement",
+                    "mono" => "chasse fixe",
+                    _ => "sans empattement",
+                },
+                if user.spellcheck {
+                    "allumé"
+                } else {
+                    "éteint"
+                }
+            ),
+            "#affichage",
+        ),
+        (
+            "clock",
+            "Ouverture de l'app",
+            match sans_cours {
+                Some(espace) => format!(
+                    "Sur l'espace du cours en cours\u{a0}; un jour sans cours, {}",
+                    espace.name
+                ),
+                None => "Sur le dernier espace utilisé".into(),
+            },
+            "/settings/espaces#ouverture",
+        ),
+        (
+            "camera",
+            "Photo",
+            if user.avatar_url().is_some() {
+                "Ta photo".into()
+            } else {
+                format!("Aucune\u{a0}: tes initiales, {}", user.initials())
+            },
+            "/settings/compte#profil",
+        ),
+    ])
+}
+
 #[derive(Deserialize)]
 pub struct ThemeForm {
     /// `dark`, `light` ou `system`.
@@ -733,12 +864,7 @@ pub async fn set_tabs(
         }
         Err(message) => ctx.flash_error(message).await?,
     }
-    // Le téléphone règle la barre sur sa propre page.
-    Ok(see_other(if form.contains_key("barre") {
-        BARRE_HREF
-    } else {
-        "/settings/apparence"
-    }))
+    Ok(see_other(BARRE_HREF))
 }
 
 #[derive(Deserialize)]

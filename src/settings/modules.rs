@@ -233,6 +233,16 @@ async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
         .collect())
 }
 
+/// Combien d'outils ce compte a allumés, sur combien qu'il voit.
+pub(crate) async fn compte(state: &AppState, user_id: i64) -> AppResult<(usize, usize)> {
+    let lignes = lignes(state, user_id).await?;
+    let coupes = lignes
+        .iter()
+        .filter(|l| matches!(l.etat, EtatCompte::Coupe))
+        .count();
+    Ok((lignes.len() - coupes, lignes.len()))
+}
+
 /// Un module payant que le compte n'a pas : nom, icône, le niveau qui l'ouvre.
 type Grise = (&'static str, &'static str, &'static str);
 

@@ -332,6 +332,15 @@ pub fn color_choices(selected: &str) -> Vec<(&'static str, &'static str, bool)> 
         .collect()
 }
 
+/// Une couleur de [`COLORS`], ou le message du refus.
+pub(crate) fn parse_color(raw: &str) -> Result<&'static str, String> {
+    COLORS
+        .iter()
+        .find(|(key, _)| *key == raw)
+        .map(|(key, _)| *key)
+        .ok_or_else(|| "Couleur inconnue.".into())
+}
+
 /// Icônes à proposer dans un formulaire : (clé, nom, cochée).
 pub fn icon_choices(selected: &str) -> Vec<(&'static str, &'static str, bool)> {
     ICONS
@@ -391,11 +400,7 @@ fn validate(form: &SpaceForm, spaces: &[Space], except: Option<i64>) -> Result<V
     {
         return Err(format!("Un espace s'appelle déjà « {name} »."));
     }
-    let color = COLORS
-        .iter()
-        .find(|(key, _)| *key == form.color)
-        .ok_or("Couleur inconnue.")?
-        .0;
+    let color = parse_color(&form.color)?;
     let icon = ICONS
         .iter()
         .find(|(key, _)| *key == form.icon)
@@ -587,6 +592,28 @@ pub async fn update(
         Err(message) => ctx.flash_error(message).await?,
     }
     Ok(see_other(BACK))
+}
+
+/// `POST /settings/spaces/{id}/couleur` : la couleur seule, en un geste depuis
+/// Personnaliser. Le nom, l'icône et les règles ne sont ni envoyés ni écrits.
+pub async fn update_color(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    axum::Form(form): axum::Form<crate::settings::profile::CouleurForm>,
+) -> AppResult<Response> {
+    let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
+    owner_only(space)?;
+    let color = parse_color(&form.color).map_err(AppError::BadRequest)?;
+    sqlx::query("UPDATE spaces SET color = ? WHERE id = ? AND user_id = ?")
+        .bind(color)
+        .bind(id)
+        .bind(ctx.user.id)
+        .execute(&state.db)
+        .await?;
+    ctx.flash_ok(format!("Couleur de « {} » enregistrée", space.name))
+        .await?;
+    Ok(see_other(crate::settings::display::PERSONNALISER))
 }
 
 /// Archive un espace (pas Perso, propriétaire seulement). Il quitte le

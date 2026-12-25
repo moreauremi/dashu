@@ -104,14 +104,11 @@ async fn l_ordre_choisi_est_enregistre_puis_relu() {
 }
 
 /// `order` n'ajoute rien aux cases : une clé non cochée, inconnue ou répétée est ignorée, une case oubliée suit.
-/// La page « Barre du bas » du téléphone revient sur elle-même, l'ordinateur sur Apparence.
+/// La page « Barre du bas » revient sur elle-même.
 #[tokio::test]
 async fn l_ordre_ne_remplace_pas_les_cases() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/settings/barre").await;
-    assert!(page.body.contains(r#"name="barre""#));
-
     let saved = alice
         .post(
             "/settings/tabs",
@@ -119,16 +116,12 @@ async fn l_ordre_ne_remplace_pas_les_cases() {
                 ("tab_files", "on"),
                 ("tab_settings", "on"),
                 ("order", "settings,calendar, settings ,licorne"),
-                ("barre", "1"),
             ],
         )
         .await;
     assert_eq!(saved.location(), "/settings/barre");
     let page = alice.follow(saved).await;
     assert_eq!(tabbar(&page.body), ["Réglages", "Fichiers"]);
-
-    let saved = alice.post("/settings/tabs", &[("tab_files", "on")]).await;
-    assert_eq!(saved.location(), "/settings/apparence");
 }
 
 /// « Messages » est affiché grisé (« bientôt ») mais le serveur n'en accepte aucune valeur.
@@ -137,7 +130,7 @@ async fn messages_est_seulement_affiche() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    let page = alice.get("/settings/apparence").await;
+    let page = alice.get("/settings/barre").await;
     assert!(page.body.contains("bientôt"));
     assert!(!page.body.contains(r#"name="tab_messages""#), "pas de case");
 
@@ -207,13 +200,13 @@ async fn reglage_protege_par_csrf() {
 async fn un_module_entre_dans_la_barre_une_fois_allume() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/settings/apparence").await;
+    let page = alice.get("/settings/barre").await;
     assert!(!page.body.contains(r#"name="tab_minuteur""#));
 
     alice
         .post("/settings/modules/minuteur", &[("actif", "1")])
         .await;
-    let page = alice.get("/settings/apparence").await;
+    let page = alice.get("/settings/barre").await;
     assert!(page.body.contains(r#"name="tab_minuteur""#));
     alice
         .post(

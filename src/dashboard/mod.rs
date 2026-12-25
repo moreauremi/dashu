@@ -40,6 +40,8 @@ const TASK_MAX_CHARS: usize = 200;
 #[template(path = "dashboard/page.html")]
 struct DashboardPage {
     shell: Shell,
+    /// « Bonjour Camille. » (voir [`jour::salutation`]) ; vide sans prénom.
+    salut: String,
     date: String,
     /// « mar. 22 déc. » : en haut du téléphone, une fois la page défilée.
     date_short: String,
@@ -169,6 +171,7 @@ pub async fn rendre(
     let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
     widgets.retain(|w| !hidden.contains(&w.kind.key));
     let page = DashboardPage {
+        salut: jour::salutation(&ctx.user.first_name, now),
         masked: masked_links(&ctx),
         widgets,
         catalog: catalog(&hidden),

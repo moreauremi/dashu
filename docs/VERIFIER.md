@@ -100,7 +100,7 @@ Un essai vert ne dit pas que c'est beau. Regarder une capture de la vraie page, 
 
 - **Largeurs** : 320 et 390 px (téléphone) ; 860 et 861 px (la bascule) ; 1280, 1440 et 1920 px (le rail change à 1200, 1440 et 1680).
 - **Clair et sombre**, toujours les deux.
-- **Taille d'interface à 112 %** (Réglages › Apparence), surtout sur téléphone.
+- **Taille d'interface à 112 %** (Réglages › Personnaliser), surtout sur téléphone.
 - **Contenus difficiles** : titre très long, liste vide, compte neuf, journée chargée, Perso (qui réunit tous les espaces), espace partagé.
 - **Rail ouvert et replié**, mouvement réduit. Rien ne déborde, rien ne se touche, aucun texte n'est en double.
 

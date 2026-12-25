@@ -24,7 +24,7 @@
     {#- La date, puis la semaine : la courbe et les chiffres de chaque jour. -#}
     <div>
       <h1 class="cap-first"><span class="dash-date">{{ date }}</span></h1>
-      {% if let Some(c) = courbe %}<p class="dash-semaine">{{ c.phrase() }}</p>{% endif %}
+      {% if !salut.is_empty() || courbe.is_some() %}<p class="dash-semaine">{% if !salut.is_empty() %}<b>{{ salut }}</b> {% endif %}{% if let Some(c) = courbe %}{{ c.phrase() }}{% if !salut.is_empty() %}.{% endif %}{% endif %}</p>{% endif %}
     </div>
     <div class="dash-head-end">
       {% include "dashboard/_personnes.html" %}

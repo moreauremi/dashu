@@ -91,6 +91,7 @@ mod outils_par_espace;
 mod parcours;
 mod parrainage;
 mod partage;
+mod personnaliser;
 mod plus;
 mod portfolio;
 mod preview;

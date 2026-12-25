@@ -387,12 +387,15 @@ async fn une_modification_exterieure_n_est_pas_ecrasee() {
 
 #[tokio::test]
 async fn curseurs_titre_et_presents_viennent_du_serveur() {
-    let (app, addr, alice, bob, note) = setup().await;
-    sqlx::query("UPDATE users SET first_name = 'Bob', avatar_color = 'teal' WHERE email = ?")
+    let (app, addr, alice, mut bob, note) = setup().await;
+    sqlx::query("UPDATE users SET first_name = 'Bob' WHERE email = ?")
         .bind(BOB)
         .execute(&app.state.db)
         .await
         .unwrap();
+    // « Ta couleur » (Réglages › Personnaliser).
+    bob.post("/settings/profil/couleur", &[("color", "teal")])
+        .await;
     let mut a = open(addr, &alice, note, None).await.unwrap();
     recv(&mut a).await;
     let mut b = open(addr, &bob, note, None).await.unwrap();

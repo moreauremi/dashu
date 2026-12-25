@@ -15,7 +15,7 @@ pub mod rail;
 use askama::Template;
 use axum::extract::{Query, State};
 use axum::response::Response;
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate, Timelike};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -120,6 +120,8 @@ struct ARendre {
 #[derive(Template)]
 #[template(path = "dashboard/_aujourdhui.html")]
 struct Aujourdhui {
+    /// « Bonjour Camille. » ; vide sans prénom.
+    salut: String,
     /// « 3 cours aujourd'hui » ; vide sans agenda.
     resume: String,
     /// `None` : l'Agenda n'est pas affiché ici, ou rien à dessiner sans agenda.
@@ -263,6 +265,21 @@ fn ligne(ctx: &Ctx, notes: &[Note], e: Evenement, now: i64) -> Ligne {
     }
 }
 
+/// « Bonjour Camille. », « Bonsoir Camille. » dès 18 h à Paris ; vide sans prénom.
+pub(super) fn salutation(prenom: &str, now: i64) -> String {
+    let prenom = prenom.trim();
+    if prenom.is_empty() {
+        return String::new();
+    }
+    // La démo est une page écrite d'avance : l'heure de sa fabrication ne dit rien.
+    let mot = if crate::DEMO || time::paris(now).hour() < 18 {
+        "Bonjour"
+    } else {
+        "Bonsoir"
+    };
+    format!("{mot} {prenom}.")
+}
+
 /// « 3 cours et 1 événement aujourd'hui »
 fn resume(cours: usize, evenements: usize) -> String {
     let s = |n: usize| if n > 1 { "s" } else { "" };
@@ -400,6 +417,7 @@ pub async fn page(
     let deja_propose = agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
     Ok(web::html(Aujourdhui {
         deja_propose,
+        salut: salutation(&ctx.user.first_name, now),
         resume: if sources {
             resume(cours, autres)
         } else {
@@ -571,6 +589,15 @@ mod tests {
         assert_eq!(titre_de_note("CEJM", jour), "CEJM – 24 décembre 2026");
         let long = titre_de_note(&matiere(&"é".repeat(400)), jour);
         assert!(long.chars().count() <= crate::notes::TITLE_MAX_CHARS);
+    }
+
+    #[test]
+    fn la_salutation_suit_l_heure_de_paris() {
+        let a = |h: i64| time::day_start(NaiveDate::from_ymd_opt(2027, 1, 11).unwrap()) + h * 3600;
+        assert_eq!(salutation(" Camille ", a(0)), "Bonjour Camille.");
+        assert_eq!(salutation("Camille", a(18) - 1), "Bonjour Camille.");
+        assert_eq!(salutation("Camille", a(18)), "Bonsoir Camille.");
+        assert_eq!(salutation("  ", a(9)), "");
     }
 
     #[test]

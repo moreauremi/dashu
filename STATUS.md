@@ -1355,3 +1355,9 @@ SPEC : « Un fichier Markdown devient une note ». Sans migration.
 
 - [x] Conversion à l'arrivée depuis le site, question « même nom », résumé, page d'un `.md` resté fichier. Tests `tests/integration/md_depose.rs`.
 - [x] À l'écran (téléphone et ordinateur) : `tests/js/depot-md.mjs`.
+
+## Personnaliser (25 décembre 2026)
+
+Sans migration. Adresse gardée : `/settings/apparence`.
+
+- [ ] « À toi » (thème, taille, « Ta couleur », animations, enregistrés au toucher), couleur de chaque espace à soi en un geste (la couleur seule est écrite), « Le reste se règle sur place », retour aux réglages d'origine, étape « Mets Survol à ta main », prénom dans la phrase du jour. Tests `tests/integration/personnaliser.rs`, `visite.rs`, `notes_direct.rs`, `tests/js/reglages-ios.mjs`. **Pas encore compilé.**

@@ -83,6 +83,13 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
     if etapes.is_empty() {
         return Ok(None);
     }
+    // Après le contrôle : cette étape ne garde jamais le bloc ouvert à elle seule.
+    etapes.push(Etape {
+        titre: "Mets Survol à ta main",
+        texte: "Thème, taille, ta couleur\u{a0}: trois choix, et c'est chez toi.",
+        href: crate::settings::display::PERSONNALISER,
+        bouton: "Personnaliser",
+    });
     let compte: Vec<String> = nom
         .map(|nom| format!("@{nom}"))
         .into_iter()

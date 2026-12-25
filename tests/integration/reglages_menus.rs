@@ -10,7 +10,9 @@ const CARDS: &[(&str, &str)] = &[
     ("id=\"s-password\"", "compte"),
     ("id=\"s-google\"", "compte"),
     ("id=\"s-theme\"", "apparence"),
-    ("id=\"raccourcis\"", "apparence"),
+    ("id=\"tes-espaces\"", "apparence"),
+    // Sur sa page, « Barre du bas » : dans aucun menu.
+    ("id=\"raccourcis\"", "barre"),
     ("id=\"espaces\"", "espaces"),
     ("id=\"ouverture\"", "espaces"),
     ("id=\"agendas\"", "agenda"),
@@ -91,8 +93,8 @@ async fn l_accueil_liste_les_menus_et_montre_compte() {
         page.body
             .contains("<a class=\"crumb\" href=\"/settings\">Réglages</a>")
     );
-    assert!(page.body.contains("<h1>Apparence</h1>"));
-    assert!(page.body.contains("<title>Apparence · Réglages"));
+    assert!(page.body.contains("<h1>Personnaliser</h1>"));
+    assert!(page.body.contains("<title>Personnaliser · Réglages"));
 }
 
 #[tokio::test]
@@ -145,7 +147,7 @@ async fn chaque_formulaire_revient_a_son_menu() {
         (
             "/settings/tabs",
             vec![("tab_notes", "on")],
-            "/settings/apparence",
+            "/settings/barre",
         ),
         (
             "/settings/moment",
@@ -157,7 +159,7 @@ async fn chaque_formulaire_revient_a_son_menu() {
         assert_eq!(response.status, StatusCode::SEE_OTHER, "{path}");
         assert_eq!(response.location(), menu, "{path}");
     }
-    // Le formulaire du thème, sur Apparence, y revient.
+    // Le formulaire du thème, sur Personnaliser, y revient.
     let page = alice.get("/settings/apparence").await;
     assert!(
         page.body

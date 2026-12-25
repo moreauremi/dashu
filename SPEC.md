@@ -2504,7 +2504,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 
 ## Lot 1 — Menus
 
-- **Huit menus, dans cet ordre** : Compte (profil, mot de passe, compte Google, plus tard les appareils), Apparence (thème, taille, raccourcis du téléphone, puis les réglages du lot 2), Espaces (invitations reçues, espaces et leurs outils, ouverture de l'app), Agenda et tâches (agendas iCal, Google Agenda, puis le lot 3), Notifications (lot 7, absent avant), Connexions (jetons pour Claude et l'API), Données (corbeille, puis le lot 4 et l'export), Instance (administrateur seulement).
+- **Huit menus, dans cet ordre** : Compte (profil, mot de passe, compte Google, plus tard les appareils), Personnaliser (« Apparence » jusqu'au 25 décembre 2026, d'où son adresse : thème, taille, « Ta couleur », couleur des espaces, puis les réglages du lot 2), Espaces (invitations reçues, espaces et leurs outils, ouverture de l'app), Agenda et tâches (agendas iCal, Google Agenda, puis le lot 3), Notifications (lot 7, absent avant), Connexions (jetons pour Claude et l'API), Données (corbeille, puis le lot 4 et l'export), Instance (administrateur seulement).
 - Chaque menu a son adresse : `/settings/compte`, `/settings/apparence`, `/settings/espaces`, `/settings/agenda`, `/settings/notifications`, `/settings/connexions`, `/settings/donnees`, `/settings/instance`. Une page ne charge que ce qu'elle montre.
 - **`/settings`** : sur téléphone, la liste des menus (icône, nom, ce qu'on y trouve), chacun mène à sa page, qui a un retour « Réglages ». Sur ordinateur, le menu à gauche et Compte à droite. Sur une sous-page, le menu reste à gauche sur ordinateur, avec le menu courant marqué.
 - Les invitations en attente se signalent par un nombre sur « Espaces ».
@@ -2512,7 +2512,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 - `/settings/instance` répond 404 à un compte qui n'est pas administrateur, comme ses routes.
 - Les routes des formulaires (`POST /settings/…`) ne changent pas : l'API, Hermès et le connecteur ne sont pas touchés.
 
-## Lot 2 — Affichage (menu Apparence)
+## Lot 2 — Affichage (menu Personnaliser)
 
 - **Réduire les animations** : un interrupteur du compte. Allumé, il fait comme `prefers-reduced-motion` : ni écran de lancement, ni glissement entre espaces, ni transition de page, ni vague de l'IA. Éteint, la préférence du système compte toujours.
 - **Écran de lancement** : garder ou couper le logo animé à l'ouverture de l'app.

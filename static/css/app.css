@@ -3593,7 +3593,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   max-width: 220px;
 }
 
-/* Réglages › Apparence : les choix à gauche (ils sont centrés ailleurs), et
+/* Réglages › Personnaliser : les choix à gauche (ils sont centrés ailleurs), et
    chaque police montrée dans sa police. */
 .settings-choices {
   justify-content: flex-start;
@@ -8424,8 +8424,7 @@ a.cal-allday.is-own:hover {
 .tab-fixe,
 .tab-soon,
 .tab-grip,
-.tab-limit,
-.tab-lien {
+.tab-limit {
   display: none;
 }
 
@@ -10556,7 +10555,7 @@ ol.setup-hint {
     display: none;
   }}
 
-/* Réduire les animations, réglé sur le compte (Réglages › Apparence) : la
+/* Réduire les animations, réglé sur le compte (Réglages › Personnaliser) : la
    même chose que la préférence du système ci-dessus. L'écran de lancement
    n'est alors pas rendu, et les changements de page se font sans View
    Transition (hx-swap de #app, templates/layout.html). */
@@ -13906,19 +13905,8 @@ html {
   }
 
   /* Barre du bas : l'aperçu, « Dans la barre » (ordre au glisser ou aux flèches), « Autres raccourcis », « Messages » grisé. */
-  .tab-lien {
-    display: flex;
-    min-height: 62px;
-    border-radius: 25px;
-    background: var(--group);
-  }
-
-  #raccourcis:not(.is-barre) .card-body {
-    display: none;
-  }
-
   /* Le titre de la page suffit à l'œil ; celui de la carte reste pour les lecteurs d'écran. */
-  #raccourcis.is-barre .card-head {
+  #raccourcis .card-head {
     position: absolute;
     height: 1px;
     padding: 0;
@@ -18352,5 +18340,192 @@ li > .msg-boutons {
   .rail-seance:hover strong,
   .rail-finis > summary:hover {
     color: var(--rail-encre);
+  }
+}
+
+/* Réglages › Personnaliser : « À toi », la couleur de chaque espace, et ce qui se règle ailleurs. */
+.perso {
+  gap: 20px;
+}
+
+.perso h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* Une pastille qui enregistre au toucher : 28 px, 44 px sous le doigt. */
+button.color-pick {
+  padding: 0;
+  border: 0;
+}
+
+button.color-pick::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+button.color-pick[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--pastille-fond, var(--surface)),
+    0 0 0 4px var(--accent);
+}
+
+button.color-pick:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 5px;
+}
+
+form.color-picks {
+  gap: 16px;
+  padding: 8px 4px;
+}
+
+@media (forced-colors: active) {
+  button.color-pick {
+    forced-color-adjust: none;
+  }
+}
+
+/* La pastille et le curseur, comme dans une note à plusieurs (.live-peers, .live-caret). */
+.moi-apercu {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.moi-apercu .avatar {
+  width: 40px;
+  height: 40px;
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.moi-apercu p {
+  margin: 0;
+  padding-top: 12px;
+  color: var(--text-2);
+}
+
+.moi-apercu .live-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.espace-couleur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+}
+
+.espace-qui {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.espace-qui .space-name {
+  display: block;
+}
+
+.lieux .ios-row {
+  min-height: 56px;
+  padding-block: 9px;
+}
+
+.lieux .ios-s {
+  white-space: normal;
+}
+
+.perso-pied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* La salutation, en tête de la phrase du jour. */
+:is(.dash-semaine, .jour-resume) b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@media (min-width: 861px) {
+  .lieux {
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: none;
+  }
+
+  .lieux .ios-row {
+    padding-inline: 16px;
+    font: 500 14px/20px var(--font-ui);
+  }
+
+  .lieux > .ios-row + .ios-row::before {
+    inset-inline: 0;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .lieux .ios-s {
+    font: 400 13px/18px var(--font-ui);
+  }
+
+  .lieux .ios-row > .i:first-child,
+  .lieux .ios-row > .i:last-child {
+    width: 18px;
+    height: 18px;
+    stroke-width: 2;
+  }
+
+  .lieux .ios-row:hover {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+  }
+}
+
+@media (max-width: 860px) {
+  .perso h3 {
+    font: 600 15px/20px var(--font-sys);
+  }
+
+  /* « Automatique » ne tient pas avec une icône à 112 %. */
+  .perso-theme .i {
+    display: none;
+  }
+
+  form.color-picks {
+    --pastille-fond: var(--group);
+    gap: 12px;
+  }
+
+  button.color-pick {
+    width: 32px;
+    height: 32px;
+  }
+
+  button.color-pick::before {
+    inset: -6px;
+  }
+
+  /* Sous le nom de l'espace, pas sous son icône. */
+  .espace-couleur .color-picks {
+    margin-left: 40px;
+  }
+
+  .perso-pied {
+    padding: 0 4px;
   }
 }

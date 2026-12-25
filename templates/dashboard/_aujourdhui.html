@@ -1,7 +1,7 @@
 {#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À rendre ».
     Au-dessus, la courbe de la semaine. -#}
 <div id="jour-corps">
-  {% if !resume.is_empty() %}<p class="jour-resume">{{ resume }}</p>{% endif %}
+  {% if !salut.is_empty() || !resume.is_empty() %}<p class="jour-resume">{% if !salut.is_empty() %}<b>{{ salut }}</b> {% endif %}{{ resume }}{% if !salut.is_empty() && !resume.is_empty() %}.{% endif %}</p>{% endif %}
   {% if let Some(c) = courbe %}<section class="courbe" aria-label="Ta semaine">{% include "_courbe.html" %}</section>{% endif %}
 
   {% if let Some(t) = tete %}

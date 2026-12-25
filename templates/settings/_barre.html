@@ -1,18 +1,9 @@
-{#- Raccourcis du téléphone : dans Apparence (ordinateur), et seuls sur la page
-    « Barre du bas » (/settings/barre), que le téléphone ouvre depuis Apparence. -#}
-<section class="card{% if section == "barre" %} is-barre{% endif %}" id="raccourcis" aria-labelledby="s-tabs">
+{#- Raccourcis du téléphone : la page « Barre du bas » (/settings/barre), ouverte depuis Personnaliser. -#}
+<section class="card" id="raccourcis" aria-labelledby="s-tabs">
   <header class="card-head"><h2 id="s-tabs">Raccourcis du téléphone</h2></header>
-  {% if section != "barre" %}
-  {#- Téléphone : la barre se règle sur sa page ; ici, la ligne qui y mène. -#}
-  <a class="ios-row tab-lien" href="/settings/barre">
-    <span class="ios-t"><span class="ios-n">Barre du bas</span><span class="ios-s">{% for (tab, checked, _) in tab_choices %}{% if checked %}{% if !loop.first %}, {% endif %}{{ tab.label }}{% endif %}{% endfor %}</span></span>
-    {{ crate::assets::icon("chevron-right")|safe }}
-  </a>
-  {% endif %}
   <div class="card-body">
     <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; l'onglet « Plus » reste toujours à droite.</p>
     <form class="tab-picker" method="post" action="/settings/tabs" data-tab-picker data-max="{{ tab_max }}">
-      {% if section == "barre" %}<input type="hidden" name="barre" value="1">{% endif %}
       {#- Téléphone : l'aperçu de la barre, « Dans la barre » (cases cochées, ordre au glisser ou aux flèches de la
           poignée), « Autres raccourcis », et « Messages » qui s'affiche sans se choisir. Ordinateur : les mêmes cases
           en puces (les rangées prennent `display: contents`, l'ordre de `tabbar::ALL` revient par `order`). -#}

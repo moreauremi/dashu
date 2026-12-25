@@ -122,7 +122,7 @@
 
       {#- Rendu du serveur (nettoyé par ammonia), affiché le temps que
           l'éditeur se charge, puis remplacé par lui. -#}
-      {#- data-spellcheck : correcteur orthographique (Réglages › Apparence),
+      {#- data-spellcheck : correcteur orthographique (Réglages › Personnaliser),
           lu par l'éditeur (frontend/editor.js). -#}
       <div id="editor" class="editor" data-icons="{{ crate::assets::url("icons.svg") }}" data-spellcheck="{% if shell.spellcheck %}on{% else %}off{% endif %}">
         <article class="prose note-body" aria-label="Contenu de la note">{{ body_html|safe }}</article>

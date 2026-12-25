@@ -14,7 +14,7 @@
 {% include "_ios_en_tete.html" %}
 {% else if section == "barre" %}
 {% let ios_back_href = "/settings/apparence" %}
-{% let ios_back_label = "Retour à Apparence" %}
+{% let ios_back_label = "Retour à Personnaliser" %}
 {% let ios_title = menu_label %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
@@ -253,35 +253,58 @@
   {% endif %}
 
   {% if section == "apparence" %}
-  <section class="card" aria-labelledby="s-theme">
-    <header class="card-head"><h2 id="s-theme">Thème et taille</h2></header>
-    <div class="card-body">
-      <form class="segmented" method="post" action="/settings/theme" role="group" aria-label="Thème">
-        <input type="hidden" name="next" value="/settings/apparence">
-        <button name="theme" value="system" aria-pressed="{{ shell.theme.is_empty() }}">{{ crate::assets::icon("monitor")|safe }}Système</button>
-        <button name="theme" value="dark" aria-pressed="{{ shell.theme == "dark" }}">{{ crate::assets::icon("moon")|safe }}Sombre</button>
-        <button name="theme" value="light" aria-pressed="{{ shell.theme == "light" }}">{{ crate::assets::icon("sun")|safe }}Clair</button>
+  {#- Enregistré au toucher : `show:none` garde la page où elle est. -#}
+  <section class="card" aria-labelledby="s-theme" hx-swap="innerHTML show:none">
+    <header class="card-head"><h2 id="s-theme">À toi</h2></header>
+    <div class="card-body perso">
+      <div>
+        <h3>Thème</h3>
+        <form class="segmented perso-theme" method="post" action="/settings/theme" role="group" aria-label="Thème">
+          <input type="hidden" name="next" value="/settings/apparence">
+          <button id="theme-system" name="theme" value="system" aria-pressed="{{ shell.theme.is_empty() }}">{{ crate::assets::icon("monitor")|safe }}Automatique</button>
+          <button id="theme-light" name="theme" value="light" aria-pressed="{{ shell.theme == "light" }}">{{ crate::assets::icon("sun")|safe }}Clair</button>
+          <button id="theme-dark" name="theme" value="dark" aria-pressed="{{ shell.theme == "dark" }}">{{ crate::assets::icon("moon")|safe }}Sombre</button>
+        </form>
+      </div>
+      <div>
+        <h3>Taille</h3>
+        <form class="segmented" method="post" action="/settings/size" role="group" aria-label="Taille de l'interface">
+          <input type="hidden" name="next" value="/settings/apparence">
+          <button id="taille-small" name="size" value="small" aria-pressed="{{ shell.ui_size == "small" }}">Petite</button>
+          <button id="taille-normal" name="size" value="normal" aria-pressed="{{ shell.ui_size.is_empty() }}">Normale</button>
+          <button id="taille-large" name="size" value="large" aria-pressed="{{ shell.ui_size == "large" }}">Grande</button>
+        </form>
+      </div>
+      <div>
+        <h3>Ta couleur</h3>
+        <form class="color-picks" method="post" action="/settings/profil/couleur" role="group" aria-label="Ta couleur" aria-describedby="moi-aide">
+          {% for (key, label, choisie) in crate::spaces::color_choices(shell.avatar_color.as_str()) %}
+          <button class="color-pick" id="moi-{{ key }}" name="color" value="{{ key }}" data-accent="{{ key }}" aria-pressed="{{ choisie }}" aria-label="{{ label }}" title="{{ label }}"></button>
+          {% endfor %}
+        </form>
+        {#- Ce que voient les autres dans une note : la pastille et le curseur (frontend/editor/live.js). -#}
+        <div class="moi-apercu" data-accent="{{ shell.avatar_color }}" aria-hidden="true">
+          <span class="avatar">{{ shell.initials }}</span>
+          <p>Une offre<span class="live-caret"><span class="live-name">{{ nom_curseur }}</span></span> et une acceptation</p>
+        </div>
+        <p class="hint" id="moi-aide">Ta pastille et ton curseur, quand vous écrivez à plusieurs. Les autres te voient en {{ ma_couleur }}.</p>
+      </div>
+      <form method="post" action="/settings/display/animations" hx-trigger="change, submit">
+        <label class="check-row"><input id="perso-animations" type="checkbox" name="reduce_motion" aria-describedby="animations-aide"{% if shell.reduce_motion %} checked{% endif %}><span>Réduire les animations</span></label>
+        <p class="hint" id="animations-aide">Ni glissement entre les espaces, ni transition de page, ni écran de lancement, ni vague de l'IA. Décoché, l'app suit le réglage du système.</p>
       </form>
-      <form class="segmented" method="post" action="/settings/size" role="group" aria-label="Taille de l'interface">
-        <input type="hidden" name="next" value="/settings/apparence">
-        <button name="size" value="small" aria-pressed="{{ shell.ui_size == "small" }}">Petite</button>
-        <button name="size" value="normal" aria-pressed="{{ shell.ui_size.is_empty() }}">Normale</button>
-        <button name="size" value="large" aria-pressed="{{ shell.ui_size == "large" }}">Grande</button>
-      </form>
-      <p class="hint">Thème et taille sont enregistrés sur ton compte : ils te suivent d'un appareil à l'autre.</p>
+      <p class="hint">Ces choix sont à toi. Ils te suivent sur ton téléphone et sur n'importe quel ordinateur.{% if compte_ecole %} Ton école ne peut pas les changer, et ne voit que ta couleur.{% endif %}</p>
     </div>
   </section>
 
   {#- Affichage (src/settings/display.rs) : un seul formulaire, une case
       décochée vaut « non ». -#}
   <section class="card" id="affichage" aria-labelledby="s-display">
-    <header class="card-head"><h2 id="s-display">Animations et notes</h2></header>
+    <header class="card-head"><h2 id="s-display">Écran de lancement et notes</h2></header>
     <div class="card-body">
       <form class="stack" method="post" action="/settings/display">
         <fieldset class="space-rules">
-          <legend>Animations</legend>
-          <label class="check-row"><input type="checkbox" name="reduce_motion"{% if shell.reduce_motion %} checked{% endif %}><span>Réduire les animations</span></label>
-          <p class="hint">Ni glissement entre les espaces, ni transition de page, ni écran de lancement, ni vague de l'IA. Décoché, l'app suit le réglage du système.</p>
+          <legend>Ouverture</legend>
           <label class="check-row"><input type="checkbox" name="launch_screen"{% if launch_screen %} checked{% endif %}><span>Écran de lancement à l'ouverture de l'app</span></label>
         </fieldset>
         <fieldset class="space-rules">
@@ -305,9 +328,53 @@
     </div>
   </section>
 
+  <section class="card" id="tes-espaces" aria-labelledby="s-tes-espaces" hx-swap="innerHTML show:none">
+    <header class="card-head"><h2 id="s-tes-espaces">Tes espaces</h2></header>
+    <div class="card-body">
+      <ul class="space-list" role="list">
+        {% for space in shell.spaces %}
+        <li class="espace-couleur" data-accent="{{ space.color }}">
+          <span class="space-badge">{{ crate::assets::icon(space.icon())|safe }}</span>
+          <div class="espace-qui">
+            <span class="space-name">{{ space.name }}</span>
+            <p class="hint">{% if !space.mine %}Partagé : sa couleur est la même pour tous.{% else if personnes.contains_key(&space.id) %}Partagé : sa couleur change aussi pour les autres.{% else %}Toi seulement{% endif %}</p>
+          </div>
+          {% if space.mine %}
+          <form class="color-picks" method="post" action="/settings/spaces/{{ space.id }}/couleur" role="group" aria-label="Couleur de {{ space.name }}">
+            {% for (key, label, choisie) in crate::spaces::color_choices(space.color.as_str()) %}
+            <button class="color-pick" id="espace-{{ space.id }}-{{ key }}" name="color" value="{{ key }}" data-accent="{{ key }}" aria-pressed="{{ choisie }}" aria-label="{{ label }}" title="{{ label }}"></button>
+            {% endfor %}
+          </form>
+          {% else if let Some(n) = personnes.get(&space.id) %}
+          <span class="space-tag">{{ n }} membres</span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="s-lieux">
+    <header class="card-head"><h2 id="s-lieux">Le reste se règle sur place</h2></header>
+    <div class="ios-list lieux">
+      {% let row_scoped = false %}
+      {% let row_base = "" %}
+      {% let row_tool = "" %}
+      {% for (row_icon, row_title, row_sub, row_href) in lieux %}
+      {% include "_ios_ligne.html" %}
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="perso-pied">
+    <p class="hint">Un choix te gêne ? Rien n'est définitif.</p>
+    <form method="post" action="/settings/display/origine" hx-swap="innerHTML show:none">
+      <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}Revenir aux réglages d'origine</button>
+    </form>
+  </div>
   {% endif %}
 
-  {% if section == "apparence" || section == "barre" %}
+  {% if section == "barre" %}
   {% include "settings/_barre.html" %}
   {% endif %}
 

@@ -41,7 +41,10 @@ async fn par_defaut_rien_ne_change() {
     let settings = alice.get("/settings/apparence").await;
     let card = between(&settings.body, "id=\"affichage\"", "</section>").expect("carte");
     assert!(card.contains("name=\"launch_screen\" checked"));
-    assert!(!card.contains("name=\"reduce_motion\" checked"));
+    // « Réduire les animations » s'enregistre seul, dans « À toi ».
+    assert!(!card.contains("reduce_motion"));
+    let animations = between(&settings.body, "id=\"perso-animations\"", ">").expect("case");
+    assert!(!animations.contains("checked"));
     assert!(card.contains("name=\"spellcheck\" checked"));
     assert!(card.contains("value=\"normal\" checked"));
     assert!(card.contains("value=\"sans\" checked"));
@@ -54,14 +57,14 @@ async fn les_reglages_s_enregistrent_et_changent_l_affichage() {
     let response = alice
         .post(
             "/settings/display",
-            &[
-                ("reduce_motion", "on"),
-                ("note_width", "wide"),
-                ("note_font", "serif"),
-            ],
+            &[("note_width", "wide"), ("note_font", "serif")],
         )
         .await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.location(), "/settings/apparence");
+    let response = alice
+        .post("/settings/display/animations", &[("reduce_motion", "on")])
+        .await;
     assert_eq!(response.location(), "/settings/apparence");
     // Cases absentes : décochées.
     assert_eq!(
@@ -90,7 +93,7 @@ async fn les_reglages_s_enregistrent_et_changent_l_affichage() {
     );
 
     // Écran de lancement seul : il revient ; mais réduire les animations
-    // l'emporte sur lui.
+    // l'emporte sur lui. Enregistrer les notes ne touche pas aux animations.
     alice
         .post(
             "/settings/display",
@@ -102,23 +105,14 @@ async fn les_reglages_s_enregistrent_et_changent_l_affichage() {
             ],
         )
         .await;
+    assert!(!alice.get("/").await.body.contains("data-splash"));
+    assert!(row(&app).await.0, "les animations restent réduites");
+    alice.post("/settings/display/animations", &[]).await;
     let page = alice.get("/").await;
     assert!(page.body.contains("data-splash"));
     assert!(app_tag(&page.body).contains("data-note-font=\"mono\""));
     let editor = alice.get(note.location()).await;
     assert!(editor.body.contains("data-spellcheck=\"on\""));
-    alice
-        .post(
-            "/settings/display",
-            &[
-                ("launch_screen", "on"),
-                ("reduce_motion", "on"),
-                ("note_width", "normal"),
-                ("note_font", "sans"),
-            ],
-        )
-        .await;
-    assert!(!alice.get("/").await.body.contains("data-splash"));
 }
 
 #[tokio::test]
@@ -129,11 +123,7 @@ async fn une_valeur_inconnue_est_refusee() {
         let response = alice
             .post(
                 "/settings/display",
-                &[
-                    ("reduce_motion", "on"),
-                    ("note_width", width),
-                    ("note_font", font),
-                ],
+                &[("note_width", width), ("note_font", font)],
             )
             .await;
         assert_eq!(response.status, StatusCode::BAD_REQUEST, "{width} {font}");

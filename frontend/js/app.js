@@ -2690,7 +2690,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "Les réglages",
-      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} l'onglet «\u00a0Plus\u00a0», en bas à droite\u00a0: les réglages y sont, avec ton compte.` : "Apparence, espaces, outils de chaque espace, notifications et compte : tout se règle ici."),
+      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} l'onglet «\u00a0Plus\u00a0», en bas à droite\u00a0: les réglages y sont, avec ton compte.` : "Thème, taille, ta couleur, espaces, outils, notifications et compte : tout se règle ici."),
       find: () => {
         const link = $('.sidebar-foot a[href="/settings"]');
         if (onScreen(link)) return { el: link };
