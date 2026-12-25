@@ -45,6 +45,8 @@ const ETATS = {
   en_cours: "Enregistrement…",
   hors_ligne: "Hors connexion : tes changements partiront au retour",
   complet: "Trop de monde pour l'instant : nouvel essai dans quelques secondes",
+  // Le serveur a joint le dessin : on le regarde en attendant (l'app dit « complet », elle a sa phrase).
+  regard: "Tableau complet\u00a0: tu peux regarder, ta place arrive",
   partie: "Tu n'as plus accès à ce tableau",
   session: "Tu es déconnecté : recharge la page",
   lecture_seule: "Lecture seule",
@@ -52,7 +54,7 @@ const ETATS = {
 const LIRE = 8000;
 let garde = 0;
 /** Ces phrases sont calmes ; toute autre (une erreur, une coupure) s'écrit en rouge. */
-const CALMES = new Set(["", ETATS.enregistre, ETATS.en_cours, ETATS.lecture_seule, "Tâche créée"]);
+const CALMES = new Set(["", ETATS.enregistre, ETATS.en_cours, ETATS.lecture_seule, ETATS.regard, "Tâche créée"]);
 /** `garder` : le temps, en ms, où un état ordinaire ne remplace pas ce texte. */
 function ecrire(texte, garder) {
   if (!garder && Date.now() < garde) return;
@@ -168,6 +170,13 @@ function envoyer() {
 
 const bientot = () => (minuteur ||= setTimeout(envoyer, ENVOI));
 
+/** Le tableau du serveur à l'écran, avec ce que la page lui doit encore : à l'accueil, et pour le dessin d'un tableau complet. */
+function afficherServeur(objets) {
+  const premier = !tous().length;
+  fusionner(objets, synchro.accueillir(objets, tous()));
+  if (premier) api.scrollToContent(undefined, { fitToContent: true });
+}
+
 function finir(valeur) {
   fini = true;
   pret = false;
@@ -234,9 +243,7 @@ function connecter() {
       accueilli = pret = true;
       essais = 0;
       differes.clear();
-      const premier = !tous().length;
-      fusionner(m.objets, synchro.accueillir(m.objets, tous()));
-      if (premier) api.scrollToContent(undefined, { fitToContent: true });
+      afficherServeur(m.objets);
       montrerPresents(m.presents, m.moi);
       montrerTitre(m.titre);
       figer(false);
@@ -281,8 +288,14 @@ function recevoir(m) {
   else if (m.type === "complet") {
     figer(true);
     plein = true;
-    dire("complet");
     essais = 4;
+    // Sans dessin (compte qui a déjà toutes ses pages, mémoire pleine) : l'attente seule.
+    if (!Array.isArray(m.objets)) return dire("complet");
+    afficherServeur(m.objets);
+    montrerTitre(m.titre);
+    if (pont) dire("complet");
+    else ecrire(ETATS.regard);
+    pont?.pret();
   }
 }
 

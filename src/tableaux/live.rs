@@ -60,6 +60,9 @@ const FILE: usize = 32;
 const FILE_OCTETS: usize = 4 * 1024 * 1024;
 /// Le temps qu'une page a pour prendre un message.
 const LECTURE: Duration = Duration::from_secs(30);
+/// Le temps qu'une page refusée attend son tour pour voir le dessin ; passé ce
+/// délai, elle ne reçoit que « complet ».
+const REGARD_ATTENTE: Duration = Duration::from_secs(8);
 /// Entre un changement et son enregistrement ; plus long au-delà de `GROS`.
 const DELAI: Duration = Duration::from_secs(1);
 const DELAI_GROS: Duration = Duration::from_secs(5);
@@ -81,6 +84,9 @@ pub struct Live {
     /// tient plusieurs copies d'un tableau en mémoire.
     lecture: tokio::sync::Mutex<()>,
     ecriture: tokio::sync::Mutex<()>,
+    /// Un dessin à la fois vers les pages qui attendent une place : chacun est
+    /// une copie du tableau, gardée en mémoire jusqu'à ce que la page l'ait lu.
+    regard: tokio::sync::Mutex<()>,
 }
 
 /// Un tableau ouvert.
@@ -452,6 +458,19 @@ impl Live {
         Some((page, accueil))
     }
 
+    /// Le message « complet » d'une page refusée par une salle ouverte : le
+    /// titre et les objets présents, de quoi regarder en attendant. La salle n'en
+    /// sait rien : la page n'y entre pas. `None` : pas de salle ouverte.
+    fn regarder(&self, tableau: i64) -> Option<String> {
+        let salles = self.salles();
+        let salle = salles.get(&tableau)?;
+        Some(format!(
+            r#"{{"type":"complet","titre":{},"objets":{}}}"#,
+            Value::from(salle.titre.as_str()),
+            salle.contenu(),
+        ))
+    }
+
     fn sortir(self: &Arc<Self>, tableau: i64, page: u64) {
         let mut salles = self.salles();
         let Some(salle) = salles.get_mut(&tableau) else {
@@ -650,7 +669,7 @@ async fn suivre(mut socket: WebSocket, state: AppState, tableau: i64, qui: Qui) 
     drop(contenu);
     drop(seule);
     let Some((page, accueil)) = entree else {
-        partir(&mut socket, texte(json!({ "type": "complet" }))).await;
+        complet(&mut socket, &state, tableau).await;
         return;
     };
     let coupure = if partir(&mut socket, Message::Text(accueil.into())).await {
@@ -666,6 +685,23 @@ async fn suivre(mut socket: WebSocket, state: AppState, tableau: i64, qui: Qui) 
         partir(&mut socket, texte(json!({ "type": "parti" }))).await;
     }
     partir(&mut socket, Message::Close(None)).await;
+}
+
+/// Le tableau n'a pas de place pour cette page : elle voit le dessin tel qu'il
+/// est, sans y entrer, et revient.
+async fn complet(socket: &mut WebSocket, state: &AppState, tableau: i64) {
+    // La page garde son tour jusqu'à la fin de l'envoi.
+    let tour = tokio::time::timeout(REGARD_ATTENTE, state.tableaux.regard.lock()).await;
+    let dessin = if tour.is_ok() {
+        state.tableaux.regarder(tableau)
+    } else {
+        None
+    };
+    let message = match dessin {
+        Some(dessin) => Message::Text(dessin.into()),
+        None => texte(json!({ "type": "complet" })),
+    };
+    partir(socket, message).await;
 }
 
 /// Faux : la page est partie, ou ne lit plus.
@@ -978,6 +1014,50 @@ mod tests {
         assert!(entrer(&live, 2, 1).is_none());
         // Un tableau déjà ouvert s'ouvre toujours.
         assert!(entrer(&live, 1, 2).is_some());
+    }
+
+    #[test]
+    fn une_page_refusee_voit_le_dessin_sans_entrer() {
+        let live = Live::default();
+        let (file, rx) = File::new(FILE);
+        live.entrer(1, &qui(1), file, "Plan".into(), UN_OBJET)
+            .unwrap();
+        let mut files = vec![rx];
+        for user in 2..=PAGES_MAX as i64 {
+            files.push(entrer(&live, 1, user).expect("place libre").1);
+            // Les pages lisent : sans cela, la file de la première se remplirait.
+            files
+                .iter_mut()
+                .for_each(|rx| while rx.try_recv().is_ok() {});
+        }
+        assert!(entrer(&live, 1, 99).is_none());
+        let vue: Value = serde_json::from_str(&live.regarder(1).unwrap()).unwrap();
+        assert_eq!(vue["type"], "complet");
+        assert_eq!(vue["titre"], "Plan");
+        assert_eq!(vue["objets"].as_array().unwrap().len(), 1);
+        // La page refusée n'entre pas : la salle n'a ni sa page ni son compte.
+        let salles = live.salles();
+        assert_eq!(salles[&1].pages.len(), PAGES_MAX);
+        assert!(salles[&1].pages.values().all(|p| p.user != 99));
+        drop(salles);
+        // Un objet supprimé n'est plus dans le dessin ; un tableau fermé n'en a pas.
+        live.salles()
+            .get_mut(&1)
+            .unwrap()
+            .prendre(vec![objet("a", 2, 1, 0)]);
+        let vue: Value = serde_json::from_str(&live.regarder(1).unwrap()).unwrap();
+        assert!(vue["objets"].as_array().unwrap().is_empty());
+        assert!(live.regarder(2).is_none());
+    }
+
+    #[test]
+    fn une_page_refusee_au_compte_plein_voit_aussi_le_dessin() {
+        let live = Live::default();
+        let _pages: Vec<_> = (0..PAGES_PAR_TABLEAU)
+            .map(|_| entrer(&live, 1, 1).unwrap())
+            .collect();
+        assert!(entrer(&live, 1, 1).is_none());
+        assert!(live.regarder(1).is_some());
     }
 
     #[test]

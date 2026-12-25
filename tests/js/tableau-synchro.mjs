@@ -84,6 +84,29 @@ assert.deepEqual(s.refuser(["a"], [], second.n), ["a"]);
 s.confirmer(second.n);
 assert(s.enAttente([o("a", 2)]));
 
+// Tableau complet : la page voit le dessin du serveur (même chemin que l'accueil,
+// mais sans y entrer), et le revoit à chaque essai. Ses changements non envoyés
+// restent à envoyer et ne comptent pas comme enregistrés ; ce que les autres ont
+// supprimé disparaît ; à l'entrée, ce qui lui reste part, une fois.
+s = creerSynchro();
+s.accueillir([o("a", 1), o("b", 1), o("c", 1)], []);
+let vue = [o("a", 1), o("b", 1), o("c", 1), o("n", 1)]; // « n » : dessiné ici, jamais envoyé
+s.preparer(vue); // « n » est parti, sans réponse : coupure
+// Elle revient sur un tableau plein : « b » a été supprimé, « a » a changé ailleurs.
+gardes = s.accueillir([o("a", 2), o("c", 1)], vue);
+assert.deepEqual(gardes.map((e) => e.id), ["a", "c", "n"]);
+assert(s.enAttente(gardes));
+assert.deepEqual(s.restants(gardes).map((e) => e.id), ["n"]);
+// Rien ne part pendant qu'elle regarde (la page n'envoie qu'une fois entrée) ; le
+// prochain essai montre la suppression de « c » et garde « n ».
+vue = [o("a", 2), o("n", 1)];
+gardes = s.accueillir([o("a", 2)], vue);
+assert.deepEqual(gardes.map((e) => e.id), ["a", "n"]);
+assert.deepEqual(s.restants(gardes).map((e) => e.id), ["n"]);
+// Entrée : « n » part, et lui seul.
+gardes = s.accueillir([o("a", 3)], gardes);
+assert.deepEqual(ids(s.preparer(gardes)), ["n"]);
+
 // Les bornes d'un objet : ce qu'Excalidraw propose (traits de 1, 2 et 4) passe.
 const forme = (width, height, strokeWidth, plus) => ({ width, height, strokeWidth, ...plus });
 for (const trait of [0.5, 1, 2, 4]) assert(!tropGrand(forme(20000, -20000, trait)));

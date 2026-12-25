@@ -486,9 +486,78 @@ async fn quatre_pages_au_plus_par_compte_sur_un_tableau() {
     }
     let ici = format!("http://{addr}");
     let mut de_trop = canal_depuis(addr, &alice, id, &ici).await.unwrap();
-    assert_eq!(recv(&mut de_trop).await["type"], "complet");
+    let complet = recv(&mut de_trop).await;
+    assert_eq!(complet["type"], "complet");
+    assert_eq!(complet["objets"], json!([]));
     // Les autres comptes entrent toujours.
     canal(addr, &bob, id).await;
+}
+
+/// Le « complet » d'une page refusée, et les identifiants du dessin qu'il porte.
+async fn dessin_vu(addr: SocketAddr, client: &Client, id: i64) -> (Value, Vec<String>) {
+    let ici = format!("http://{addr}");
+    let mut ws = canal_depuis(addr, client, id, &ici).await.unwrap();
+    let complet = recv(&mut ws).await;
+    assert_eq!(complet["type"], "complet", "{complet}");
+    let ids = complet["objets"]
+        .as_array()
+        .expect("le dessin accompagne « complet »")
+        .iter()
+        .map(|o| o["id"].as_str().unwrap().to_string())
+        .collect();
+    // Elle n'entre pas : rien de plus, le serveur ferme.
+    attendre_la_fin(&mut ws).await;
+    (complet, ids)
+}
+
+#[tokio::test]
+async fn une_page_refusee_voit_le_dessin_puis_entre_quand_une_place_se_libere() {
+    let (app, alice, _, id) = a_deux().await;
+    let addr = app.serve().await;
+    let mut pages = Vec::new();
+    for _ in 0..4 {
+        pages.push(canal(addr, &alice, id).await.0);
+    }
+    enregistrer(&mut pages[0], 1, vec![objet("1", 1, 1), objet("2", 1, 1)]).await;
+    let (complet, ids) = dessin_vu(addr, &alice, id).await;
+    assert_eq!(complet["titre"], "Plan du réseau");
+    assert_eq!(ids, ["1", "2"]);
+    // Supprimé par les autres : plus dans le dessin au prochain essai.
+    let mut efface = objet("1", 2, 1);
+    efface["isDeleted"] = json!(true);
+    enregistrer(&mut pages[0], 2, vec![efface]).await;
+    assert_eq!(dessin_vu(addr, &alice, id).await.1, ["2"]);
+    // La page refusée n'a pas compté : une page qui s'en va fait la place.
+    drop(pages.pop());
+    for essai in 0.. {
+        let ici = format!("http://{addr}");
+        let mut ws = canal_depuis(addr, &alice, id, &ici).await.unwrap();
+        let m = recv(&mut ws).await;
+        if m["type"] == "accueil" {
+            assert_eq!(m["presents"].as_array().unwrap().len(), 4);
+            break;
+        }
+        assert!(essai < 50, "la place ne se libère pas");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn le_dessin_d_un_tableau_complet_ne_va_qu_a_ceux_qui_y_ont_acces() {
+    let (app, _, _) = deux_ecoles().await;
+    let mut a1 = ouvrir(&app, A1).await;
+    let a2 = ouvrir(&app, A2).await;
+    let addr = app.serve().await;
+    let espace = app.space_id(A1, "ecole").await;
+    let id = creer(&mut a1, espace, "Projet").await;
+    let mut pages = Vec::new();
+    for _ in 0..4 {
+        pages.push(canal(addr, &a1, id).await.0);
+    }
+    enregistrer(&mut pages[0], 1, vec![objet("1", 1, 1)]).await;
+    assert_eq!(dessin_vu(addr, &a1, id).await.1, ["1"]);
+    // Sans accès au tableau : refusé avant tout, comme pour l'accueil.
+    assert_eq!(refus(addr, &a2, id).await, Some(StatusCode::NOT_FOUND));
 }
 
 #[tokio::test]
@@ -512,7 +581,8 @@ async fn huit_pages_au_plus_par_compte() {
     }
     let ici = format!("http://{addr}");
     let mut neuvieme = canal_depuis(addr, &alice, troisieme, &ici).await.unwrap();
-    assert_eq!(recv(&mut neuvieme).await["type"], "complet");
+    // Sans place de compte, pas de dessin : sa lecture n'a même pas lieu.
+    assert_eq!(recv(&mut neuvieme).await, json!({ "type": "complet" }));
     let mut autre = canal_depuis(addr, &bob, troisieme, &ici).await.unwrap();
     assert!(recv(&mut autre).await.is_null());
 }
