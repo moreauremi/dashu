@@ -27,6 +27,9 @@ use crate::spaces::Space;
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
+/// Agendas externes au plus par compte. Un compte qui en a déjà plus garde les siens.
+pub(crate) const SOURCES_MAX: i64 = 20;
+
 /// Pourquoi un lien n'est pas ajouté.
 #[derive(Debug)]
 pub enum Refus {
@@ -36,6 +39,8 @@ pub enum Refus {
     Adresse(&'static str),
     /// Déjà dans cette source du compte.
     Deja(i64),
+    /// Le compte a déjà [`SOURCES_MAX`] agendas.
+    Complet,
     Illisible(Echec),
     TropDEssais(u64),
 }
@@ -48,6 +53,7 @@ impl Refus {
             Refus::PlusieursLiens => "Il y a plusieurs liens dans ce que tu as collé.",
             Refus::Adresse(raison) => raison,
             Refus::Deja(_) => "Cet emploi du temps est déjà dans Survol.",
+            Refus::Complet => "Tu as déjà le maximum d'agendas.",
             Refus::Illisible(Echec::Statut(401 | 403)) => "Ce lien refuse l'accès.",
             Refus::Illisible(Echec::Statut(404 | 410)) => "Ce lien ne mène plus à rien.",
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
@@ -92,6 +98,7 @@ impl Refus {
             Refus::Illisible(_) => {
                 "Vérifie que le lien est entier, ou réessaie dans quelques minutes."
             }
+            Refus::Complet => return complet(),
             Refus::TropDEssais(attente) => return format!("Réessaie dans {attente}\u{a0}s."),
         };
         texte.to_string()
@@ -225,8 +232,16 @@ async fn deja(state: &AppState, user: i64, url: &str) -> AppResult<Option<i64>> 
     )
 }
 
-/// Liens lus à la demande d'un compte (cette page, l'API, `/add agenda`), chacun
-/// faisant partir une requête : 10 d'un coup, puis un toutes les 30 secondes.
+/// Le refus au-delà de [`SOURCES_MAX`], et quoi faire.
+pub(crate) fn complet() -> String {
+    format!(
+        "{SOURCES_MAX} agendas au plus\u{a0}: retires-en un dans Réglages › Agenda et tâches pour en ajouter un autre."
+    )
+}
+
+/// Lectures d'agendas à la demande d'un compte : un lien ajouté (cette page,
+/// l'API, `/add agenda`) ou « Rafraîchir » (site, API, app), qui compte pour une
+/// quel que soit le nombre d'agendas : 10 d'un coup, puis une toutes les 30 secondes.
 pub fn debit() -> DefaultKeyedRateLimiter<i64> {
     DefaultKeyedRateLimiter::keyed(ratelimit::quota(10, Duration::from_secs(30)))
 }
@@ -242,6 +257,14 @@ pub async fn ajouter(
     if let Some(id) = deja(state, user, url).await? {
         return Ok(Err(Refus::Deja(id)));
     }
+    let siennes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM calendar_sources WHERE user_id = ?")
+            .bind(user)
+            .fetch_one(&state.db)
+            .await?;
+    if siennes >= SOURCES_MAX {
+        return Ok(Err(Refus::Complet));
+    }
     if let Err(attente) = ratelimit::passer(&state.debit_flux, &user) {
         return Ok(Err(Refus::TropDEssais(attente)));
     }
@@ -250,22 +273,24 @@ pub async fn ajouter(
         Err(echec) => return Ok(Err(Refus::Illisible(echec))),
     };
     let now = time::now();
-    // Deux envois en même temps : un seul entre.
+    // Deux envois en même temps : un seul entre, et le plafond tient.
     let ajout = sqlx::query(
         "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5
-          WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_url = ?4)",
+          WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_url = ?4)
+            AND (SELECT count(*) FROM calendar_sources WHERE user_id = ?1) < ?6",
     )
     .bind(user)
     .bind(space)
     .bind(nom_devine(url))
     .bind(url)
     .bind(now)
+    .bind(SOURCES_MAX)
     .execute(&state.db)
     .await?;
     if ajout.rows_affected() == 0 {
-        let id = deja(state, user, url).await?.ok_or(AppError::NotFound)?;
-        return Ok(Err(Refus::Deja(id)));
+        let refus = deja(state, user, url).await?;
+        return Ok(Err(refus.map_or(Refus::Complet, Refus::Deja)));
     }
     let id = ajout.last_insert_rowid();
     sync::store(&state.db, id, &cours, now).await?;

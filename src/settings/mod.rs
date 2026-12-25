@@ -27,7 +27,7 @@ use crate::AppState;
 use crate::auth::password;
 use crate::auth::ratelimit;
 use crate::auth::session::{Ctx, EPOCH, SIGNED_IN_AT, Shell};
-use crate::calendar::sync;
+use crate::calendar::{ajout, sync};
 use crate::messagerie::accord::Ouverture;
 use crate::registry::{self, Shown};
 use crate::spaces::{self, nom_vu_par_un_autre};
@@ -872,7 +872,8 @@ pub struct CalendarForm {
 }
 
 /// Ajoute une source iCal à un espace (déjà vérifié), après les mêmes
-/// vérifications que Réglages : un nom, une adresse HTTPS publique. Rend
+/// vérifications que Réglages : un nom, une adresse HTTPS publique, le plafond
+/// d'agendas du compte. Rend
 /// son identifiant, son nom et son adresse, ou le refus à montrer. Aussi
 /// pour l'API.
 pub(crate) async fn add_source(
@@ -895,18 +896,24 @@ pub(crate) async fn add_source(
         Err(message) => return Ok(Err(message.into())),
     };
     let now = time::now();
-    let id = sqlx::query!(
-        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at) VALUES (?, ?, ?, ?, ?)",
-        user,
-        space,
-        name,
-        url,
-        now
+    // Compté dans la même requête : deux ajouts en même temps tiennent le plafond.
+    let ajout = sqlx::query(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5
+          WHERE (SELECT count(*) FROM calendar_sources WHERE user_id = ?1) < ?6",
     )
+    .bind(user)
+    .bind(space)
+    .bind(&name)
+    .bind(&url)
+    .bind(now)
+    .bind(ajout::SOURCES_MAX)
     .execute(db)
-    .await?
-    .last_insert_rowid();
-    Ok(Ok((id, name, url)))
+    .await?;
+    if ajout.rows_affected() == 0 {
+        return Ok(Err(ajout::complet()));
+    }
+    Ok(Ok((ajout.last_insert_rowid(), name, url)))
 }
 
 /// `/add agenda` : ajoute une source iCal et la synchronise aussitôt. Le site passe par

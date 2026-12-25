@@ -458,9 +458,9 @@ Il n'y a ni cookie ni session : la protection CSRF ne s'applique pas, et à l'in
 | `POST /api/v1/jobs/{id}/replace` | Le résultat d'une conversion terminée prend la place de l'original, qui part dans la corbeille. |
 | `GET /api/v1/trash`, `POST /api/v1/trash/{kind}/{id}/restore` | Ce qui est dans la corbeille (qui, quand, par où) ; restaurer (`kind` : `note`, `fichier`, `dossier`, `espace`). |
 | `GET /api/v1/calendar?from=2026-11-16&to=2026-11-20&space=ecole` | Événements de l'agenda, flux iCal et événements ajoutés dans dashu (7 jours à partir d'aujourd'hui par défaut, 62 au plus). |
-| `POST /api/v1/calendar/refresh` | Resynchronise tout de suite les flux iCal. |
+| `POST /api/v1/calendar/refresh` | Resynchronise tout de suite les flux iCal. 10 demandes d'un coup par compte, puis une toutes les 30 secondes (429 et `Retry-After` au-delà ; le même compteur que l'ajout d'un agenda). |
 | `POST /api/v1/events`, `GET`, `PATCH`, `DELETE /api/v1/events/{id}` | Événements créés dans dashu : `{"title", "date", "start"?, "end"?, "all_day"?, "location"?, "space", "google"?}` (heures à Paris). Copiés dans Google Agenda si l'agenda est relié ; un événement est à son auteur ; `GET /calendar` donne leur identifiant (`event`). Supprimé pour de bon, copie Google comprise. |
-| `GET`, `POST /api/v1/calendar/sources`, `DELETE …/sources/{id}` | Agendas iCal : liste (le domaine seul, jamais l'adresse complète), ajout `{"name", "url", "space"}` avec les mêmes vérifications que Réglages (HTTPS, adresse publique), retrait. |
+| `GET`, `POST /api/v1/calendar/sources`, `DELETE …/sources/{id}` | Agendas iCal : liste (le domaine seul, jamais l'adresse complète), ajout `{"name", "url", "space"}` avec les mêmes vérifications que Réglages (HTTPS, adresse publique, 20 agendas au plus par compte), retrait. |
 
 Exemple :
 

@@ -1903,6 +1903,9 @@ pub(crate) async fn calendar_refresh(state: &AppState, user: &ApiUser) -> ApiRes
     )
     .fetch_all(&state.db)
     .await?;
+    if !sources.is_empty() {
+        ratelimit::passer(&state.debit_flux, &user.id).map_err(ApiError::trop_d_appels)?;
+    }
     let mut failures = 0;
     for source in &sources {
         if crate::calendar::sync::sync_source(state, source.id, &source.ical_url)

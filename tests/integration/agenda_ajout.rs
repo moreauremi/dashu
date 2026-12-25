@@ -312,6 +312,122 @@ async fn dix_liens_d_un_coup_puis_il_faut_attendre_partout() {
 }
 
 #[tokio::test]
+async fn vingt_agendas_au_plus_par_compte() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (id, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
+    let jeton = token(&app, ALICE, "Script").await;
+    let garnir = async |n: std::ops::Range<i64>| {
+        for i in n {
+            sqlx::query(
+                "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
+                 VALUES (?, ?, 'Cours', ?, 0)",
+            )
+            .bind(id)
+            .bind(ecole)
+            .bind(format!("https://campus.example.test/{i}.ics"))
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        }
+    };
+    let nouveau = "https://campus.example.test/nouveau.ics";
+    let corps = json!({ "name": "Pronote", "space": "ecole", "url": nouveau });
+    let par_api = async || {
+        app.api(
+            Method::POST,
+            "/api/v1/calendar/sources",
+            Some(corps.clone()),
+            Some(&jeton),
+        )
+        .await
+    };
+
+    // Le vingtième entre, le suivant est refusé partout avec la même phrase.
+    garnir(0..19).await;
+    assert_eq!(par_api().await.0, StatusCode::CREATED);
+    let phrase = "20 agendas au plus";
+    let (status, refus) = par_api().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(refus["error"].as_str().unwrap().contains(phrase), "{refus}");
+    let autre = "https://campus.example.test/autre.ics";
+    assert!(refuse(&mut alice, autre).await.contains(phrase));
+    alice
+        .command(&format!("/add agenda {autre} @ecole Pronote"), "/")
+        .await;
+    assert!(alice.get("/settings").await.body.contains(phrase));
+    // Un lien déjà là garde son propre message.
+    assert!(refuse(&mut alice, nouveau).await.contains("déjà dans"));
+    assert_eq!(sources(&app).await, 20);
+
+    // Un compte qui en avait déjà plus garde les siens, sans pouvoir en ajouter.
+    garnir(20..23).await;
+    assert_eq!(par_api().await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(sources(&app).await, 23);
+
+    // Un autre compte n'est pas concerné.
+    let bob = token(&app, BOB, "Bob").await;
+    let (status, _) = app
+        .api(
+            Method::POST,
+            "/api/v1/calendar/sources",
+            Some(corps.clone()),
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn rafraichir_trop_souvent_attend_sur_le_site_et_par_l_api() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (id, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
+    let jeton = token(&app, ALICE, "Script").await;
+    let par_api = async || {
+        app.api(Method::POST, "/api/v1/calendar/refresh", None, Some(&jeton))
+            .await
+    };
+    // Sans agenda, rien ne part et rien n'est compté.
+    for _ in 0..12 {
+        assert_eq!(par_api().await.0, StatusCode::OK);
+    }
+
+    sqlx::query(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
+         VALUES (?, ?, 'Cours', 'https://127.0.0.1:1/a.ics', 0)",
+    )
+    .bind(id)
+    .bind(ecole)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    for essai in 0..10 {
+        assert_eq!(par_api().await.0, StatusCode::OK, "essai {essai}");
+    }
+    let (status, refus) = par_api().await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(refus["error"].is_string());
+
+    // Le site : la même page, avec la raison, et aucune lecture.
+    sqlx::query("UPDATE calendar_sources SET last_attempt_at = NULL")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let retour = alice
+        .post("/calendar/refresh", &[("next", "/calendar?view=day")])
+        .await;
+    assert_eq!(retour.location(), "/calendar?view=day");
+    let page = alice.get("/calendar").await.body;
+    assert!(page.contains("Trop de demandes d&#39;affilée"));
+    let tente: Option<i64> = sqlx::query_scalar("SELECT last_attempt_at FROM calendar_sources")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(tente, None);
+}
+
+#[tokio::test]
 async fn le_lien_n_est_jamais_dans_les_journaux() {
     let journaux = captured_logs();
     let app = TestApp::new().await;

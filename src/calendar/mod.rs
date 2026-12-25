@@ -17,6 +17,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::AppState;
+use crate::auth::ratelimit;
 use crate::auth::session::{Ctx, Shell};
 use crate::spaces::Space;
 use crate::time;
@@ -553,6 +554,22 @@ pub async fn refresh(
     .fetch_all(&state.db)
     .await?;
 
+    let next = local_path(form.next.as_deref());
+    let retour = see_other(if next.starts_with("/calendar") {
+        next
+    } else {
+        "/calendar"
+    });
+    if !sources.is_empty()
+        && let Err(attente) = ratelimit::passer(&state.debit_flux, &ctx.user.id)
+    {
+        ctx.flash_error(format!(
+            "Trop de demandes d'affilée. Réessaie dans {attente}\u{a0}s."
+        ))
+        .await?;
+        return Ok(retour);
+    }
+
     let mut failures = 0;
     for source in &sources {
         if sync::sync_source(&state, source.id, &source.ical_url)
@@ -572,13 +589,7 @@ pub async fn refresh(
             .await?
         }
     }
-
-    let next = local_path(form.next.as_deref());
-    Ok(see_other(if next.starts_with("/calendar") {
-        next
-    } else {
-        "/calendar"
-    }))
+    Ok(retour)
 }
 
 fn capitalize(text: &str) -> String {

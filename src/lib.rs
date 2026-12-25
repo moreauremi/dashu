@@ -146,7 +146,7 @@ pub struct AppState {
     pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Recherches de la barre, par compte (voir `commands::recherche::debit`).
     pub debit_recherche: Arc<governor::DefaultKeyedRateLimiter<i64>>,
-    /// Liens d'agenda lus à la demande, par compte (voir `calendar::ajout::debit`).
+    /// Agendas lus à la demande, par compte (voir `calendar::ajout::debit`).
     pub debit_flux: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// L'app iPhone : billets de l'éditeur, limites par adresse IP.
     pub porte: Arc<appli::Porte>,
