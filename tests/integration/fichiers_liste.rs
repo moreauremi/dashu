@@ -372,34 +372,26 @@ async fn mesure_de_la_liste() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let (id, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
-    let modele = note(
-        &mut alice,
-        "ecole",
-        "Cours",
-        &"un texte de cours ".repeat(100),
-    )
-    .await;
+    let mut notes = 0;
     for total in [300, 2000] {
         sql(&app, "DELETE FROM files").await;
-        sql(&app, &format!("DELETE FROM notes WHERE id != {modele}")).await;
         fichiers(&app, id, ecole, total / 2).await;
-        for n in 1..total / 2 {
-            sql(
-                &app,
-                &format!(
-                    "INSERT INTO notes (user_id, space_id, title, body_md, encrypted, created_at, updated_at)
-                     SELECT user_id, space_id, title, body_md, encrypted, created_at, unixepoch() - {n} * 3600
-                     FROM notes WHERE id = {modele}"
-                ),
-            )
-            .await;
+        while notes < total / 2 {
+            notes += 1;
+            let texte = "un texte de cours ".repeat(100);
+            note(&mut alice, "ecole", &format!("Cours {notes}"), &texte).await;
         }
+        sql(
+            &app,
+            "UPDATE notes SET updated_at = unixepoch() - id * 3600",
+        )
+        .await;
         for adresse in [
             "/e/ecole/files",
             "/e/ecole/files?dossier=racine",
             "/e/ecole/files?q=cours",
         ] {
-            alice.get(adresse).await;
+            assert_eq!(alice.get(adresse).await.status, StatusCode::OK);
             let mut durees = Vec::new();
             let mut poids = 0;
             for _ in 0..15 {
