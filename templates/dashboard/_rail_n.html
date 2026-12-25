@@ -1,9 +1,7 @@
-{#- Sous la journée debout du rail replié : ce qui presse. `oob` : la case qu'on vient de cocher a changé ce nombre. -#}
-<div id="rail-n" class="rail-n"{% if r.oob %} hx-swap-oob="true"{% endif %}>
+{#- Dans la bande du rail replié : ce qui presse. `oob` : la case qu'on vient de cocher a changé ce nombre. -#}
+<div id="rail-n"{% if r.oob %} hx-swap-oob="true"{% endif %}>
   {% if r.urgent > 0 %}
-  <b class="{% if r.retard %}is-late{% endif %}" aria-hidden="true" title="À rendre aujourd'hui ou en retard">{{ r.urgent }}</b>
+  <p class="rail-bref{% if r.retard %} is-late{% endif %}" aria-hidden="true" title="À rendre aujourd'hui ou en retard">{% if r.retard %}Retard{% else %}Tâches{% endif %}<b>{{ r.urgent }}</b></p>
   <span id="rail-n-dit" hidden>{{ r.urgent }} tâche{% if r.urgent > 1 %}s{% endif %} à rendre</span>
-  {% else %}
-  <svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>
   {% endif %}
 </div>

@@ -55,6 +55,7 @@ try {
       .map((id) => document.getElementById(id)?.textContent)
       .join(" "),
   );
+  assert.deepEqual(await p.locator(".rail-bref").allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, " "))), ["Fin 23:59", "Retard 2"]);
   assert.match(nom, /Bloc 2, en cours jusqu'à 23:59\. 2 tâches à rendre/);
 
   // Le survol de la bande l'ouvre par-dessus, sans prendre le focus ; il se referme en partant.

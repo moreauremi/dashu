@@ -1823,12 +1823,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       $(".rail-fil-fait", fil).setAttribute("width", part);
       $("svg", fil).setAttribute("x", part);
     }
-    const ici = $("[data-rail-ici]", corps);
-    if (ici) {
-      const y = Math.min(300, Math.max(0, ((parisMinutes() - 480) / 720) * 300));
-      ici.setAttribute("transform", `translate(0 ${y.toFixed(1)})`);
-      $("text", ici).textContent = parisTime.format(new Date());
-    }
     // Pas sous le focus : on y lit ou on y coche. Hors ligne, ou horloge en avance, nouvel essai dans cinq minutes.
     if (now >= Number(corps.dataset.recharge) && now >= railRelu + 300 && !corps.contains(document.activeElement)) {
       railRelu = now;

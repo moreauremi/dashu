@@ -1,6 +1,6 @@
 {#- Le contenu du rail du jour (src/dashboard/jour/rail.rs) : « Maintenant », la suite, « À rendre » ; puis la bande
-    du rail replié. La ligne du cours et la journée debout sont des dessins : le texte dit déjà l'heure. app.js
-    (« Rail du jour ») les fait avancer, et recharge le tout à l'instant `data-recharge`. Pas d'attribut style (CSP). -#}
+    du rail replié. La ligne du cours est un dessin : le texte dit déjà l'heure. app.js
+    (« Rail du jour ») la fait avancer, et recharge le tout à l'instant `data-recharge`. Pas d'attribut style (CSP). -#}
 <div id="rail-corps" data-recharge="{{ recharge }}">
   <i id="rail-maj" hidden hx-get="{{ src }}" hx-trigger="rail:maj" hx-target="#rail-corps" hx-swap="outerHTML"></i>
   <span id="rail-dit" hidden>{{ dit }}</span>
@@ -125,17 +125,7 @@
   </div>
 
   <div class="rail-bande">
-    {% if let Some(d) = debout %}
-    <svg class="rail-debout" width="44" height="300" viewBox="0 0 44 300" overflow="visible" aria-hidden="true" focusable="false">
-      <rect class="rail-axe" x="21.5" width="1" height="300"/>
-      {% for s in d.segments %}<rect class="rail-seg is-{{ s.etat }}" x="19" y="{{ s.y }}" width="6" height="{{ s.h }}" rx="3"/>{% endfor %}
-      <g data-rail-ici transform="translate(0 {{ d.ici }})">
-        <svg x="1" y="-17" width="18" height="18" viewBox="0 0 256 256" overflow="visible"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>
-        <rect class="rail-fond" x="2" y="4" width="40" height="16"/>
-        <text x="22" y="16" text-anchor="middle">{{ d.heure }}</text>
-      </g>
-    </svg>
-    {% endif %}
+    {% if let Some(b) = bref %}<p class="rail-bref{% if b.en_cours %} is-now{% endif %}" aria-hidden="true" title="{{ dit }}">{{ b.mot }}<b>{{ b.heure }}</b></p>{% endif %}
     {% if let Some(r) = rendre %}{% include "dashboard/_rail_n.html" %}{% endif %}
   </div>
 </div>

@@ -1,7 +1,7 @@
 //! Le rail du jour (décision de Rémi, 24 décembre 2026) : à droite des pages
 //! de l'ordinateur, le cours en cours ou le prochain, la suite de la journée,
-//! puis ce qui est à rendre. Replié, une bande de 44 px montre la journée
-//! debout. Il se charge après la page, par `GET /widgets/aujourdhui?page=…` ;
+//! puis ce qui est à rendre. Replié, une bande de 44 px dit l'heure du
+//! cours en tête et ce qui presse. Il se charge après la page, par `GET /widgets/aujourdhui?page=…` ;
 //! `layout.html` ne pose que son cadre. Sous 861 px, il n'existe pas.
 //!
 //! Dans la note d'un cours (titre « matière – date »), il parle de ce cours :
@@ -9,7 +9,7 @@
 
 use askama::Template;
 use axum::response::Response;
-use chrono::{Datelike, Days, NaiveDate, Timelike};
+use chrono::{Datelike, Days, NaiveDate};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -26,11 +26,6 @@ const LIGNES: usize = 3;
 const TACHES_SEMAINE: usize = 8;
 /// Cours à venir relus pour trouver le prochain d'une matière.
 const A_VENIR: i64 = 300;
-/// La journée debout du rail replié : de 8 h à 20 h, sur 300 px.
-const DEBOUT_DE: i64 = 8 * 60;
-const DEBOUT_MINUTES: f64 = 720.0;
-const DEBOUT_PX: f64 = 300.0;
-
 /// La page à côté de laquelle se tient le rail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -262,17 +257,11 @@ struct Suite {
     finis: bool,
 }
 
-/// Un cours de la journée debout.
-struct Segment {
-    y: String,
-    h: String,
-    etat: &'static str,
-}
-
-struct Debout {
-    segments: Vec<Segment>,
-    ici: String,
+/// Ce que la bande du rail replié dit du cours en tête : un mot et une heure.
+struct Bref {
+    mot: &'static str,
     heure: String,
+    en_cours: bool,
 }
 
 #[derive(Template)]
@@ -296,44 +285,23 @@ struct Rail {
     finis: Option<(String, Vec<Ligne>)>,
     /// La note d'un cours est ouverte : ses autres séances, et le prochain.
     cours: Option<(String, Vec<Seance>, Option<Prochain>)>,
-    debout: Option<Debout>,
+    bref: Option<Bref>,
     rendre: Option<ARendre>,
 }
 
-/// Où dans la hauteur du rail replié tombe cet instant d'aujourd'hui.
-fn hauteur(ts: i64) -> f64 {
-    let heure = time::paris(ts);
-    let minutes = i64::from(heure.hour() * 60 + heure.minute()) - DEBOUT_DE;
-    (minutes as f64 / DEBOUT_MINUTES).clamp(0.0, 1.0) * DEBOUT_PX
-}
-
-fn debout(j: &Journee) -> Option<Debout> {
-    let minuit = time::day_start(j.aujourdhui);
-    let segments: Vec<Segment> = j
-        .jour
-        .iter()
-        .filter(|e| !e.all_day)
-        .map(|e| {
-            let haut = hauteur(e.starts_at.max(minuit));
-            let bas = hauteur(e.ends_at.min(j.demain - 1));
-            Segment {
-                y: format!("{haut:.1}"),
-                // 2 px entre deux cours qui se suivent.
-                h: format!("{:.1}", (bas - haut - 2.0).max(3.0)),
-                etat: if e.ends_at <= j.now {
-                    "fini"
-                } else if e.starts_at <= j.now {
-                    "la"
-                } else {
-                    "venir"
-                },
-            }
-        })
-        .collect();
-    (!segments.is_empty()).then(|| Debout {
-        segments,
-        ici: format!("{:.1}", hauteur(j.now)),
-        heure: time::hm(j.now),
+/// « Fin 15:30 » pendant un cours, « Début 13:30 » avant ; rien pour un autre jour.
+fn bref(tete: Option<&Evenement>, j: &Journee) -> Option<Bref> {
+    let e = tete.filter(|e| !e.all_day && e.starts_at < j.demain)?;
+    let en_cours = e.starts_at <= j.now;
+    let (mot, heure) = if en_cours {
+        ("Fin", e.ends_at)
+    } else {
+        ("Début", e.starts_at)
+    };
+    Some(Bref {
+        mot,
+        heure: time::hm(heure),
+        en_cours,
     })
 }
 
@@ -468,7 +436,7 @@ pub(super) async fn fragment(
         suites,
         finis: termines,
         cours,
-        debout: debout(&j),
+        bref: bref(en_tete, &j),
         rendre,
     }))
 }
@@ -861,11 +829,35 @@ mod tests {
     }
 
     #[test]
-    fn la_journee_debout_va_de_8_h_a_20_h() {
+    fn la_bande_dit_la_fin_ou_le_debut_du_cours_d_aujourd_hui() {
         let minuit = time::day_start(jour(2026, 12, 24));
-        assert_eq!(hauteur(minuit + 7 * 3600), 0.0);
-        assert_eq!(hauteur(minuit + 14 * 3600), 150.0);
-        assert_eq!(hauteur(minuit + 23 * 3600), 300.0);
+        let a = |heure: i64| minuit + heure * 3600;
+        let vu = |now, debut, fin, all_day| {
+            let j = Journee {
+                now,
+                aujourdhui: jour(2026, 12, 24),
+                demain: a(24),
+                jour: Vec::new(),
+                suivant: None,
+                sources: true,
+                notes: Vec::new(),
+            };
+            let e = Evenement {
+                space_id: 1,
+                title: "Cours".into(),
+                location: String::new(),
+                starts_at: debut,
+                ends_at: fin,
+                all_day,
+                cours: true,
+            };
+            bref(Some(&e), &j).map(|b| format!("{} {} {}", b.mot, b.heure, b.en_cours))
+        };
+        assert_eq!(vu(a(9), a(8), a(10), false).unwrap(), "Fin 10:00 true");
+        assert_eq!(vu(a(9), a(13), a(15), false).unwrap(), "Début 13:00 false");
+        // Demain, ou toute la journée : la bande n'en dit rien.
+        assert_eq!(vu(a(9), a(32), a(34), false), None);
+        assert_eq!(vu(a(9), a(0), a(24), true), None);
     }
 
     #[test]

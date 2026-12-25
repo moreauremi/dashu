@@ -18,7 +18,7 @@ Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo e
 
 - **Elle ne ment pas** : elle passe par les sept valeurs, et une semaine légère reste basse. Les chiffres exacts sont écrits dans le libellé de chaque jour.
 - **Téléphone** : de l'air au-dessus des dates, un fondu long qui s'arrête **au-dessus** d'elles. La couleur ne descend jamais derrière les dates.
-- **Ordinateur** : en tête de l'Accueil et au-dessus des jours de l'Agenda, posée sur un trait, avec les chiffres sous chaque jour.
+- **Ordinateur** : en tête de l'Accueil et au-dessus des jours de l'Agenda, le même fondu, avec les chiffres sous chaque jour.
 
 ## Le rail du jour (ordinateur)
 
@@ -28,6 +28,7 @@ Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo e
 - **Toujours le même ordre** : maintenant, la suite, à rendre. Un seul bloc teinté, un seul grand titre : « maintenant ».
 - **Il s'adapte à la page** : pas de tâches à rendre à côté des Tâches, pas de journée à côté de l'Agenda ; dans la note d'un cours, les autres séances de ce cours.
 - `J` ou le bouton l'ouvre et le replie ; le choix est gardé. Sans place, il passe par-dessus la page au lieu de la serrer.
+- **Replié, il parle en mots** : « Fin 15:30 » ou « Début 13:30 », « Retard 2 » ou « Tâches 2 ». Un mot au-dessus de chaque chiffre, aucun dessin à deviner ; rien à dire, rien d'affiché.
 
 ## Couleurs
 

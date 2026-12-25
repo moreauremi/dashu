@@ -443,7 +443,7 @@ async fn le_rail_suit_la_page_et_manque_aux_autres() {
     tache(&app, "Fiche E5", Some(-1)).await;
     let accueil = rail(&mut alice, "/e/ecole/").await.expect("rail");
     assert!(accueil.contains("En cours · jusqu'à") && accueil.contains("Prendre des notes"));
-    assert!(accueil.contains("data-rail-fil") && accueil.contains("is-la"));
+    assert!(accueil.contains("data-rail-fil") && accueil.contains(r#"class="rail-bref is-now""#));
     assert!(
         accueil.contains("en retard · hier") && accueil.contains(r#"id="rail-n-dit" hidden>1 "#)
     );
@@ -641,7 +641,7 @@ async fn cocher_dans_le_rail_met_a_jour_la_section_et_le_nombre() {
         assert!(r.body.starts_with(r#"<section id="rail-taches""#));
         assert!(
             r.body
-                .contains(r#"id="rail-n" class="rail-n" hx-swap-oob="true""#)
+                .contains(r#"id="rail-n" hx-swap-oob="true""#)
         );
         assert_eq!(
             r.body.contains("1 tâche à rendre"),

@@ -2094,14 +2094,10 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   overflow: visible;
 }
 
-:is(.semaine, .cal-courbe) .courbe-passe {
-  opacity: 0.2;
-}
-
 .semaine-jours {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-top: 1px solid var(--text);
+  margin-top: 6px;
 }
 
 .semaine-jours a {
@@ -12294,7 +12290,7 @@ ol.month-grid {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 2px;
   height: 100%;
   min-width: 0;
   border-radius: var(--radius-sm);
@@ -12313,8 +12309,8 @@ ol.month-grid {
 .month-n {
   display: grid;
   place-items: center;
-  min-width: 1.35em;
-  height: 1.35em;
+  min-width: 2em;
+  height: 2em;
   border-radius: 999px;
   line-height: 1;
 }
@@ -15091,11 +15087,6 @@ html {
   opacity: 0.3;
 }
 
-/* Le bas se fond dans la page sur téléphone ; sur ordinateur, il est posé sur un trait. */
-:is(.semaine, .cal-courbe) .courbe-fond {
-  mask: none;
-}
-
 .courbe-trait {
   fill: none;
   stroke: var(--text);
@@ -17535,62 +17526,34 @@ li > .msg-boutons {
   }
 }
 
-/* Replié : la journée debout, l'aile à l'heure qu'il est, et ce qui presse. */
+/* Replié : l'heure du cours en tête, et ce qui presse ; un mot au-dessus de chaque chiffre. */
 .rail-bande {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 26px;
-  padding-top: 72px;
-  overflow: hidden;
-}
-
-.rail-axe {
-  fill: var(--border-strong);
-}
-
-.rail-seg {
-  fill: var(--border-strong);
-}
-
-.rail-seg.is-la {
-  fill: var(--accent);
-}
-
-.rail-seg.is-venir {
-  fill: color-mix(in oklab, var(--accent) 45%, var(--bg));
-}
-
-.rail-debout svg {
-  fill: var(--accent);
-  stroke: var(--bg);
-  stroke-width: 18px;
-  paint-order: stroke;
-}
-
-.rail-debout .rail-fond {
-  fill: var(--bg);
-}
-
-.rail-debout text {
-  fill: var(--rail-encre);
-  font: 600 11px/14px var(--font-ui);
-}
-
-.rail-n b {
   display: grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 5px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  font: 600 12px/1 var(--font-ui);
+  gap: 18px;
+  padding-top: 60px;
 }
 
-.rail-n b.is-late {
-  border-color: currentColor;
+.rail-bref {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  color: var(--text-2);
+  font: 500 10.5px/14px var(--font-ui);
+  text-align: center;
+}
+
+.rail-bref b {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.rail-bref.is-now b {
+  color: var(--rail-encre);
+}
+
+.rail-bref.is-late b {
   color: var(--danger);
 }
 
