@@ -1475,7 +1475,11 @@ pub(crate) async fn invite_to(
                 .into(),
         ));
     }
-    let saisie = saisie.trim().to_lowercase();
+    let mut saisie = saisie.trim().to_lowercase();
+    // Sans « @ », ce n'est pas une adresse : c'est un nom d'utilisateur tapé sans l'arobase.
+    if !saisie.is_empty() && !saisie.contains('@') {
+        saisie.insert(0, '@');
+    }
     let par_nom = saisie.starts_with('@');
     if saisie.is_empty() || saisie == "@" {
         return Ok(Err(

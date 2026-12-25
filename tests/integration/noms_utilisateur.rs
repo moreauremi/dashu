@@ -345,6 +345,15 @@ async fn inviter_par_nom_donne_toujours_la_meme_reponse() {
 }
 
 #[tokio::test]
+async fn un_nom_tape_sans_arobase_invite_comme_avec() {
+    let (app, _, _) = deux_ecoles().await;
+    fixer(&app, A2, "camille").await;
+    let mut a1 = app.logged_in(A1).await;
+    inviter(&app, &mut a1, A1, "Camille").await;
+    assert_eq!(invitations(&app).await, 1);
+}
+
+#[tokio::test]
 async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
     let app = TestApp::with_emails(&["carole@example.test", "denis@example.test"]).await;
     fixer(&app, ALICE, "alice.m").await;
