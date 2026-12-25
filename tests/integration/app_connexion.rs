@@ -570,11 +570,16 @@ async fn un_module_s_allume_et_s_eteint_depuis_l_app() {
     ] {
         let chemin = format!("/api/app/v1{chemin}");
         let contient = |liste: &Value| liste.as_array().unwrap().contains(&json!(id));
-        // Éteint tant que le compte ne l'a pas allumé.
-        assert!(contient(&coupes().await), "{id}");
+        // Éteint tant que le compte ne l'a pas allumé, sauf Tableaux, allumé d'office pour un compte d'école.
+        let d_office = id == "tableaux";
+        assert_eq!(contient(&coupes().await), !d_office, "{id}");
         assert_eq!(
             statut(&app, Method::GET, &chemin, &acces).await,
-            StatusCode::NOT_FOUND
+            if d_office {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            }
         );
         for allume in [true, false] {
             let (recu, corps) = regler_module(&app, &acces, id, json!({ "enabled": allume })).await;

@@ -667,11 +667,12 @@ async fn memoire_et_1life_fermees_aux_comptes_d_ecole() {
             .await
             .unwrap();
     }
-    assert!(
+    // Seul Tableaux, allumé d'office pour un compte d'école, reste dans la liste.
+    assert_eq!(
         dashu::registry::granted(&app.state.db, carol_id)
             .await
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        vec!["tableaux".to_string()]
     );
     assert_eq!(carol.get("/memoire").await.status, StatusCode::NOT_FOUND);
     let accueil = carol.get("/").await;
@@ -686,7 +687,7 @@ async fn memoire_et_1life_fermees_aux_comptes_d_ecole() {
         dashu::registry::granted(&app.state.db, carol_id)
             .await
             .unwrap(),
-        vec!["journal".to_string()]
+        vec!["journal".to_string(), "tableaux".to_string()]
     );
     // La console refuse aussi.
     let e = dashu::registry::grant(&app.state.db, CAROL, "1life")

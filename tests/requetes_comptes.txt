@@ -118,3 +118,4 @@ dynamique src/calendar/ajout.rs 6 : agendas iCal du compte connecté (user_id), 
 dynamique src/calendar/courbe.rs 1 : courbe de la semaine : agenda du compte connecté (user_id), tâches par space_access ; aucune lecture de users
 dynamique src/dashboard/layout.rs 3 : dispositions du compte connecté dans un espace vérifié (Ctx, ApiUser) : deux lectures, et une écriture par space_access ; aucune lecture de users
 dynamique src/notes/live.rs 1 : note ouverte en direct, lue par space_access du compte connecté (même organisation, déclencheurs 0052) ; aucune lecture de users
+dynamique src/registry.rs 1 : Tableaux d'un espace de classe : lit seulement si le propriétaire de l'espace est un compte d'école (booléen organisation_id IS NOT NULL) et si l'espace a des membres ; rien n'est rendu, la requête ne sort pas de l'espace déjà ouvert par le compte

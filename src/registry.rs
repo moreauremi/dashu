@@ -18,7 +18,8 @@
 //! le compte (Réglages › Outils) : elle coupe un outil actif par défaut, elle
 //! active un module éteint par défaut (le Journal). Sans ligne, un outil `Tous`
 //! reste affiché sauf `actif_par_defaut: false` : aucune migration, rien ne
-//! change pour les comptes existants.
+//! change pour les comptes existants. Exception : Tableaux est allumé d'office
+//! pour un compte d'école (affiché dans un espace de classe), voir [`granted`].
 
 use axum::response::Response;
 use sqlx::SqlitePool;
@@ -386,7 +387,7 @@ pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Sh
     .fetch_all(db)
     .await?;
     let rows: Vec<(String, bool)> = rows.into_iter().map(|r| (r.tool, r.shown)).collect();
-    let mut granted = granted(db, user_id).await?;
+    let (mut granted, d_office) = granted_detail(db, user_id).await?;
     // Sans jeton service, seul l'administrateur a la mémoire : la page
     // répondrait 404 aux autres (`memoire::pages::enter`).
     let fermee = match &state.memoire {
@@ -396,7 +397,30 @@ pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Sh
     if fermee {
         granted.retain(|g| g != "memoire");
     }
-    Ok(Shown::from_rows(&rows, &granted))
+    let mut shown = Shown::from_rows(&rows, &granted);
+    // Tableaux allumé d'office : affiché dans un espace de classe (partagé, d'un propriétaire d'école), pas ailleurs
+    // (Perso…). Un choix par espace (`space_tools`) l'emporte toujours.
+    if d_office && !rows.iter().any(|(tool, _)| tool == "tableaux") && !classe(db, space_id).await?
+    {
+        for (tool, affiche) in &mut shown.tools {
+            if tool.id == "tableaux" {
+                *affiche = false;
+            }
+        }
+    }
+    Ok(shown)
+}
+
+/// L'espace est partagé (il a des membres) et son propriétaire est un compte d'école.
+async fn classe(db: &SqlitePool, space_id: i64) -> Result<bool, sqlx::Error> {
+    let classe: Option<bool> = sqlx::query_scalar(
+        "SELECT o.organisation_id IS NOT NULL AND EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id)
+         FROM spaces s JOIN users o ON o.id = s.user_id WHERE s.id = ?",
+    )
+    .bind(space_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(classe.unwrap_or(false))
 }
 
 /// Un outil `Tous` est coupé quand l'état « le compte a une ligne » (`a`) est
@@ -448,6 +472,20 @@ pub fn module_of_path(path: &str) -> Option<&'static str> {
 /// ce que l'école a accepté), même avec une ligne posée à la main : c'est le
 /// seul endroit qui le décide (barre latérale, `/go`, pages, MCP, API).
 pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
+    Ok(granted_detail(db, user_id).await?.0)
+}
+
+/// Ligne de `tool_grants` qui retient qu'un compte d'école a coupé Tableaux lui-même : sans elle, « pas de ligne »
+/// voudrait dire « jamais touché ». Elle n'est jamais rendue par [`granted`] ni listée (`dashu tools`).
+const TABLEAUX_COUPE: &str = "tableaux:coupe";
+
+/// [`granted`], et si Tableaux n'est allumé que d'office : compte d'école sans ligne `tableaux` ni coupure retenue
+/// (voir [`load`]). Un compte d'école voit Tableaux sans réglage ; un compte qui l'a coupé (`TABLEAUX_COUPE`) ou qui
+/// a déjà sa ligne garde son choix ; un compte sans école, ou qui la quitte, retrouve la règle commune.
+async fn granted_detail(db: &SqlitePool, user_id: i64) -> Result<(Vec<String>, bool), sqlx::Error> {
+    let ecole = crate::organisations::du_compte(db, user_id)
+        .await?
+        .is_some();
     let rows = sqlx::query!(
         r#"SELECT g.tool, u.organisation_id IS NOT NULL AS "organisation!: bool"
            FROM tool_grants g JOIN users u ON u.id = g.user_id
@@ -456,18 +494,24 @@ pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx:
     )
     .fetch_all(db)
     .await?;
+    let coupe = rows.iter().any(|r| r.tool == TABLEAUX_COUPE);
     let mut granted: Vec<String> = rows
         .into_iter()
+        .filter(|r| r.tool != TABLEAUX_COUPE)
         .filter(|r| !(r.organisation && get(&r.tool).is_none_or(|t| t.acces != Acces::Tous)))
         .map(|r| r.tool)
         .collect();
+    let d_office = ecole && !coupe && !granted.iter().any(|g| g == "tableaux");
+    if d_office {
+        granted.push("tableaux".to_string());
+    }
     let niveau = crate::abonnement::niveau(db, user_id).await?;
     for id in par_niveau(TOOLS, niveau) {
         if !granted.iter().any(|g| g == id) {
             granted.push(id.to_string());
         }
     }
-    Ok(granted)
+    Ok((granted, d_office))
 }
 
 /// Les outils réservés qu'ouvre un niveau d'abonnement : Ultra ouvre la
@@ -579,6 +623,21 @@ pub async fn set_enabled(
     enabled: bool,
 ) -> AppResult<()> {
     debug_assert!(tool.acces == Acces::Tous && tool.maskable);
+    // Compte d'école : Tableaux est allumé d'office, donc « coupé » se retient par une ligne à part.
+    if tool.id == "tableaux"
+        && crate::organisations::du_compte(db, user_id)
+            .await?
+            .is_some()
+    {
+        let (met, retire) = if enabled {
+            ("tableaux", TABLEAUX_COUPE)
+        } else {
+            (TABLEAUX_COUPE, "tableaux")
+        };
+        put_row(db, user_id, met).await?;
+        drop_row(db, user_id, retire).await?;
+        return Ok(());
+    }
     if enabled == tool.actif_par_defaut {
         drop_row(db, user_id, tool.id).await?;
     } else {

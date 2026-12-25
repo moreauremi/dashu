@@ -158,3 +158,153 @@ async fn sans_csrf_l_interrupteur_est_refuse() {
     assert_ne!(r.status, StatusCode::SEE_OTHER);
     assert!(rows(&app, ALICE).await.is_empty());
 }
+
+// Tableaux d'office pour un compte d'école, dans un espace de classe seulement.
+
+use crate::organisations::{A1, A2, A3, ADMIN_A, deux_ecoles};
+
+fn montre_tableaux(tree: &serde_json::Value) -> bool {
+    tree.to_string().contains(r#""Tableaux""#)
+}
+
+/// Les deux espaces de départ d'un compte d'école, créés à sa première connexion : Perso, puis le second.
+async fn deux_espaces(app: &TestApp, email: &str) -> (String, String) {
+    app.logged_in(email).await;
+    let id = app.user_id(email).await;
+    let slugs: Vec<String> =
+        sqlx::query_scalar("SELECT slug FROM spaces WHERE user_id = ? ORDER BY position, id")
+            .bind(id)
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    assert!(slugs.len() >= 2, "{slugs:?}");
+    (slugs[0].clone(), slugs[1].clone())
+}
+
+/// Ce que voit un compte dans un espace : la barre latérale, la barre de commandes, et l'adresse (200 affiché,
+/// 303 vers l'accueil si masqué, 404 si coupé).
+async fn vu(client: &mut crate::common::Client, slug: &str) -> (bool, bool, u16) {
+    let page = client.get(&format!("/e/{slug}/")).await;
+    let barre = sidebar(&page.body).contains(&"tableaux".to_string());
+    let commandes = montre_tableaux(&client.catalogue(&format!("/e/{slug}/")).await);
+    let adresse = client
+        .get(&format!("/e/{slug}/tableaux"))
+        .await
+        .status
+        .as_u16();
+    (barre, commandes, adresse)
+}
+
+#[tokio::test]
+async fn un_compte_d_ecole_voit_tableaux_dans_un_espace_de_classe_seulement() {
+    let (app, _, _) = deux_ecoles().await;
+    let (perso, classe) = deux_espaces(&app, ADMIN_A).await;
+    let mut prof = app.logged_in(ADMIN_A).await;
+    // Sans réglage : ni dans Perso ni dans un espace qu'il est seul à voir.
+    assert_eq!(vu(&mut prof, &perso).await, (false, false, 303));
+    assert_eq!(vu(&mut prof, &classe).await, (false, false, 303));
+    // Partagé avec un élève de l'école : une classe, pour le professeur et l'élève.
+    // (l'élève se connecte d'abord : ses espaces de départ existent, le slug de la classe chez lui est libre)
+    let mut eleve = app.logged_in(A1).await;
+    let chez_l_eleve = app.share_space(ADMIN_A, &classe, A1).await;
+    assert_eq!(vu(&mut prof, &classe).await, (true, true, 200));
+    assert_eq!(vu(&mut eleve, &chez_l_eleve).await, (true, true, 200));
+    assert_eq!(vu(&mut prof, &perso).await, (false, false, 303));
+    // Le marqueur de coupure n'existe pas tant que personne n'a rien coupé.
+    assert!(
+        !rows(&app, ADMIN_A)
+            .await
+            .contains(&"tableaux:coupe".to_string())
+    );
+
+    // Masqué dans la classe, affiché dans Perso : le choix par espace l'emporte.
+    let id_classe = app.space_id(ADMIN_A, &classe).await;
+    let id_perso = app.space_id(ADMIN_A, &perso).await;
+    prof.post(&format!("/settings/spaces/{id_classe}/tools/tableaux"), &[])
+        .await;
+    prof.post(
+        &format!("/settings/spaces/{id_perso}/tools/tableaux"),
+        &[("shown", "1")],
+    )
+    .await;
+    assert!(!vu(&mut prof, &classe).await.0);
+    assert!(vu(&mut prof, &perso).await.0);
+    // Un autre élève de la classe, sans choix, garde le réglage d'office.
+    assert!(vu(&mut eleve, &chez_l_eleve).await.0);
+}
+
+#[tokio::test]
+async fn couper_tableaux_d_un_compte_d_ecole_reste_coupe_puis_se_rallume() {
+    let (app, _, _) = deux_ecoles().await;
+    let (_, classe) = deux_espaces(&app, ADMIN_A).await;
+    app.share_space(ADMIN_A, &classe, A1).await;
+    let mut prof = app.logged_in(ADMIN_A).await;
+    assert!(vu(&mut prof, &classe).await.0);
+
+    prof.post("/settings/modules/tableaux", &[]).await;
+    assert_eq!(vu(&mut prof, &classe).await, (false, false, 404));
+    // Rechargé (nouvelle connexion) : toujours coupé ; le marqueur ne sort d'aucune liste.
+    let mut prof = app.logged_in(ADMIN_A).await;
+    assert_eq!(vu(&mut prof, &classe).await, (false, false, 404));
+    let id = app.user_id(ADMIN_A).await;
+    let granted = dashu::registry::granted(&app.state.db, id).await.unwrap();
+    assert!(granted.iter().all(|g| !g.starts_with("tableaux")));
+    assert!(
+        dashu::registry::cut(&app.state.db, id)
+            .await
+            .unwrap()
+            .contains(&"tableaux")
+    );
+    for (_, comptes) in dashu::registry::grants(&app.state.db).await.unwrap() {
+        assert!(!comptes.contains(&ADMIN_A.to_string()));
+    }
+
+    prof.post("/settings/modules/tableaux", &[("actif", "1")])
+        .await;
+    assert!(vu(&mut prof, &classe).await.0);
+    let marqueurs: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM tool_grants WHERE tool = 'tableaux:coupe'")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(marqueurs, 0);
+}
+
+#[tokio::test]
+async fn tableaux_deja_allume_reste_affiche_partout_et_sans_ecole_rien_ne_change() {
+    let (app, _, _) = deux_ecoles().await;
+    // Allumé avant ce changement : une ligne, affiché dans Perso comme avant.
+    let id = app.user_id(A2).await;
+    sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, 'tableaux', 0)")
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (perso_a2, _) = deux_espaces(&app, A2).await;
+    let mut a2 = app.logged_in(A2).await;
+    assert!(vu(&mut a2, &perso_a2).await.0);
+
+    // Sans école : éteint par défaut. Un compte qui quitte l'école retrouve ce
+    // comportement, même avec le marqueur d'une coupure ancienne.
+    let mut alice = app.logged_in(ALICE).await;
+    assert_eq!(vu(&mut alice, "perso").await, (false, false, 404));
+    let (perso_a3, _) = deux_espaces(&app, A3).await;
+    let mut a3 = app.logged_in(A3).await;
+    assert!(!vu(&mut a3, &perso_a3).await.0);
+    a3.post("/settings/modules/tableaux", &[("actif", "1")])
+        .await;
+    a3.post("/settings/modules/tableaux", &[]).await;
+    sqlx::query("UPDATE users SET organisation_id = NULL WHERE email = ?")
+        .bind(A3)
+        .execute(&app.state.db)
+        .await
+        .expect("quitter l'école");
+    let mut ancien = app.logged_in(A3).await;
+    assert_eq!(vu(&mut ancien, &perso_a3).await, (false, false, 404));
+    assert!(
+        rows(&app, A3)
+            .await
+            .iter()
+            .all(|g| !g.starts_with("tableaux"))
+    );
+}
