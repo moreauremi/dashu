@@ -46,7 +46,7 @@ try {
 
   // ---- Un lot : 2 .md, un texte, un .md trop long. Pas de question.
   await p.goto(`${s.base}/e/ecole/files?dossier=espace`);
-  await envoyer(p, f("TP VLAN.md", "Créer deux VLAN."), f("Consignes.md", "# Consignes"), f("Liste.txt", "a"), f("Livre entier.md", "x".repeat(200001)));
+  await envoyer(p, f("TP VLAN.md", "Créer deux VLAN."), f("Consignes.md", "# Consignes"), f("Liste.txt", "a"), f("Livre entier.md", "Un paragraphe du livre. ".repeat(9000)));
   await p.waitForSelector(".upload-bilan");
   assert.equal(await p.locator("dialog.meme-nom").count(), 0, "aucun nom pris : aucune question");
   const lot = await bilan(p);
@@ -65,6 +65,10 @@ try {
   assert.match(await lire(p, ".file-reste"), /Ce fichier reste un fichier\s+Il est trop long/);
   assert.equal(await p.locator("button:has-text('Modifier')").count(), 0);
   await garder(p, "reste");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(() => (document.querySelector(".file-preview-doc p").textContent = "x".repeat(2000)));
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), "un mot sans fin n'élargit pas la page");
+  await p.setViewportSize({ width: 1280, height: 844 });
 
   // ---- Même nom, un fichier. Échap : rien ne part.
   await p.goto(`${s.base}/e/ecole/files?dossier=espace`);

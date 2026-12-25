@@ -2727,7 +2727,7 @@ async fn reste_fichier(
         }
         Err(en_note::Echec::Gros(_)) => format!(
             "Il est trop long pour devenir une note ({}\u{a0}; une note va jusqu'à 200\u{a0}000 caractères). Tu peux le lire ici et le télécharger. Rien n'a été perdu.",
-            human_size(row.size)
+            human_size(row.size).replace(' ', "\u{a0}")
         ),
         Err(en_note::Echec::Mauvais(_)) => {
             "Il n'est pas en UTF-8. Tu peux le télécharger. Rien n'a été perdu.".to_string()
@@ -3076,6 +3076,7 @@ pub fn kind_label(mime: &str) -> &'static str {
     match mime {
         "application/pdf" => "PDF",
         "application/zip" => "Archive",
+        "text/markdown" => "Markdown",
         m if m.starts_with("image/") => "Image",
         m if m.starts_with("video/") => "Vidéo",
         m if m.starts_with("audio/") => "Audio",
@@ -3205,6 +3206,7 @@ mod tests {
         assert_eq!(mime_for("page.html"), "text/html");
         assert_eq!(mime_for("sans-extension"), "application/octet-stream");
         assert_eq!(kind_label("image/png"), "Image");
+        assert_eq!(kind_label("text/markdown"), "Markdown");
         assert_eq!(kind_label(mime_for("cv.docx")), "Document");
     }
 
