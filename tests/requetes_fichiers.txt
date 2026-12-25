@@ -25,6 +25,7 @@ src/files/acces.rs 0ff378c7194a : voir : le contrôle unique (fichier_visible!)
 src/files/acces.rs 29a33a6b75f4 : par_lien : le jeton du lien tient lieu de compte ; son auteur doit encore voir l'espace
 src/files/acces.rs fb1f06bdac36 : pour_export : espaces dont le compte est propriétaire
 src/files/acces.rs 7f93cc9dcdf5 : pour_vignette : service de conversion, rien n'est rendu à un compte
+src/files/arrivee.rs 47ade7217bc4 : noms déjà pris dans le dossier où un fichier arrive : espace vu par le compte (space_access), Temporaire exclu, corbeille hors de la vue
 src/files/mod.rs ad0174815822 : liste : fichiers rangés dans un espace du compte (space_access)
 src/files/mod.rs 2e6c9c28fbc2 : recherche par nom : numéros seulement, space_access, puis croisés avec la liste ci-dessus
 src/files/mod.rs a81e0c37fb87 : liste du Temporaire du compte (user_id)
@@ -35,7 +36,7 @@ src/files/mod.rs 15a9519ad61b : garder un fichier : sa taille, dans le Temporair
 src/files/mod.rs 01a65cb5c9c9 : garder un fichier : du Temporaire du compte (user_id) vers un espace vérifié par folders::target
 src/files/mod.rs 7da56909cfca : renommer : règle commune dans l'écriture (fichier_visible!)
 src/files/mod.rs 6fbb67eb0e19 : ranger : règle commune dans l'écriture (fichier_visible!), arrivée vérifiée par folders::target
-src/files/mod.rs 0eedaf0e7e94 : fin d'envoi redemandée : numéro du fichier, envoi du compte et space_access
+src/files/mod.rs 2bfe81dfed45 : fin d'envoi redemandée : numéro du fichier, envoi du compte et space_access ; e.file_id n'est que le numéro du fichier que ce compte a envoyé, relu ensuite par voir
 src/files/mod.rs 7d0f818c0be3 : arrivée d'un fichier : espace et dossier vérifiés à l'ouverture de l'envoi
 src/files/mod.rs 6b8817a3c74a : purge du Temporaire échu : clés à effacer du disque, rien n'est rendu
 src/files/mod.rs ee9423ebbb7b : efface un fichier du Temporaire du compte ; un fichier rangé passe par trash::file

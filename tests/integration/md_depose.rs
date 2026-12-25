@@ -178,8 +178,14 @@ async fn un_md_qui_ne_peut_pas_devenir_une_note_reste_un_fichier_et_le_dit() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let long = "é".repeat(200_001);
-    let r = deposer(&mut alice, "Livre.md", long.as_bytes(), ecole, "").await;
+    // Les tests plafonnent un envoi à 64 Ko : la taille est grossie en base.
+    let debut = alice.start_upload_in("Livre.md", 2, ecole).await;
+    alice.put_chunk(&debut.body, 0, b"ab", true).await;
+    sqlx::query("UPDATE files SET size = 900000")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let r = alice.put_site(&debut.body, b"ab", "").await;
     let dit = bilan(&r);
     assert_eq!(
         (&dit["note"], &dit["raison"]),
