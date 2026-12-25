@@ -23,7 +23,7 @@ pub(crate) struct Pilote {
     faux: FauxEntra,
     pub(crate) a: i64,
     b: i64,
-    lien_a: String,
+    pub(crate) lien_a: String,
 }
 
 /// Deux écoles : A (`ecole-a.test`, locataire A, avec son lien) et B

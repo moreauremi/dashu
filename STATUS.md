@@ -8,6 +8,15 @@ Mis à jour le 19 décembre 2026, branche `v1`. La version en service sur l'inst
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 
+## Ordinateur partagé (25 décembre 2026)
+
+Case de la page de connexion, décochée d'office, pour les portables prêtés par l'école (`src/auth/partage.rs`, README « Sécurité »). Aucune migration.
+
+- [ ] Cookie sans durée et fin 2 h après le dernier geste, imposée par le serveur ; décochée, rien ne change — `ordinateur_partage::*`.
+- [ ] Mot de passe, Google, Microsoft (bouton, lien d'école, création du compte), nouveau mot de passe, inscription, invitation — mêmes tests, `rejoindre`, `parrainage`.
+- [ ] Rien dans le stockage du navigateur ni par « précédent » après la déconnexion ou la fin de la session — `tests/js/ordinateur-partage.mjs` (à ajouter à la CI).
+- [ ] En vrai : un portable de l'école, Firefox et Edge, « rouvrir les onglets » compris ; un vrai retour arrière dans Safari.
+
 ## Notes chiffrées au repos (17 décembre 2026)
 
 - [x] Titre et texte chiffrés (AES-256-GCM, données associées = note et champ) ; clé `cle-notes` à part de la base — tests `notes::cle::tests`, `notes_chiffrees::*`.

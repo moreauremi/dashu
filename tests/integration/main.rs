@@ -83,6 +83,7 @@ mod notes_ios;
 mod notes_telechargement;
 mod notifications;
 mod oauth;
+mod ordinateur_partage;
 mod organisations;
 mod outil_1life;
 mod outil_1life_audit;

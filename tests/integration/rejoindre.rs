@@ -1143,3 +1143,15 @@ async fn une_adresse_suspendue_puis_supprimee_ne_se_reinscrit_pas() {
     let reponse = confirmer(&mut c, &jeton(eleve), &BONS).await;
     assert_eq!(reponse.location(), "/", "{}", reponse.body);
 }
+
+#[tokio::test]
+async fn l_inscription_sur_un_ordinateur_partage() {
+    let p = pilote().await;
+    demander(&p.app, &p.lien_a, "eleve@ecole-a.test").await;
+    let jeton = jeton_du(&attendre(&p.faux, 1).await[0]);
+    let mut c = p.app.client();
+    let champs = [&BONS[..], &[("partage", "on")]].concat();
+    let reponse = confirmer(&mut c, &jeton, &champs).await;
+    assert_eq!(reponse.location(), "/", "{}", reponse.body);
+    crate::ordinateur_partage::verifier(&p.app, &c, &reponse, true).await;
+}

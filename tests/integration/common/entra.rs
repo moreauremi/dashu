@@ -120,6 +120,7 @@ impl Jeton {
         let standard = StandardClaims::new(SubjectIdentifier::new("sub-par-appli".into()))
             .set_preferred_username(self.preferred_username.clone().map(EndUserUsername::new))
             .set_email(self.email.clone().map(EndUserEmail::new))
+            .set_email_verified(self.email.is_some().then_some(true))
             .set_given_name(self.prenom.clone().map(|p| EndUserGivenName::new(p).into()))
             .set_family_name(self.nom.clone().map(|n| EndUserFamilyName::new(n).into()));
         let claims = IdTokenClaims::<Extra, CoreGenderClaim>::new(

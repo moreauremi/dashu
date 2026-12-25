@@ -893,3 +893,16 @@ async fn une_adresse_suspendue_puis_supprimee_n_accepte_pas_d_invitation() {
     let cree = parrainage::inscrire_google(db, &jeton(autre), autre, "g2").await;
     assert!(cree.unwrap());
 }
+
+#[tokio::test]
+async fn l_invitation_acceptee_sur_un_ordinateur_partage() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter(&mut alice, NOUVEAU).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    let mut c = banc.app.client();
+    let champs = [&BONS[..], &[("partage", "on")]].concat();
+    let reponse = confirmer(&mut c, &jeton, &champs).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    crate::ordinateur_partage::verifier(&banc.app, &c, &reponse, true).await;
+}
