@@ -86,7 +86,7 @@ async fn la_liste_du_telephone_est_rangee_par_date() {
     // Le « + » et la feuille « Depuis un modèle » : mêmes routes que le bureau.
     assert!(
         page.body
-            .contains(r#"<form class="ios-plus" method="post" action="/notes">"#)
+            .contains(r#"<form class="ios-plus" method="post" action="/notes" data-note-rapide>"#)
     );
     assert!(page.body.contains(r#"data-sheet-open="sheet-modeles""#));
     let feuille = between(&page.body, r#"id="sheet-modeles""#, "</dialog>").unwrap();

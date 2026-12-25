@@ -239,7 +239,7 @@ async fn ou_ranger_seulement_depuis_la_racine_de_perso() {
     }
 
     // Depuis Perso : la question, deux autres espaces au plus.
-    let (id, page) = neuve(&mut alice, "/notes").await;
+    let (id, page) = neuve(&mut alice, "/e/perso/notes").await;
     let question = between(&page, "class=\"note-ou\"", "</div>").expect("question");
     assert_eq!(question.matches("hx-post").count(), 3);
 
