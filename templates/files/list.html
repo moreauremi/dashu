@@ -217,7 +217,7 @@
   <div class="empty-state">
     {% if searching %}
     {{ crate::assets::icon("search")|safe }}
-    <p role="status"><strong>Rien ne correspond à « {{ q }} »</strong>La recherche lit le nom des fichiers et le texte des notes, dans {{ place }}{% if view != "racine" %} et ses dossiers{% endif %}.</p>
+    <p role="status"><strong>Rien ne correspond à « {{ q }} »</strong>La recherche lit le nom des fichiers et le texte des notes, dans {% if view == "racine" %}tous tes espaces{% else %}{{ place }} et ses dossiers{% endif %}.</p>
     {% if sans_filtre.is_some() || partout.is_some() %}
     <div class="cta-row">
       {% if let Some(href) = sans_filtre %}<a class="btn" href="{{ href }}">Retirer les filtres</a>{% endif %}

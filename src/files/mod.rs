@@ -927,11 +927,12 @@ pub async fn list(
     };
 
     let place = match &view {
+        // La racine vue de Perso : on y crée et on y envoie dans Perso.
+        View::Root if accueil => space.name.clone(),
         View::Root => "Fichiers".to_string(),
         View::Temp => "Temporaire".to_string(),
         View::Space | View::Folder(_) => folders::label(&space.name, &all, inside.flatten()),
     };
-    // La racine vue de Perso montre Perso : on y crée dans Perso.
     let new_folder = match &view {
         View::Root if accueil => Some((space.id, None)),
         View::Space => Some((space.id, None)),
