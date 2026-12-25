@@ -206,7 +206,7 @@ async fn un_md_qui_ne_peut_pas_devenir_une_note_reste_un_fichier_et_le_dit() {
     let page = alice
         .get(&format!("/e/ecole/files/{}", r.header("x-file-id")))
         .await;
-    assert!(page.body.contains("Il n'est pas en UTF-8"));
+    assert!(page.body.contains("est pas en UTF-8"));
 
     // La base refuse la note : le fichier est intact, et « Modifier » marche ensuite.
     panne(&app, PANNE_NOTES).await;

@@ -21,7 +21,8 @@ try {
   };
   const f = (name, texte) => ({ name, mimeType: "text/plain", buffer: Buffer.from(texte) });
   const envoyer = (p, ...fichiers) => p.setInputFiles(".page-head [data-upload-input]", fichiers);
-  const bilan = async (p) => (await p.locator(".upload-bilan").innerText()).replace(/\s+/g, " ");
+  const lire = async (p, sel) => (await p.locator(sel).innerText()).replace(/\s+/g, " "); // insécables comprises
+  const bilan = (p) => lire(p, ".upload-bilan");
   const sansBilan = (p) => p.waitForFunction(() => !document.querySelector(".upload-bilan"));
   const fermer = async (p) => {
     await p.click(".upload-bilan button");
@@ -61,7 +62,7 @@ try {
   // ---- La page du .md resté fichier.
   await p.click(".file-list a:has-text('Livre entier.md')");
   await p.waitForSelector(".file-reste");
-  assert.match(await p.locator(".file-reste").innerText(), /Ce fichier reste un fichier\s+Il est trop long/);
+  assert.match(await lire(p, ".file-reste"), /Ce fichier reste un fichier\s+Il est trop long/);
   assert.equal(await p.locator("button:has-text('Modifier')").count(), 0);
   await garder(p, "reste");
 
@@ -71,7 +72,7 @@ try {
   await envoyer(p, f("tp vlan.md", "Deux."));
   await p.waitForSelector("dialog.meme-nom[open]");
   assert.equal(await p.evaluate(() => document.activeElement.id), "meme-nom-t", "le focus va au titre");
-  assert.match(await p.locator(".meme-nom").innerText(), /« TP VLAN » existe déjà dans École/);
+  assert.match(await lire(p, ".meme-nom"), /« TP VLAN » existe déjà dans École/);
   assert.equal(await p.locator(".meme-nom button").first().getAttribute("value"), "garder", "le choix sûr d'abord");
   await garder(p, "question");
   await p.keyboard.press("Escape");
@@ -102,7 +103,7 @@ try {
   await envoyer(p, f("TP VLAN.md", "3"), f("Liste.txt", "b"), f(hostile, "y"), f("Neuf.md", "n"), f("Neuf.txt", "n"));
   await p.waitForSelector("dialog.meme-nom[open]");
   assert.equal(await p.locator("dialog.meme-nom").count(), 1);
-  assert.match(await p.locator(".meme-nom").innerText(), /3 des 5 fichiers existent déjà ici/);
+  assert.match(await lire(p, ".meme-nom"), /3 des 5 fichiers existent déjà ici/);
   await garder(p, "lot");
   await p.click(".meme-nom button[value=nouveaux]");
   await p.waitForSelector(".upload-bilan");
