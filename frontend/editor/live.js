@@ -20,9 +20,10 @@
 //
 // Le serveur ne lit pas les étapes et sert d'arbitre (src/notes/live.rs).
 
-import { EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, PluginKey, Selection, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
-import { Step } from "prosemirror-transform";
+import { Slice } from "prosemirror-model";
+import { ReplaceStep, Step } from "prosemirror-transform";
 import { collab, receiveTransaction, sendableSteps, getVersion } from "prosemirror-collab";
 
 import { schema } from "./format.js";
@@ -46,7 +47,7 @@ const MAX_RETRY_DELAY = 15000; // reconnexion : 1 s, 2 s, 4 s… jusqu'à 15 s
 const MAX_STEPS = 1000; // étapes par envoi : au-delà, le serveur les ignore (MAX_STEPS_PER_MESSAGE)
 const MAX_MESSAGE = 1 << 20; // taille d'un envoi : au-delà, le serveur coupe
 const MAX_LOT = MAX_MESSAGE - 1024; // les étapes d'un envoi, sans ce qui les entoure
-const COLLAGE_REFUSE = "Trop long pour être collé d'un coup : colle en plusieurs fois, et ajoute les images comme fichiers";
+const IMAGE_REFUSEE = "Image trop lourde pour être collée dans le texte : ajoute-la comme fichier";
 export const NOTE_TROP_LONGUE = "Note trop longue pour être enregistrée : retire une image collée, ou coupe-la en deux notes";
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 // App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
@@ -147,6 +148,48 @@ function lot(steps) {
   return steps.slice(0, n);
 }
 
+const passe = (step) => lot([step.toJSON()]).length > 0;
+
+/** La même modification que `tr`, en étapes qui tiennent chacune dans un envoi : annuler l'effacement d'une longue
+ *  note, coller un long cours. Null si un seul morceau, une image dans le texte, n'y tient pas. L'historique la
+ *  compte comme une frappe : annuler de nouveau la défait. */
+function decouper(state, tr) {
+  if (tr.steps.every(passe)) return tr;
+  const avant = state.doc;
+  const apres = tr.doc;
+  // Les blocs restés les mêmes au début et à la fin ne bougent pas.
+  const n = Math.min(avant.childCount, apres.childCount);
+  let i = 0;
+  let de = 0;
+  let fin = 0;
+  for (; i < n && avant.child(i).eq(apres.child(i)); i += 1) de += avant.child(i).nodeSize;
+  for (let j = 1; j <= n - i && avant.child(avant.childCount - j).eq(apres.child(apres.childCount - j)); j += 1) {
+    fin += avant.child(avant.childCount - j).nodeSize;
+  }
+  const bout = apres.content.size - fin;
+  // On coupe dans un texte (tout ce qui l'entoure reste valide), jamais au milieu d'un émoji.
+  const coupable = (pos) => {
+    const { parent, nodeBefore } = apres.resolve(pos);
+    return parent.inlineContent && !/[\ud800-\udbff]$/.test(nodeBefore?.text ?? "");
+  };
+  const suite = state.tr;
+  let a = avant.content.size - fin;
+  do {
+    const { depth } = apres.resolve(de);
+    const etape = (vers) => new ReplaceStep(de, a, new Slice(apres.slice(de, vers, true).content, depth, 0));
+    let vers = bout;
+    while (!passe(etape(vers))) {
+      vers = Math.floor((de + vers) / 2);
+      while (vers > de && !coupable(vers)) vers -= 1;
+      if (vers === de) return null;
+    }
+    suite.step(etape(vers));
+    de = vers;
+    a = vers + apres.resolve(vers).depth; // la suite prend place avant ce qui referme les blocs ouverts
+  } while (de < bout);
+  return suite.setSelection(Selection.fromJSON(suite.doc, tr.selection.toJSON())).scrollIntoView();
+}
+
 // ------------------------------------------------------------- Étapes reçues
 
 /** Applique des étapes du serveur à `state` ; `apply(state, tr)` rend l'état
@@ -215,7 +258,7 @@ export function startLive(hooks) {
   let crowd = 0; // combien d'autres écrivaient avant lui
   let savedMd = null; // le dernier Markdown enregistré que l'on connaisse
   let whole = false; // notre reprise remplace tout le texte, et n'est pas encore confirmée (app)
-  let refus = false; // le dernier collage, trop long, n'est pas entré dans la note
+  let refus = false; // la dernière image collée, trop lourde, n'est pas entrée dans la note
   let hiddenAt = Infinity;
   const timers = {};
 
@@ -624,7 +667,7 @@ export function startLive(hooks) {
     writers = new Set();
     unplanSave();
     if (dirty || behind()) planSave(dirty);
-    if (!dirty) setStatus(refus ? "error" : "saved", refus ? COLLAGE_REFUSE : `Enregistré à ${message.at}`, "enregistre");
+    if (!dirty) setStatus(refus ? "error" : "saved", refus ? IMAGE_REFUSEE : `Enregistré à ${message.at}`, "enregistre");
   }
 
   function setRevision(revision) {
@@ -720,12 +763,14 @@ export function startLive(hooks) {
   connect();
 
   return {
-    /** Une modification (un collage) trop longue pour un envoi ne partirait jamais : vrai si elle est à écarter. */
-    refuse(tr) {
-      if (!tr.docChanged || isRemote(tr) || tr.steps.every((step) => lot([step.toJSON()]).length)) return false;
-      refus = true;
-      setStatus("error", COLLAGE_REFUSE, dirty ? undefined : "enregistre");
-      return true;
+    /** La transaction à appliquer à la place de `tr`, que le serveur acceptera ; null si elle ne partirait jamais. */
+    preparer(tr) {
+      const prete = isRemote(tr) ? tr : decouper(view.state, tr);
+      if (!prete) {
+        refus = true;
+        setStatus("error", IMAGE_REFUSEE, dirty ? undefined : "enregistre");
+      }
+      return prete;
     },
     /** Une transaction vient d'être appliquée à la vue. */
     afterTransaction(tr) {

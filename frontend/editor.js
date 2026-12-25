@@ -279,7 +279,8 @@ function initEditor() {
   const classicState = (doc, selection) => EditorState.create({ doc, plugins, selection });
 
   function dispatchTransaction(tr) {
-    if (live?.refuse(tr)) return;
+    if (live) tr = live.preparer(tr);
+    if (!tr) return;
     view.updateState(view.state.apply(tr));
     if (live) {
       if (tr.docChanged) textarea.value = toMarkdown(view.state.doc);

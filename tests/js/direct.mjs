@@ -7,6 +7,7 @@ import { mock } from "node:test";
 import { EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 import { collab } from "prosemirror-collab";
+import { history, undo } from "prosemirror-history";
 import { schema, parseMarkdown, toMarkdown } from "../../frontend/editor/format.js";
 import { startLive, liveCursors } from "../../frontend/editor/live.js";
 
@@ -105,11 +106,13 @@ function ouvrir(reglages, crochets = {}) {
     setStatus: (etat, texte) => Object.assign(p, { etat, texte }),
     toMarkdown,
     buildDoc: (md, etapes, photo) => etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, photo ? schema.nodeFromJSON(JSON.parse(photo)) : md ? parseMarkdown(md) : vide()),
-    createState: (doc, version, clientID) => EditorState.create({ doc, plugins: [collab({ version, clientID }), liveCursors()] }),
+    createState: (doc, version, clientID) => EditorState.create({ doc, plugins: [collab({ version, clientID }), liveCursors(), history()] }),
     ready: (state) => {
       p.vue = {
         state,
-        dispatch(tr) {
+        dispatch(recue) {
+          const tr = p.live.preparer(recue);
+          if (!tr) return;
           this.state = this.state.apply(tr);
           p.live.afterTransaction(tr);
         },
@@ -420,11 +423,11 @@ for (const autre of [false, true]) {
   const attendre = (fois) => {
     for (let i = 0; i < fois; i += 1) mock.timers.tick(1000);
   };
-  // Un collage qui ne partirait jamais n'entre pas dans la note, et la page le dit ; la suite s'enregistre.
-  assert.equal(p.live.refuse(ajout(1 << 20)), true);
-  assert.match(p.texte, /Trop long pour être collé/);
+  // Une image qui ne partirait jamais n'entre pas dans la note, et la page le dit ; la suite s'enregistre.
+  p.vue.dispatch(p.vue.state.tr.insert(1, schema.nodes.image.create({ src: `data:image/png;base64,${"A".repeat(1 << 20)}` })));
+  assert.match(p.texte, /Image trop lourde/);
   assert.equal(p.live.unsaved(), false);
-  assert.equal(p.live.refuse(ajout(600_000)), false);
+  assert.equal(p.vue.state.doc.textContent, "");
   p.taper("cours");
   attendre(5);
   assert.equal(serveur.note.trim(), "cours");
@@ -453,6 +456,41 @@ for (const autre of [false, true]) {
   mock.timers.tick(10);
   assert.equal(session().length, 900_005);
   assert.equal(serveur.coupures, 0);
+}
+
+// ---- Effacer une longue note puis annuler, tout de suite ou une fois l'effacement enregistré : tout revient, chez
+// les autres et dans la note enregistrée. Coller le même texte passe aussi.
+const cours = Array.from({ length: 700 }, (_, i) =>
+  [`## Partie ${i} 😀`, `Du **gras**, de l'*italique* 😀${"😀".repeat(i % 7)} et du \`code\`. `.repeat(6), `1. un\n\n   suite ${i}\n   - dedans\n2. deux`, `> cité ${i}`, "```js\nconst a = 1;\n\nb();\n```", `| A | B |\n| --- | ---: |\n| ${i} | **2** |`].join("\n\n"),
+).join("\n\n");
+for (const [delai, geste] of [[0, "annuler"], [5, "annuler"], [5, "coller"]]) {
+  const p = ouvrir({ md: cours });
+  const entier = p.vue.state.doc;
+  const rejoue = () => serveur.etapes.reduce((doc, e) => Step.fromJSON(schema, JSON.parse(JSON.stringify(e))).apply(doc).doc, parseMarkdown(cours));
+  const attendre = (fois) => {
+    for (let i = 0; i < fois; i += 1) mock.timers.tick(1000);
+  };
+  p.vue.dispatch(p.vue.state.tr.delete(0, entier.content.size));
+  attendre(delai);
+  if (delai) assert.equal(serveur.note.trim(), "");
+  if (geste === "annuler") undo(p.vue.state, (tr) => p.vue.dispatch(tr));
+  else p.vue.dispatch(p.vue.state.tr.replaceWith(0, p.vue.state.doc.content.size, entier.content));
+  attendre(10);
+  assert.ok(p.vue.state.doc.eq(entier), "le texte est revenu à l'écran");
+  assert.ok(rejoue().eq(entier), "et chez les autres");
+  assert.equal(serveur.note, toMarkdown(entier));
+  assert.deepEqual([p.etat, p.live.unsaved(), serveur.coupures], ["saved", false, 0]);
+  assert.ok(serveur.etapes.length > 2, "plusieurs étapes");
+  p.live.close();
+}
+// Aucun émoji coupé en deux : le serveur ne saurait pas lire l'étape.
+for (const debut of ["", "x"]) {
+  const p = ouvrir();
+  p.vue.dispatch(p.vue.state.tr.insertText(debut + "😀".repeat(300_000), 1));
+  for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
+  assert.equal(session(), debut + "😀".repeat(300_000));
+  assert.ok(serveur.etapes.length > 1 && serveur.etapes.every((e) => !/\\ud[89a-f]/.test(JSON.stringify(e))), "émoji coupé");
+  p.live.close();
 }
 
 console.log("direct : ok");
