@@ -97,9 +97,8 @@ export async function fichiersDeTest(s) {
     await p.waitForSelector(`text=${nom}`, { timeout: 15000 }).catch(() => {});
     await p.waitForTimeout(700);
   };
-  await p.goto(racine);
-  await entrer("Perso");
-  const perso = p.url();
+  const perso = `${racine}?dossier=espace`;
+  await p.goto(perso);
   await creer("Cours");
   await p.goto(perso);
   await envoyer("Rapport de stage.txt", "Brouillon du rapport.");

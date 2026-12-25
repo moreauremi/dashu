@@ -150,18 +150,19 @@ async fn rechercher_par_le_nom_dans_l_endroit_montre() {
     // Dans École : tout l'espace, dossiers compris ; chaque résultat dit où
     // il est rangé.
     let found = alice.get("/files?dossier=espace&q=vlan").await.body;
-    assert!(found.contains("Trouvé dans École\u{a0}: 1 fichier"));
-    let row = crate::common::between(&found, "cours-vlan.pdf</span>", "</li>").unwrap();
-    assert!(row.contains("École / Réseaux"));
+    assert!(found.contains("1 résultat dans École\u{a0}: 1 fichier"));
+    let row =
+        crate::common::between(&found, "cours-<mark>vlan</mark>.pdf</span>", "</li>").unwrap();
+    assert!(row.contains("</svg>Réseaux</span>"));
     assert!(!found.contains("Planning-"));
-    // Pendant une recherche, ni les dossiers ni les notes de l'endroit.
-    assert!(!found.contains("class=\"file-row folder-row\""));
+    // Pendant une recherche, pas de tuiles.
+    assert!(!found.contains("folder-row"));
     // Accents ignorés, début de mot suffisant.
     let found = alice.get("/files?dossier=espace&q=ecole").await.body;
     assert!(found.contains("Planning-École.pdf"));
     let found = alice.get("/files?dossier=espace&q=osp").await.body;
     assert!(found.contains("tp-ospf.pdf"));
-    assert!(found.contains("École / Réseaux / TP"));
+    assert!(found.contains("Réseaux / TP"));
 
     // Dans un dossier : lui et ses sous-dossiers seulement.
     let found = alice
@@ -211,7 +212,7 @@ async fn rechercher_par_le_nom_dans_l_endroit_montre() {
 async fn filtrer_par_tag() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    setup(&app, &mut alice).await;
+    let (_, reseaux, _) = setup(&app, &mut alice).await;
     alice.post("/space", &[("slug", "ecole")]).await;
     for name in ["cours-vlan.pdf", "tp-ospf.pdf"] {
         let id = file_id(&app, name).await;
@@ -224,6 +225,12 @@ async fn filtrer_par_tag() {
         .post(&format!("/files/{planning}/tags"), &[("name", "examens")])
         .await;
 
+    // Un fichier de plus : la page dépasse 8 éléments et montre ses filtres.
+    for n in 0..6 {
+        alice
+            .upload_in_folder(&format!("annexe-{n}.pdf"), b"%PDF", reseaux)
+            .await;
+    }
     // Les tags des fichiers de l'endroit, avec leur nombre.
     let page = alice.get("/files?dossier=espace").await.body;
     let chips = crate::common::between(&page, "aria-label=\"Filtrer par tag\"", "</nav>").unwrap();

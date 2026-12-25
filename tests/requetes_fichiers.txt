@@ -25,10 +25,10 @@ src/files/acces.rs 0ff378c7194a : voir : le contrôle unique (fichier_visible!)
 src/files/acces.rs 29a33a6b75f4 : par_lien : le jeton du lien tient lieu de compte ; son auteur doit encore voir l'espace
 src/files/acces.rs fb1f06bdac36 : pour_export : espaces dont le compte est propriétaire
 src/files/acces.rs 7f93cc9dcdf5 : pour_vignette : service de conversion, rien n'est rendu à un compte
-src/files/mod.rs 640e70e3b108 : liste : fichiers rangés dans un espace du compte (space_access)
+src/files/mod.rs ad0174815822 : liste : fichiers rangés dans un espace du compte (space_access)
 src/files/mod.rs 2e6c9c28fbc2 : recherche par nom : numéros seulement, space_access, puis croisés avec la liste ci-dessus
-src/files/mod.rs 14597e265387 : liste du Temporaire du compte (user_id)
-src/files/mod.rs e8ecd8f2d028 : liste d'un dossier : space_access
+src/files/mod.rs a81e0c37fb87 : liste du Temporaire du compte (user_id)
+src/files/mod.rs 6b9ab5df40c6 : qui a envoyé un fichier : rangé dans un espace partagé du compte (space_access) ; le nom seulement si l'auteur en est encore membre
 src/files/mod.rs f91af9db55df : nombre de fichiers par espace du compte (space_access)
 src/files/mod.rs 4d96d9414937 : nombre de fichiers du Temporaire du compte (user_id)
 src/files/mod.rs 15a9519ad61b : garder un fichier : sa taille, dans le Temporaire du compte (user_id)

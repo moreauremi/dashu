@@ -248,6 +248,11 @@
   function refreshList() {
     const results = $("#file-results, #tool-results");
     if (!window.htmx || !results) return;
+    // Compte neuf : la recherche et les boutons arrivent avec le premier fichier.
+    if ("neuf" in results.dataset) {
+      window.htmx.ajax("GET", location.pathname + location.search, { target: "body", swap: "innerHTML transition:true" });
+      return;
+    }
     const target = `#${results.id}`;
     // L'adresse entière : dans l'onglet Fichiers, ?dossier=… dit quel dossier.
     window.htmx.ajax("GET", location.pathname + location.search, { target, select: target, swap: "outerHTML" });

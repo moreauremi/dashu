@@ -45,6 +45,7 @@ mod espaces_suite;
 mod etag;
 mod export;
 mod fichiers_acces;
+mod fichiers_liste;
 mod fichiers_tags;
 mod files;
 mod installation;

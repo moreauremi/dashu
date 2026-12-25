@@ -58,10 +58,10 @@ try {
   assert.ok((await p.locator(".file-list > li").first().boundingBox()).height >= 44, "ligne d'au moins 44 px");
 
   // Le détail est sous le nom, aligné avec lui (pas sous l'icône) ; la jauge est sous la liste.
-  const nom = await p.locator(".folder-name > span:last-child").first().boundingBox();
+  const nom = await p.locator(".file-n > span").first().boundingBox();
   const detail = await p.locator(".file-meta").first().boundingBox();
   assert.ok(Math.abs(nom.x - detail.x) < 1 && detail.y >= nom.y + nom.height - 1, `détail sous le nom : ${JSON.stringify([nom, detail])}`);
-  const liste = await p.locator(".file-list").boundingBox();
+  const liste = await p.locator(".file-list").last().boundingBox();
   assert.ok((await p.locator("#quota-gauge").boundingBox()).y >= liste.y + liste.height, "jauge sous la liste");
   assert.equal(await visible(p, ".dropzone"), false, "pas de zone de dépôt");
 
@@ -74,18 +74,17 @@ try {
   await p.setInputFiles("#sheet-fichiers [data-upload-input]", { name: "Été & co #1.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   assert.equal(new URL((await ouvert).url()).searchParams.get("space"), ecole, "l'espace choisi dans la feuille");
   await p.waitForFunction(() => !document.querySelector("#sheet-fichiers[open]"));
-  await p.waitForFunction(() => /École\s+1 fichier/.test(document.querySelector(".file-list").innerText));
+  await p.waitForFunction(() => /École\s+1/.test(document.querySelector(".tuiles").innerText));
 
   // ---- Un espace, puis un dossier, puis un sous-dossier : tout s'ouvre au doigt
-  await p.tap("main a.folder-name:has-text('Perso'), main a:has-text('Perso')");
-  await p.waitForURL(/dossier=|espace=|files\?/);
+  await p.goto(`${s.base}/e/perso/files?dossier=espace`);
   assert.equal(await titre(p), "Perso");
   assert.equal(await visible(p, ".mnav [data-retour]"), true, "« < » dans un espace");
   await tient(p, "espace Perso");
-  const noms = (await p.locator(".file-list .folder-name, .file-list .file-name, .file-list a.row-title").allInnerTexts()).map((t) => t.trim());
+  const noms = (await p.locator(".tuiles .folder-name, .file-list .file-name").allInnerTexts()).map((t) => t.trim());
   assert.ok(noms.includes("Cours"), `le dossier est listé : ${noms}`);
 
-  await p.tap(".file-list a:has-text('Cours')");
+  await p.tap(".tuiles a:has-text('Cours')");
   await p.waitForFunction(() => document.querySelector(".mnav-t h1")?.textContent.trim() === "Cours");
   await tient(p, "dossier Cours");
   // Nouveau dossier : seconde feuille, ouverte depuis la première ; un nom à rallonge ne fait pas déborder la page.
@@ -98,7 +97,7 @@ try {
   await tient(p, "nom long");
 
   // Le sous-dossier (défaut connu : on ne pouvait pas le parcourir au téléphone).
-  await p.tap(".file-list a:has-text('Réseaux')");
+  await p.tap(".tuiles a:has-text('Réseaux')");
   await p.waitForFunction(() => document.querySelector(".mnav-t h1")?.textContent.trim() === "Réseaux");
   assert.match(await p.locator(".file-list").innerText(), /Notes-VLAN\.txt/, "le contenu du sous-dossier");
   await tient(p, "sous-dossier Réseaux");

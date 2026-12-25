@@ -70,7 +70,7 @@ pub struct Auteur {
 }
 
 #[derive(sqlx::FromRow)]
-struct AuteurRow {
+pub(crate) struct AuteurRow {
     id: i64,
     first_name: Option<String>,
     last_name: Option<String>,
@@ -79,13 +79,13 @@ struct AuteurRow {
 }
 
 /// Les notes que d'autres membres ont écrites dans un espace partagé du
-/// compte `reader` (une seule : `only`). Une note de soi, ou d'un espace dont
+/// compte `reader` (seulement celles de `only`, s'il y en a). Une note de soi, ou d'un espace dont
 /// on est seul, n'a pas d'auteur à montrer. Un auteur qui n'est plus membre
 /// de l'espace n'est pas lu : « Compte supprimé ».
 pub(crate) async fn auteurs(
     db: &SqlitePool,
     reader: i64,
-    only: Option<i64>,
+    only: Option<&[i64]>,
 ) -> AppResult<HashMap<i64, Auteur>> {
     let rows: Vec<AuteurRow> = sqlx::query_as(
         "SELECT n.id, u.first_name, u.last_name, u.username, u.avatar_color
@@ -95,14 +95,18 @@ pub(crate) async fn auteurs(
              WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
                AND n.user_id != ?1
                AND (SELECT COUNT(*) FROM space_access WHERE space_id = n.space_id) > 1
-               AND (?2 IS NULL OR n.id = ?2)",
+               AND (?2 IS NULL OR n.id IN (SELECT value FROM json_each(?2)))",
     )
     .bind(reader)
-    .bind(only)
+    .bind(only.map(|ids| serde_json::json!(ids).to_string()))
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
+    Ok(noms_des_auteurs(rows))
+}
+
+/// Ce que la page montre de chaque auteur lu (aussi pour les fichiers).
+pub(crate) fn noms_des_auteurs(rows: Vec<AuteurRow>) -> HashMap<i64, Auteur> {
+    rows.into_iter()
         .map(|row| {
             let AuteurRow {
                 id,
@@ -145,7 +149,7 @@ pub(crate) async fn auteurs(
             };
             (id, auteur)
         })
-        .collect())
+        .collect()
 }
 
 /// Une section de la liste : les notes d'un dossier du premier niveau (sous-
@@ -415,23 +419,7 @@ pub async fn list(
     let page_lignes: Vec<Ligne> = classees.drain(debut..fin).map(|(_, l)| l).collect();
     let mut items = lire_items(&state.db, &page_lignes, fts.as_deref(), now).await?;
 
-    // Tags de chaque note affichée (une seule requête pour toute la liste).
-    let mut tags_by_note: HashMap<i64, Vec<String>> = HashMap::new();
-    for row in sqlx::query!(
-        r#"SELECT DISTINCT nt.note_id AS "note_id!", t.name AS "name!"
-           FROM note_tags nt
-           JOIN tags t ON t.id = nt.tag_id
-           JOIN notes n ON n.id = nt.note_id
-           WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND n.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR n.space_id = ?2)
-           ORDER BY t.name"#,
-        user,
-        space
-    )
-    .fetch_all(&state.db)
-    .await?
-    {
-        tags_by_note.entry(row.note_id).or_default().push(row.name);
-    }
+    let mut tags_by_note = tags_by_note(&state.db, user, space).await?;
     let mut auteurs = auteurs(&state.db, user, None).await?;
     for item in &mut items {
         item.auteur = auteurs.remove(&item.id);
@@ -801,10 +789,10 @@ pub(crate) fn plain_title(title: &str) -> String {
 #[derive(Clone, sqlx::FromRow)]
 pub(crate) struct Ligne {
     pub(crate) id: i64,
-    pinned: bool,
+    pub(crate) pinned: bool,
     pub(crate) updated: i64,
     pub(crate) space_id: i64,
-    folder_id: Option<i64>,
+    pub(crate) folder_id: Option<i64>,
     /// bm25 en millionièmes (plus petit = plus pertinent) ; 0 hors recherche.
     score: i64,
 }
@@ -861,6 +849,53 @@ pub(crate) async fn lignes(
     }
 }
 
+/// Tags des notes visibles dans `space` (voir [`lignes`]), en une requête.
+pub(crate) async fn tags_by_note(
+    db: &SqlitePool,
+    user: i64,
+    space: Option<i64>,
+) -> AppResult<HashMap<i64, Vec<String>>> {
+    let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
+    for row in sqlx::query!(
+        r#"SELECT DISTINCT nt.note_id AS "note_id!", t.name AS "name!"
+           FROM note_tags nt
+           JOIN tags t ON t.id = nt.tag_id
+           JOIN notes n ON n.id = nt.note_id
+           WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND n.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR n.space_id = ?2)
+           ORDER BY t.name"#,
+        user,
+        space
+    )
+    .fetch_all(db)
+    .await?
+    {
+        tags.entry(row.note_id).or_default().push(row.name);
+    }
+    Ok(tags)
+}
+
+/// Titres des notes visibles dans `space` (voir [`lignes`]), sans leur texte :
+/// le tri par nom de l'onglet Fichiers.
+pub(crate) async fn titres(
+    db: &SqlitePool,
+    user: i64,
+    space: Option<i64>,
+) -> AppResult<HashMap<i64, String>> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, title FROM notes
+         WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+           AND (?2 IS NULL OR space_id = ?2)",
+    )
+    .bind(user)
+    .bind(space)
+    .fetch_all(db)
+    .await?;
+    let cle = cle::cle();
+    rows.into_iter()
+        .map(|(id, titre)| Ok((id, plain_title(&cle.titre(id, &titre)?))))
+        .collect()
+}
+
 /// Lit le texte des `lignes` (une note à la fois, `cle::Lecteur`) : titre et
 /// extrait, avec les mots de `fts` surlignés en recherche.
 pub(crate) async fn lire_items(
@@ -910,33 +945,6 @@ pub(crate) async fn lire_items(
         });
     }
     Ok(items)
-}
-
-/// Les 300 notes les plus récentes (onglet Fichiers).
-pub(crate) async fn recent_in_space(
-    db: &SqlitePool,
-    user: i64,
-    space: Option<i64>,
-    tag: Option<&str>,
-    now: i64,
-) -> AppResult<Vec<NoteItem>> {
-    let mut lignes = lignes(db, user, space, tag, None).await?;
-    lignes.truncate(300);
-    lire_items(db, &lignes, None, now).await
-}
-
-/// Les 50 notes les plus pertinentes pour `fts` (onglet Fichiers).
-pub(crate) async fn search_in_space(
-    db: &SqlitePool,
-    user: i64,
-    space: Option<i64>,
-    fts: &str,
-    tag: Option<&str>,
-    now: i64,
-) -> AppResult<Vec<NoteItem>> {
-    let mut lignes = lignes(db, user, space, tag, Some(fts)).await?;
-    lignes.truncate(50);
-    lire_items(db, &lignes, Some(fts), now).await
 }
 
 /// Un caractère de mot pour l'index (tokenizer `unicode61` de SQLite) :
@@ -1304,7 +1312,9 @@ pub async fn edit_page(
             .await?,
         audit,
         word,
-        auteur: auteurs(&state.db, ctx.user.id, Some(id)).await?.remove(&id),
+        auteur: auteurs(&state.db, ctx.user.id, Some(&[id]))
+            .await?
+            .remove(&id),
         shell: ctx.shell("notes").await?,
     };
     Ok(web::html(page))

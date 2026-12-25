@@ -15,7 +15,7 @@ async fn id_of(app: &TestApp, table: &str, column: &str, name: &str) -> i64 {
 
 /// La ligne d'un élément de la liste, de son nom à la fin de la ligne.
 fn row<'a>(page: &'a str, name: &str) -> &'a str {
-    let list = &page[page.find("class=\"file-list\"").expect("liste")..];
+    let list = &page[page.find("id=\"file-results\"").expect("liste")..];
     between(list, &format!("<span>{name}</span>"), "</li>")
         .unwrap_or_else(|| panic!("« {name} » absent de la liste"))
 }
@@ -111,11 +111,14 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     assert!(line.contains(&format!("popovertarget=\"pd-delete-{cours}\"")));
     assert!(line.contains(&format!("id=\"pd-delete-{cours}\"")));
 
-    // Une note : la ranger ailleurs.
+    // Une note : le menu de toute la liste (app.js le remplit), dont la
+    // ranger ailleurs.
     let line = row(&page, "Idées");
-    only_more_button(line, &format!("pm-actions-note-{note}"));
-    assert!(line.contains(&choice("move", "Ranger ailleurs")));
-    assert!(line.contains(&format!("hx-get=\"/destinations?note={note}")));
+    only_more_button(line, "pm-actions-note");
+    assert!(line.contains(&format!("data-note=\"{note}\"")));
+    let menu = between(&page, "id=\"pm-actions-note\"", "</div>\n").unwrap();
+    assert!(menu.contains(&choice("move", "Ranger ailleurs")));
+    assert!(menu.contains("data-note-move=\"/destinations?next="));
 
     // Dans Temporaire, le fichier se garde dans un dossier.
     alice.upload_to_tools("scan.pdf", b"%PDF scan").await;

@@ -14,6 +14,7 @@
 
 mod acces;
 pub(crate) mod en_note;
+mod liste;
 pub mod quota;
 pub mod share;
 pub mod tags;
@@ -42,7 +43,8 @@ use tokio::io::AsyncWriteExt;
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::config::FilesConfig;
-use crate::spaces::Space;
+use crate::notes::Auteur;
+use crate::spaces::{Space, SpaceTag};
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
@@ -59,10 +61,11 @@ pub(crate) const FILE_CSP: &str = "default-src 'none'; sandbox";
 // ---------------------------------------------------------------------
 //
 // L'onglet Fichiers est une arborescence (SPEC, « Dossiers ») : à la racine,
-// un dossier par espace et Temporaire ; dans un espace, ses dossiers, ses
-// notes et ses fichiers ; dans un dossier, ses sous-dossiers et son contenu.
+// une tuile par espace, Temporaire et la corbeille ; ailleurs, une tuile par
+// dossier. Dessous, tout ce que l'endroit contient, sous-dossiers compris :
+// notes et fichiers mêlés, les plus récents d'abord (`liste`).
 
-/// Un fichier de la liste d'un dossier (voir `list`).
+/// Un fichier de la liste d'un endroit (voir `list`).
 struct DirFileRow {
     id: i64,
     name: String,
@@ -71,11 +74,15 @@ struct DirFileRow {
     updated_at: i64,
     thumb: i64,
     expires_at: Option<i64>,
+    space_id: i64,
+    folder_id: Option<i64>,
 }
 
 pub struct FileItem {
     pub id: i64,
     pub name: String,
+    /// Le nom prêt à insérer (échappé, avec `<mark>` en cas de recherche).
+    pub name_html: String,
     pub size: String,
     /// Libellé court du type : « PDF », « Image »…
     pub kind: &'static str,
@@ -92,8 +99,10 @@ pub struct FileItem {
     pub expires: Option<String>,
     /// Ses tags.
     pub tags: Vec<String>,
-    /// Résultat d'une recherche : où il est rangé, « École / Math ».
-    pub place: Option<String>,
+    /// Où il est rangé, si la page ne le dit pas déjà.
+    pub lieu: Option<Lieu>,
+    /// Dans un espace partagé, l'autre membre qui l'a envoyé.
+    pub auteur: Option<Auteur>,
     /// Un lien de partage est valable.
     pub shared: bool,
     /// Le nom sans son extension, et l'extension (renommage).
@@ -108,7 +117,7 @@ pub struct DropAt {
     pub folder: Option<i64>,
 }
 
-/// Une ligne « dossier » : le dossier d'un espace ou Temporaire (à la
+/// Une tuile : le dossier d'un espace, Temporaire ou la corbeille (à la
 /// racine), ou un dossier.
 pub struct FolderRow {
     /// Dossier ; `None` pour le dossier d'un espace et pour Temporaire, qui ne
@@ -118,6 +127,8 @@ pub struct FolderRow {
     pub href: String,
     /// « 2 dossiers, 3 notes et 1 fichier »
     pub summary: String,
+    /// Notes et fichiers qu'il contient, à tous les niveaux.
+    pub count: i64,
     pub empty: bool,
     pub icon: &'static str,
     /// Couleur de l'espace, pour le dossier d'un espace.
@@ -130,13 +141,55 @@ pub struct FolderRow {
     pub picker: Option<String>,
 }
 
-/// Une note rangée dans le dossier montré.
+/// Où est rangé un élément : l'espace (à la racine seulement) et le chemin
+/// de son dossier sous l'endroit montré, « Réseaux / TP ».
+pub struct Lieu {
+    pub space: Option<SpaceTag>,
+    pub dossier: String,
+}
+
+/// Une note de l'endroit montré.
 pub struct NoteRow {
     pub id: i64,
     pub title: String,
+    /// Titre et extrait prêts à insérer (échappés, `<mark>` en recherche).
+    pub title_html: String,
+    pub excerpt_html: String,
     pub pinned: bool,
     pub updated: String,
-    pub picker: String,
+    pub tags: Vec<String>,
+    pub lieu: Option<Lieu>,
+    pub auteur: Option<Auteur>,
+}
+
+pub enum Rangee {
+    Note(NoteRow),
+    Fichier(FileItem),
+}
+
+/// Des lignes sous un même titre : « Épinglés », une période, ou rien.
+pub struct Section {
+    /// Identifiant de la section, le même d'une page à l'autre.
+    pub cle: String,
+    pub titre: Option<String>,
+    pub rangees: Vec<Rangee>,
+    /// Page suivante : la suite d'une section déjà affichée.
+    pub suite: bool,
+}
+
+/// « Voir la suite (encore 42) ».
+struct Suite {
+    href: String,
+    reste: usize,
+}
+
+/// Les filtres et le tri, chacun avec l'adresse qui le met ou le retire.
+struct Filtres {
+    /// Tout, Notes, Fichiers (vide si le module Notes est coupé).
+    types: Vec<(&'static str, String, bool)>,
+    /// « Seulement Perso » : adresse, en cours, et l'espace Perso.
+    seul: Option<(String, bool, i64)>,
+    tris: [(&'static str, String, bool); 2],
 }
 
 /// Un pas du fil d'Ariane ; le dernier (l'endroit montré) n'a pas de lien.
@@ -183,8 +236,22 @@ struct ListPage {
     /// L'endroit montré, en entier : « École / Math ».
     place: String,
     folders: Vec<FolderRow>,
-    notes: Vec<NoteRow>,
-    items: Vec<FileItem>,
+    /// « Dossiers », ou « Espaces et dossiers » à la racine.
+    folders_title: &'static str,
+    sections: Vec<Section>,
+    suite: Option<Suite>,
+    /// Compte neuf : une invitation, ni recherche ni filtres.
+    neuf: bool,
+    /// Pas avec quelques éléments, qui se voient d'un coup d'œil.
+    filtres: Option<Filtres>,
+    /// Un filtre est en cours : adresse de la même page sans lui.
+    sans_filtre: Option<String>,
+    /// « 3 résultats dans École : 2 notes et 1 fichier »
+    compte: String,
+    /// Une recherche ailleurs qu'à la racine : la même, partout.
+    partout: Option<String>,
+    /// Début de l'adresse de la fenêtre « Ranger » d'une note.
+    picker_url: String,
     /// Compressions en cours ou récentes (vide si les outils sont désactivés).
     jobs: crate::tools::JobsPanel,
     /// Espaces proposés pour un envoi (à la racine et dans un espace).
@@ -204,14 +271,15 @@ struct ListPage {
     /// ce qu'il contient (pas dans Temporaire).
     q: String,
     tag: Option<String>,
-    /// Une recherche ou un filtre est en cours : la page montre ses
-    /// résultats, à plat, au lieu du contenu du dossier.
+    /// Une recherche est en cours : ses résultats, sans tuiles ni périodes.
     searching: bool,
+    /// Filtre « Notes » ou « Fichiers », pour le formulaire de recherche.
+    kind: Option<&'static str>,
     /// Valeur de `dossier` pour le formulaire de recherche.
     dossier: String,
     /// « Rechercher dans École »
     search_label: String,
-    /// Tags des fichiers de l'endroit, avec leur nombre.
+    /// Tags des notes et des fichiers de l'endroit, avec leur nombre.
     chips: Vec<crate::notes::TagChip>,
     /// La même adresse, sans le filtre par tag.
     clear_tag_href: String,
@@ -220,6 +288,21 @@ struct ListPage {
     quota: Option<quota::Usage>,
 }
 
+/// La suite de la liste, pour htmx (défilement infini).
+#[derive(Template)]
+#[template(path = "files/_suite.html")]
+struct SuitePage {
+    sections: Vec<Section>,
+    suite: Option<Suite>,
+    searching: bool,
+    here: String,
+}
+
+/// Clé de session du tri choisi.
+/// raccourci : gardé par connexion, pas sur le compte (il faudrait une
+/// migration) ; à changer si le choix doit suivre d'un appareil à l'autre.
+const TRI: &str = "files_tri";
+
 #[derive(Deserialize)]
 pub struct ListQuery {
     /// `racine`, `espace`, `temporaire` ou le numéro d'un dossier.
@@ -227,13 +310,18 @@ pub struct ListQuery {
     /// Ancien filtre « Seulement Perso » : le dossier de l'espace.
     #[serde(default)]
     seul: u8,
-    /// Recherche sur le nom des fichiers.
+    /// Recherche : le nom des fichiers, le titre et le texte des notes.
     q: Option<String>,
     /// Filtre par tag.
     tag: Option<String>,
-    /// Dans la corbeille : une sorte d'élément (`note`, `fichier`…).
+    /// `notes` ou `fichiers` ; dans la corbeille : une sorte d'élément
+    /// (`note`, `fichier`…).
     #[serde(rename = "type")]
     kind: Option<String>,
+    /// `date` ou `nom` : le tri, retenu pour la suite.
+    tri: Option<String>,
+    /// Curseur de la page suivante (voir `liste::Curseur`).
+    apres: Option<String>,
 }
 
 /// Endroit montré par l'onglet Fichiers.
@@ -249,6 +337,7 @@ enum View {
 pub async fn list(
     ctx: Ctx,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> AppResult<Response> {
     // Outil masqué dans cet espace : retour à l'accueil (SPEC, « Outils par espace »).
@@ -357,12 +446,23 @@ pub async fn list(
             (name, view_url(&space.slug, folder), crumbs, Some(folder))
         }
     };
-    // La recherche et le tag en cours font partie de la page : une action
+    // Filtre par type ; le module Notes coupé, il n'y a que des fichiers.
+    let notes_cut = ctx.tools.is_cut("notes");
+    let kind = match query.kind.as_deref() {
+        Some("notes") if !notes_cut => Some("notes"),
+        Some("fichiers") if !notes_cut => Some("fichiers"),
+        _ => None,
+    };
+    // La recherche et les filtres en cours font partie de la page : une action
     // (renommer, ranger, supprimer…) ou le rechargement après un envoi y
     // ramène sans les perdre.
     let here = {
         let mut params = form_urlencoded::Serializer::new(String::new());
-        for (key, value) in [("q", query.q.as_deref()), ("tag", query.tag.as_deref())] {
+        for (key, value) in [
+            ("q", query.q.as_deref()),
+            ("tag", query.tag.as_deref()),
+            ("type", kind),
+        ] {
             if let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) {
                 params.append_pair(key, value);
             }
@@ -376,11 +476,14 @@ pub async fn list(
         }
     };
 
+    let temp = matches!(view, View::Temp);
+    // La racine ouverte depuis Perso : elle tient lieu de Perso.
+    let accueil = matches!(view, View::Root) && space.is_overview();
     let contents = folders::contents(&state.db, user, &all).await?;
-    let folder_rows = match (&view, inside) {
-        (View::Root, _) => root_rows(&ctx, &state.db, &all).await?,
-        (_, Some(parent)) => all
-            .iter()
+    // Le module Notes coupé, une tuile ne compte que ce que la liste montre.
+    let compte_de = |c: &folders::Contents| c.files + if notes_cut { 0 } else { c.notes };
+    let dossiers_de = |parent: Option<i64>| -> Vec<FolderRow> {
+        all.iter()
             .filter(|f| f.space_id == space.id && f.parent_id == parent)
             .map(|f| {
                 let content = contents.get(&f.id).copied().unwrap_or_default();
@@ -389,6 +492,7 @@ pub async fn list(
                     name: f.name.clone(),
                     href: view_url(&space.slug, Some(f.id)),
                     summary: content.describe(),
+                    count: compte_de(&content),
                     empty: content.is_empty(),
                     icon: "folder",
                     color: None,
@@ -400,54 +504,34 @@ pub async fn list(
                     picker: Some(folders::picker_url("dossier", f.id, Some(&here))),
                 }
             })
-            .collect(),
+            .collect()
+    };
+    let folder_rows = match (&view, inside) {
+        (View::Root, _) => {
+            let mut rows = root_rows(&ctx, &state.db, &all, compte_de).await?;
+            if accueil {
+                // Après les espaces, avant Temporaire et la corbeille.
+                let fin = rows.len() - 2;
+                rows.splice(fin..fin, dossiers_de(None));
+            }
+            rows
+        }
+        (_, Some(parent)) => dossiers_de(parent),
         _ => Vec::new(),
     };
 
-    let notes = match inside {
-        Some(folder) => sqlx::query!(
-            r#"SELECT id AS "id!", title, pinned AS "pinned!: bool", updated_at
-               FROM notes WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
-                 AND space_id = ?2 AND folder_id IS ?3
-               ORDER BY pinned DESC, updated_at DESC, id DESC"#,
-            user,
-            space.id,
-            folder
-        )
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .map(|row| {
-            let title = crate::notes::cle::cle().titre(row.id, &row.title)?;
-            Ok::<_, AppError>(NoteRow {
-                id: row.id,
-                title: if title.trim().is_empty() {
-                    "Sans titre".into()
-                } else {
-                    title
-                },
-                pinned: row.pinned,
-                updated: time::ago(row.updated_at, now),
-                picker: folders::picker_url("note", row.id, Some(&here)),
-            })
-        })
-        .collect::<Result<_, _>>()?,
-        None => Vec::new(),
-    };
-
-    let temp = matches!(view, View::Temp);
     let file_tags = tags::by_file(&state.db, user).await?;
     let shared = share::shared_files(&state.db, user).await?;
-    // Recherche sur le nom et filtre par tag : dans l'endroit montré et tout
-    // ce qu'il contient (à la racine, tous les espaces en service).
+    // Recherche et filtres, dans l'endroit montré et tout ce qu'il contient
+    // (à la racine, tous les espaces en service).
     let q = query.q.as_deref().unwrap_or_default().trim().to_string();
     let tag = query
         .tag
         .as_deref()
         .map(crate::notes::normalize_tag)
-        .filter(|t| !t.is_empty());
-    let fts = crate::notes::fts_query(&q);
-    let searching = !temp && (fts.is_some() || tag.is_some());
+        .filter(|t| !t.is_empty() && !temp);
+    let fts = crate::notes::fts_query(&q).filter(|_| !temp);
+    let searching = fts.is_some();
     let dossier = match &view {
         View::Root => "racine".to_string(),
         View::Space => "espace".to_string(),
@@ -455,11 +539,11 @@ pub async fn list(
         View::Folder(f) => f.id.to_string(),
     };
     // Dans un dossier : lui et ses sous-dossiers, à tous les niveaux.
-    let below: Vec<i64> = match &view {
+    let below: HashSet<i64> = match &view {
         View::Folder(f) => std::iter::once(f.id)
             .chain(folders::descendants(&all, f.id))
             .collect(),
-        _ => Vec::new(),
+        _ => HashSet::new(),
     };
     let in_scope = |space_id: i64, folder_id: Option<i64>| match &view {
         View::Root => ctx.spaces.iter().any(|s| s.id == space_id),
@@ -467,11 +551,20 @@ pub async fn list(
         View::Folder(_) => space_id == space.id && folder_id.is_some_and(|id| below.contains(&id)),
         View::Temp => false,
     };
-    let scoped: Vec<_> = if temp {
-        Vec::new()
+    let files_rows: Vec<DirFileRow> = if temp {
+        sqlx::query_as!(
+            DirFileRow,
+            r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at, space_id, folder_id
+               FROM files WHERE expires_at IS NOT NULL AND user_id = ?
+               ORDER BY updated_at DESC, id DESC"#,
+            user
+        )
+        .fetch_all(&state.db)
+        .await?
     } else {
-        sqlx::query!(
-            r#"SELECT id AS "id!", space_id, folder_id, name, mime, size, updated_at, thumb
+        sqlx::query_as!(
+            DirFileRow,
+            r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at, space_id, folder_id
                FROM files WHERE expires_at IS NULL
                  AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
                ORDER BY updated_at DESC, id DESC"#,
@@ -483,110 +576,227 @@ pub async fn list(
         .filter(|row| in_scope(row.space_id, row.folder_id))
         .collect()
     };
-    // Les tags des fichiers de l'endroit, avec leur nombre.
-    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
-    for row in &scoped {
-        for name in file_tags.get(&row.id).into_iter().flatten() {
-            *counts.entry(name.clone()).or_default() += 1;
+    // Les notes de l'endroit, sans leur texte (chiffré, lu pour la page seule).
+    let montre_notes = !temp && !notes_cut;
+    let space_scope = (!matches!(view, View::Root)).then_some(space.id);
+    let (note_rows, note_tags) = if montre_notes {
+        let mut rows = crate::notes::lignes(&state.db, user, space_scope, None, None).await?;
+        rows.retain(|n| in_scope(n.space_id, n.folder_id));
+        let tags = crate::notes::tags_by_note(&state.db, user, space_scope).await?;
+        (rows, tags)
+    } else {
+        Default::default()
+    };
+    let total = files_rows.len() + note_rows.len();
+
+    // Les tags de l'endroit, avec leur nombre.
+    let tags_of = |note: bool, id: i64| if note { &note_tags } else { &file_tags }.get(&id);
+    let mut counts: BTreeMap<&str, i64> = BTreeMap::new();
+    if !temp {
+        let endroit = note_rows
+            .iter()
+            .map(|n| (true, n.id))
+            .chain(files_rows.iter().map(|f| (false, f.id)));
+        for (note, id) in endroit {
+            for name in tags_of(note, id).into_iter().flatten() {
+                *counts.entry(name).or_default() += 1;
+            }
         }
     }
     let chips: Vec<crate::notes::TagChip> = counts
         .into_iter()
         .map(|(name, count)| {
-            let active = tag.as_deref() == Some(name.as_str());
+            let active = tag.as_deref() == Some(name);
             crate::notes::TagChip {
                 // Recliquer sur le tag actif retire le filtre.
-                href: filter_url(&dossier, &q, if active { None } else { Some(&name) }),
-                name,
+                href: filter_url(&dossier, &q, (!active).then_some(name), kind),
+                name: name.to_string(),
                 count,
                 active,
             }
         })
         .collect();
 
-    let items = if searching {
-        let found: Option<HashSet<i64>> = match &fts {
-            Some(fts) => Some(
-                // Le filtre d'accès est aussi dans la requête : l'index ne rend
-                // jamais un fichier d'un espace que le compte ne voit pas.
-                sqlx::query_scalar!(
-                    r#"SELECT rowid AS "id!: i64" FROM files_fts WHERE files_fts MATCH ?
-                         AND rowid IN (SELECT id FROM files WHERE space_id IN
-                                       (SELECT space_id FROM space_access WHERE user_id = ?))"#,
-                    fts,
-                    user
-                )
-                .fetch_all(&state.db)
-                .await?
-                .into_iter()
-                .collect(),
-            ),
-            None => None,
-        };
-        scoped
-            .into_iter()
-            .filter(|row| found.as_ref().is_none_or(|ids| ids.contains(&row.id)))
-            .filter(|row| {
-                tag.as_ref().is_none_or(|t| {
-                    file_tags
-                        .get(&row.id)
-                        .is_some_and(|names| names.contains(t))
-                })
-            })
-            .take(200)
-            .map(|row| FileItem {
-                id: row.id,
-                size: human_size(row.size),
-                kind: kind_label(&row.mime),
-                conversions: menu(tools, &row.mime, false),
-                thumb: row.thumb == 1,
-                icon: icon_for(&row.mime),
-                picker: folders::picker_url("fichier", row.id, Some(&here)),
-                expires: None,
-                tags: file_tags.get(&row.id).cloned().unwrap_or_default(),
-                shared: shared.contains(&row.id),
-                stem: split_name(&row.name).0.to_string(),
-                ext: split_name(&row.name).1.to_string(),
-                place: ctx
-                    .space_by_id(row.space_id)
-                    .map(|s| folders::label(&s.name, &all, row.folder_id)),
-                name: row.name,
-                updated: time::ago(row.updated_at, now),
-            })
-            .collect()
-    } else if matches!(view, View::Root) {
-        Vec::new()
+    // Ce que la recherche trouve ; le tag et le type trient ensuite.
+    let (mut found_notes, mut found_files) = (None, None);
+    if let Some(fts) = &fts {
+        // Le filtre d'accès est aussi dans la requête : l'index ne rend
+        // jamais un fichier d'un espace que le compte ne voit pas.
+        let ids: HashSet<i64> = sqlx::query_scalar!(
+            r#"SELECT rowid AS "id!: i64" FROM files_fts WHERE files_fts MATCH ?
+                 AND rowid IN (SELECT id FROM files WHERE space_id IN
+                               (SELECT space_id FROM space_access WHERE user_id = ?))"#,
+            fts,
+            user
+        )
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .collect();
+        found_files = Some(ids);
+        if montre_notes {
+            let lignes =
+                crate::notes::lignes(&state.db, user, space_scope, None, Some(fts)).await?;
+            found_notes = Some(lignes.iter().map(|n| n.id).collect::<HashSet<i64>>());
+        }
+    }
+    let apres = match query.apres.as_deref() {
+        Some(texte) => Some(
+            liste::Curseur::lire(texte)
+                .ok_or_else(|| AppError::BadRequest("curseur invalide".into()))?,
+        ),
+        None => None,
+    };
+    // Le tri demandé est retenu pour les visites suivantes.
+    let retenu = ctx.session.get::<String>(TRI).await?;
+    let demande = query.tri.as_deref().and_then(liste::Tri::lire);
+    if let Some(tri) = demande.filter(|t| retenu.as_deref() != Some(t.cle())) {
+        ctx.session.insert(TRI, tri.cle()).await?;
+    }
+    let tri = apres
+        .map(liste::Curseur::tri)
+        .or(demande)
+        .or_else(|| retenu.as_deref().and_then(liste::Tri::lire))
+        .unwrap_or(liste::Tri::Recents);
+    let par_nom = tri == liste::Tri::Nom;
+    let titres = if par_nom && montre_notes {
+        crate::notes::titres(&state.db, user, space_scope).await?
     } else {
-        let folder = inside.flatten();
-        // Deux requêtes plutôt qu'un `CASE WHEN` dans le WHERE : il empêchait
-        // tout index et faisait balayer la table `files` entière.
-        let rows = if temp {
-            sqlx::query_as!(
-                DirFileRow,
-                r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at
-                   FROM files WHERE expires_at IS NOT NULL AND user_id = ?
-                   ORDER BY updated_at DESC, id DESC"#,
-                user
-            )
-            .fetch_all(&state.db)
+        Default::default()
+    };
+    let nom_de = |name: Option<&str>| {
+        name.filter(|_| par_nom)
+            .map(crate::commands::fold)
+            .unwrap_or_default()
+    };
+    let garde = |note: bool, id: i64| {
+        let found = if note { &found_notes } else { &found_files };
+        found.as_ref().is_none_or(|ids| ids.contains(&id))
+            && tag.as_ref().is_none_or(|t| {
+                tags_of(note, id)
+                    .is_some_and(|names| names.iter().any(|n| n.eq_ignore_ascii_case(t)))
+            })
+    };
+    let mut elements: Vec<liste::Element> = Vec::with_capacity(total);
+    if kind != Some("fichiers") {
+        let gardees = note_rows
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| garde(true, n.id));
+        elements.extend(gardees.map(|(source, n)| liste::Element {
+            note: true,
+            id: n.id,
+            epingle: n.pinned && !searching,
+            updated: n.updated,
+            nom: nom_de(titres.get(&n.id).map(String::as_str)),
+            source,
+        }));
+    }
+    let trouvees = elements.len();
+    if kind != Some("notes") {
+        let gardes = files_rows
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| garde(false, f.id));
+        elements.extend(gardes.map(|(source, f)| liste::Element {
+            note: false,
+            id: f.id,
+            epingle: false,
+            updated: f.updated_at,
+            nom: nom_de(Some(&f.name)),
+            source,
+        }));
+    }
+    liste::trier(&mut elements, tri);
+    let (page_lignes, reste) = liste::page(&elements, tri, apres);
+
+    // Le texte des seules notes de la page, puis les auteurs.
+    let de_la_page: Vec<crate::notes::Ligne> = page_lignes
+        .iter()
+        .filter(|e| e.note)
+        .map(|e| note_rows[e.source].clone())
+        .collect();
+    let mut textes: std::collections::HashMap<i64, crate::notes::NoteItem> =
+        crate::notes::lire_items(&state.db, &de_la_page, fts.as_deref(), now)
             .await?
-        } else {
-            sqlx::query_as!(
-                DirFileRow,
-                r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at
-                   FROM files
-                   WHERE expires_at IS NULL AND space_id = ?2 AND folder_id IS ?3
-                     AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
-                   ORDER BY updated_at DESC, id DESC"#,
-                user,
-                space.id,
-                folder
-            )
-            .fetch_all(&state.db)
-            .await?
+            .into_iter()
+            .map(|n| (n.id, n))
+            .collect();
+    let ids = |note: bool| -> Vec<i64> {
+        let lignes = page_lignes.iter().filter(|e| e.note == note);
+        lignes.map(|e| e.id).collect()
+    };
+    let mut auteurs_notes = crate::notes::auteurs(&state.db, user, Some(&ids(true))).await?;
+    let mut auteurs_fichiers = auteurs(&state.db, user, &ids(false)).await?;
+
+    // Où est rangé un élément : ce que le titre de la page ne dit pas déjà.
+    let lieu = |space_id: i64, folder_id: Option<i64>| -> Option<Lieu> {
+        let chaine = folders::chain(&all, folder_id);
+        // Dans un dossier : la fin du chemin, après lui.
+        let debut = match &view {
+            View::Folder(ici) => chaine.iter().position(|f| f.id == ici.id)? + 1,
+            _ => 0,
         };
-        rows.into_iter()
-            .map(|row| FileItem {
+        let chemin: Vec<&str> = chaine[debut..].iter().map(|f| f.name.as_str()).collect();
+        let space = match &view {
+            View::Root => ctx.space_by_id(space_id).map(|s| SpaceTag {
+                name: s.name.clone(),
+                color: s.color.clone(),
+            }),
+            _ => None,
+        };
+        (space.is_some() || !chemin.is_empty()).then(|| Lieu {
+            space,
+            dossier: chemin.join(" / "),
+        })
+    };
+    let mots = fts.as_deref().map(crate::notes::mots_cherches);
+    let marque = |nom: &str| match &mots {
+        Some(mots) => crate::notes::mark_matches(&crate::notes::surligner(
+            nom,
+            mots,
+            &crate::notes::MARK_OPEN.to_string(),
+            &crate::notes::MARK_CLOSE.to_string(),
+        )),
+        None => web::escape(nom),
+    };
+    // Des périodes, sauf pour quelques éléments, une recherche ou un tri par nom.
+    let today = time::paris_date(now);
+    let section_de = |e: &liste::Element| -> (String, Option<String>) {
+        if par_nom || searching || temp {
+            ("tout".into(), None)
+        } else if e.epingle {
+            ("epingles".into(), Some("Épinglés".into()))
+        } else if total > liste::PEU {
+            let (cle, titre) = liste::periode(e.updated, today);
+            (cle, Some(titre))
+        } else {
+            ("tout".into(), None)
+        }
+    };
+    let mut sections: Vec<Section> = Vec::new();
+    for e in page_lignes {
+        let rangee = if e.note {
+            let n = &note_rows[e.source];
+            // Supprimée depuis le début de la requête : rien à montrer.
+            let Some(texte) = textes.remove(&n.id) else {
+                continue;
+            };
+            Rangee::Note(NoteRow {
+                id: n.id,
+                title: texte.plain,
+                title_html: texte.title_html,
+                excerpt_html: texte.excerpt_html,
+                pinned: n.pinned,
+                updated: texte.updated,
+                tags: note_tags.get(&n.id).cloned().unwrap_or_default(),
+                lieu: lieu(n.space_id, n.folder_id),
+                auteur: auteurs_notes.remove(&n.id),
+            })
+        } else {
+            let row = &files_rows[e.source];
+            let (stem, ext) = split_name(&row.name);
+            Rangee::Fichier(FileItem {
                 id: row.id,
                 size: human_size(row.size),
                 kind: kind_label(&row.mime),
@@ -599,45 +809,119 @@ pub async fn list(
                     .map(|at| format!("effacé dans {}", crate::tools::time_left(at, now))),
                 tags: file_tags.get(&row.id).cloned().unwrap_or_default(),
                 shared: shared.contains(&row.id),
-                stem: split_name(&row.name).0.to_string(),
-                ext: split_name(&row.name).1.to_string(),
-                place: None,
-                name: row.name,
+                stem: stem.to_string(),
+                ext: ext.to_string(),
+                lieu: if temp {
+                    None
+                } else {
+                    lieu(row.space_id, row.folder_id)
+                },
+                auteur: auteurs_fichiers.remove(&row.id),
+                name_html: marque(&row.name),
+                name: row.name.clone(),
                 updated: time::ago(row.updated_at, now),
             })
-            .collect()
-    };
-    // Pendant une recherche, la page ne montre que ses résultats : les
-    // fichiers trouvés, et les notes de l'endroit (et de ce qu'il contient)
-    // qui répondent à la recherche ou portent le tag, comme dans l'onglet
-    // Notes.
-    let (folder_rows, notes) = if searching {
-        let found = match &fts {
-            Some(fts) => {
-                crate::notes::search_in_space(&state.db, user, None, fts, tag.as_deref(), now)
-                    .await?
-            }
-            None => {
-                crate::notes::recent_in_space(&state.db, user, None, tag.as_deref(), now).await?
-            }
         };
-        let notes = found
-            .into_iter()
-            .filter(|n| in_scope(n.space_id, n.folder_id))
-            .map(|n| NoteRow {
-                picker: folders::picker_url("note", n.id, Some(&here)),
-                id: n.id,
-                title: n.plain,
-                pinned: n.pinned,
-                updated: n.updated,
-            })
-            .collect();
-        (Vec::new(), notes)
+        let (cle, titre) = section_de(e);
+        match sections.last_mut() {
+            Some(s) if s.cle == cle => s.rangees.push(rangee),
+            _ => sections.push(Section {
+                cle,
+                titre,
+                rangees: vec![rangee],
+                suite: false,
+            }),
+        }
+    }
+    let suite = reste.map(|(curseur, reste)| Suite {
+        // Préfixe de l'espace : sans JavaScript, le lien reste dans le même.
+        href: format!(
+            "{}&apres={curseur}",
+            crate::spaces::url::prefixed(
+                &space.slug,
+                &filter_url(&dossier, &q, tag.as_deref(), kind),
+            )
+        ),
+        reste,
+    });
+    // Suite demandée par htmx : la première section continue celle d'avant.
+    if let Some(vu) = apres
+        && web::is_fragment_request(&headers)
+    {
+        let avant = elements[..vu.debut(&elements)].last().map(section_de);
+        if let Some(first) = sections.first_mut() {
+            first.suite = avant.is_some_and(|(cle, _)| cle == first.cle);
+        }
+        return Ok(web::html(SuitePage {
+            sections,
+            suite,
+            searching,
+            here,
+        }));
+    }
+
+    let filtre = tag.is_some() || kind.is_some();
+    // Compte neuf : rien nulle part, pas même un dossier ou la corbeille.
+    let neuf = accueil
+        && total == 0
+        && !searching
+        && !filtre
+        && folder_rows.iter().all(|f| f.id.is_none() && f.empty);
+    // Une recherche, un filtre ou une suite ne montrent que leurs lignes ; un
+    // compte neuf, que ses espaces.
+    let seules = searching || filtre || apres.is_some();
+    let folder_rows: Vec<FolderRow> = folder_rows
+        .into_iter()
+        .filter(|f| !seules && (!neuf || f.color.is_some()))
+        .collect();
+    let compte = if (searching || filtre) && !elements.is_empty() {
+        let n = elements.len();
+        format!(
+            "{n} {}{} dans {}\u{a0}: {}",
+            if searching { "résultat" } else { "élément" },
+            if n > 1 { "s" } else { "" },
+            match &view {
+                View::Root => "tous tes espaces".to_string(),
+                _ => folders::label(&space.name, &all, inside.flatten()),
+            },
+            compter(trouvees, n - trouvees),
+        )
     } else {
-        (folder_rows, notes)
+        String::new()
     };
+    let filtres = (!temp && (total > liste::PEU || searching || filtre)).then(|| {
+        let tag = tag.as_deref();
+        Filtres {
+            types: if notes_cut {
+                Vec::new()
+            } else {
+                [
+                    ("Tout", None),
+                    ("Notes", Some("notes")),
+                    ("Fichiers", Some("fichiers")),
+                ]
+                .map(|(nom, k)| (nom, filter_url(&dossier, &q, tag, k), kind == k))
+                .into()
+            },
+            seul: (space.is_overview() && matches!(view, View::Root | View::Space)).then(|| {
+                let vers = if accueil { "espace" } else { "racine" };
+                (filter_url(vers, &q, tag, kind), !accueil, space.id)
+            }),
+            tris: [
+                ("Plus récents", liste::Tri::Recents),
+                ("Nom, de A à Z", liste::Tri::Nom),
+            ]
+            .map(|(nom, t)| {
+                let href = format!("{}&tri={}", filter_url(&dossier, &q, tag, kind), t.cle());
+                (nom, href, t == tri)
+            }),
+        }
+    });
+    let sans_filtre = filtre.then(|| filter_url(&dossier, &q, None, None));
+    let partout =
+        (searching && !matches!(view, View::Root)).then(|| filter_url("racine", &q, None, None));
     let search_label = match &view {
-        View::Root => "Rechercher dans tous les espaces".to_string(),
+        View::Root => "Rechercher dans tous tes fichiers".to_string(),
         View::Folder(f) => format!("Rechercher dans {}", f.name),
         _ => format!("Rechercher dans {}", space.name),
     };
@@ -647,7 +931,9 @@ pub async fn list(
         View::Temp => "Temporaire".to_string(),
         View::Space | View::Folder(_) => folders::label(&space.name, &all, inside.flatten()),
     };
+    // La racine vue de Perso montre Perso : on y crée dans Perso.
     let new_folder = match &view {
+        View::Root if accueil => Some((space.id, None)),
         View::Space => Some((space.id, None)),
         View::Folder(f) if folders::depth(&all, Some(f.id)) < folders::MAX_DEPTH => {
             Some((space.id, Some(f.id)))
@@ -655,6 +941,8 @@ pub async fn list(
         _ => None,
     };
     let new_note = match &view {
+        _ if notes_cut => None,
+        View::Root if accueil => Some("/notes".to_string()),
         View::Space => Some("/notes".to_string()),
         View::Folder(f) => Some(format!("/notes?dossier={}", f.id)),
         _ => None,
@@ -680,11 +968,25 @@ pub async fn list(
         view: name,
         crumbs,
         up,
-        here,
         place,
+        folders_title: if matches!(view, View::Root) {
+            "Espaces et dossiers"
+        } else {
+            "Dossiers"
+        },
         folders: folder_rows,
-        notes,
-        items,
+        sections,
+        suite,
+        neuf,
+        filtres,
+        sans_filtre,
+        compte,
+        partout,
+        picker_url: format!(
+            "/destinations?next={}&note=",
+            form_urlencoded::byte_serialize(here.as_bytes()).collect::<String>()
+        ),
+        here,
         // Le suivi des conversions : celles de l'espace montré (de tous les
         // espaces dans Perso, à la racine et dans Temporaire).
         jobs: crate::tools::panel(&state, user, inside.and(ctx.scope(false))).await?,
@@ -696,20 +998,21 @@ pub async fn list(
         },
         new_folder,
         new_note,
-        clear_tag_href: filter_url(&dossier, &q, None),
+        clear_tag_href: filter_url(&dossier, &q, None, kind),
+        chips,
         q,
         tag,
         searching,
+        kind,
         dossier,
         search_label,
-        chips,
         quota,
     };
     Ok(web::html(page))
 }
 
-/// `/files?dossier=…&q=…&tag=…` avec les paramètres encodés.
-fn filter_url(dossier: &str, q: &str, tag: Option<&str>) -> String {
+/// `/files?dossier=…&q=…&tag=…&type=…` avec les paramètres encodés.
+fn filter_url(dossier: &str, q: &str, tag: Option<&str>, kind: Option<&str>) -> String {
     let mut params = form_urlencoded::Serializer::new(String::new());
     params.append_pair("dossier", dossier);
     if !q.is_empty() {
@@ -718,15 +1021,55 @@ fn filter_url(dossier: &str, q: &str, tag: Option<&str>) -> String {
     if let Some(tag) = tag {
         params.append_pair("tag", tag);
     }
+    if let Some(kind) = kind {
+        params.append_pair("type", kind);
+    }
     format!("/files?{}", params.finish())
 }
 
+/// « 2 notes et 1 fichier »
+fn compter(notes: usize, files: usize) -> String {
+    let nombre = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    crate::folders::Contents {
+        notes: nombre(notes),
+        files: nombre(files),
+        ..Default::default()
+    }
+    .describe()
+}
+
+/// Les fichiers `ids` que d'autres membres ont envoyés dans un espace partagé
+/// du compte : la règle des notes (`notes::auteurs`), pour les fichiers.
+async fn auteurs(
+    db: &SqlitePool,
+    reader: i64,
+    ids: &[i64],
+) -> AppResult<std::collections::HashMap<i64, Auteur>> {
+    let rows = sqlx::query_as(
+        "SELECT f.id, u.first_name, u.last_name, u.username, u.avatar_color
+             FROM files f
+             LEFT JOIN space_access sa ON sa.space_id = f.space_id AND sa.user_id = f.user_id
+             LEFT JOIN users u ON u.id = sa.user_id
+             WHERE f.id IN (SELECT value FROM json_each(?2)) AND f.expires_at IS NULL
+               AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+               AND f.user_id != ?1
+               AND (SELECT COUNT(*) FROM space_access WHERE space_id = f.space_id) > 1",
+    )
+    .bind(reader)
+    .bind(serde_json::json!(ids).to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(crate::notes::noms_des_auteurs(rows))
+}
+
 /// La racine de l'onglet Fichiers : le dossier de chaque espace (pas les
-/// archivés), puis Temporaire.
+/// archivés), puis Temporaire et la corbeille. Vue de Perso, la racine montre
+/// déjà Perso : il n'a pas de tuile, ses dossiers si (`list` les ajoute).
 async fn root_rows(
     ctx: &Ctx,
     db: &SqlitePool,
     all: &[crate::folders::Folder],
+    compte: impl Fn(&crate::folders::Contents) -> i64,
 ) -> AppResult<Vec<FolderRow>> {
     use crate::folders::{Contents, view_url};
     let user = ctx.user.id;
@@ -760,6 +1103,7 @@ async fn root_rows(
     let mut rows: Vec<FolderRow> = ctx
         .spaces
         .iter()
+        .filter(|s| !(s.is_overview() && ctx.active.is_overview()))
         .map(|space| {
             let content = counts.get(&space.id).copied().unwrap_or_default();
             FolderRow {
@@ -767,6 +1111,7 @@ async fn root_rows(
                 name: space.name.clone(),
                 href: view_url(&space.slug, None),
                 summary: content.describe(),
+                count: compte(&content),
                 empty: content.is_empty(),
                 icon: "folder",
                 color: Some(space.color.clone()),
@@ -800,6 +1145,7 @@ async fn root_rows(
             1 => format!("1 élément · effacé {days} jours après sa suppression"),
             n => format!("{n} éléments · effacés {days} jours après leur suppression"),
         },
+        count: trashed as i64,
         empty: trashed == 0,
         icon: "trash",
         color: None,
@@ -823,6 +1169,7 @@ async fn root_rows(
                 .describe()
             )
         },
+        count: waiting,
         empty: waiting == 0,
         icon: "clock",
         color: None,

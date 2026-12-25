@@ -1,0 +1,16 @@
+{#- Les sections de la page (épinglés, périodes), puis « Voir la suite » : le
+    défilement (hx-trigger="revealed") ou le clic la remplace par la page
+    suivante ; sans JavaScript, c'est un lien vers elle. -#}
+{% for section in sections %}
+{% if section.suite %}
+<ul hx-swap-oob="beforeend:#l-{{ section.cle }}">{% include "files/_rangees.html" %}</ul>
+{% else %}
+<section class="file-section"{% if section.titre.is_some() %} aria-labelledby="t-{{ section.cle }}"{% endif %}>
+  {% if let Some(titre) = section.titre %}<h2 class="periode" id="t-{{ section.cle }}">{{ titre }}</h2>{% endif %}
+  <ul id="l-{{ section.cle }}" class="file-list{% if searching %} is-found{% endif %}" role="list">{% include "files/_rangees.html" %}</ul>
+</section>
+{% endif %}
+{% endfor %}
+{% if let Some(s) = suite %}
+<div class="note-more"><a id="suite" class="btn" href="{{ s.href }}" hx-get="{{ s.href }}" hx-trigger="click, revealed" hx-target="closest .note-more" hx-swap="outerHTML">Voir la suite (encore {{ s.reste }})</a></div>
+{% endif %}

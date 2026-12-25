@@ -130,16 +130,13 @@ async fn la_racine_montre_les_espaces_et_temporaire() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    // Depuis Perso, l'onglet s'ouvre sur la racine : un dossier par espace,
-    // et Temporaire.
+    // Depuis Perso, l'onglet s'ouvre sur la racine : une tuile par autre
+    // espace, et Temporaire (absent d'un compte neuf).
+    alice.upload("a.pdf", b"%PDF").await;
     let root = alice.get("/files").await;
     assert_eq!(root.status, StatusCode::OK);
     assert!(root.body.contains("<h1>Fichiers</h1>"));
-    for (slug, name) in [
-        ("perso", "Perso"),
-        ("ecole", "École"),
-        ("entreprise", "Entreprise"),
-    ] {
+    for (slug, name) in [("ecole", "École"), ("entreprise", "Entreprise")] {
         let row = crate::common::between(
             &root.body,
             &format!("href=\"/e/{slug}/files?dossier=espace\""),
@@ -344,15 +341,14 @@ async fn un_fichier_envoye_dans_un_dossier_y_arrive_avec_sa_copie() {
     assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
     assert_eq!(place_of(&app, "files", "td.pdf").await, (ecole, Some(math)));
 
-    // Il se voit dans le dossier, pas à la racine de l'espace (qui compte
-    // ce que contient le dossier).
+    // Il se voit dans le dossier, et depuis l'espace, qui montre tout.
     let page = alice.get(&format!("/e/ecole/files?dossier={math}")).await;
     assert!(page.body.contains("td.pdf"));
     assert!(page.body.contains(&format!("data-folder=\"{math}\"")));
     // Dans un dossier, l'envoi n'offre pas de choisir un autre espace.
     assert!(!page.body.contains("data-upload-space"));
     let root = alice.get("/e/ecole/files").await;
-    assert!(!root.body.contains("td.pdf</span>"));
+    assert!(root.body.contains("td.pdf</span>"));
     let row = crate::common::between(&root.body, &format!("dossier={math}\""), "</li>").unwrap();
     assert!(row.contains("1 fichier"));
 
@@ -726,15 +722,13 @@ async fn une_note_rangee_se_voit_dans_fichiers_et_dans_notes() {
     let page = alice.get(&format!("/files?dossier={math}")).await;
     assert!(page.body.contains(&format!("href=\"/notes/{vlan}\"")));
     assert!(page.body.contains("Cours VLAN"));
-    assert!(
-        page.body
-            .contains(&format!("hx-get=\"/destinations?note={vlan}"))
-    );
+    assert!(page.body.contains(&format!("data-note=\"{vlan}\"")));
     assert!(!page.body.contains("Idées en vrac"));
-    assert!(!page.body.contains("Exo routage"));
+    // Son sous-dossier est montré aussi.
+    assert!(page.body.contains("Exo routage"));
     let root = alice.get("/files").await;
     assert!(root.body.contains("Idées en vrac"));
-    assert!(!root.body.contains("Cours VLAN"));
+    assert!(root.body.contains("Cours VLAN"));
     // Math compte sa note, son sous-dossier et la note de celui-ci.
     let row = crate::common::between(&root.body, &format!("dossier={math}\""), "</li>").unwrap();
     assert!(row.contains("1 dossier et 2 notes"));
@@ -1462,9 +1456,9 @@ async fn glisser_deposer_dans_l_onglet_fichiers() {
         "data-drop-space=\"{ecole}\" data-drop-folder=\"\""
     )));
     let temp_row =
-        crate::common::between(&root, "<li class=\"file-row folder-row\">", "</li>").unwrap();
+        crate::common::between(&root, "<li class=\"tuile folder-row\">", "</li>").unwrap();
     assert!(temp_row.contains("Temporaire"));
-    assert!(!root.contains("data-drag-move"));
+    assert!(!root.contains("data-drag-folder"));
     // Un fichier de Temporaire se garde, il ne se glisse pas.
     let temp = alice.get("/files?dossier=temporaire").await.body;
     assert!(temp.contains("scan.pdf") && !temp.contains("data-drag-move"));

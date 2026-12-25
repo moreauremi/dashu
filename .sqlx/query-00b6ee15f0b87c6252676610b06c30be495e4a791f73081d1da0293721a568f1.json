@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rowid AS \"id!: i64\" FROM files_fts WHERE files_fts MATCH ?\n                 AND rowid IN (SELECT id FROM files WHERE space_id IN\n                               (SELECT space_id FROM space_access WHERE user_id = ?))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "00b6ee15f0b87c6252676610b06c30be495e4a791f73081d1da0293721a568f1"
+}

@@ -27,7 +27,7 @@
     {% endif %}
     <h1>{% if let Some(last) = crumbs.last() %}{{ last.label }}{% endif %}</h1>
   </div>
-  {% if enabled %}
+  {% if enabled && !neuf %}
   <div class="files-actions">
     {% if let Some(action) = new_note %}
     {#- La note naît dans le dossier montré, puis l'éditeur s'ouvre. -#}
@@ -62,16 +62,8 @@
   {% endif %}
 </header>
 
-{% if let Some(usage) = quota %}
-{#- Quota du compte, tous espaces confondus. Une barre native (<progress>) :
-    pas de largeur calculée, donc rien à contourner dans la CSP. Rechargée
-    avec la liste après un envoi (files.js, refreshList). Aucun bouton : le
-    plafond ne se change que sur le serveur (dashu quota). -#}
-<div id="quota-gauge" class="quota{% if usage.alert() %} is-alert{% endif %}">
-  <progress class="quota-bar" value="{{ usage.bar() }}" max="{{ usage.cap }}" aria-label="Espace utilisé">{{ usage.percent() }} %</progress>
-  <span class="quota-label">{{ usage.label() }}</span>
-</div>
-{% endif %}
+{#- La jauge est sous la liste ; presque pleine, elle passe devant. -#}
+{% if let Some(usage) = quota %}{% if usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
 
 {% if !enabled %}
 <div class="empty-state">
@@ -80,27 +72,6 @@
 </div>
 {% else %}
 {% if view != "temporaire" %}
-{#- Un envoi arrive dans le dossier montré. À la racine et dans le dossier
-    d'un espace, on peut choisir un autre espace (sa racine). -#}
-<div class="dropzone" data-dropzone data-max="{{ max_bytes }}" data-max-label="{{ max_size }}" data-space="{{ upload_space }}"{% if let Some(folder) = upload_folder %} data-folder="{{ folder }}"{% endif %}>
-  {{ crate::assets::icon("upload")|safe }}
-  <p>Glisse des fichiers ici, ou utilise « Envoyer des fichiers »</p>
-  <p class="muted">{{ max_size }} au plus par fichier</p>
-  {% if upload_folder.is_some() %}
-  <p class="space-choices"><span class="space-choices-label">Envoyer dans</span><span class="space-choice is-fixed">{{ crate::assets::icon("folder")|safe }}{{ place }}</span></p>
-  {% else %}
-  {#- L'espace d'arrivée : tous les choix sur une ligne. -#}
-  <div class="space-choices" role="radiogroup" aria-label="Espace où envoyer">
-    <span class="space-choices-label">Envoyer dans</span>
-    {%- for space in spaces %}
-    <label class="space-choice" data-accent="{{ space.color }}">
-      <input class="sr-only" type="radio" name="upload-space" value="{{ space.id }}" data-upload-space{% if space.id == upload_space %} checked{% endif %}>
-      <span class="dot" aria-hidden="true"></span>{{ space.name }}
-    </label>
-    {%- endfor %}
-  </div>
-  {% endif %}
-</div>
 <ul class="upload-queue" role="list" aria-live="polite" data-upload-queue></ul>
 {% else %}
 <p class="muted files-hint">Les fichiers déposés dans <a href="/tools">Convertir</a> arrivent ici tant qu'ils ne sont pas rangés. Ils sont effacés 24 heures après leur dépôt.</p>
@@ -108,8 +79,8 @@
 
 {% include "files/_jobs.html" %}
 
-{% if view != "temporaire" %}
-{#- Recherche sur le nom, dans l'endroit montré et tout ce qu'il contient :
+{% if view != "temporaire" && !neuf %}
+{#- Recherche (nom des fichiers, texte des notes) dans l'endroit montré et tout ce qu'il contient :
     htmx redemande la page à chaque frappe et n'en garde que #file-results
     (hx-select). Sans JavaScript, Entrée envoie le formulaire. -#}
 <form class="searchbar" action="/files" method="get" role="search">
@@ -119,6 +90,7 @@
          hx-get="/files" hx-trigger="input changed delay:200ms" hx-include="closest form"
          hx-target="#file-results" hx-select="#file-results" hx-swap="outerHTML" hx-push-url="true">
   {% if let Some(tag) = tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
+  {% if let Some(kind) = kind %}<input type="hidden" name="type" value="{{ kind }}">{% endif %}
 </form>
 {% endif %}
 
@@ -127,42 +99,65 @@
     attributs seraient hérités par les formulaires de la liste. -#}
 <div hidden hx-get="{{ here }}" hx-select="#file-results" hx-target="#file-results" hx-swap="outerHTML" hx-trigger="files-changed from:body"></div>
 
-<div id="file-results">
-  {% if !chips.is_empty() %}
-  <nav class="chips" aria-label="Filtrer par tag">
-    {% for chip in chips %}
-    <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>#{{ chip.name }}<span class="chip-count">{{ chip.count }}</span></a>
-    {% endfor %}
-    {% if tag.is_some() %}<a class="chip chip-clear" href="{{ clear_tag_href }}">{{ crate::assets::icon("x")|safe }}Retirer le filtre</a>{% endif %}
-  </nav>
-  {% endif %}
-  {% if searching %}
-  <p class="muted files-found" role="status">{% if items.is_empty() && notes.is_empty() %}Rien ne correspond{% else %}Trouvé dans {{ place }} : {% if !items.is_empty() %}{{ items.len() }} fichier{% if items.len() > 1 %}s{% endif %}{% endif %}{% if !items.is_empty() && !notes.is_empty() %} et {% endif %}{% if !notes.is_empty() %}{{ notes.len() }} note{% if notes.len() > 1 %}s{% endif %}{% endif %}{% endif %}</p>
-  {% endif %}
-  {% if searching && items.is_empty() && notes.is_empty() %}
-  {% else if folders.is_empty() && notes.is_empty() && items.is_empty() %}
-  <div class="empty-state">
-    {{ crate::assets::icon("folder")|safe }}
-    {% if view == "temporaire" %}
-    <p>Temporaire est vide : un fichier déposé dans Convertir y reste 24 heures.</p>
-    {% else %}
-    <p>Rien dans {{ place }} pour l'instant</p>
-    {% if new_folder.is_some() %}<p class="muted">Crée un dossier, envoie un fichier ou range une note ici.</p>{% endif %}
+<div id="file-results"{% if neuf %} data-neuf{% endif %}>
+  {% if let Some(f) = filtres %}
+  {#- Les filtres défilent de côté s'ils ne tiennent pas ; les tags et le tri restent à droite. -#}
+  <div class="file-tools">
+    <nav class="chips" aria-label="Filtrer">
+      {%- for (nom, href, actif) in f.types %}
+      <a class="chip" href="{{ href }}"{% if *actif %} aria-current="true"{% endif %}>{{ nom }}</a>
+      {%- endfor %}
+      {%- if let Some((href, actif, perso)) = f.seul %}
+      {#- Reçoit aussi ce qu'on glisse : Perso n'a pas de tuile. -#}
+      <a class="chip" href="{{ href }}"{% if *actif %} aria-current="true"{% endif %} data-drop-space="{{ perso }}" data-drop-folder="">Seulement {{ shell.active.name }}</a>
+      {%- endif %}
+    </nav>
+    {% if !chips.is_empty() %}
+    <button class="chip" type="button" popovertarget="pm-tags"{% if tag.is_some() %} aria-current="true"{% endif %}>{% if let Some(tag) = tag %}#{{ tag }}{% else %}Tags{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</button>
+    <div id="pm-tags" class="pop-menu" popover>
+      <nav aria-label="Filtrer par tag">
+        {% for chip in chips %}
+        <a href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>#{{ chip.name }}<span class="chip-count">{{ chip.count }}</span></a>
+        {% endfor %}
+        {% if tag.is_some() %}<a href="{{ clear_tag_href }}">{{ crate::assets::icon("x")|safe }}Retirer le filtre</a>{% endif %}
+      </nav>
+    </div>
     {% endif %}
+    <button class="chip" type="button" popovertarget="pm-tri">Trier{% for (nom, _, actif) in f.tris %}{% if *actif %}<span class="file-tri">{{ nom }}</span>{% endif %}{% endfor %}{{ crate::assets::icon("chevron-down")|safe }}</button>
+    <div id="pm-tri" class="pop-menu" popover>
+      <nav aria-label="Trier">
+        {% for (nom, href, actif) in f.tris %}
+        <a href="{{ href }}"{% if *actif %} aria-current="true"{% endif %}>{{ nom }}</a>
+        {% endfor %}
+      </nav>
+    </div>
   </div>
-  {% else %}
-  <ul class="file-list" role="list">
-    {#- Dossiers d'abord : à la racine, ceux des espaces et Temporaire. -#}
+  {% endif %}
+  <p class="muted files-found" role="status">{{ compte }}</p>
+
+  {#- Compte neuf : l'invitation d'abord, ses espaces ensuite. -#}
+  {% if neuf %}
+  <div class="empty-state">
+    {{ crate::assets::icon("files")|safe }}
+    <p><strong>Tes notes et tes fichiers, au même endroit</strong>Écris une note, ou dépose un PDF, une photo, un fichier Markdown : tout se range ici, et tout se retrouve par la recherche.</p>
+    {% include "files/_inviter.html" %}
+  </div>
+  {% endif %}
+
+  {% if !folders.is_empty() %}
+  <section class="file-section" aria-labelledby="tuiles-t">
+  <h2 class="periode" id="tuiles-t">{{ folders_title }}</h2>
+  <ul class="tuiles" role="list">
     {% for folder in folders %}
     {#- Glisser-déposer (files.js, « Ranger en glissant ») : ce qu'on lâche sur
         un dossier y est rangé ; un dossier se glisse lui-même ailleurs. La
         fenêtre « Ranger » fait la même chose au clavier et au doigt. -#}
-    <li class="file-row folder-row"{% if let Some(at) = folder.drop %} data-drop-space="{{ at.space }}" data-drop-folder="{% if let Some(f) = at.folder %}{{ f }}{% endif %}"{% endif %}{% if let Some(id) = folder.id %} draggable="true" data-drag-move="/folders/{{ id }}/move" data-drag-folder="{{ id }}"{% endif %}>
-      <a class="folder-name" href="{{ folder.href }}"{% if let Some(color) = folder.color %} data-accent="{{ color }}"{% endif %}>
-        <span class="file-thumb file-thumb-icon folder-icon">{{ crate::assets::icon(folder.icon)|safe }}</span>
+    <li class="tuile folder-row"{% if let Some(at) = folder.drop %} data-drop-space="{{ at.space }}" data-drop-folder="{% if let Some(f) = at.folder %}{{ f }}{% endif %}"{% endif %}{% if let Some(id) = folder.id %} draggable="true" data-drag-move="/folders/{{ id }}/move" data-drag-folder="{{ id }}"{% endif %}>
+      <a class="folder-name" href="{{ folder.href }}" title="{{ folder.name }} : {{ folder.summary }}"{% if let Some(color) = folder.color %} data-accent="{{ color }}"{% endif %}>
+        {% if folder.color.is_some() %}<span class="dot" aria-hidden="true"></span>{% else %}{{ crate::assets::icon(folder.icon)|safe }}{% endif %}
         <span>{{ folder.name }}</span>
       </a>
-      <span class="file-meta">{{ folder.summary }}</span>
+      <span class="tuile-n" aria-hidden="true">{{ folder.count }}</span>
       {% if let Some(id) = folder.id %}
       <div class="file-actions">
         {#- Les actions d'une ligne : un bouton « … » et son menu, chaque choix
@@ -211,90 +206,68 @@
         </div>
         {% endif %}
       </div>
-      {% else %}
-      <span class="file-chev" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
       {% endif %}
     </li>
     {% endfor %}
-
-    {% for note in notes %}
-    <li class="file-row note-file-row" draggable="true" data-drag-move="/notes/{{ note.id }}/move">
-      <a class="note-file-name" href="/notes/{{ note.id }}">
-        <span class="file-thumb file-thumb-icon">{{ crate::assets::icon("notes")|safe }}</span>
-        <span>{{ note.title }}</span>
-        {%- if note.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only"> (épinglée)</span>{% endif %}
-      </a>
-      <span class="file-meta">Note · {{ note.updated }}</span>
-      <div class="file-actions">
-        <button class="icon-btn" type="button" popovertarget="pm-actions-note-{{ note.id }}" title="Actions" aria-label="Actions sur la note « {{ note.title }} »">{{ crate::assets::icon("more")|safe }}</button>
-        <div id="pm-actions-note-{{ note.id }}" class="pop-menu" popover aria-label="Actions sur la note « {{ note.title }} »">
-          <button type="button" popovertarget="picker" hx-get="{{ note.picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}Ranger ailleurs</button>
-        </div>
-      </div>
-    </li>
-    {% endfor %}
-
-    {% for item in items %}
-    <li class="file-row"{% if item.expires.is_none() %} draggable="true" data-drag-move="/files/{{ item.id }}/move"{% endif %}>
-      <a class="file-name" href="/files/{{ item.id }}">
-        {%- if item.thumb %}
-        <img class="file-thumb" src="/files/{{ item.id }}/thumb" alt="" width="40" height="40" loading="lazy" decoding="async">
-        {%- else %}
-        <span class="file-thumb file-thumb-icon">{{ crate::assets::icon(item.icon)|safe }}</span>
-        {%- endif %}
-        <span>{{ item.name }}</span>
-      </a>
-      <span class="file-meta">
-        {%- if let Some(place) = item.place %}<span class="file-place">{{ crate::assets::icon("folder")|safe }}{{ place }}</span> · {% endif -%}
-        {{ item.kind }} · {{ item.size }} · {% if let Some(expires) = item.expires %}{{ expires }}{% else %}{{ item.updated }}{% endif %}
-        {%- if item.shared %} <span class="file-shared" title="Partagé par un lien valable">{{ crate::assets::icon("link")|safe }}<span class="sr-only">partagé</span></span>{% endif -%}
-        {%- for name in item.tags %} <span class="tag">#{{ name }}</span>{% endfor -%}
-      </span>
-      <div class="file-actions">
-        <button class="icon-btn" type="button" popovertarget="pm-actions-file-{{ item.id }}" title="Actions" aria-label="Actions sur « {{ item.name }} »">{{ crate::assets::icon("more")|safe }}</button>
-        <div id="pm-actions-file-{{ item.id }}" class="pop-menu" popover aria-label="Actions sur « {{ item.name }} »">
-          {#- hx-boost="false" : un téléchargement n'est pas une navigation. -#}
-          <a href="/files/{{ item.id }}/download" download hx-boost="false">{{ crate::assets::icon("download")|safe }}Télécharger</a>
-          <button type="button" popovertarget="pm-rename-file-{{ item.id }}">{{ crate::assets::icon("pencil")|safe }}Renommer</button>
-          {#- Fenêtre « Ranger » (layout.html) : tous les espaces et leurs
-              dossiers ; dans Temporaire, garder le fichier. -#}
-          <button type="button" popovertarget="picker" hx-get="{{ item.picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}{% if item.expires.is_some() %}Garder dans un dossier{% else %}Ranger ailleurs{% endif %}</button>
-          {% if !item.conversions.is_empty() %}
-          <button type="button" popovertarget="pm-convert-{{ item.id }}" title="Crée une copie, l'original est gardé">{{ crate::assets::icon("convert")|safe }}Convertir…</button>
-          {% endif %}
-          <div class="pop-sep" role="separator"></div>
-          <form method="post" action="/files/{{ item.id }}/delete" hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Tu pourras l'y restaurer.">
-            <input type="hidden" name="next" value="{{ here }}">
-            <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
-          </form>
-        </div>
-        <div id="pm-rename-file-{{ item.id }}" class="pop-menu" popover>
-          <p class="pop-title">Renommer le fichier</p>
-          <form class="pop-pages rename-file" method="post" action="/files/{{ item.id }}/rename">
-            <input type="hidden" name="next" value="{{ here }}">
-            <input type="text" name="name" value="{{ item.stem }}" maxlength="200" required autocomplete="off" aria-label="Nouveau nom de « {{ item.name }} »">
-            {%- if !item.ext.is_empty() %}<span class="rename-ext">{{ item.ext }}</span>{% endif %}
-            <button class="btn btn-primary" type="submit">Renommer</button>
-          </form>
-        </div>
-        {% if !item.conversions.is_empty() %}
-        <div id="pm-convert-{{ item.id }}" class="pop-menu" popover>
-          <p class="pop-title">Convertir</p>
-          {%- for (key, label) in item.conversions %}
-          <form method="post" action="/files/{{ item.id }}/convert">
-            <input type="hidden" name="to" value="{{ key }}">
-            <input type="hidden" name="next" value="{{ here }}">
-            <button type="submit">{{ label }}</button>
-          </form>
-          {%- endfor %}
-        </div>
-        {% endif %}
-      </div>
-    </li>
-    {% endfor %}
   </ul>
+  </section>
+  {% endif %}
+
+  {% if !neuf && sections.is_empty() %}
+  <div class="empty-state">
+    {% if searching %}
+    {{ crate::assets::icon("search")|safe }}
+    <p role="status"><strong>Rien ne correspond à « {{ q }} »</strong>La recherche lit le nom des fichiers et le texte des notes, dans {{ place }}{% if view != "racine" %} et ses dossiers{% endif %}.</p>
+    {% if sans_filtre.is_some() || partout.is_some() %}
+    <div class="cta-row">
+      {% if let Some(href) = sans_filtre %}<a class="btn" href="{{ href }}">Retirer les filtres</a>{% endif %}
+      {% if let Some(href) = partout %}<a class="btn" href="{{ href }}">Chercher dans tous les espaces</a>{% endif %}
+    </div>
+    {% endif %}
+    {% else if let Some(href) = sans_filtre %}
+    {{ crate::assets::icon("files")|safe }}
+    <p><strong>Rien avec ce filtre</strong></p>
+    <a class="btn" href="{{ href }}">Tout montrer</a>
+    {% else if view == "temporaire" %}
+    {{ crate::assets::icon("folder")|safe }}
+    <p>Temporaire est vide : un fichier déposé dans Convertir y reste 24 heures.</p>
+    {% else %}
+    {{ crate::assets::icon("folder")|safe }}
+    <p><strong>Rien dans {{ place }} pour l'instant</strong>Écris une note ici, ou glisse des fichiers sur la page.</p>
+    {% include "files/_inviter.html" %}
+    {% endif %}
+  </div>
+  {% endif %}
+  {% include "files/_sections.html" %}
+  {% if view != "temporaire" %}{% include "notes/_actions.html" %}{% endif %}
+</div>
+
+{% if view != "temporaire" %}
+{#- Un envoi arrive dans le dossier montré. À la racine et dans le dossier
+    d'un espace, on peut choisir un autre espace (sa racine). La page entière
+    reçoit les fichiers : ce pied dit où ils vont, et reste en vue pendant
+    qu'on les tient au-dessus d'elle. -#}
+<div class="dropzone dropzone-pied" data-dropzone data-max="{{ max_bytes }}" data-max-label="{{ max_size }}" data-space="{{ upload_space }}"{% if let Some(folder) = upload_folder %} data-folder="{{ folder }}"{% endif %}>
+  {{ crate::assets::icon("upload")|safe }}
+  <p>Glisse des fichiers n'importe où sur la page ({{ max_size }} au plus par fichier)</p>
+  {% if upload_folder.is_some() %}
+  <p class="space-choices"><span class="space-choices-label">Envoyer dans</span><span class="space-choice is-fixed">{{ crate::assets::icon("folder")|safe }}{{ place }}</span></p>
+  {% else %}
+  {#- L'espace d'arrivée : tous les choix sur une ligne. -#}
+  <div class="space-choices" role="radiogroup" aria-label="Espace où envoyer">
+    <span class="space-choices-label">Envoyer dans</span>
+    {%- for space in spaces %}
+    <label class="space-choice" data-accent="{{ space.color }}">
+      <input class="sr-only" type="radio" name="upload-space" value="{{ space.id }}" data-upload-space{% if space.id == upload_space %} checked{% endif %}>
+      <span class="dot" aria-hidden="true"></span>{{ space.name }}
+    </label>
+    {%- endfor %}
+  </div>
   {% endif %}
 </div>
+{% endif %}
+
+{% if let Some(usage) = quota %}{% if !neuf && !usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
 
 {% if view != "temporaire" %}
 {#- Téléphone : « + » rond et sa feuille. L'espace d'arrivée choisi ici est celui des
