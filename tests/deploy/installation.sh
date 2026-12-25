@@ -33,6 +33,7 @@ NOM="dashu-$ARCH-linux.tar.gz"
 EMAIL=essai@example.test
 MDP="un mot de passe d'essai"
 MDP2="un autre mot de passe"
+MDP3="un troisième mot de passe"
 
 TMP="$(mktemp -d)"
 DEPOT="$TMP/depot"
@@ -280,6 +281,46 @@ publier "$TMP/c2.tar.gz"
 dashu-update | tee "$TMP/maj.log"
 [ "$(dashu version)" = "dashu 9.9.12 $C2" ] || fail "sans --commit : version non installée"
 connexion "$EMAIL" "$MDP" || fail "connexion après dashu-update sans option"
+
+etape "3 ter. Restauration, puis retour à la version précédente (README, « Sauvegardes et restauration »)"
+# Le vrai dashu-backup et le vrai dashu-restore, avec la clé des notes et le service. Le « second disque » des
+# fichiers est ici un tmpfs. Un mot de passe changé après la sauvegarde sert de témoin : la restauration le remet.
+changer_mdp() { # changer_mdp <mot de passe>
+  # shellcheck disable=SC2016 # $0 est celui de sh -c : l'adresse, donnée en dernier
+  printf '%s\n' "$1" | runuser -u dashu -- sh -c 'set -a; . /etc/dashu/dashu.env; exec /usr/local/bin/dashu set-password "$0"' "$EMAIL" >/dev/null 2>&1
+}
+mountpoint -q /var/backups/dashu-fichiers || { install -d /var/backups/dashu-fichiers && mount -t tmpfs tmpfs /var/backups/dashu-fichiers; }
+CLE_AVANT="$(cat /var/lib/dashu/cle-notes)"
+printf "fichier d'essai\n" >/srv/dashu/fichiers/zz-essai && chown dashu:dashu /srv/dashu/fichiers/zz-essai
+dashu-backup >"$TMP/sauvegarde.log" 2>&1 || { cat "$TMP/sauvegarde.log"; fail "dashu-backup"; }
+SAUV="$(find /var/backups/dashu -maxdepth 1 -name 'dashu-*.db' -printf '%f\n' | sort | tail -1)"
+[ -n "$SAUV" ] || fail "dashu-backup n'a pas écrit de sauvegarde"
+STAMP="${SAUV#dashu-}"
+[ -d "/var/backups/dashu-fichiers/fichiers-${STAMP%.db}" ] || fail "dashu-backup n'a pas copié les fichiers avec la base ($SAUV)"
+changer_mdp "$MDP3" || fail "mot de passe changé après la sauvegarde"
+rm -f /srv/dashu/fichiers/zz-essai
+sleep 1
+dashu-restore "$SAUV" >"$TMP/restauration.log" 2>&1 || { cat "$TMP/restauration.log"; fail "dashu-restore"; }
+grep -q "Restauration terminée" "$TMP/restauration.log" || fail "dashu-restore ne conclut pas"
+connexion "$EMAIL" "$MDP" || fail "après la restauration : l'ancien mot de passe doit revenir"
+if connexion "$EMAIL" "$MDP3"; then fail "après la restauration : le mot de passe d'après la sauvegarde passe encore"; fi
+[ "$(cat /srv/dashu/fichiers/zz-essai 2>/dev/null)" = "fichier d'essai" ] || fail "après la restauration : le fichier supprimé n'est pas revenu"
+[ "$(cat /var/lib/dashu/cle-notes)" = "$CLE_AVANT" ] || fail "la restauration a changé la clé des notes"
+ls /var/backups/dashu/avant-restauration-*.db >/dev/null 2>&1 || fail "pas de copie avant-restauration"
+# Retour à la version précédente après une mise à jour réussie : l'ancien binaire (dashu.prev) d'abord, puis la base
+# d'avant la mise à jour (avant-maj-*). Dans l'autre ordre, la nouvelle version remonterait la base.
+[ "$(/usr/local/bin/dashu.prev version)" = "dashu 9.9.11 $C1" ] || fail "dashu.prev n'est pas la version d'avant la dernière mise à jour"
+AM="$(find /var/backups/dashu -maxdepth 1 -name 'avant-maj-*.db' -printf '%f\n' | sort | tail -1)"
+[ -n "$AM" ] || fail "pas d'instantané avant-maj"
+sleep 1
+changer_mdp "$MDP3" || fail "mot de passe changé après la mise à jour"
+install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu
+dashu-restore "$AM" >"$TMP/retour.log" 2>&1 || { cat "$TMP/retour.log"; fail "retour à la version précédente"; }
+[ "$(dashu version)" = "dashu 9.9.11 $C1" ] || fail "retour : version $(dashu version)"
+connexion "$EMAIL" "$MDP" || fail "après le retour : l'ancien mot de passe doit revenir"
+if connexion "$EMAIL" "$MDP3"; then fail "après le retour : le mot de passe d'après la mise à jour passe encore"; fi
+[ "$(curl -fsS http://127.0.0.1:3000/health)" = ok ] || fail "/health après le retour"
+rm -f /srv/dashu/fichiers/zz-essai
 
 etape "4. Menu : changer le mot de passe"
 repondre "$TMP/menu.log" 5 "$EMAIL" "$MDP2" "$MDP2" 6

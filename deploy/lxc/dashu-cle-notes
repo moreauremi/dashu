@@ -103,7 +103,11 @@ case "${1:-}" in
       exit 0
     fi
     for f in $(copies); do
-      contenu="$(lire "$f")" || continue
+      # Une copie mal collée (espace, fin de ligne Windows, majuscules) ne doit pas passer pour une clé fausse.
+      contenu="$(lire "$f")" || {
+        echo "Copie ignorée : $f n'est pas une clé (64 caractères hexadécimaux en minuscules, sans espace, ni lien)." >&2
+        continue
+      }
       "$DASHU" cle-notes verifier "$BASE" "$f" 2>/dev/null || continue
       sauver >/dev/null
       ecrire "$contenu" "$CLE" "$PROPRIETAIRE"

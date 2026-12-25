@@ -49,6 +49,13 @@ touch -t 202601010000 "$N1"
 if "$SCRIPT" "../../etc" 2>/dev/null; then fail "un horodatage invalide est accepté"; fi
 if "$SCRIPT" restore 2026-01-01_000000 2>/dev/null; then fail "une restauration sans instantané réussit"; fi
 
+# Dossier des fichiers absent (dashu installé sans les fichiers) : un message qui le dit, pas
+# « find : … », et un code propre (essai du 25 décembre 2026).
+CODE=0
+MSG="$(DASHU_FILES_DIR="$TMP/absent" "$SCRIPT" restore 2026-11-16_033000 2>&1)" || CODE=$?
+[ "$CODE" = 5 ] || fail "dossier des fichiers absent : code 5 attendu, reçu $CODE"
+grep -q "n'existe pas : dashu est installé sans les fichiers" <<<"$MSG" || fail "message du dossier absent : $MSG"
+
 # dashu-restore prévient qu'un compte supprimé revient avec une sauvegarde
 # plus ancienne (avis RGPD du 16 décembre 2026) : à la liste et à la restauration.
 RESTORE="$(dirname "$SCRIPT")/dashu-restore"
@@ -63,5 +70,10 @@ grep -qx 'put_in_place "$SAFE"' "$RESTORE" ||
   fail "dashu-restore oublie les iPhone aussi en revenant en arrière"
 grep -q 'DELETE FROM app_jetons; DELETE FROM app_autorisations;' "$RESTORE" ||
   fail "dashu-restore laisse des jetons sans téléphone : dashu refuserait de démarrer"
+
+# Une étape des fichiers qui échoue ne passe pas pour une restauration réussie : elle est dite, avec la
+# commande pour la finir, et le code n'est pas 0.
+grep -q 'La base est restaurée, mais pas les fichiers envoyés' "$RESTORE" ||
+  fail "dashu-restore ne dit plus que les fichiers n'ont pas suivi la base"
 
 echo "sauvegarde des fichiers : ok"

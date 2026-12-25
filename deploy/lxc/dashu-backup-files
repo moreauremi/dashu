@@ -47,6 +47,10 @@ if [ "${1:-}" = restore ]; then
   SNAP="$ROOT/fichiers-$STAMP"
   [ -d "$SNAP" ] || { echo "pas d'instantané des fichiers pour $STAMP" >&2; exit 3; }
   need_rsync
+  [ -d "$SRC" ] || {
+    echo "le dossier des fichiers ($SRC) n'existe pas : dashu est installé sans les fichiers (README, « Sauvegardes et restauration »)." >&2
+    exit 5
+  }
   count() { find "$SRC" -type f ! -path '*/.envois/*' | wc -l; }
   BEFORE="$(count)"
   # Seulement ce qui manque : rien n'est remplacé ni effacé. Un fichier

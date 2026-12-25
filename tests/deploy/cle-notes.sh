@@ -81,6 +81,13 @@ cle 3 >"$TMP/cle3"
 ln -s "$TMP/cle3" "$DIR/cle-notes-lien"
 cle 3 >"$TMP/base3"
 if "$SCRIPT" pour "$TMP/base3" 2>/dev/null; then fail "une base sans sa clé est acceptée"; fi
+# Une copie mal collée (la bonne clé, avec une espace en fin de ligne) n'est pas prise :
+# le message la nomme, au lieu de faire croire que la clé est fausse (essai du 25 décembre 2026).
+printf '%s \n' "$(cat "$TMP/cle3")" >"$DIR/cle-notes-secours"
+MSG="$("$SCRIPT" pour "$TMP/base3" 2>&1 >/dev/null)" && fail "une copie mal collée est acceptée"
+grep -q "Copie ignorée : $DIR/cle-notes-secours " <<<"$MSG" || fail "la copie mal collée n'est pas nommée : $MSG"
+grep -q '[0-9a-f]\{64\}' <<<"$MSG" && fail "le message montre une clé"
+rm -f "$DIR/cle-notes-secours"
 grep -q '0001$' "$DASHU_CLE_NOTES" || fail "clé touchée alors qu'aucune n'ouvre la base"
 # Une base sans note chiffrée convient même sans clé (dashu en créera une).
 rm "$DASHU_CLE_NOTES"
