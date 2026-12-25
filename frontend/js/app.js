@@ -2183,6 +2183,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return url.pathname + url.search;
   }
 
+  // La touche N juste après un changement de page : htmx n'a pas encore vu le formulaire, qui partirait sans son jeton.
+  document.addEventListener("submit", (event) => event.target.matches("[data-note-rapide]") && window.htmx?.process(event.target), true);
+
   document.addEventListener("htmx:configRequest", (event) => {
     const detail = event.detail;
     const note = detail.elt.matches("[data-note-rapide]");

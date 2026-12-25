@@ -61,6 +61,16 @@ try {
   assert.ok(await p.evaluate((n) => document.activeElement?.pathname?.endsWith(`/notes/${n}`), id), "le focus sur la ligne de la note");
   assert.deepEqual([(await note(id)).title, (await note(id)).folder], ["", dossier]);
 
+  etape = "touche N avant que htmx ait vu la page";
+  await p.goto(`${s.base}/e/perso/files?dossier=espace`);
+  await p.evaluate(() => {
+    const f = document.querySelector("#nav-tools [data-note-rapide]");
+    f.outerHTML = f.outerHTML; // un formulaire que htmx ne connaît pas
+    document.querySelector("#nav-tools [data-note-rapide] button").click();
+  });
+  id = await editeur(p);
+  await s.api("DELETE", `/notes/${id}`);
+
   etape = "ranger pendant la frappe";
   await p.goto(`${s.base}/e/perso/files`);
   await p.keyboard.press("n");
