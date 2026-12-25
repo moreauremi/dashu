@@ -45,7 +45,7 @@
     {#- Fichier Markdown : il devient une vraie note (l'original va à la corbeille). -#}
     {% if let Some(days) = note_days %}
     <form method="post" action="/files/{{ id }}/note" hx-confirm="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille.">
-      <button class="btn" type="submit" title="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille">{{ crate::assets::icon("notes")|safe }}<span>Modifier comme une note</span></button>
+      <button class="btn" type="submit" title="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille">{{ crate::assets::icon("notes")|safe }}<span>Modifier</span></button>
     </form>
     {% endif %}
     {% if !share_html.is_empty() %}
@@ -96,7 +96,7 @@
     {% if !share_html.is_empty() %}<button class="ios-row has-icon" type="button" popovertarget="pm-share" data-sheet-close>{{ crate::assets::icon("link")|safe }}<span class="ios-t"><span class="ios-n">Partager par un lien</span></span></button>{% endif %}
     {% if let Some(days) = note_days %}
     <form method="post" action="/files/{{ id }}/note" hx-confirm="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille.">
-      <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Modifier comme une note</span></span></button>
+      <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Modifier</span></span></button>
     </form>
     {% endif %}
     <button class="ios-row has-icon" type="button" popovertarget="pm-rename-file" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Renommer</span></span></button>
@@ -140,6 +140,9 @@
 </dialog>
 {% endif %}
 
+{% if let Some(raison) = reste %}
+<div class="file-reste" role="note">{{ crate::assets::icon("info")|safe }}<p><strong>Ce fichier reste un fichier</strong>{{ raison }}</p></div>
+{% endif %}
 <section class="file-preview is-{{ show }}" aria-label="Aperçu">
   {%- if show == "image" %}
   <img src="/files/{{ id }}/raw" alt="{{ name }}">

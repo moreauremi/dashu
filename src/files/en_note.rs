@@ -4,7 +4,7 @@
 
 use sqlx::{SqliteConnection, SqlitePool};
 
-use super::voir;
+use super::{Fichier, voir};
 use crate::AppState;
 use crate::notes::{self, cle};
 use crate::time;
@@ -20,8 +20,13 @@ pub(crate) enum Echec {
     Gros(String),
     /// 409 : fichier de Temporaire, ou encore utilisé ailleurs.
     Conflit(String),
+    /// 409 : un lien de partage est actif, la conversion le couperait.
+    Partage,
     Interne(anyhow::Error),
 }
+
+const PARTAGE: &str =
+    "Un lien de partage est actif : révoque-le d'abord (Partager), il serait coupé.";
 
 impl<E: Into<anyhow::Error>> From<E> for Echec {
     fn from(error: E) -> Self {
@@ -34,6 +39,7 @@ impl From<Echec> for AppError {
         match echec {
             Echec::NotFound => Self::NotFound,
             Echec::Mauvais(m) | Echec::Conflit(m) => Self::BadRequest(m),
+            Echec::Partage => Self::BadRequest(PARTAGE.into()),
             Echec::Gros(m) => Self::TooLarge(m),
             Echec::Interne(e) => Self::Internal(e),
         }
@@ -44,6 +50,7 @@ impl From<Echec> for crate::api::ApiError {
     fn from(echec: Echec) -> Self {
         match echec {
             Echec::Conflit(m) => Self::new(axum::http::StatusCode::CONFLICT, m),
+            Echec::Partage => Self::new(axum::http::StatusCode::CONFLICT, PARTAGE),
             autre => AppError::from(autre).into(),
         }
     }
@@ -58,7 +65,7 @@ pub(crate) struct Fait {
 }
 
 /// Le nom sans `.md` ni `.markdown` (insensible à la casse), `None` si ce n'est pas l'un des deux.
-fn titre_du_nom(name: &str) -> Option<&str> {
+pub(super) fn titre_du_nom(name: &str) -> Option<&str> {
     let (stem, ext) = name.rsplit_once('.')?;
     matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown").then_some(stem)
 }
@@ -86,7 +93,7 @@ fn trop_gros() -> Echec {
 
 /// Rejeu : la note déjà tirée de ce fichier (maintenant à la corbeille), si
 /// `user` y a accès.
-async fn deja(db: &SqlitePool, user: i64, id: i64) -> Result<Option<Fait>, Echec> {
+pub(super) async fn deja(db: &SqlitePool, user: i64, id: i64) -> Result<Option<Fait>, Echec> {
     let note: Option<(i64, i64)> = sqlx::query_as(
         "SELECT id, space_id FROM notes WHERE source_file_id = ?
            AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
@@ -107,10 +114,10 @@ async fn deja(db: &SqlitePool, user: i64, id: i64) -> Result<Option<Fait>, Echec
 }
 
 /// Ce qui pointe encore vers le fichier et casserait s'il partait à la
-/// corbeille, dans les tables : le message à montrer, ou `None`. Appelée deux
+/// corbeille, dans les tables. Appelée deux
 /// fois : avant de lire le fichier, puis dans la transaction (un lien de
 /// partage créé entre-temps ne passe pas).
-async fn lies(conn: &mut SqliteConnection, id: i64, now: i64) -> Result<Option<String>, Echec> {
+async fn lies(conn: &mut SqliteConnection, id: i64, now: i64) -> Result<(), Echec> {
     let compte = |sql: &'static str| sqlx::query_scalar::<sqlx::Sqlite, i64>(sql).bind(id);
     if compte(
         "SELECT count(*) FROM share_links WHERE file_id = ? AND revoked_at IS NULL AND expires_at > ?",
@@ -120,16 +127,14 @@ async fn lies(conn: &mut SqliteConnection, id: i64, now: i64) -> Result<Option<S
     .await?
         > 0
     {
-        return Ok(Some(
-            "Un lien de partage est actif : révoque-le d'abord (Partager), il serait coupé.".into(),
-        ));
+        return Err(Echec::Partage);
     }
     if compte("SELECT count(*) FROM cand_fichiers WHERE file_id = ?")
         .fetch_one(&mut *conn)
         .await?
         > 0
     {
-        return Ok(Some(
+        return Err(Echec::Conflit(
             "Ce fichier est joint à une candidature : retire-le de la candidature d'abord.".into(),
         ));
     }
@@ -142,21 +147,19 @@ async fn lies(conn: &mut SqliteConnection, id: i64, now: i64) -> Result<Option<S
     .fetch_one(&mut *conn)
     .await?;
     if modeles > 0 {
-        return Ok(Some(
+        return Err(Echec::Conflit(
             "Ce fichier sert de modèle ONELIFE : choisis un autre modèle d'abord.".into(),
         ));
     }
-    Ok(None)
+    Ok(())
 }
 
 /// Tout ce qui s'oppose à la conversion, avant d'écrire. Les messages de la
 /// messagerie ne comptent pas : ils sont privés (on ne dirait jamais à
 /// quelqu'un qu'une conversation où il n'est pas cite ce fichier), et un
 /// `/files/<id>` écrit dans un message n'est qu'un texte.
-async fn utilise(db: &SqlitePool, id: i64, space: i64, now: i64) -> Result<Option<String>, Echec> {
-    if let Some(message) = lies(&mut *db.acquire().await?, id, now).await? {
-        return Ok(Some(message));
-    }
+async fn utilise(db: &SqlitePool, id: i64, space: i64, now: i64) -> Result<(), Echec> {
+    lies(&mut *db.acquire().await?, id, now).await?;
     // Une note de l'espace qui le cite (image collée, lien) : ses textes sont
     // chiffrés, on les lit un par un. raccourci : lecture de toutes les notes
     // de l'espace, à revoir si un espace dépasse quelques milliers de notes.
@@ -169,24 +172,23 @@ async fn utilise(db: &SqlitePool, id: i64, space: i64, now: i64) -> Result<Optio
         if let Some((_, body)) = lecteur.lire(note).await?
             && notes::attachments(&body).contains(&id)
         {
-            return Ok(Some(
+            return Err(Echec::Conflit(
                 "Une note cite ce fichier : le lien casserait. Retire le lien de la note d'abord."
                     .into(),
             ));
         }
     }
-    Ok(None)
+    Ok(())
 }
 
-/// Transforme le fichier `id` en note, ou rend la note déjà faite (rejeu).
-/// Tout ou rien : une transaction.
-pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<Fait, Echec> {
-    let db = &state.db;
+/// Le titre et le texte de la note que donnerait ce fichier, ou ce qui s'oppose
+/// à la conversion. N'écrit rien : la page du fichier s'en sert aussi.
+pub(super) async fn verifier(
+    state: &AppState,
+    id: i64,
+    fichier: &Fichier,
+) -> Result<(String, String), Echec> {
     let files = state.config.files.as_ref().ok_or(Echec::NotFound)?;
-    let Some(fichier) = voir(db, who.user, id).await? else {
-        return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
-    };
-    let space = fichier.space_id;
     if fichier.expires_at.is_some() {
         return Err(Echec::Conflit(
             "Garde d'abord ce fichier dans un dossier (Ranger), puis modifie-le comme une note."
@@ -205,9 +207,19 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     }
     let body = lire_texte(tokio::fs::read(fichier.contenu.chemin(files)).await?)?;
     let title: String = title.trim().chars().take(notes::TITLE_MAX_CHARS).collect();
-    if let Some(message) = utilise(db, id, space, time::now()).await? {
-        return Err(Echec::Conflit(message));
-    }
+    utilise(&state.db, id, fichier.space_id, time::now()).await?;
+    Ok((title, body))
+}
+
+/// Transforme le fichier `id` en note, ou rend la note déjà faite (rejeu).
+/// Tout ou rien : une transaction.
+pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<Fait, Echec> {
+    let db = &state.db;
+    let Some(fichier) = voir(db, who.user, id).await? else {
+        return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
+    };
+    let space = fichier.space_id;
+    let (title, body) = verifier(state, id, &fichier).await?;
 
     // La note d'abord : cette première écriture prend le verrou, la suite se
     // voit seule. Si le fichier est parti entre-temps (une autre demande),
@@ -236,9 +248,7 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     }
     // Recomptés dans le verrou : un lien de partage ou une candidature créés
     // depuis la première vérification arrêtent tout (la transaction s'annule).
-    if let Some(message) = lies(&mut tx, id, now).await? {
-        return Err(Echec::Conflit(message));
-    }
+    lies(&mut tx, id, now).await?;
     cle::ecrire(&mut tx, note, &title, &body).await?;
     trash::file_in(&mut tx, who, id, space).await?;
     tx.commit().await?;

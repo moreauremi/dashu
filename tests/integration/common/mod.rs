@@ -1100,6 +1100,15 @@ impl Client {
         .await
     }
 
+    /// Le seul morceau d'un fichier envoyé par une page du site ; `suite` : ce
+    /// que frontend/js/files.js ajoute à l'adresse (« &remplace=note-12 »).
+    pub async fn put_site(&mut self, id: &str, bytes: &[u8], suite: &str) -> TestResponse {
+        let path = format!("/files/uploads/{id}?offset=0&site=1{suite}");
+        let corps = Some(SentBody::Raw(bytes.to_vec(), true));
+        self.send(Method::PUT, &path, corps, CsrfMode::Header, true)
+            .await
+    }
+
     /// `POST` d'un corps brut (une image, par exemple), jeton CSRF en en-tête
     /// comme le fait frontend/js/app.js.
     pub async fn post_raw(&mut self, path: &str, bytes: &[u8]) -> TestResponse {

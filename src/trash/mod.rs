@@ -144,12 +144,26 @@ pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .fetch_optional(db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let now = time::now();
     // Le verrou d'écriture dès l'ouverture : la transaction lit d'abord, et un
     // enregistrement arrivé entre-temps la ferait échouer (« database is locked »).
     let mut tx = crate::files::quota::begin(db).await?;
-    let bin = bin_of(&mut tx, space).await?;
-    let op = next_op(&mut tx).await?;
+    note_in(&mut tx, who, id, space).await?;
+    tx.commit().await?;
+    tracing::info!("note mise dans la corbeille");
+    Ok(())
+}
+
+/// Le travail de [`note`] dans la transaction de l'appelant (`space` : l'espace
+/// de la note, déjà vérifié).
+pub(crate) async fn note_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    who: Who<'_>,
+    id: i64,
+    space: i64,
+) -> sqlx::Result<()> {
+    let now = time::now();
+    let bin = bin_of(tx, space).await?;
+    let op = next_op(tx).await?;
     sqlx::query!(
         "UPDATE notes SET space_id = ?, trash_folder_id = folder_id, folder_id = NULL,
            deleted_at = ?, deleted_by = ?, deleted_via = ?, trash_op = ?, trash_root = 1
@@ -161,10 +175,8 @@ pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
         op,
         id
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
-    tracing::info!("note mise dans la corbeille");
     Ok(())
 }
 

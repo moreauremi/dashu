@@ -335,7 +335,7 @@ async fn le_site_propose_le_bouton_et_ouvre_la_note() {
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get(&format!("/files/{id}")).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("Modifier comme une note"));
+    assert!(page.body.contains(&format!("/files/{id}/note")));
     assert!(
         page.body
             .contains("l'original reste 30 jours dans la corbeille")
@@ -352,7 +352,7 @@ async fn le_site_propose_le_bouton_et_ouvre_la_note() {
     // Un fichier non Markdown n'a pas le bouton.
     let pdf = envoyer(&app, &t, "x.pdf", b"%PDF-1.4", json!({ "space": "perso" })).await;
     let page = alice.get(&format!("/files/{}", pdf["id"])).await;
-    assert!(!page.body.contains("Modifier comme une note"));
+    assert!(!page.body.contains(&format!("/files/{}/note", pdf["id"])));
 }
 
 #[tokio::test]

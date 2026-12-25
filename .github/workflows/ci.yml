@@ -239,6 +239,7 @@ jobs:
           node tests/js/agenda-ios.mjs target/debug/dashu
           node tests/js/fichiers-ios.mjs target/debug/dashu
           node tests/js/note-rapide.mjs target/debug/dashu
+          node tests/js/depot-md.mjs target/debug/dashu
           node tests/js/reglages-ios.mjs target/debug/dashu
           node tests/js/recherche.mjs target/debug/dashu
           node tests/js/pages-ios.mjs target/debug/dashu

@@ -477,7 +477,7 @@ pub(crate) async fn upload_chunk(
 ) -> ApiResult<Response> {
     let Query(query) = query?;
     Ok(
-        match files::receive(&state, user.id, &id, query.offset, body).await? {
+        match files::receive(&state, user.id, &id, query.offset, body, None).await? {
             Received::OutOfOrder(received) => (
                 StatusCode::CONFLICT,
                 Json(json!({
@@ -492,7 +492,7 @@ pub(crate) async fn upload_chunk(
                 Json(fetch_file(&state.db, &user, file).await?),
             )
                 .into_response(),
-            Received::Gone => return Err(ApiError::new(StatusCode::GONE, files::GONE)),
+            Received::Gone(_) => return Err(ApiError::new(StatusCode::GONE, files::GONE)),
         },
     )
 }

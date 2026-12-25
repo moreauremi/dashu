@@ -1457,7 +1457,8 @@ async fn send_file(
     .await?;
     let id = crate::files::open_upload(state, user.id, place, &upload.name, size, upload.temporary)
         .await?;
-    match crate::files::receive(state, user.id, &id, 0, axum::body::Body::from(bytes)).await? {
+    match crate::files::receive(state, user.id, &id, 0, axum::body::Body::from(bytes), None).await?
+    {
         crate::files::Received::Done(file) => {
             to_value(api::fetch_file(&state.db, user, file).await?)
         }

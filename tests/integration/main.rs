@@ -55,6 +55,7 @@ mod jetons;
 mod journal;
 mod journaux;
 mod mcp;
+mod md_depose;
 mod md_en_note;
 mod memoire_bout_en_bout;
 mod memoire_dashu;

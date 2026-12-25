@@ -12,6 +12,10 @@
 // reprend de là. On passe par XMLHttpRequest plutôt que fetch : lui seul donne
 // la progression d'un envoi. Quand tout est parti, htmx recharge la liste.
 //
+// Avant d'envoyer, on demande au serveur si des noms sont déjà pris (« même
+// nom ») ; à l'arrivée, il fait une note d'un .md et dit ce qu'il a fait, d'où
+// le résumé. Ni l'un ni l'autre pour une image collée ou pour Convertir.
+//
 // Ce script est chargé une fois par base.html ; les écouteurs sont posés sur
 // `document`, et survivent donc aux navigations htmx.
 
@@ -28,6 +32,10 @@
   const waiting = [];
   let running = 0;
   let received = 0;
+  /** Ce que le serveur a dit de chaque fichier arrivé, pour le résumé. */
+  let arrives = [];
+  /** Une question « même nom » à la fois. */
+  let questions = Promise.resolve();
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -89,18 +97,80 @@
     job.status.textContent = text;
   }
 
-  /** Met des fichiers dans la file d'envoi. `where` : un espace et un
-   *  dossier précis (fichiers lâchés sur un dossier de l'onglet Fichiers) ;
-   *  sans lui, ce que dit la page. */
+  /** Où part un envoi, figé quand on le demande : `where` (un espace et un
+   *  dossier précis), sinon ce que dit la page : le dossier ouvert dans
+   *  l'onglet Fichiers (il donne son espace), l'espace choisi au-dessus de la
+   *  zone de dépôt, l'espace actif. Convertir : un fichier pas encore rangé. */
+  function destination(where) {
+    const zone = $("[data-dropzone]");
+    const folder = where ? where.folder : zone?.dataset.folder;
+    const space = where ? where.space : folder ? "" : $("[data-upload-space]:checked")?.value;
+    return { folder, space, tools: !!zone?.hasAttribute("data-tools"), onglet: tabSpace() };
+  }
+
+  /** Met des fichiers dans la file d'envoi (`where` : voir `destination`). */
   function addFiles(files, where) {
     const zone = $("[data-dropzone]");
     const max = Number(zone?.dataset.max) || 0;
+    const lieu = destination(where);
+    const jobs = [];
     for (const file of files) {
-      const job = { file, where, ...addRow(file) };
+      // macOS écrit « é » en deux signes : sans cela, le même nom paraît différent.
+      const name = file.name.normalize("NFC");
+      const job = { file, name, lieu, site: !lieu.tools, ...addRow({ name }) };
       if (max && file.size > max) fail(job, `Trop volumineux : ${zone.dataset.maxLabel} au plus`);
-      else waiting.push(job);
+      else jobs.push(job);
     }
-    pump();
+    if (!jobs.length) return;
+    questions = questions
+      .then(() => (lieu.tools ? jobs : trier(jobs, lieu)))
+      // La question n'a pas pu être posée : tout part, le serveur garde les deux.
+      .catch(() => jobs)
+      .then((prets) => {
+        waiting.push(...prets);
+        pump();
+      });
+  }
+
+  /** Pose la question « même nom » si des noms sont pris, et rend les envois à faire. */
+  async function trier(jobs, lieu) {
+    const demande = { noms: jobs.map((job) => job.name), space: Number(lieu.space) || null, folder: Number(lieu.folder) || null };
+    const xhr = await request("POST", "/files/memes-noms", JSON.stringify(demande), {
+      type: "application/json",
+      onglet: lieu.onglet,
+      timeout: 10000,
+    });
+    if (xhr?.status !== 200) return jobs;
+    const { html, doubles } = JSON.parse(xhr.responseText);
+    const choix = await demander(html);
+    const pris = new Set(doubles.map(({ i }) => jobs[i]));
+    if (choix === "garder") return jobs;
+    if (choix === "remplacer") {
+      for (const { i, ancien } of doubles) jobs[i].ancien = ancien;
+      return jobs;
+    }
+    const prets = choix === "nouveaux" ? jobs.filter((job) => !pris.has(job)) : [];
+    for (const job of jobs) if (!prets.includes(job)) job.row.remove();
+    return prets;
+  }
+
+  /** Montre la question ; rend le bouton choisi, « » si on l'a fermée. */
+  function demander(html) {
+    // Le serveur a échappé les noms ; DOMParser n'exécute rien.
+    const dialog = new DOMParser().parseFromString(html, "text/html").querySelector("dialog");
+    ($("#app") || document.body).append(dialog);
+    return new Promise((resolve) => {
+      const fin = () => {
+        document.removeEventListener("htmx:afterSettle", parti);
+        dialog.remove();
+        resolve(dialog.returnValue);
+      };
+      // La page a changé sous la question : rien n'est envoyé.
+      const parti = () => dialog.isConnected || fin();
+      dialog.addEventListener("close", fin, { once: true });
+      document.addEventListener("htmx:afterSettle", parti);
+      dialog.showModal();
+    });
   }
 
   /** Envoie un fichier dans l'espace de la page et rend son identifiant
@@ -110,8 +180,8 @@
   window.dashuUpload = (file, name) =>
     new Promise((resolve, reject) => {
       const noteSpace = document.querySelector("[data-note-space]")?.dataset.noteSpace;
-      const where = noteSpace ? { space: noteSpace } : undefined;
-      waiting.push({ file, name, where, resolve, reject, ...addRow({ name: name || file.name }) });
+      const lieu = destination(noteSpace ? { space: noteSpace } : undefined);
+      waiting.push({ file, name, lieu, resolve, reject, ...addRow({ name: name || file.name }) });
       pump();
     });
 
@@ -119,26 +189,31 @@
     while (running < PARALLEL && waiting.length) send(waiting.shift());
     if (running === 0 && waiting.length === 0 && received > 0) {
       received = 0;
-      refreshList();
+      const faits = arrives;
+      arrives = [];
+      refreshList().then(() => resumer(faits));
     }
   }
 
-  /** Une requête, sous forme de promesse. `onProgress` reçoit les octets partis. */
-  function request(method, url, body, onProgress) {
+  /** Une requête, sous forme de promesse (`null` : pas de réponse). `onProgress`
+   *  reçoit les octets partis. */
+  function request(method, url, body, { onProgress, type = "application/octet-stream", onglet = tabSpace(), timeout = 0 } = {}) {
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.open(method, url);
       xhr.setRequestHeader("X-CSRF-Token", csrfToken());
       // L'espace de l'onglet, comme pour une requête htmx.
-      xhr.setRequestHeader("X-Espace", tabSpace());
+      xhr.setRequestHeader("X-Espace", onglet);
       // Les erreurs reviennent alors en une ligne, comme pour un fragment htmx.
       xhr.setRequestHeader("HX-Request", "true");
-      if (body) xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      if (body) xhr.setRequestHeader("Content-Type", type);
+      xhr.timeout = timeout;
       if (onProgress) {
         xhr.upload.addEventListener("progress", (event) => onProgress(event.loaded));
       }
       xhr.addEventListener("load", () => resolve(xhr));
       xhr.addEventListener("error", () => resolve(null));
+      xhr.addEventListener("timeout", () => resolve(null));
       xhr.send(body);
     });
   }
@@ -146,20 +221,21 @@
   async function send(job) {
     running += 1;
     try {
-      const id = await upload(job);
+      const { id, bilan } = await upload(job);
       job.status.removeAttribute("aria-live");
       job.bar.value = 100;
       job.row.classList.add("is-done");
       // Hors des pages Fichiers et Outils : un lien vers le fichier arrivé.
       if (id && !$("#file-results, #tool-results")) {
         const link = document.createElement("a");
-        link.href = `/files/${id}`;
+        link.href = bilan?.note ? `/notes/${bilan.note}` : `/files/${id}`;
         link.textContent = "Envoyé · voir";
         job.status.replaceChildren(link);
       } else {
         job.status.textContent = "Envoyé";
       }
       received += 1;
+      if (bilan) arrives.push({ id, name: job.name, row: job.row, ...bilan });
       job.resolve?.(id);
     } catch (error) {
       fail(job, error.message);
@@ -169,22 +245,14 @@
   }
 
   async function upload(job) {
-    const { file } = job;
+    const { file, lieu } = job;
     const name = encodeURIComponent(job.name || file.name);
-    // Espace choisi au-dessus de la zone de dépôt (l'espace actif par défaut),
-    // ou dossier ouvert dans l'onglet Fichiers (il donne son espace) ;
-    // onglet Outils : un fichier pas encore rangé.
-    const zone = document.querySelector("[data-dropzone]");
-    const folder = job.where ? job.where.folder : zone?.dataset.folder;
-    const space = job.where
-      ? job.where.space
-      : folder
-        ? ""
-        : document.querySelector("[data-upload-space]:checked")?.value;
-    let where = space ? `&space=${encodeURIComponent(space)}` : "";
-    if (folder) where += `&folder=${encodeURIComponent(folder)}`;
-    if (zone?.hasAttribute("data-tools")) where += "&tools=1";
-    const opened = await request("POST", `/files/uploads?name=${name}&size=${file.size}${where}`);
+    let where = lieu.space ? `&space=${encodeURIComponent(lieu.space)}` : "";
+    if (lieu.folder) where += `&folder=${encodeURIComponent(lieu.folder)}`;
+    if (lieu.tools) where += "&tools=1";
+    const { onglet } = lieu;
+    const suite = job.site ? `&site=1${job.ancien ? `&remplace=${job.ancien}` : ""}` : "";
+    const opened = await request("POST", `/files/uploads?name=${name}&size=${file.size}${where}`, null, { onglet });
     if (!opened) throw new Error("Connexion perdue pendant l'envoi : réessaie");
     if (opened.status !== 201) throw new Error(errorText(opened));
     const id = opened.responseText.trim();
@@ -202,11 +270,14 @@
     let tries = 0;
     for (;;) {
       const chunk = file.slice(offset, offset + CHUNK);
-      const xhr = await request("PUT", `/files/uploads/${id}?offset=${offset}`, chunk, (sent) =>
-        show(offset + sent),
-      );
-      // Dernier morceau : le serveur donne l'identifiant du fichier rangé.
-      if (xhr && xhr.status === 201) return xhr.getResponseHeader("x-file-id");
+      const xhr = await request("PUT", `/files/uploads/${id}?offset=${offset}${suite}`, chunk, {
+        onProgress: (sent) => show(offset + sent),
+        onglet,
+      });
+      // Dernier morceau : le serveur donne l'identifiant du fichier rangé, et ce qu'il en a fait.
+      if (xhr && xhr.status === 201) {
+        return { id: xhr.getResponseHeader("x-file-id"), bilan: job.site ? JSON.parse(xhr.responseText) : null };
+      }
       if (xhr && xhr.status === 200) {
         offset = Number(xhr.getResponseHeader("x-upload-received"));
         tries = 0;
@@ -244,13 +315,79 @@
     return `Échec de l'envoi (erreur ${xhr.status}) : réessaie`;
   }
 
+  const RAISONS = {
+    long: ["il est trop long pour devenir une note", "ils sont trop longs pour devenir des notes"],
+    utf8: ["il n'est pas en UTF-8", "ils ne sont pas en UTF-8"],
+    autre: ["la conversion n'a pas abouti, ouvre-le pour réessayer", "la conversion n'a pas abouti, ouvre-les pour réessayer"],
+  };
+
+  /** Ce qu'est devenu le lot, en phrases. La première est le titre. */
+  function phrases(faits, lieu) {
+    const n = faits.length;
+    const notes = faits.filter((f) => f.note);
+    const lignes = [n === 1 ? `1 fichier ajouté dans ${lieu}` : `${n} fichiers ajoutés dans ${lieu}`];
+    if (notes.length === 1) {
+      lignes.push(`1 fichier Markdown est devenu une note : ouvre-la et écris dedans. Son original reste ${notes[0].jours} jours dans la corbeille.`);
+    } else if (notes.length) {
+      lignes.push(`${notes.length} fichiers Markdown sont devenus des notes : ouvre-les et écris dedans. Leurs originaux restent ${notes[0].jours} jours dans la corbeille.`);
+    }
+    for (const [raison, [un, plusieurs]] of Object.entries(RAISONS)) {
+      const k = faits.filter((f) => f.raison === raison).length;
+      if (k === 1) lignes.push(`1 fichier Markdown reste un fichier : ${un}.`);
+      else if (k) lignes.push(`${k} fichiers Markdown restent des fichiers : ${plusieurs}.`);
+    }
+    for (const f of faits.filter((f) => f.garde)) {
+      lignes.push(`« ${f.name} » : l'ancien n'a pas été remplacé, il est ouvert en ce moment ou il a changé. Les deux sont gardés.`);
+    }
+    return lignes;
+  }
+
+  /** Le résumé d'un lot, dans la file d'envoi, à la place des lignes arrivées. */
+  function resumer(faits) {
+    if (!faits.length) return;
+    document.querySelectorAll(".upload-bilan").forEach((ancien) => ancien.remove());
+    const liste = !!$("#file-results"); // ailleurs, chaque ligne garde son lien « Envoyé · voir »
+    for (const lieu of new Set(faits.map((f) => f.lieu))) {
+      const ceux = faits.filter((f) => f.lieu === lieu);
+      if (liste) ceux.forEach((f) => f.row.remove());
+      const bloc = document.createElement("li");
+      bloc.className = "upload-bilan";
+      bloc.setAttribute("aria-atomic", "true");
+      const texte = document.createElement("div");
+      phrases(ceux, lieu).forEach((phrase, i) => {
+        const p = document.createElement(i ? "p" : "strong");
+        p.textContent = phrase;
+        texte.append(p);
+      });
+      const fermer = document.createElement("button");
+      fermer.type = "button";
+      fermer.className = "btn";
+      fermer.textContent = "Fermer";
+      fermer.addEventListener("click", () => {
+        ceux.forEach((f) => f.row.remove());
+        bloc.remove();
+        $("#main")?.focus({ preventScroll: true });
+      });
+      bloc.append(texte, fermer);
+      queue().append(bloc);
+    }
+  }
+
   /** Recharge la liste de la page (Fichiers ou Outils). */
-  function refreshList() {
+  async function refreshList() {
     const results = $("#file-results, #tool-results");
     if (!window.htmx || !results) return;
     // Compte neuf : la recherche et les boutons arrivent avec le premier fichier.
     if ("neuf" in results.dataset) {
+      // La page entière est remplacée, et la file avec : on y remet les envois refusés.
+      const refus = [...document.querySelectorAll(".upload-item.is-error")];
+      const posee = new Promise((resolve) => {
+        document.addEventListener("htmx:afterSettle", resolve, { once: true });
+        setTimeout(resolve, 5000);
+      });
       window.htmx.ajax("GET", location.pathname + location.search, { target: "body", swap: "innerHTML transition:true" });
+      await posee;
+      if (refus.length) queue().append(...refus);
       return;
     }
     const target = `#${results.id}`;

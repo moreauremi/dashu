@@ -505,6 +505,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/files", get(files::list))
         .route("/files/uploads", post(files::start_upload))
         .route("/files/uploads/{id}", put(files::upload_chunk))
+        .route("/files/memes-noms", post(files::arrivee::memes_noms))
         .route("/files/{id}", get(files::view))
         .route("/files/{id}/download", get(files::download))
         .route("/files/{id}/raw", get(files::raw))

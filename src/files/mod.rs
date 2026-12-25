@@ -13,6 +13,7 @@
 //!   [`voir`], et rien ne s'ouvre sans elle (`acces.rs`).
 
 mod acces;
+pub(crate) mod arrivee;
 pub(crate) mod en_note;
 mod liste;
 pub mod quota;
@@ -1546,23 +1547,9 @@ pub async fn start_upload(
     Query(query): Query<StartQuery>,
 ) -> AppResult<Response> {
     state.config.files.as_ref().ok_or(AppError::NotFound)?;
-    // L'espace et le dossier choisis doivent être accessibles à l'utilisateur, et
-    // le dossier à cet espace. Un fichier de l'onglet Outils n'a pas de dossier.
-    let (space_id, folder_id) = match query.folder.filter(|_| query.tools != 1) {
-        Some(id) => {
-            let folder = crate::folders::find(&state.db, ctx.user.id, id)
-                .await?
-                .ok_or(AppError::NotFound)?;
-            if query.space.is_some_and(|space| space != folder.space_id) {
-                return Err(AppError::NotFound);
-            }
-            (folder.space_id, Some(folder.id))
-        }
-        None => match query.space {
-            Some(id) => (ctx.space_by_id(id).ok_or(AppError::NotFound)?.id, None),
-            None => (ctx.active.id, None),
-        },
-    };
+    // Un fichier de l'onglet Outils n'a pas de dossier.
+    let folder = query.folder.filter(|_| query.tools != 1);
+    let (space_id, folder_id) = destination(&ctx, &state.db, query.space, folder).await?;
     let id = open_upload(
         &state,
         ctx.user.id,
@@ -1573,6 +1560,30 @@ pub async fn start_upload(
     )
     .await?;
     Ok((StatusCode::CREATED, id).into_response())
+}
+
+/// Où arrive un envoi du site : le dossier demandé, qui donne son espace, sinon
+/// la racine de l'espace demandé, sinon celle de l'espace actif. 404 pour ce que
+/// le compte ne voit pas.
+async fn destination(
+    ctx: &Ctx,
+    db: &SqlitePool,
+    space: Option<i64>,
+    folder: Option<i64>,
+) -> AppResult<(i64, Option<i64>)> {
+    if let Some(id) = folder {
+        let folder = crate::folders::find(db, ctx.user.id, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if space.is_some_and(|space| space != folder.space_id) {
+            return Err(AppError::NotFound);
+        }
+        return Ok((folder.space_id, Some(folder.id)));
+    }
+    Ok(match space {
+        Some(id) => (ctx.space_by_id(id).ok_or(AppError::NotFound)?.id, None),
+        None => (ctx.active.id, None),
+    })
 }
 
 /// Ouvre un envoi, dans un espace et un dossier déjà vérifiés, et rend son
@@ -1651,6 +1662,12 @@ pub(crate) async fn open_upload(
 #[derive(Deserialize)]
 pub struct ChunkQuery {
     offset: u64,
+    /// `1` : envoi d'une page du site, voir [`arrivee`] (pas l'image collée
+    /// dans une note, qui garde son nom et son fichier).
+    #[serde(default)]
+    site: u8,
+    /// Ce que le fichier remplace : « note-12 » ou « fichier-12 ».
+    remplace: Option<String>,
 }
 
 /// `PUT /files/uploads/{id}?offset=…` : ajoute un morceau. `offset` doit être
@@ -1663,31 +1680,41 @@ pub async fn upload_chunk(
     Query(query): Query<ChunkQuery>,
     body: Body,
 ) -> AppResult<Response> {
-    Ok(
-        match receive(&state, ctx.user.id, &id, query.offset, body).await? {
-            Received::OutOfOrder(received) => out_of_order(received),
-            Received::Partial(received) => (
-                StatusCode::OK,
-                [(RECEIVED_HEADER, received.to_string())],
-                "Morceau reçu",
-            )
-                .into_response(),
-            // L'identifiant du fichier : l'éditeur de notes s'en sert pour
-            // insérer une image collée.
-            Received::Done(file_id) => (
-                StatusCode::CREATED,
-                [(FILE_ID_HEADER, file_id.to_string())],
-                "Fichier reçu",
-            )
-                .into_response(),
-            Received::Gone => (
-                StatusCode::GONE,
-                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                format!(r#"<p class="frag-error" role="alert">{GONE}</p>"#),
-            )
-                .into_response(),
-        },
-    )
+    let site = (query.site == 1).then(|| arrivee::Site::new(&ctx, query.remplace.as_deref()));
+    let recu = receive(&state, ctx.user.id, &id, query.offset, body, site.as_ref()).await?;
+    if let (Some(site), Received::Done(file_id) | Received::Gone(Some(file_id))) = (&site, &recu)
+        && let Some(bilan) = arrivee::bilan(&ctx, &state, *file_id, site).await?
+    {
+        return Ok((
+            StatusCode::CREATED,
+            [(FILE_ID_HEADER, file_id.to_string())],
+            axum::Json(bilan),
+        )
+            .into_response());
+    }
+    Ok(match recu {
+        Received::OutOfOrder(received) => out_of_order(received),
+        Received::Partial(received) => (
+            StatusCode::OK,
+            [(RECEIVED_HEADER, received.to_string())],
+            "Morceau reçu",
+        )
+            .into_response(),
+        // L'identifiant du fichier : l'éditeur de notes s'en sert pour
+        // insérer une image collée.
+        Received::Done(file_id) => (
+            StatusCode::CREATED,
+            [(FILE_ID_HEADER, file_id.to_string())],
+            "Fichier reçu",
+        )
+            .into_response(),
+        Received::Gone(_) => (
+            StatusCode::GONE,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            format!(r#"<p class="frag-error" role="alert">{GONE}</p>"#),
+        )
+            .into_response(),
+    })
 }
 
 /// Ce que donne un morceau reçu.
@@ -1700,15 +1727,15 @@ pub(crate) enum Received {
     /// une fin redemandée dans les 24 heures.
     Done(i64),
     /// Fin redemandée, mais le fichier est supprimé ou n'est plus accessible :
-    /// rien n'est recréé.
-    Gone,
+    /// rien n'est recréé. Son numéro, s'il est à la corbeille ou hors d'accès.
+    Gone(Option<i64>),
 }
 
 /// Le fichier d'un envoi de ce compte déjà terminé ; 404 si l'envoi est inconnu,
 /// à un autre, ou fini depuis plus de 24 heures.
 async fn deja_fini(db: &SqlitePool, user: i64, id: &str) -> AppResult<Received> {
-    let fichier: Option<Option<i64>> = sqlx::query_scalar(
-        "SELECT f.id FROM uploads_finis e
+    let fichier: Option<(Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT f.id, e.file_id FROM uploads_finis e
            LEFT JOIN files f ON f.id = e.file_id
                 AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = e.user_id)
           WHERE e.id = ? AND e.user_id = ? AND e.fini_le >= ?",
@@ -1720,8 +1747,8 @@ async fn deja_fini(db: &SqlitePool, user: i64, id: &str) -> AppResult<Received> 
     .await?;
     match fichier {
         None => Err(AppError::NotFound),
-        Some(None) => Ok(Received::Gone),
-        Some(Some(file_id)) => Ok(Received::Done(file_id)),
+        Some((None, parti)) => Ok(Received::Gone(parti)),
+        Some((Some(file_id), _)) => Ok(Received::Done(file_id)),
     }
 }
 
@@ -1749,13 +1776,15 @@ pub(crate) async fn abandon_upload(state: &AppState, user: i64, id: &str) -> App
     Ok(())
 }
 
-/// Ajoute un morceau à un envoi du compte. Aussi pour l'API.
+/// Ajoute un morceau à un envoi du compte. Aussi pour l'API, sans `site` : le
+/// fichier garde alors son nom, même déjà pris.
 pub(crate) async fn receive(
     state: &AppState,
     user: i64,
     id: &str,
     offset: u64,
     body: Body,
+    site: Option<&arrivee::Site>,
 ) -> AppResult<Received> {
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
     if !is_token(id) {
@@ -1891,6 +1920,7 @@ pub(crate) async fn receive(
         &upload.name,
         user,
         for_tools,
+        site,
     )
     .await?;
     Ok(Received::Done(file_id))
@@ -1898,6 +1928,7 @@ pub(crate) async fn receive(
 
 /// Dernier morceau reçu : le fichier partiel prend sa place définitive et
 /// rejoint la liste.
+#[allow(clippy::too_many_arguments)]
 async fn finish(
     state: &AppState,
     files: &FilesConfig,
@@ -1906,6 +1937,7 @@ async fn finish(
     name: &str,
     user_id: i64,
     for_tools: bool,
+    site: Option<&arrivee::Site>,
 ) -> AppResult<i64> {
     let part = part_path(&files.dir, id);
     let sha256 = hash_file(part.clone())
@@ -1937,6 +1969,13 @@ async fn finish(
                 return Ok(Err(usage));
             }
         }
+        let name = match site {
+            Some(site) if !for_tools => {
+                let lieu = (space_id, folder_id);
+                arrivee::placer(state, &mut tx, user_id, lieu, name, site).await?
+            }
+            _ => name.to_string(),
+        };
         let file_id = sqlx::query!(
             "INSERT INTO files (user_id, space_id, folder_id, name, mime, size, sha256, storage_key, expires_at, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1967,7 +2006,8 @@ async fn finish(
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await.map(|()| Ok(file_id))
+        tx.commit().await?;
+        Ok::<_, AppError>(Ok(file_id))
     }
     .await;
     match saved {
@@ -1996,7 +2036,7 @@ async fn finish(
         }
         Err(error) => {
             let _ = tokio::fs::remove_file(&dest).await;
-            Err(error.into())
+            Err(error)
         }
     }
 }
@@ -2249,6 +2289,8 @@ pub async fn to_note(
             ctx.flash_error(message).await?;
             Ok(see_other(&format!("/files/{id}")))
         }
+        // La page du fichier dit déjà pourquoi.
+        Err(en_note::Echec::Partage) => Ok(see_other(&format!("/files/{id}"))),
     }
 }
 
@@ -2348,9 +2390,11 @@ struct ViewPage {
     poster: bool,
     /// Vidéo .mov d'iPhone (HEVC) : tous les navigateurs ne la lisent pas.
     quicktime: bool,
-    /// Fichier Markdown rangé : « Modifier comme une note » est proposé, avec
-    /// les jours de garde de l'original dans la corbeille.
+    /// Fichier Markdown qui peut devenir une note : « Modifier », avec les
+    /// jours de garde de l'original dans la corbeille.
     note_days: Option<i64>,
+    /// Fichier Markdown qui ne le peut pas : pourquoi.
+    reste: Option<String>,
     /// Texte échappé, ou HTML du Markdown nettoyé par ammonia.
     text_html: String,
     truncated: bool,
@@ -2606,6 +2650,11 @@ pub async fn view(
     } else {
         back.clone()
     };
+    let (note_days, reste) = if row.mime == "text/markdown" && !ctx.tools.is_cut("notes") {
+        reste_fichier(&state, id, &row).await?
+    } else {
+        (None, None)
+    };
     let page = ViewPage {
         shell: ctx.shell("files").await?,
         space: if row.expires_at.is_none() {
@@ -2651,17 +2700,45 @@ pub async fn view(
         show,
         poster: row.preview == 1,
         quicktime: row.mime == "video/quicktime",
-        note_days: if row.mime == "text/markdown" && row.expires_at.is_none() {
-            Some(crate::trash::days_of_space(&state.db, row.space_id).await?)
-        } else {
-            None
-        },
+        note_days,
+        reste,
         text_html,
         truncated,
         icon: icon_for(&row.mime),
         name: row.name,
     };
     Ok(web::html(page))
+}
+
+/// Un fichier Markdown sur sa page : les jours de garde de l'original s'il peut
+/// devenir une note, sinon la raison.
+async fn reste_fichier(
+    state: &AppState,
+    id: i64,
+    row: &Fichier,
+) -> AppResult<(Option<i64>, Option<String>)> {
+    let raison = match en_note::verifier(state, id, row).await {
+        Ok(_) => {
+            let jours = crate::trash::days_of_space(&state.db, row.space_id).await?;
+            return Ok((Some(jours), None));
+        }
+        Err(en_note::Echec::Conflit(_)) if row.expires_at.is_some() => {
+            "Il est dans Temporaire : garde-le dans un dossier pour le modifier ici.".to_string()
+        }
+        Err(en_note::Echec::Gros(_)) => format!(
+            "Il est trop long pour devenir une note ({}\u{a0}; une note va jusqu'à 200\u{a0}000 caractères). Tu peux le lire ici et le télécharger. Rien n'a été perdu.",
+            human_size(row.size)
+        ),
+        Err(en_note::Echec::Mauvais(_)) => {
+            "Il n'est pas en UTF-8. Tu peux le télécharger. Rien n'a été perdu.".to_string()
+        }
+        Err(en_note::Echec::Partage) => {
+            "Il est partagé par un lien\u{a0}: retire le lien pour le modifier ici.".to_string()
+        }
+        Err(en_note::Echec::Conflit(message)) => message,
+        Err(echec) => return Err(echec.into()),
+    };
+    Ok((None, Some(raison)))
 }
 
 /// Début d'un fichier, en texte (les octets invalides deviennent « � »).

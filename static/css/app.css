@@ -6380,6 +6380,52 @@ input.note-title[type="text"],
   color: var(--danger);
 }
 
+/* Le résumé d'un envoi (files.js), et la raison d'un .md resté fichier (view.html). */
+.upload-bilan,
+.file-reste {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.upload-bilan > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.upload-bilan p,
+.file-reste p {
+  margin: 0;
+}
+
+.upload-bilan strong,
+.file-reste strong {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.upload-bilan .btn {
+  flex: none;
+}
+
+.file-reste {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.file-reste > .i {
+  flex: none;
+  margin-top: 1px;
+}
+
 .file-list {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -9890,6 +9936,46 @@ ol.setup-hint {
   height: 22px;
   color: var(--accent);
   stroke-width: 2.2;
+}
+
+/* « Même nom » : des phrases entières, jamais coupées. */
+.meme-nom .sheet-head {
+  overflow-wrap: anywhere;
+}
+
+.meme-nom .sheet-head b {
+  margin-bottom: 4px;
+}
+
+.meme-nom .ios-row {
+  padding-block: 10px;
+}
+
+.meme-nom :is(.ios-n, .ios-s) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.meme-nom .ios-row[value="garder"] .ios-n {
+  font-weight: 600;
+}
+
+.meme-nom-liste {
+  margin: 0;
+  padding: 10px 20px;
+  color: var(--text-2);
+  font: var(--f-sub);
+}
+
+.meme-nom-liste li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.meme-nom-liste .i {
+  flex: none;
 }
 
 .sheet .ios-row > .dot {
@@ -16967,6 +17053,14 @@ li > .msg-boutons {
     padding: 0 12px;
     border-radius: var(--radius);
     font: 400 14px/20px var(--font-ui);
+  }
+
+  .meme-nom {
+    width: 420px;
+  }
+
+  .meme-nom .ios-row {
+    padding: 8px 12px;
   }
 
   .msg-feuille .ios-row:is(a, button, label):hover {

@@ -597,6 +597,15 @@ impl Live {
         (neuve.sure && neuve.ouverte && neuve.user == user && seule).then_some(neuve.created_at)
     }
 
+    /// La note est ouverte quelque part, ou des mots n'y sont pas encore enregistrés.
+    pub(crate) fn occupee(&self, note: i64) -> bool {
+        self.rooms().get(&note).is_some_and(|room| {
+            !room.peers.is_empty()
+                || !room.departs.is_empty()
+                || room.saved_version < room.version()
+        })
+    }
+
     /// Entre dans la session de la note (créée au besoin). Renvoie
     /// l'identifiant de la connexion et le message `init`, ou `None` si la
     /// note a déjà trop de monde, ou trop de pages de ce compte, ou part d'une

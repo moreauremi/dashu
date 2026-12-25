@@ -1,0 +1,30 @@
+{#- « Même nom » : la question avant l'envoi (frontend/js/files.js, src/files/arrivee.rs). Le bouton choisi est la
+    valeur rendue par la fenêtre ; Échap ou un clic dehors n'envoient rien. Le focus va au titre : aucun choix n'est
+    fait par une touche Entrée de trop. -#}
+<dialog class="sheet msg-feuille meme-nom" aria-labelledby="meme-nom-t">
+  <form class="sheet-group" method="dialog">
+    {% if noms.len() == 1 %}
+    <p class="sheet-head"><b id="meme-nom-t" tabindex="-1" autofocus>« {{ nom }} » existe déjà dans {{ lieu }}</b>
+      {%- if note %}C'est une note{% if let Some(a) = auteur %} écrite par {{ a }}{% endif %}, modifiée {{ quand }}.
+      {%- else %}C'est un fichier, envoyé {{ quand }}{% if let Some(a) = auteur %} par {{ a }}{% endif %}.{% endif %} Que faire du fichier « {{ noms[0] }} » que tu envoies ?</p>
+    <button class="ios-row" value="garder"><span class="ios-t"><span class="ios-n">Garder les deux</span><span class="ios-s">{% if en_note %}La nouvelle{% else %}Le nouveau{% endif %} s'appellera « {{ libre }} ».</span></span></button>
+    <button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer {% if note %}l'ancienne{% else %}l'ancien{% endif %}</span><span class="ios-s">{% if note %}Elle{% else %}Il{% endif %} va dans la corbeille, où {% if note %}elle{% else %}il{% endif %} reste {{ jours }} jours.</span></span></button>
+    {% else %}
+    <p class="sheet-head"><b id="meme-nom-t" tabindex="-1" autofocus>{% if autres > 0 %}{{ noms.len() }} des {{ noms.len() + autres }} fichiers existent déjà ici{% else %}Les {{ noms.len() }} fichiers existent déjà ici{% endif %}</b>Un seul choix pour les {{ noms.len() }}.{% if autres == 1 %} L'autre est envoyé dans tous les cas.{% else if autres > 1 %} Les {{ autres }} autres sont envoyés dans tous les cas.{% endif %}</p>
+    <ul class="meme-nom-liste" role="list">
+      {% for nom in noms.iter().take(5) %}<li>{{ crate::assets::icon("file")|safe }}<span>{{ nom }}</span></li>{% endfor %}
+      {% if noms.len() > 5 %}<li>et {{ noms.len() - 5 }} de plus</li>{% endif %}
+    </ul>
+    <button class="ios-row" value="garder"><span class="ios-t"><span class="ios-n">Garder les deux, pour les {{ noms.len() }}</span><span class="ios-s">Les nouveaux prennent un numéro à la fin de leur nom, comme « (2) ».</span></span></button>
+    <button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer les {{ noms.len() }} anciens</span><span class="ios-s">Ils vont dans la corbeille, où ils restent {{ jours }} jours.</span></span></button>
+    {% endif %}
+    {% if autres == 1 %}
+    <button class="ios-row" value="nouveaux"><span class="ios-t"><span class="ios-n">Envoyer seulement le nouveau</span></span></button>
+    {% else if autres > 1 %}
+    <button class="ios-row" value="nouveaux"><span class="ios-t"><span class="ios-n">Envoyer seulement les {{ autres }} nouveaux</span></span></button>
+    {% endif %}
+  </form>
+  <form class="sheet-group" method="dialog">
+    <button class="ios-row sheet-cancel" value="annuler">{% if noms.len() + autres == 1 %}Ne pas envoyer{% else %}Tout annuler{% endif %}</button>
+  </form>
+</dialog>
