@@ -404,7 +404,13 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
 
 ### Page Fichiers
 
-- Liste de l'espace actif : nom, taille, date, tags ; tri par date ou par nom ; filtre par tag ; recherche sur le nom.
+- **Fichiers montre tout** (25 décembre 2026) : un endroit (la racine, un espace, un dossier) montre ses notes et ses fichiers mêlés, sous-dossiers compris, les plus récents d'abord. Ses dossiers sont des tuiles au-dessus de la liste, avec leur nombre d'éléments.
+  - Une ligne : l'icône ou la vignette, le nom, le début du texte d'une note, où elle est rangée si la page ne le dit pas, qui l'a écrite ou envoyée dans un espace partagé, les tags, le type en clair (« Note », jamais « .md »), l'âge.
+  - Par date, des titres de période (« Épinglés » d'abord, puis « Aujourd'hui », « Ces 7 derniers jours », « Plus tôt en décembre », « Novembre »…), collés en haut pendant le défilement. Le tri par nom et la recherche n'en ont pas.
+  - Filtres : Tout, Notes, Fichiers, « Seulement Perso » (depuis Perso), tags. Tri : plus récents ou nom, retenu jusqu'à la déconnexion. À 8 éléments ou moins, ni filtres ni périodes.
+  - 30 lignes, puis 50 à chaque suite, au défilement. Un élément n'apparaît jamais deux fois, même s'il change entre deux pages. Seul le texte des notes de la page est lu et déchiffré.
+  - La recherche lit le nom des fichiers et le titre et le texte des notes, dans l'endroit montré et tout ce qu'il contient ; le passage trouvé est surligné, tout le reste est échappé. Sans résultat, un bouton cherche dans tous les espaces.
+  - Rien d'autre que ce que le compte peut lire : ses espaces en service et ceux qu'on partage avec lui, le temps qu'il en est membre. Le module Notes coupé, il n'y a que les fichiers. Temporaire et la corbeille gardent leur page.
 - Les noms de fichiers apparaissent dans la palette `Ctrl+K`.
 - Actions : télécharger, renommer, déplacer vers un autre espace, ajouter un tag, supprimer (avec confirmation).
 - Le dashboard gagne un widget « Fichiers récents » (5 derniers).
@@ -831,14 +837,14 @@ Demandé par Rémi le 13 novembre 2026. Il revient sur la décision du 11 novemb
   - **Transférer dans le dossier parent** : ses notes et ses fichiers vont dans le dossier du dessus ; ses sous-dossiers montent d'un niveau (renommés « Exercices (2) » si le nom est déjà pris) ;
   - **Tout supprimer** : ses notes, ses fichiers et ses sous-dossiers sont effacés.
 - Un fichier envoyé depuis un dossier y arrive. Une copie compressée ou convertie arrive dans le dossier de l'original ; « Remplacer l'original » lui donne aussi son dossier.
-- À l'ouverture, l'onglet montre le dossier de l'espace actif ; depuis Perso, la racine (tous les espaces). Un fil d'Ariane, le chemin cliquable en haut de la page (Fichiers › École › Math), permet de remonter. Le filtre « Seulement Perso » des fichiers disparaît : c'est le dossier Perso.
+- À l'ouverture, l'onglet montre le dossier de l'espace actif ; depuis Perso, la racine (tous les espaces). Un fil d'Ariane, le chemin cliquable en haut de la page (Fichiers › École › Math), permet de remonter. Le filtre « Seulement Perso » des fichiers disparaît : c'est le dossier Perso. *Revu le 25 décembre 2026 : depuis Perso, la racine montre les dossiers de Perso à côté des autres espaces, on y crée dans Perso, et « Seulement Perso » revient comme filtre, vers le dossier Perso.*
 - Adresses : `/files?dossier=racine`, `espace`, `temporaire` ou le numéro d'un dossier. Un dossier s'ouvre toujours dans son espace (`/e/ecole/files?dossier=12`).
 
 **Les notes se rangent dans les dossiers.**
 
 - Dans l'éditeur, à côté des tags, un sélecteur « Dossier » propose la racine de l'espace de la note et les dossiers du premier niveau de cet espace (pas les sous-dossiers). Sans choix, une note est à la racine de son espace.
 - En bas du sélecteur, **Voir plus…** ouvre une fenêtre avec l'arborescence complète : tous les espaces, tous les dossiers et sous-dossiers. Choisir un autre espace y déplace la note.
-- Une note apparaît dans son dossier de l'onglet Fichiers, à côté des fichiers.
+- Une note apparaît dans son dossier de l'onglet Fichiers, à côté des fichiers, et dans tout ce qui le contient (voir « Page Fichiers »).
 - L'onglet Notes regroupe les notes par dossier du premier niveau : d'abord celles sans dossier, puis une section par dossier. Une note d'un sous-dossier compte dans la section de son dossier, avec le nom du sous-dossier. Recherche, tags et « Seulement Perso » marchent comme avant.
 
 **Un seul sélecteur pour ranger.** La même fenêtre sert à déplacer un fichier (liste et aperçu), à garder un fichier de Temporaire ou de l'onglet Outils, à déplacer une note (bouton de l'en-tête de l'éditeur) et à déplacer un dossier. La barre de commandes garde `/move <espace>` et `/keep <espace>`, qui rangent à la racine de l'espace.

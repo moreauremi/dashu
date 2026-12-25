@@ -30,6 +30,15 @@ Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo e
 - `J` ou le bouton l'ouvre et le replie ; le choix est gardé. Sans place, il passe par-dessus la page au lieu de la serrer.
 - **Replié, il parle en mots** : « Fin 15:30 » ou « Début 13:30 », « Retard 2 » ou « Tâches 2 ». Un mot au-dessus de chaque chiffre, aucun dessin à deviner ; rien à dire, rien d'affiché.
 
+## Fichiers
+
+Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/files/_sections.html` et `_rangees.html`, « La liste d'un endroit » dans `static/css/app.css`.
+
+- **Des tuiles pour les dossiers, des lignes pour le contenu** : une tuile s'ouvre et reçoit ce qu'on glisse ; elle porte un nombre, jamais une phrase.
+- **Une ligne dit ce que la page ne dit pas** : pas le nom de l'espace où l'on est, pas le dossier ouvert, pas soi-même comme auteur.
+- **Peu d'éléments, peu d'interface** : à 8 ou moins, ni filtres ni périodes ; un compte neuf n'a qu'une invitation.
+- « Note », jamais « .md ».
+
 ## Couleurs
 
 - Une couleur s'écrit une fois, en variable, avec `light-dark(clair, sombre)`, en tête de `static/css/app.css`. Jamais de code couleur dans une règle ou un gabarit.
