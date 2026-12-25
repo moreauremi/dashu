@@ -223,7 +223,7 @@ try {
   assert.ok(lignes <= 3, `des puces sur quelques lignes, pas une colonne : ${lignes}`);
   // Dans l'ordre de `tabbar::ALL` quel que soit l'ordre enregistré (sur le bureau, les rangées sont `display: contents`).
   const ordre = puces.slice().sort((a, b) => a[1] - b[1] || a[0] - b[0]).map((x) => x[2]);
-  assert.deepEqual(ordre, ["Accueil", "Tâches", "Notes", "Fichiers", "Agenda", "Note rapide", "Rechercher", "Réglages"]);
+  assert.deepEqual(ordre, ["Accueil", "Tâches", "Fichiers", "Agenda", "Note rapide", "Rechercher", "Réglages"]);
   await p.close();
   p = await ouvrir(bureau, "/plus");
   assert.equal(await visible(p, ".mnav"), false);
