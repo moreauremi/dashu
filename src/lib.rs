@@ -494,6 +494,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/notes/{id}/pin", post(notes::toggle_pin))
         .route("/notes/{id}/move", post(notes::move_to_space))
         .route("/notes/{id}/folder", post(notes::set_folder))
+        .route("/notes/{id}/fermer", post(notes::fermer))
         .route("/notes/{id}/delete", post(notes::delete))
         .route("/notes/{id}/download.md", get(notes::export::markdown))
         .route("/notes/{id}/download.pdf", get(notes::export::pdf))

@@ -1,7 +1,7 @@
 {#- Écran vide : écrire ou envoyer, tout de suite. -#}
 <div class="cta-row">
   {% if let Some(action) = new_note %}
-  <form method="post" action="{{ action }}"><button class="btn btn-primary" type="submit">{{ crate::assets::icon("pencil")|safe }}<span>Écrire une note</span></button></form>
+  <form method="post" action="{{ action }}" data-note-rapide><button class="btn btn-primary" type="submit">{{ crate::assets::icon("pencil")|safe }}<span>Écrire une note</span></button></form>
   {% endif %}
   <label class="btn file-pick">{{ crate::assets::icon("upload")|safe }}<span>Envoyer des fichiers</span><input class="sr-only" type="file" multiple data-upload-input></label>
 </div>

@@ -29,14 +29,20 @@
   </div>
   {% if enabled && !neuf %}
   <div class="files-actions">
-    {% if let Some(action) = new_note %}
-    {#- La note naît dans le dossier montré, puis l'éditeur s'ouvre. -#}
-    <form method="post" action="{{ action }}">
-      <button class="btn" type="submit">{{ crate::assets::icon("notes")|safe }}<span>Nouvelle note</span></button>
-    </form>
+    {% if new_note.is_some() || new_folder.is_some() %}
+    <button class="btn" type="button" popovertarget="pm-nouveau">{{ crate::assets::icon("plus")|safe }}<span>Nouveau</span></button>
+    <div id="pm-nouveau" class="pop-menu" popover aria-label="Nouveau">
+      {% if let Some(action) = new_note %}
+      {#- La note naît dans le dossier montré, puis l'éditeur s'ouvre. -#}
+      <form method="post" action="{{ action }}" data-note-rapide data-note-ici><button type="submit">{{ crate::assets::icon("pencil")|safe }}Note rapide</button></form>
+      <a href="/notes/modeles">{{ crate::assets::icon("notes")|safe }}Note depuis un modèle…</a>
+      {% endif %}
+      {% if new_folder.is_some() %}
+      <button type="button" popovertarget="pm-new-folder">{{ crate::assets::icon("folder")|safe }}Nouveau dossier</button>
+      {% endif %}
+    </div>
     {% endif %}
     {% if let Some((space_id, parent)) = new_folder %}
-    <button class="btn" type="button" popovertarget="pm-new-folder">{{ crate::assets::icon("plus")|safe }}<span>Nouveau dossier</span></button>
     <div id="pm-new-folder" class="pop-menu" popover>
       <p class="pop-title">Nouveau dossier dans {{ place }}</p>
       <form class="pop-pages" method="post" action="/folders">
@@ -283,9 +289,12 @@
 {% if let Some(usage) = quota %}{% if !neuf && !usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
 
 {% if view != "temporaire" %}
-{#- Téléphone : « + » rond et sa feuille. L'espace d'arrivée choisi ici est celui des
+{#- Téléphone : « Note rapide », puis « + » rond et sa feuille. L'espace d'arrivée choisi ici est celui des
     pastilles du bureau (files.js, « data-upload-select »). -#}
 <div class="bar-search bar-seul">
+  {% if let Some(action) = new_note %}
+  <form method="post" action="{{ action }}" data-note-rapide><button class="gbtn gbtn-txt gbtn-note glass" type="submit">{{ crate::assets::icon("pencil")|safe }}Note rapide</button></form>
+  {% endif %}
   <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-fichiers" aria-haspopup="dialog" aria-label="Ajouter dans {{ place }}">{{ crate::assets::icon("plus")|safe }}</button>
 </div>
 <dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t">
@@ -301,11 +310,11 @@
     </label>
     {% endif %}
     <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Envoyer des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>
+    {% if new_note.is_some() %}
+    <a class="ios-row has-icon" href="/notes/modeles" data-sheet-close>{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Note depuis un modèle</span></span></a>
+    {% endif %}
     {% if new_folder.is_some() %}
     <button class="ios-row has-icon" type="button" data-sheet-open="sheet-dossier" aria-haspopup="dialog">{{ crate::assets::icon("folder")|safe }}<span class="ios-t"><span class="ios-n">Nouveau dossier</span></span></button>
-    {% endif %}
-    {% if let Some(action) = new_note %}
-    <form method="post" action="{{ action }}"><button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Nouvelle note</span></span></button></form>
     {% endif %}
   </div>
   <div class="sheet-group">

@@ -250,7 +250,7 @@ async fn ajouter_une_tache_ou_une_note() {
     let opened = alice.get(&format!("/e/ecole{path}")).await;
     assert_eq!(opened.location(), format!("/e/entreprise{path}"));
     assert!(alice.follow(opened).await.body.contains("Idée de projet"));
-    // Sans titre : une note vide, comme le bouton « Nouvelle note ».
+    // Sans titre : une note vide, comme le bouton « Note rapide ».
     let blank = hx_location(&alice.command("/add note", "/").await);
     assert!(blank["path"].as_str().unwrap().starts_with("/notes/"));
     assert_eq!(count(&app, "SELECT COUNT(*) FROM notes").await, 2);

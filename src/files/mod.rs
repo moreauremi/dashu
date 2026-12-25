@@ -271,7 +271,7 @@ struct ListPage {
     /// dans Temporaire et au niveau le plus profond (cinq niveaux de dossiers
     /// sous l'espace).
     new_folder: Option<(i64, Option<i64>)>,
-    /// « Nouvelle note » : l'adresse qui la crée ici (dossier d'un espace et
+    /// « Note rapide » : l'adresse qui la crée ici (dossier d'un espace et
     /// dossiers seulement).
     new_note: Option<String>,
     /// Recherche sur le nom et filtre par tag, dans l'endroit montré et tout
@@ -2458,20 +2458,14 @@ pub(crate) async fn origin_label(
                 .fetch_optional(db)
                 .await?
                 .map(|t| crate::notes::cle::cle().titre(id, &t))
-                .transpose()?
-                .map(|t| {
-                    if t.trim().is_empty() {
-                        "Sans titre".to_string()
-                    } else {
-                        t
-                    }
-                }),
+                .transpose()?,
                 (None, Some(id)) => voir(db, ctx.user.id, id).await?.map(|f| f.name),
                 _ => Some("Retour".to_string()),
             };
-            match title {
-                Some(title) => title,
-                None => return Ok(None),
+            match (title, note) {
+                (Some(title), Some(id)) => crate::notes::nom_de(db, id, title).await?,
+                (Some(title), None) => title,
+                (None, _) => return Ok(None),
             }
         }
     };

@@ -1,7 +1,7 @@
 {#- Titre, puis la note s'ouvre d'un lien : le fragment se remplace à chaque envoi. -#}
 <div id="w-quick-note" class="widget-body">
-  {% if let Some((id, title, space)) = created %}
-  <p class="widget-notice note-made" role="status"><span>Note « {{ title }} » créée dans {{ space }}.</span> <a href="/notes/{{ id }}">Ouvrir</a></p>
+  {% if let Some((id, space)) = created %}
+  <p class="widget-notice note-made" role="status"><span>Note rangée dans {{ space }}.</span> <a href="/notes/{{ id }}">Ouvrir</a></p>
   {% endif %}
   <form class="note-add" hx-post="/widgets/quick-note" hx-target="#w-quick-note" hx-swap="outerHTML">
     {% if overview %}
@@ -14,7 +14,7 @@
       {%- endfor %}
     </div>
     {% endif %}
-    <input type="text" name="title" maxlength="200" required autocomplete="off" enterkeyhint="done" placeholder="Titre de la note" aria-label="Titre de la nouvelle note">
+    <input type="text" name="title" maxlength="200" required autocomplete="off" enterkeyhint="done" placeholder="Une idée, un rappel…" aria-label="Titre de la nouvelle note">
     <button class="btn" type="submit" aria-label="Créer la note">{{ crate::assets::icon("plus")|safe }}</button>
   </form>
 </div>

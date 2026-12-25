@@ -13,7 +13,7 @@ async fn cycle_de_vie_d_une_note() {
     assert_eq!(created.status, StatusCode::SEE_OTHER);
     let id = note_id(&created);
     let url = format!("/notes/{id}");
-    // Tant que la note est vierge, « Nouvelle note » la réutilise.
+    // Tant que la note est vierge, « Note rapide » la réutilise.
     assert_eq!(note_id(&alice.post("/notes", &[]).await), id);
 
     // --- Modification (sauvegarde automatique) ---

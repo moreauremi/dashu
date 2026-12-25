@@ -322,14 +322,11 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
             .await?
             .ok_or(AppError::NotFound)?;
             let titre = cle().titre(id, &titre)?;
+            let libelle = crate::notes::nom_de(db, id, titre).await?;
             Ok(Cible {
                 space: Some(space),
                 vise: (auteur != moi).then_some(auteur),
-                libelle: if titre.is_empty() {
-                    "Sans titre".into()
-                } else {
-                    titre
-                },
+                libelle,
                 corps: cle().texte(id, &corps)?,
                 extrait: None,
                 groupe: Vec::new(),

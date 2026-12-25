@@ -1,5 +1,5 @@
 //! Modèles de notes (SPEC, « Modèles de notes ») : trois modèles d'origine,
-//! des modèles par compte, `#cours` et `#date` remplacés, « Nouvelle note »
+//! des modèles par compte, `#cours` et `#date` remplacés, note rapide
 //! et `/add note %modèle` dans la barre de commandes.
 
 use crate::commandes::course_now;

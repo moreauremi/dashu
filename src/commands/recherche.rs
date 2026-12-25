@@ -165,7 +165,7 @@ async fn des_notes(
         out.extend(trouve(
             ctx,
             ligne.space_id,
-            marquer(&notes::plain_title(&titre), mots),
+            marquer(&notes::nom(&titre, &corps, ligne.creee), mots),
             notes::extrait_note(
                 &corps,
                 mots,

@@ -73,6 +73,7 @@ mod modeles_notes;
 mod modules_acces;
 mod modules_compte;
 mod noms_utilisateur;
+mod note_rapide;
 mod notes;
 mod notes_chiffrees;
 mod notes_direct;

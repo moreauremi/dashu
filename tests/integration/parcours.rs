@@ -310,7 +310,7 @@ async fn une_note_ramene_a_la_page_d_ou_on_l_a_ouverte() {
     let math = folder(&app, &mut alice, "ecole", "Math").await;
     let place = format!("/e/ecole/files?dossier={math}");
 
-    // « Nouvelle note » dans le dossier : l'éditeur sait d'où il vient.
+    // « Note rapide » dans le dossier : l'éditeur sait d'où il vient.
     let created = alice
         .with_header("x-espace", "ecole")
         .post(&format!("/notes?dossier={math}"), &[])

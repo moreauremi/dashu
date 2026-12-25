@@ -894,11 +894,7 @@ pub async fn recent_notes(
         row.title = crate::notes::cle::cle().titre(row.id, &row.title)?;
         let link = NoteLink {
             id: row.id,
-            title: if row.title.trim().is_empty() {
-                "Sans titre".into()
-            } else {
-                row.title
-            },
+            title: crate::notes::nom_de(&state.db, row.id, row.title).await?,
             updated: time::ago(row.updated_at, now),
             space: ctx.tag_of(row.space_id),
         };
@@ -1090,15 +1086,15 @@ pub async fn shares(
 #[derive(Template)]
 #[template(path = "dashboard/_quick_note.html")]
 struct QuickNoteWidget {
-    /// Note qui vient d'être créée : (identifiant, titre, nom de l'espace).
-    created: Option<(i64, String, String)>,
+    /// Note qui vient d'être créée : (identifiant, nom de l'espace).
+    created: Option<(i64, String)>,
     spaces: Vec<Space>,
     active: Space,
     /// Perso : le choix de l'espace se montre.
     overview: bool,
 }
 
-fn quick_note_widget(ctx: &Ctx, created: Option<(i64, String, String)>) -> Response {
+fn quick_note_widget(ctx: &Ctx, created: Option<(i64, String)>) -> Response {
     web::html(QuickNoteWidget {
         created,
         spaces: ctx.spaces.clone(),
@@ -1141,10 +1137,7 @@ pub async fn add_quick_note(
         return Ok(quick_note_widget(&ctx, None));
     }
     let id = crate::notes::create_note(&state.db, ctx.user.id, space.id, &title).await?;
-    Ok(quick_note_widget(
-        &ctx,
-        Some((id, title, space.name.clone())),
-    ))
+    Ok(quick_note_widget(&ctx, Some((id, space.name.clone()))))
 }
 
 // ---------------------------------------------------------------------

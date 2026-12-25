@@ -858,7 +858,8 @@ async fn panel(
             summary: contents.get(&f.id).copied().unwrap_or_default().describe(),
         })
         .collect();
-    let notes = sqlx::query!(
+    let mut notes = Vec::new();
+    for row in sqlx::query!(
         r#"SELECT id AS "id!", title FROM notes
            WHERE folder_id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
            ORDER BY pinned DESC, updated_at DESC, id DESC"#,
@@ -867,19 +868,11 @@ async fn panel(
     )
     .fetch_all(&state.db)
     .await?
-    .into_iter()
-    .map(|row| {
+    {
         let title = crate::notes::cle::cle().titre(row.id, &row.title)?;
-        Ok::<_, AppError>(PanelNote {
-            id: row.id,
-            title: if title.trim().is_empty() {
-                "Sans titre".to_string()
-            } else {
-                title
-            },
-        })
-    })
-    .collect::<Result<_, _>>()?;
+        let title = crate::notes::nom_de(&state.db, row.id, title).await?;
+        notes.push(PanelNote { id: row.id, title });
+    }
     let now = time::now();
     let back = form_urlencoded::Serializer::new(String::new())
         .append_pair("depuis", here)

@@ -518,3 +518,18 @@ export function sliceToMarkdown(slice) {
   }
   return slice.content.textBetween(0, slice.content.size, "\n\n");
 }
+
+/** La première ligne qui a du texte, en 60 signes au plus : le nom d'une note sans titre. Même règle que
+ *  `premiere_ligne` (src/notes/markdown.rs), qui la donne aux listes. */
+export function premiereLigne(doc) {
+  let ligne = "";
+  doc.descendants((node) => {
+    if (ligne) return false;
+    if (!node.isTextblock) return true;
+    const texte = node.textBetween(0, node.content.size, "\n", (feuille) => (feuille.type === schema.nodes.image ? feuille.attrs.alt || "" : "\n"));
+    ligne = texte.split("\n").map((l) => l.trim().replace(/\s+/g, " ")).find(Boolean) ?? "";
+    return false;
+  });
+  const signes = [...ligne];
+  return signes.length > 60 ? `${signes.slice(0, 60).join("").trimEnd()}…` : ligne;
+}

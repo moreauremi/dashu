@@ -104,18 +104,17 @@ pub async fn choices(state: &AppState, ctx: &Ctx, settings: &Settings) -> AppRes
     )
     .fetch_all(&state.db)
     .await?;
-    // Titres chiffrés en base : le tri par titre se fait une fois déchiffrés.
-    let mut notes = notes
-        .into_iter()
-        .map(|n| {
-            Ok::<_, crate::web::AppError>((crate::notes::cle::cle().titre(n.id, &n.title)?, n.id))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    notes.sort_by_cached_key(|(title, id)| (title.to_lowercase(), *id));
-    for (title, id) in notes {
+    // Titres chiffrés en base : le tri par nom se fait une fois déchiffrés.
+    let mut noms = Vec::with_capacity(notes.len());
+    for n in notes {
+        let titre = crate::notes::cle::cle().titre(n.id, &n.title)?;
+        noms.push((crate::notes::nom_de(&state.db, n.id, titre).await?, n.id));
+    }
+    noms.sort_by_cached_key(|(title, id)| (title.to_lowercase(), *id));
+    for (nom, id) in noms {
         out.push(Choice {
             key: format!("note:{id}"),
-            label: crate::notes::display_title(&title),
+            label: nom,
         });
     }
     let files = sqlx::query!(
@@ -177,7 +176,7 @@ pub async fn load(state: &AppState, ctx: &Ctx, key: &str) -> AppResult<Loaded> {
         .transpose()?;
         return Ok(match note {
             Some((title, body)) if body.len() as i64 <= MAX_BYTES => Loaded {
-                label: crate::notes::display_title(&title),
+                label: crate::notes::nom_de(&state.db, id, title).await?,
                 body,
                 replaced: false,
             },

@@ -65,7 +65,12 @@ pub async fn opened(ctx: &Ctx, state: &AppState, page: &str) -> AppResult<Opened
             return Ok(Opened::Note {
                 id,
                 space_id: note.space_id,
-                title: crate::notes::cle::cle().titre(id, &note.title)?,
+                title: crate::notes::nom_de(
+                    &state.db,
+                    id,
+                    crate::notes::cle::cle().titre(id, &note.title)?,
+                )
+                .await?,
                 pinned: note.pinned,
             });
         }
@@ -257,7 +262,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
     tree.push(match opened {
         Opened::Note { title, .. } => delete("Supprimer cette note, ou une tâche (/delete task)")
             .runnable()
-            .confirm(format!("Supprimer la note « {} » ? {CONFIRM}", shown(title))),
+            .confirm(format!("Supprimer la note « {} » ? {CONFIRM}", title)),
         Opened::File { name, .. } => delete("Supprimer ce fichier, ou une tâche (/delete task)")
             .runnable()
             .confirm(format!("Supprimer le fichier « {name} » ? {CONFIRM}")),
@@ -493,13 +498,4 @@ fn without_cut(mut node: Node, ctx: &Ctx, parent: &str) -> Option<Node> {
         .filter_map(|child| without_cut(child, ctx, &prefix))
         .collect();
     (!had_children || !node.children.is_empty() || node.run).then_some(node)
-}
-
-/// Titre d'une note tel qu'affiché.
-fn shown(title: &str) -> &str {
-    if title.trim().is_empty() {
-        "Sans titre"
-    } else {
-        title
-    }
 }

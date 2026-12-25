@@ -50,6 +50,7 @@ pub async fn page(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
+    state.live.doute(id);
 
     let mut response = web::html(PageNote {
         id,

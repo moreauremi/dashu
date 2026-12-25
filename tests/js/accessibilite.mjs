@@ -263,9 +263,9 @@ if (!SEUL || process.env.PARCOURS) {
   await page.keyboard.press("Enter");
   await attendre(1200);
   p("tâche", n > 0 && (await page.locator("text=Tâche saisie au clavier").count()) > 0, `(${n} Tab jusqu'au champ ; tâche visible après Entrée : ${(await page.locator("text=Tâche saisie au clavier").count()) > 0})`);
-  // 2. Écrire une note : « Nouvelle note » de la barre latérale, puis l'éditeur.
+  // 2. Écrire une note : « Note rapide » de la barre latérale, puis l'éditeur.
   await page.goto(`${BASE}/notes`);
-  n = await tabJusqua("a.new-note");
+  n = await tabJusqua("button.new-note");
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/notes\/\d+/, { timeout: 5000 }).catch(() => {});
   await attendre(800);
@@ -280,7 +280,7 @@ if (!SEUL || process.env.PARCOURS) {
   await page.locator(".ProseMirror").first().focus();
   await page.keyboard.press("Tab");
   const sorti = await page.evaluate(() => !document.activeElement?.closest(".ProseMirror"));
-  p("note", n > 0 && garde && sorti, `(${n} Tab jusqu'à « Nouvelle note » ; focus déjà dans l'éditeur à l'ouverture : ${dansEditeur} ; texte gardé après rechargement : ${garde} ; Tab sort de l'éditeur : ${sorti})`);
+  p("note", n > 0 && garde && sorti, `(${n} Tab jusqu'à « Note rapide » ; focus déjà dans l'éditeur à l'ouverture : ${dansEditeur} ; texte gardé après rechargement : ${garde} ; Tab sort de l'éditeur : ${sorti})`);
   // 3. Changer d'espace avec le sélecteur (l'île).
   await page.goto(`${BASE}/`);
   const avant = (await page.locator(".isl-btn[aria-current]").first().getAttribute("title"));

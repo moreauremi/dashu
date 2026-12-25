@@ -422,6 +422,40 @@ fn plain_until(markdown: &str, max_chars: usize) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// La première ligne qui a du texte, sans la syntaxe Markdown, en 60 signes au
+/// plus ; vide si la note n'en a pas. Même règle que `premiereLigne`
+/// (frontend/editor/format.js), qui la montre pendant la frappe.
+pub fn premiere_ligne(markdown: &str) -> String {
+    const SIGNES: usize = 60;
+    let mut ligne = String::new();
+    for event in Parser::new_ext(markdown, options()) {
+        match event {
+            Event::Text(text) | Event::Code(text) => ligne.push_str(&text),
+            Event::SoftBreak | Event::HardBreak => ligne.push('\n'),
+            Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::CodeBlock
+                | TagEnd::Item
+                | TagEnd::TableCell,
+            )
+            | Event::Start(Tag::List(_)) => ligne.push('\n'),
+            _ => continue,
+        }
+        // Une ligne finie, ou bien assez de texte pour la couper.
+        if ligne.trim_start().contains('\n') || ligne.len() > SIGNES * 16 {
+            break;
+        }
+    }
+    let ligne = ligne.trim_start().lines().next().unwrap_or_default();
+    let ligne = ligne.split_whitespace().collect::<Vec<_>>().join(" ");
+    if ligne.chars().count() <= SIGNES {
+        return ligne;
+    }
+    let cut: String = ligne.chars().take(SIGNES).collect();
+    format!("{}…", cut.trim_end())
+}
+
 /// Début du texte d'une note, sans la syntaxe Markdown, pour les listes.
 pub fn excerpt(markdown: &str, max_chars: usize) -> String {
     let collapsed = plain_until(markdown, max_chars);
@@ -444,6 +478,26 @@ mod tests {
         assert!(html.contains("<strong>gras</strong>"));
         assert!(html.contains(r#"href="https://example.com""#));
         assert!(html.contains("noopener"));
+    }
+
+    #[test]
+    fn premiere_ligne_d_une_note() {
+        for (texte, attendu) in [
+            ("", ""),
+            ("\n\n---\n", ""),
+            ("Lait, œufs\nPain", "Lait, œufs"),
+            ("# Le **modèle** OSI\n\nSept couches", "Le modèle OSI"),
+            ("- [ ] Appeler *Léa*\n- [ ] Pain", "Appeler Léa"),
+            ("- a\n  - b", "a"),
+            ("```\n\nlet x = 1;\nfin\n```", "let x = 1;"),
+            ("| Jour | Repas |\n|---|---|\n| lundi | riz |", "Jour"),
+            ("![croquis.jpg](/files/3/raw)", "croquis.jpg"),
+            ("> Citation", "Citation"),
+        ] {
+            assert_eq!(premiere_ligne(texte), attendu, "{texte:?}");
+        }
+        let long = premiere_ligne(&"é".repeat(200));
+        assert_eq!(long, format!("{}…", "é".repeat(60)));
     }
 
     #[test]

@@ -1016,7 +1016,7 @@ async fn widget_note_rapide() {
     assert_eq!(made.status, StatusCode::OK);
     let id = app.note_by_title("Idée du soir").await;
     assert!(made.body.contains(&format!("href=\"/notes/{id}\"")));
-    assert!(made.body.contains("créée dans École"));
+    assert!(made.body.contains("Note rangée dans École."));
     let space: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
         .bind(id)
         .fetch_one(&app.state.db)

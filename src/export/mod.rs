@@ -241,8 +241,11 @@ async fn write<W: AsyncWrite + Unpin>(
             cle.titre(note.id, &note.title)?,
             cle.texte(note.id, &note.body_md)?,
         );
+        let nom = crate::notes::nom_de(db, note.id, title.clone())
+            .await
+            .map_err(|e| anyhow::anyhow!("export d'une note : {e:?}"))?;
         let dir = place("notes", note.space_id, note.folder_id);
-        let path = names.unique(&format!("{dir}/{}.md", clean(&title, "Sans titre")));
+        let path = names.unique(&format!("{dir}/{}.md", clean(&nom, "Sans titre")));
         let body = crate::notes::export::markdown_file(&title, &body);
         zip.add_bytes(&path, modified(note.updated_at), body.as_bytes())
             .await?;

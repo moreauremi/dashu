@@ -100,7 +100,23 @@ const MAX_CURSOR_CHARS: usize = 200;
 pub struct Live {
     rooms: Mutex<HashMap<i64, Room>>,
     next_id: AtomicU64,
+    neuves: Mutex<HashMap<i64, Neuve>>,
 }
+
+/// Une note que « Note rapide » vient de donner. Fermée vide, elle s'efface sans
+/// corbeille : seulement si `sure`, donc jamais écrite et vue par une seule page,
+/// celle de sa création. Tout est en mémoire : un redémarrage, une journée ou un
+/// doute quelconque la gardent.
+struct Neuve {
+    user: i64,
+    /// Distingue une note effacée de celle qui reprend son numéro.
+    created_at: i64,
+    ouverte: bool,
+    sure: bool,
+}
+
+/// Au-delà, une note neuve jamais fermée est oubliée ici (et gardée en base).
+const NEUVE_SECONDES: i64 = 24 * 3600;
 
 /// La session d'une note.
 struct Room {
@@ -524,6 +540,63 @@ impl Live {
         self.rooms.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn neuves(&self) -> MutexGuard<'_, HashMap<i64, Neuve>> {
+        self.neuves.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// « Note rapide » a donné la note `note` à `user`. `sure` : elle vient
+    /// d'être créée ; une note vierge resservie a pu être ouverte ailleurs.
+    pub(super) fn naitre(&self, note: i64, user: i64, created_at: i64, sure: bool) {
+        let mut neuves = self.neuves();
+        let limite = time::now() - NEUVE_SECONDES;
+        neuves.retain(|_, n| n.created_at > limite);
+        neuves.insert(
+            note,
+            Neuve {
+                user,
+                created_at,
+                ouverte: false,
+                sure,
+            },
+        );
+    }
+
+    /// La page de la note s'affiche. Vrai pour celle qui suit sa création ; toute
+    /// autre (deuxième onglet, autre compte, rechargement) met la note en doute.
+    pub(super) fn ouvrir(&self, note: i64, user: i64) -> bool {
+        let mut neuves = self.neuves();
+        let Some(neuve) = neuves.get_mut(&note) else {
+            return false;
+        };
+        if neuve.user == user && !neuve.ouverte {
+            neuve.ouverte = true;
+            return true;
+        }
+        neuve.sure = false;
+        false
+    }
+
+    /// Quelqu'un a écrit dans la note, ou l'a lue ailleurs que dans sa page : elle
+    /// ne s'effacera plus toute seule.
+    pub(crate) fn doute(&self, note: i64) {
+        if let Some(neuve) = self.neuves().get_mut(&note) {
+            neuve.sure = false;
+        }
+    }
+
+    /// La création de la note, si rien ne dit qu'elle ait servi : ni écriture, ni
+    /// autre page. Ne répond qu'une fois.
+    pub(super) fn vierge(&self, note: i64, user: i64) -> Option<i64> {
+        let neuve = self.neuves().remove(&note)?;
+        let seule = self.rooms().get(&note).is_none_or(|room| {
+            room.version() == 0
+                && room.title.is_empty()
+                && room.departs.is_empty()
+                && room.peers.len() <= 1
+        });
+        (neuve.sure && neuve.ouverte && neuve.user == user && seule).then_some(neuve.created_at)
+    }
+
     /// Entre dans la session de la note (créée au besoin). Renvoie
     /// l'identifiant de la connexion et le message `init`, ou `None` si la
     /// note a déjà trop de monde, ou trop de pages de ce compte, ou part d'une
@@ -531,6 +604,10 @@ impl Live {
     /// pas lire.
     fn join(&self, note: i64, who: &Who, file: File, loaded: &Loaded) -> Option<(u64, Utf8Bytes)> {
         let mut rooms = self.rooms();
+        let autre = |room: &Room| room.peers.values().any(|p| p.user_id != who.user_id);
+        if rooms.get(&note).is_some_and(autre) {
+            self.doute(note);
+        }
         let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
         // Session vide (délai de grâce) mais note modifiée ailleurs depuis, ou
         // effacée et son numéro repris par une autre : elle repart de la base.
@@ -936,6 +1013,9 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
     // Rien ne s'écrit avec une session coupée ; un curseur n'écrit rien.
     if !matches!(message, Incoming::Cursor { .. }) && !session_ouverte(state, who, note).await {
         return Flow::Close;
+    }
+    if !matches!(message, Incoming::Cursor { .. } | Incoming::Photo { .. }) {
+        state.live.doute(note);
     }
     match message {
         Incoming::Steps {

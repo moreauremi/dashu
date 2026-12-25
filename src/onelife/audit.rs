@@ -800,15 +800,19 @@ pub async fn show(
     .await?;
     let now = time::now();
     let latest_version = versions.first().map(|v| (v.id, v.number));
+    let mut noms = std::collections::HashMap::new();
+    for v in &versions {
+        let titre = crate::notes::cle::cle()
+            .titre(v.note_id, &v.title)
+            .unwrap_or_default();
+        let nom = crate::notes::nom_de(&state.db, v.note_id, titre).await?;
+        noms.insert(v.id, nom);
+    }
     let versions_rows = versions
         .into_iter()
         .map(|v| VersionRow {
             label: format!("v{}", v.number),
-            title: crate::notes::display_title(
-                &crate::notes::cle::cle()
-                    .titre(v.note_id, &v.title)
-                    .unwrap_or_default(),
-            ),
+            title: noms.remove(&v.id).unwrap_or_default(),
             href: format!("/notes/{}{back}", v.note_id),
             model: generation::model_label(&v.model),
             tokens: format!(

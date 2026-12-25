@@ -475,7 +475,7 @@ async fn le_rail_suit_la_page_et_manque_aux_autres() {
         } else {
             alice.follow(page).await
         };
-        // « Nouvelle note » mène à la note créée, qui a le sien.
+        // « Note rapide » mène à la note créée, qui a le sien.
         if sans.ends_with("/new") {
             continue;
         }

@@ -260,7 +260,7 @@ pub async fn delete(
     Ok(see_other(BACK))
 }
 
-/// `POST /notes/modeles/utiliser` : « Nouvelle note » depuis un modèle,
+/// `POST /notes/modeles/utiliser` : une note depuis un modèle,
 /// dans l'espace actif.
 pub async fn create(
     ctx: Ctx,

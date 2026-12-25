@@ -459,6 +459,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       if (navigator.connection?.saveData || document.visibilityState !== "visible" || DEMO) return;
       const a = event.target instanceof Element ? event.target.closest("a[href]") : null;
       if (!a || !lienBoost(a) || precharge?.enVol) return;
+      // Une note neuve peut s'effacer en se fermant : la page suivante se demande après.
+      if ($("#note-form[data-neuve]")) return;
       const cible = urlPrechargeable(a.getAttribute("href"), location.href);
       if (!cible) return;
       // La même adresse que celle de htmx, « depuis » compris (voir plus bas, « Retour à la bonne place »).
@@ -1635,7 +1637,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         if (parent) parent.close();
         else sheetOpener = opener;
         // Le titre de la note a pu changer depuis le chargement de la page.
-        if (dialog.id === "sheet-note") $("#sheet-note-t").textContent = $("#note-form [name=title]").value.trim() || "Sans titre";
+        if (dialog.id === "sheet-note") $("#sheet-note-t").textContent = nomDeLaNote();
         dialog.showModal();
       }
       return;
@@ -1703,7 +1705,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // Markdown de la note.
   document.addEventListener("click", async (event) => {
     if (!(event.target instanceof Element) || !event.target.closest("[data-share]")) return;
-    const title = $("#note-form [name=title]")?.value || "Sans titre";
+    const title = nomDeLaNote();
     const text = $("#note-form textarea[name=body_md]")?.value || "";
     try {
       await navigator.share({ title, text });
@@ -2092,17 +2094,49 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     true,
   );
 
-  /** Message passager, comme le message flash d'après une redirection. */
-  function showToast(text, kind = "ok") {
+  /** Le titre de la note ouverte, ou le nom que les listes lui donnent sans titre (frontend/editor.js). */
+  function nomDeLaNote() {
+    const titre = $("#note-form [name=title]");
+    return titre ? titre.value.trim() || titre.dataset.nom : "";
+  }
+
+  /** Message passager, comme le message flash d'après une redirection. `action` : un bouton, le temps de l'atteindre. */
+  function showToast(text, kind = "ok", action = null) {
     const toast = document.createElement("p");
     toast.className = `toast toast-${kind}`;
     toast.setAttribute("role", "status");
     toast.textContent = text;
+    if (action) toast.append(" ", action);
     ($("#main") || document.body).append(toast);
-    const delay = kind === "error" ? 8000 : 4000;
+    const delay = kind === "error" || action ? 8000 : 4000;
     setTimeout(() => toast.classList.add("is-leaving"), delay);
     setTimeout(() => toast.remove(), delay + 300);
   }
+
+  // Une note neuve vient de se fermer (frontend/editor/neuve.js) : ce qu'elle est devenue. Elle a son message ici, sur
+  // la page suivante, et sa ligne y prend le focus.
+  document.addEventListener("dashu:fermee", ({ detail: { texte, effacee, ranger, adresse } }) => {
+    const liens = $$("#main a[href]").filter((a) => new URL(a.href).pathname.endsWith(adresse));
+    if (effacee) {
+      // Retour du navigateur : la page a pu être demandée avant l'effacement.
+      for (const lien of liens) lien.closest("li")?.remove();
+      window.htmx?.trigger(document.body, "files-changed");
+    } else if (document.activeElement === document.body) liens[0]?.focus({ preventScroll: true });
+    let bouton = null;
+    if (ranger) {
+      bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "toast-lien";
+      bouton.textContent = "Ranger ailleurs";
+      bouton.dataset.picker = "";
+      bouton.setAttribute("popovertarget", "picker");
+      bouton.setAttribute("hx-get", `/destinations?note=${adresse.split("/").pop()}&next=${encodeURIComponent(currentPage())}`);
+      bouton.setAttribute("hx-target", "#picker-body");
+      bouton.setAttribute("hx-swap", "innerHTML");
+    }
+    showToast(texte, "ok", bouton);
+    if (bouton) window.htmx?.process(bouton);
+  });
 
   // Les scripts d'une page (tasks.js) passent par cet événement pour dire une erreur.
   document.addEventListener("dashu:erreur", (event) => showToast(event.detail, "error"));
@@ -2140,8 +2174,18 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return tab ? `/e/${tab}${page}` : page;
   }
 
+  /** L'adresse demandée par ce formulaire « Note rapide » (menu, touche N, téléphone) : dans le dossier de Fichiers
+   *  ouvert, avec la page où revenir. */
+  function noteRapide(form) {
+    const ici = $("[data-note-ici]") || form;
+    const url = new URL(ici.getAttribute("action"), location.origin);
+    if (!location.pathname.endsWith("/notes/new")) url.searchParams.set("depuis", currentPage());
+    return url.pathname + url.search;
+  }
+
   document.addEventListener("htmx:configRequest", (event) => {
     const detail = event.detail;
+    if (detail.elt.matches("[data-note-rapide]")) detail.path = noteRapide(detail.elt);
     if (detail.verb !== "get") return;
     const url = new URL(detail.path, location.origin);
     if (FILE_PAGE.test(url.pathname) && !url.searchParams.has("depuis")) {
@@ -2555,9 +2599,12 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // (« every 3s », « load ») n'ont pas d'événement déclencheur.
   for (const type of ["htmx:sendError", "htmx:timeout"]) {
     document.addEventListener(type, (event) => {
-      if (!event.detail.requestConfig?.triggeringEvent) return;
+      const { elt, requestConfig } = event.detail;
+      // « Note rapide » de la barre du téléphone : la page /notes/new envoie seule la création.
+      const note = elt?.matches("[data-note-rapide]") || /\/notes\/new$/.test(requestConfig?.path);
+      if (!requestConfig?.triggeringEvent && !note) return;
       if ($(".toast-error:not(.is-leaving)")) return;
-      showToast("Pas de connexion : l'action n'a pas été faite", "error");
+      showToast(note ? "Pas de connexion pour l'instant : la note n'a pas été créée" : "Pas de connexion : l'action n'a pas été faite", "error");
     });
   }
 

@@ -83,7 +83,8 @@ export async function fichiersDeTest(s) {
   const p = await ctx.newPage();
   const racine = `${s.base}/e/perso/files`;
   const creer = async (nom) => {
-    await p.click("button:has-text('Nouveau dossier')");
+    await p.click("[popovertarget=pm-nouveau]");
+    await p.click("#pm-nouveau [popovertarget=pm-new-folder]");
     await p.fill("#pm-new-folder input[name=name]", nom);
     await Promise.all([p.waitForNavigation(), p.click("#pm-new-folder button[type=submit]")]);
   };

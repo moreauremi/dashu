@@ -19,7 +19,7 @@ const HINTS = {
 
 /** « Tape / pour choisir un bloc » sur la ligne vide du curseur (le CSS ne
  *  l'affiche que si l'éditeur a le focus), et une invite sur une note vide. */
-export function placeholder() {
+export function placeholder(vide = "Écris, ou tape « / » pour choisir un bloc…") {
   return new Plugin({
     props: {
       decorations(state) {
@@ -29,7 +29,7 @@ export function placeholder() {
           return DecorationSet.create(doc, [
             Decoration.node(0, only.nodeSize, {
               class: "is-empty is-doc-empty",
-              "data-placeholder": "Écris, ou tape « / » pour choisir un bloc…",
+              "data-placeholder": vide,
             }),
           ]);
         }

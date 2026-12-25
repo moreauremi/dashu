@@ -53,8 +53,8 @@ pub struct NoteItem {
     /// Le chemin de la note sous son dossier du premier niveau (« Exercices »,
     /// « Exercices / Corrigés »), dans la section de ce dossier.
     pub sub: Option<String>,
-    /// Titre brut (« Sans titre » s'il est vide), pour un gabarit qui
-    /// échappe lui-même (la recherche de l'onglet Fichiers).
+    /// Nom de la note ([`nom`]), pour un gabarit qui échappe lui-même (la
+    /// recherche de l'onglet Fichiers).
     pub(crate) plain: String,
     pub(crate) space_id: i64,
     pub(crate) folder_id: Option<i64>,
@@ -769,19 +769,36 @@ pub fn mark_matches(text: &str) -> String {
         .replace(MARK_CLOSE, "</mark>")
 }
 
-pub(crate) fn display_title(title: &str) -> String {
-    escape(&plain_title(title))
+/// Le nom d'une note, partout où le site la montre : son titre ; sans titre, la
+/// première ligne de son texte ; sans texte, « Note du 25 déc. » (sa création).
+/// Jamais écrit : le titre de la note reste vide, et `/api/v1` le rend tel quel.
+/// Sans échappement, pour un gabarit askama ou un message, qui échappent
+/// eux-mêmes (sinon « R&D » s'afficherait « R&amp;D »).
+pub(crate) fn nom(titre: &str, texte: &str, creee: i64) -> String {
+    if !titre.trim().is_empty() {
+        return titre.to_string();
+    }
+    match markdown::premiere_ligne(texte) {
+        ligne if ligne.is_empty() => {
+            format!("Note du {}", time::day_month_short(time::paris_date(creee)))
+        }
+        ligne => ligne,
+    }
 }
 
-/// Titre d'une note, sans échappement : « Sans titre » pour un titre vide.
-/// Pour un gabarit askama ou un message, qui échappent eux-mêmes (sinon
-/// « R&D » s'afficherait « R&amp;D »).
-pub(crate) fn plain_title(title: &str) -> String {
-    if title.trim().is_empty() {
-        "Sans titre".into()
-    } else {
-        title.to_string()
+/// [`nom`], pour qui n'a que le titre (déchiffré) : le texte n'est lu que s'il
+/// est vide. À n'appeler que pour une note que le compte peut lire.
+pub(crate) async fn nom_de(db: &SqlitePool, id: i64, titre: String) -> AppResult<String> {
+    if !titre.trim().is_empty() {
+        return Ok(titre);
     }
+    let note: Option<(String, i64)> =
+        sqlx::query_as("SELECT body_md, created_at FROM notes WHERE id = ?")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    let (texte, creee) = note.unwrap_or_default();
+    Ok(nom("", &cle::cle().texte(id, &texte)?, creee))
 }
 
 /// Une note de la liste, sans son texte : de quoi la trier, la ranger et la
@@ -791,6 +808,7 @@ pub(crate) struct Ligne {
     pub(crate) id: i64,
     pub(crate) pinned: bool,
     pub(crate) updated: i64,
+    pub(crate) creee: i64,
     pub(crate) space_id: i64,
     pub(crate) folder_id: Option<i64>,
     /// bm25 en millionièmes (plus petit = plus pertinent) ; 0 hors recherche.
@@ -815,7 +833,8 @@ pub(crate) async fn lignes(
         AND (?3 IS NULL OR EXISTS (
               SELECT 1 FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
               WHERE nt.note_id = n.id AND t.name = ?3))";
-    let colonnes = "n.id, n.pinned, n.updated_at AS updated, n.space_id, n.folder_id";
+    let colonnes =
+        "n.id, n.pinned, n.updated_at AS updated, n.created_at AS creee, n.space_id, n.folder_id";
     let rows = match fts {
         None => {
             sqlx::query_as(&format!(
@@ -874,8 +893,8 @@ pub(crate) async fn tags_by_note(
     Ok(tags)
 }
 
-/// Titres des notes visibles dans `space` (voir [`lignes`]), sans leur texte :
-/// le tri par nom de l'onglet Fichiers.
+/// Noms ([`nom`]) des notes visibles dans `space` (voir [`lignes`]) : le tri par
+/// nom de l'onglet Fichiers. Le texte n'est lu que pour celles sans titre.
 pub(crate) async fn titres(
     db: &SqlitePool,
     user: i64,
@@ -890,10 +909,12 @@ pub(crate) async fn titres(
     .bind(space)
     .fetch_all(db)
     .await?;
-    let cle = cle::cle();
-    rows.into_iter()
-        .map(|(id, titre)| Ok((id, plain_title(&cle.titre(id, &titre)?))))
-        .collect()
+    let mut noms = HashMap::with_capacity(rows.len());
+    for (id, titre) in rows {
+        let titre = cle::cle().titre(id, &titre)?;
+        noms.insert(id, nom_de(db, id, titre).await?);
+    }
+    Ok(noms)
 }
 
 /// Lit le texte des `lignes` (une note à la fois, `cle::Lecteur`) : titre et
@@ -912,26 +933,20 @@ pub(crate) async fn lire_items(
         let Some((title, body)) = lecteur.lire(ligne.id).await? else {
             continue;
         };
+        let nom = nom(&title, &body, ligne.creee);
         let (title_html, excerpt_html) = match &mots {
             None => {
                 let head: String = body.chars().take(600).collect();
-                (
-                    display_title(&title),
-                    escape(&markdown::excerpt(&head, 160)),
-                )
+                (escape(&nom), escape(&markdown::excerpt(&head, 160)))
             }
             Some(mots) => (
-                if title.trim().is_empty() {
-                    "Sans titre".into()
-                } else {
-                    mark_matches(&surligner(&title, mots, &open, &close))
-                },
+                mark_matches(&surligner(&nom, mots, &open, &close)),
                 mark_matches(&extrait_note(&body, mots, &open, &close, 24)),
             ),
         };
         items.push(NoteItem {
             id: ligne.id,
-            plain: plain_title(&title),
+            plain: nom,
             title_html,
             excerpt_html,
             pinned: ligne.pinned,
@@ -1088,9 +1103,11 @@ pub async fn new_page(ctx: Ctx) -> AppResult<Response> {
 
 #[derive(Deserialize)]
 pub struct CreateQuery {
-    /// Dossier de l'espace actif où créer la note (bouton « Nouvelle note »
-    /// d'un dossier de l'onglet Fichiers) ; sa racine sans précision.
+    /// Dossier de l'espace actif où créer la note (« Note rapide » d'un
+    /// dossier de l'onglet Fichiers) ; sa racine sans précision.
     dossier: Option<i64>,
+    /// La page quittée (app.js) : le retour de l'éditeur y ramène.
+    depuis: Option<String>,
 }
 
 /// `POST /notes?dossier=…` : crée une note vide dans l'espace actif (et le
@@ -1103,7 +1120,15 @@ pub async fn create(
 ) -> AppResult<Response> {
     // Un dossier d'un autre espace ou d'un autre compte : 404, rien n'est créé.
     let folder = folders::target(&state.db, ctx.user.id, ctx.active.id, query.dossier).await?;
-    let id = create_note(&state.db, ctx.user.id, ctx.active.id, "").await?;
+    let (id, creee) = creer(&state.db, ctx.user.id, ctx.active.id, "").await?;
+    // Une note vierge resservie a pu être ouverte ailleurs (voir `Live::naitre`).
+    let maintenant = time::now();
+    state.live.naitre(
+        id,
+        ctx.user.id,
+        creee.unwrap_or(maintenant),
+        creee.is_some(),
+    );
     // Toujours écrit : une note vierge réutilisée (voir `create_note`) quitte
     // le dossier où elle était restée.
     sqlx::query!(
@@ -1114,14 +1139,13 @@ pub async fn create(
     )
     .execute(&state.db)
     .await?;
-    // Créée depuis un dossier de Fichiers : le retour de l'éditeur y ramène.
-    Ok(see_other(&match folder {
-        Some(folder) => crate::files::with_origin(
-            &format!("/notes/{id}"),
-            Some(&folders::view_url(&ctx.active.slug, Some(folder))),
-        ),
-        None => format!("/notes/{id}"),
-    }))
+    // Le retour de l'éditeur ramène à la page quittée, sinon au dossier.
+    let dossier = folder.map(|f| folders::view_url(&ctx.active.slug, Some(f)));
+    let depuis = crate::files::valid_origin(query.depuis.as_deref()).or(dossier.as_deref());
+    Ok(see_other(&crate::files::with_origin(
+        &format!("/notes/{id}"),
+        depuis,
+    )))
 }
 
 /// Crée une note (titre éventuel) dans un espace de l'utilisateur et rend
@@ -1132,10 +1156,21 @@ pub(crate) async fn create_note(
     space: i64,
     title: &str,
 ) -> AppResult<i64> {
+    Ok(creer(db, user, space, title).await?.0)
+}
+
+/// [`create_note`], avec la date de création d'une note vraiment neuve (`None` :
+/// une note vierge a resservi).
+async fn creer(
+    db: &SqlitePool,
+    user: i64,
+    space: i64,
+    title: &str,
+) -> AppResult<(i64, Option<i64>)> {
     let title: String = title.trim().chars().take(TITLE_MAX_CHARS).collect();
 
     // Une note encore vierge dans cet espace ? On la réutilise plutôt que
-    // d'empiler des « Sans titre ».
+    // d'empiler des notes vides.
     let blank = sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM notes WHERE user_id = ? AND space_id = ? AND title = '' AND body_md = '' LIMIT 1"#,
         user,
@@ -1174,7 +1209,80 @@ pub(crate) async fn create_note(
     };
     cle::ecrire(&mut tx, id, &title, "").await?;
     tx.commit().await?;
-    Ok(id)
+    Ok((id, blank.is_none().then_some(now)))
+}
+
+#[derive(Deserialize)]
+pub struct FermerForm {
+    /// La page n'a rien vu s'écrire : la note peut s'effacer.
+    vide: Option<String>,
+    /// « Où ranger cette note ? » est resté sans réponse.
+    question: Option<String>,
+}
+
+/// `POST /notes/{id}/fermer` : la page d'une note neuve se ferme. Efface la note,
+/// sans corbeille, si elle n'a jamais servi ; sinon dit où elle est rangée.
+pub async fn fermer(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    axum::Form(form): axum::Form<FermerForm>,
+) -> AppResult<Response> {
+    let reponse = |texte: String, effacee: bool, ranger: bool| {
+        axum::Json(serde_json::json!({ "texte": texte, "effacee": effacee, "ranger": ranger }))
+            .into_response()
+    };
+    if form.vide.is_some()
+        && let Some(creee) = state.live.vierge(id, ctx.user.id)
+        && effacer_vierge(&state.db, ctx.user.id, id, creee).await?
+    {
+        return Ok(reponse(
+            "Note vide\u{a0}: rien n'a été gardé.".into(),
+            true,
+            false,
+        ));
+    }
+    let (espace, dossier): (i64, Option<i64>) = sqlx::query_as(
+        "SELECT space_id, folder_id FROM notes
+         WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+    )
+    .bind(id)
+    .bind(ctx.user.id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let espace = ctx.space_by_id(espace).ok_or(AppError::NotFound)?;
+    if form.question.is_some() && espace.is_overview() && dossier.is_none() {
+        return Ok(reponse(
+            format!("Note gardée dans {}.", espace.name),
+            false,
+            true,
+        ));
+    }
+    let lieu = crate::files::place_label(&ctx, &state.db, espace, dossier).await?;
+    Ok(reponse(format!("Note rangée dans {lieu}."), false, false))
+}
+
+/// Efface une note jamais écrite : `revision` compte tous ses enregistrements,
+/// une note vidée après coup en a donc au moins un et reste. Une étiquette, une
+/// épingle ou un fichier d'origine la gardent aussi.
+async fn effacer_vierge(db: &SqlitePool, user: i64, id: i64, creee: i64) -> AppResult<bool> {
+    let effacees = sqlx::query(
+        "DELETE FROM notes
+         WHERE id = ?1 AND user_id = ?2 AND created_at = ?3
+           AND revision = 0 AND title = '' AND body_md = ''
+           AND pinned = 0 AND source_file_id IS NULL AND deleted_at IS NULL
+           AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2)
+           AND NOT EXISTS (SELECT 1 FROM note_tags WHERE note_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM note_envois WHERE note_id = ?1)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(creee)
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(effacees == 1)
 }
 
 // ---------------------------------------------------------------------
@@ -1192,6 +1300,13 @@ struct EditPage {
     shell: Shell,
     id: i64,
     title: String,
+    /// Le nom montré quand le titre est vide ([`nom`]).
+    nom: String,
+    /// Le même, si le texte est vide aussi.
+    nom_vide: String,
+    /// « Note rapide » vient de la donner : curseur dans le texte, et la page dit
+    /// au serveur quand elle se ferme ([`fermer`]).
+    neuve: bool,
     body_md: String,
     pinned: bool,
     /// Rendu du texte, déjà nettoyé par ammonia : affiché le temps que
@@ -1238,7 +1353,7 @@ pub async fn edit_page(
     let depuis = crate::files::valid_origin(query.depuis.as_deref());
     let note = sqlx::query!(
         r#"SELECT space_id, folder_id, title, body_md, pinned AS "pinned!: bool", updated_at,
-                  revision AS "revision!: i64"
+                  revision AS "revision!: i64", created_at
            FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
         ctx.user.id
@@ -1263,6 +1378,8 @@ pub async fn edit_page(
         )));
     }
 
+    let neuve = state.live.ouvrir(id, ctx.user.id) && title.is_empty() && body_md.is_empty();
+
     // Retour à la page d'où l'on vient ; à défaut, à la liste des notes.
     let origin = match depuis {
         Some(depuis) => {
@@ -1286,17 +1403,33 @@ pub async fn edit_page(
     let page = EditPage {
         id,
         body_html: markdown::render(&body_md),
-        saved_label: format!(
-            "Enregistré · modifié {}",
-            time::ago(note.updated_at, time::now())
-        ),
+        saved_label: if neuve {
+            "Nouvelle note".into()
+        } else {
+            format!(
+                "Enregistré · modifié {}",
+                time::ago(note.updated_at, time::now())
+            )
+        },
+        nom: nom(&title, &body_md, note.created_at),
+        nom_vide: nom("", "", note.created_at),
+        neuve,
         revision: note.revision,
         title,
         body_md,
         pinned: note.pinned,
         tags: tags_of(&state.db, ctx.user.id, id).await?,
         suggestions: all_tag_names(&state.db, ctx.user.id).await?,
-        folder: note_folder(&ctx, &state.db, note.space_id, note.folder_id).await?,
+        folder: NoteFolder {
+            // Une note neuve à la racine de Perso : la page demande où la ranger.
+            ailleurs: ctx
+                .space_by_id(note.space_id)
+                .filter(|s| neuve && s.is_overview() && note.folder_id.is_none())
+                .map(|_| ctx.spaces.iter().filter(|s| !s.is_overview()).cloned())
+                .map(|autres| autres.take(2).collect())
+                .unwrap_or_default(),
+            ..note_folder(&ctx, &state.db, note.space_id, note.folder_id).await?
+        },
         pdf: state.config.work_dir.is_some(),
         zooms: &export::ZOOMS,
         back,
@@ -1357,6 +1490,7 @@ pub async fn save(
 ) -> AppResult<Response> {
     let title: String = form.title.trim().chars().take(TITLE_MAX_CHARS).collect();
     let body = normalize_newlines(&form.body_md);
+    state.live.doute(id);
 
     let current = sqlx::query!(
         r#"SELECT title, body_md, revision AS "revision!: i64" FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
@@ -1475,33 +1609,8 @@ pub async fn move_to_space(
     Path(id): Path<i64>,
     axum::Form(form): axum::Form<MoveForm>,
 ) -> AppResult<Response> {
-    // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
-    let target = ctx.space_by_id(form.space_id).ok_or(AppError::NotFound)?;
     let folder = folders::parse_id(form.folder_id.as_deref())?;
-    let folder = folders::target(&state.db, ctx.user.id, target.id, folder).await?;
-    // L'espace d'où elle part : ses images la suivent (voir `carry_images`).
-    let from = sqlx::query_scalar!(
-        "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-        id,
-        ctx.user.id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let moved = sqlx::query!(
-        "UPDATE notes SET space_id = ?, folder_id = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-        target.id,
-        folder,
-        id,
-        ctx.user.id
-    )
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if moved == 0 {
-        return Err(AppError::NotFound);
-    }
-    let carried = carry_images(&state.db, ctx.user.id, id, from, target.id, folder).await?;
+    let (target, folder, carried) = ranger(&ctx, &state.db, id, form.space_id, folder).await?;
     let mut message = match folder {
         Some(_) => format!(
             "Note rangée dans {}",
@@ -1519,6 +1628,44 @@ pub async fn move_to_space(
         Some(next) => web::local_path(Some(next)),
         None => "/notes",
     }))
+}
+
+/// Range la note dans un espace et un dossier de cet espace. Rend l'espace, le
+/// dossier et le nombre d'images qui l'ont suivie.
+async fn ranger<'a>(
+    ctx: &'a Ctx,
+    db: &SqlitePool,
+    id: i64,
+    space_id: i64,
+    folder: Option<i64>,
+) -> AppResult<(&'a crate::spaces::Space, Option<i64>, usize)> {
+    // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
+    let target = ctx.space_by_id(space_id).ok_or(AppError::NotFound)?;
+    let folder = folders::target(db, ctx.user.id, target.id, folder).await?;
+    // L'espace d'où elle part : ses images la suivent (voir `carry_images`).
+    let from = sqlx::query_scalar!(
+        "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+        id,
+        ctx.user.id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let moved = sqlx::query!(
+        "UPDATE notes SET space_id = ?, folder_id = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+        target.id,
+        folder,
+        id,
+        ctx.user.id
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
+    if moved == 0 {
+        return Err(AppError::NotFound);
+    }
+    let carried = carry_images(db, ctx.user.id, id, from, target.id, folder).await?;
+    Ok((target, folder, carried))
 }
 
 /// Les fichiers de dashu qu'une note affiche ou cite : les identifiants des
@@ -1604,7 +1751,13 @@ pub struct NoteFolder {
     pub label: String,
     /// Son dossier ; `None` à la racine de l'espace.
     pub current: Option<i64>,
+    /// L'espace de la note, son nom et sa couleur.
+    pub space_id: i64,
     pub space_name: String,
+    pub space_color: String,
+    /// « Où ranger cette note ? » : les autres espaces proposés, deux au plus.
+    /// Vide : la puce ordinaire.
+    pub ailleurs: Vec<crate::spaces::Space>,
     /// Les dossiers du premier niveau de l'espace de la note. Les
     /// sous-dossiers ne se choisissent que par « Voir plus ».
     pub top: Vec<TopFolder>,
@@ -1624,9 +1777,9 @@ async fn note_folder(
     folder: Option<i64>,
 ) -> AppResult<NoteFolder> {
     let all = folders::all(db, ctx.user.id).await?;
-    let space_name = ctx
+    let (space_name, space_color) = ctx
         .space_by_id(space)
-        .map(|s| s.name.clone())
+        .map(|s| (s.name.clone(), s.color.clone()))
         .unwrap_or_default();
     Ok(NoteFolder {
         label: folders::label(&space_name, &all, folder),
@@ -1640,7 +1793,10 @@ async fn note_folder(
                 current: folder == Some(f.id),
             })
             .collect(),
+        space_id: space,
         space_name,
+        space_color,
+        ailleurs: Vec::new(),
     })
 }
 
@@ -1655,6 +1811,9 @@ struct FolderFragment {
 pub struct FolderForm {
     /// Vide : la racine de l'espace de la note.
     folder_id: Option<String>,
+    /// « Où ranger cette note ? » : un autre espace. Absent, la note reste dans
+    /// le sien.
+    space_id: Option<i64>,
 }
 
 /// Range une note dans un dossier de son espace (`None` : sa racine). Rend
@@ -1687,7 +1846,8 @@ pub(crate) async fn file_in_folder(
 }
 
 /// `POST /notes/{id}/folder` : range la note dans un dossier de son espace
-/// (le sélecteur de l'éditeur). Répond par le sélecteur, à jour.
+/// (le sélecteur de l'éditeur), ou d'un autre espace (« Où ranger cette note ? »).
+/// Répond par le sélecteur, à jour : la page de l'éditeur ne se recharge pas.
 pub async fn set_folder(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -1695,7 +1855,13 @@ pub async fn set_folder(
     axum::Form(form): axum::Form<FolderForm>,
 ) -> AppResult<Response> {
     let folder = folders::parse_id(form.folder_id.as_deref())?;
-    let (space, folder) = file_in_folder(&state.db, ctx.user.id, id, folder).await?;
+    let (space, folder) = match form.space_id {
+        Some(space) => {
+            let (space, folder, _) = ranger(&ctx, &state.db, id, space, folder).await?;
+            (space.id, folder)
+        }
+        None => file_in_folder(&state.db, ctx.user.id, id, folder).await?,
+    };
     Ok(web::html(FolderFragment {
         id,
         folder: note_folder(&ctx, &state.db, space, folder).await?,

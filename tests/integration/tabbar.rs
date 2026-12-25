@@ -56,7 +56,7 @@ async fn choix_enregistre_sur_le_compte() {
     assert_eq!(saved.status, StatusCode::SEE_OTHER);
     let page = alice.follow(saved).await;
     // Sans champ `order`, l'ordre de la liste des raccourcis (comme avant).
-    assert_eq!(tabbar(&page.body), ["Agenda", "Nouvelle note", "Réglages"]);
+    assert_eq!(tabbar(&page.body), ["Agenda", "Note rapide", "Réglages"]);
     assert!(page.body.contains("Raccourcis enregistrés"));
     // Les cases cochées reflètent le choix.
     assert!(page.body.contains(r#"name="tab_calendar" checked"#));

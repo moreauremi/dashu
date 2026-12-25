@@ -724,7 +724,7 @@ pub fn is_scoped_route(path: &str) -> bool {
     TOOLS.iter().any(|t| t.scoped && t.route == path)
 }
 
-/// Raccourci du téléphone qui dépend d'un outil (« Nouvelle note » suit
+/// Raccourci du téléphone qui dépend d'un outil (« Note rapide » suit
 /// Notes) ; `None` s'il ne dépend d'aucun.
 pub fn tool_of_tab(key: &str) -> Option<&'static str> {
     match key {

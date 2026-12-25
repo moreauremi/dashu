@@ -3,7 +3,20 @@
     choix range la note sans recharger l'éditeur (htmx remplace ce bloc) ;
     « Voir plus… » ouvre la fenêtre « Ranger » (tous les espaces, tous les
     dossiers, sous-dossiers compris). -#}
-<div id="note-folder" class="note-folder">
+<div id="note-folder" class="note-folder" data-lieu="{{ folder.label }}" data-lieu-espace="{{ folder.space_id }}" data-lieu-dossier="{% if let Some(id) = folder.current %}{{ id }}{% endif %}" data-lieu-couleur="{{ folder.space_color }}"{% if !folder.ailleurs.is_empty() %} data-question{% endif %}>
+  {%- if !folder.ailleurs.is_empty() %}
+  {#- Note neuve à la racine de Perso : la question, sur une ligne, à la place de
+      la puce. Un choix range et ramène la puce ; le curseur reste dans le texte
+      (frontend/editor/neuve.js, qui ajoute aussi le dernier endroit choisi). -#}
+  <div class="note-ou" role="group" aria-labelledby="note-ou-t">
+    <span id="note-ou-t">Où ranger cette note ?</span>
+    <button class="chip" type="button" aria-current="true" data-accent="{{ folder.space_color }}" hx-post="/notes/{{ id }}/folder" hx-vals='{"folder_id":""}' hx-target="#note-folder" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ folder.space_name }}{{ crate::assets::icon("check")|safe }}</button>
+    {%- for space in folder.ailleurs %}
+    <button class="chip" type="button" data-accent="{{ space.color }}" hx-post="/notes/{{ id }}/folder" hx-vals='{"space_id":"{{ space.id }}","folder_id":""}' hx-target="#note-folder" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+    {%- endfor %}
+    <button class="chip" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("folder")|safe }}Autre dossier…</button>
+  </div>
+  {%- else %}
   <button class="folder-chip" type="button" popovertarget="pm-note-folder" aria-label="Dossier de la note : {{ folder.label }}" title="Ranger la note dans un dossier">
     {{- crate::assets::icon("folder")|safe }}<span>{{ folder.label }}</span>
   </button>
@@ -21,4 +34,5 @@
     {%- endfor %}
     <button class="pop-more" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("chevron-right")|safe }}<span>Voir plus…</span></button>
   </div>
+  {%- endif %}
 </div>

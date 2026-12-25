@@ -1099,6 +1099,18 @@ html.app-android {
     transform 200ms var(--ease);
 }
 
+.toast-lien {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 /* Un carré d'état à la place de la bordure épaisse. */
 .toast::before {
   content: "";
@@ -1149,7 +1161,7 @@ html.app-android {
 }
 
 .toast-error::after,
-.toast:has(a)::after {
+.toast:has(a, button)::after {
   animation-duration: 8s;
 }
 
@@ -5530,6 +5542,56 @@ input.note-title[type="text"],
    rogne l'accent des capitales (« École » se lisait « Ecole »). */
 :is(.folder-chip span, .task-space span:last-child, .note-space span:last-child, .isl-label) {
   line-height: 1.4;
+}
+
+/* « Où ranger cette note ? » : la question d'une note neuve, à la place de la puce. */
+.note-ou {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.note-ou > span {
+  margin-right: 4px;
+  font-weight: 600;
+}
+
+.note-ou .chip {
+  max-width: 100%;
+  background: transparent;
+  color: var(--text);
+  font: 500 13px/1.4 var(--font-ui);
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.note-ou .chip > span:not(.dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-ou .chip[aria-current="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.note-ou .chip .i {
+  width: 14px;
+  height: 14px;
+}
+
+.note-meta:has(.note-ou) {
+  min-height: 48px;
+}
+
+/* Le nom d'une note sans titre, en gris dans le champ : sur une ligne, pour que le texte ne bouge pas pendant la frappe. */
+#note-form textarea.note-title:placeholder-shown {
+  height: 40px;
+  overflow: hidden;
+  field-sizing: fixed;
+  text-wrap: nowrap;
 }
 
 /* Liste des notes : une section par dossier du premier niveau. */
@@ -10102,6 +10164,11 @@ ol.setup-hint {
     translate: none;
   }
 
+  /* La pilule « Note rapide » reste libre sous le message. */
+  .main:has(.gbtn-note) > .toast {
+    bottom: calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) + 144px);
+  }
+
   .mnav .glass {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -10319,6 +10386,14 @@ ol.setup-hint {
     width: 24px;
     height: 24px;
     color: var(--accent-g);
+  }
+
+  /* « Note rapide » : la pilule à gauche du « + », ses mots toujours entiers. */
+  .gbtn-note {
+    height: 48px;
+    gap: 8px;
+    border-radius: 24px;
+    white-space: nowrap;
   }
 
   /* L'éditeur garde tout l'écran : sa barre a ses propres boutons. */
@@ -13368,7 +13443,7 @@ html {
   }
 
   /* L'état de l'enregistrement reste lu par les lecteurs d'écran ; il ne s'affiche qu'en cas d'erreur. */
-  .editor-head > .save-status:not([data-state="error"], [data-state="offline"]) {
+  .editor-head > .save-status:not([data-state="error"], [data-state="offline"], [data-state="neuve"]) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -13393,6 +13468,17 @@ html {
   .note-a-jour::before {
     content: "";
     height: 44px;
+  }
+
+  /* Note neuve : « Nouvelle note », sans l'aile, à la même place. */
+  .editor-head > .save-status[data-state="neuve"] {
+    flex: 1;
+    align-self: center;
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    font: 600 15px/20px var(--font-sys);
+    text-align: center;
   }
 
   .note-a-jour > span {
@@ -14524,7 +14610,8 @@ html {
 
 @media (max-width: 860px) {
   .dash-ios-done,
-  .dash:not(.editing) .dash-ios-add {
+  .dash:not(.editing) .dash-ios-add,
+  .dash.editing .dash-ios-note {
     display: none;
   }
 

@@ -1180,6 +1180,7 @@ async fn run(
         "chercher_notes" => to_value(api::notes_list(state, user, args(arguments)?).await?),
         "lire_note" => {
             let ById { id } = args(arguments)?;
+            state.live.doute(id);
             to_value(api::fetch_note(&state.db, user, id).await?)
         }
         "creer_note" => to_value(api::note_create(state, user, args(arguments)?).await?),

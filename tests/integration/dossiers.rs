@@ -1357,19 +1357,21 @@ async fn creer_une_note_depuis_fichiers() {
 
     // Le bouton, dans le dossier d'un espace et dans un dossier.
     let here = actions(&mut alice, "/files").await;
-    assert!(here.contains("<form method=\"post\" action=\"/notes\">"));
-    assert!(here.contains("Nouvelle note"));
+    assert!(
+        here.contains("<form method=\"post\" action=\"/notes\" data-note-rapide data-note-ici>")
+    );
+    assert!(here.contains("Note rapide"));
     let here = actions(&mut alice, &format!("/files?dossier={exercices}")).await;
     assert!(here.contains(&format!("action=\"/notes?dossier={exercices}\"")));
     // Pas à la racine de l'onglet ni dans Temporaire.
     assert!(
         !actions(&mut alice, "/files?dossier=racine")
             .await
-            .contains("Nouvelle note")
+            .contains("Note rapide")
     );
     let temp = alice.get("/files?dossier=temporaire").await.body;
     let temp = crate::common::between(&temp, "<div class=\"files-actions\">", "</div>").unwrap();
-    assert!(!temp.contains("Nouvelle note"));
+    assert!(!temp.contains("Note rapide"));
 
     // La note naît dans le dossier ouvert, puis l'éditeur s'ouvre.
     let created = alice

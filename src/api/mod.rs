@@ -1440,6 +1440,7 @@ pub(crate) async fn get_note(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<NoteOut>> {
+    state.live.doute(id);
     Ok(Json(fetch_note(&state.db, &user, id).await?))
 }
 

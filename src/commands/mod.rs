@@ -740,13 +740,6 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
             .map(|s| (s.slug.clone(), s.name.clone()))
             .unwrap_or_default()
     };
-    let title = |t: &str| {
-        if t.trim().is_empty() {
-            "Sans titre".to_string()
-        } else {
-            t.to_string()
-        }
-    };
     let mut out = Vec::new();
     // Un module coupé (Réglages › Modules) n'est plus fouillé.
     let (notes_cut, files_cut) = (ctx.tools.is_cut("notes"), ctx.tools.is_cut("files"));
@@ -769,7 +762,7 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
                 .take(200)
                 .collect();
             out.push(Hit {
-                v: title(&cle().titre(row.id, &row.title)?),
+                v: notes::nom_de(&state.db, row.id, cle().titre(row.id, &row.title)?).await?,
                 help: format!("Note · {name}"),
                 sub: markdown::excerpt(&head, 70),
                 href: format!("/notes/{}", row.id),
@@ -806,7 +799,7 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         let (slug, name) = space_of(row.space_id);
         let body = cle().texte(row.id, &row.body_md)?;
         out.push(Hit {
-            v: title(&cle().titre(row.id, &row.title)?),
+            v: notes::nom_de(&state.db, row.id, cle().titre(row.id, &row.title)?).await?,
             help: format!("Note · {name}"),
             sub: notes::extrait_note(&body, &mots, "", "", 10),
             href: format!("/notes/{}", row.id),

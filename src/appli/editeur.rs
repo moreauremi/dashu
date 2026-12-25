@@ -127,6 +127,7 @@ pub(super) async fn demander(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
+    state.live.doute(id);
     api::fetch_note(&state.db, &user, id).await?;
     Ok(donner(&state, &qui, Cible::Note(id)))
 }

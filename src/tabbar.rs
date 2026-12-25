@@ -55,7 +55,7 @@ pub const ALL: [Tab; 12] = [
     },
     Tab {
         key: "new-note",
-        label: "Nouvelle note",
+        label: "Note rapide",
         icon: "plus",
         href: "/notes/new",
     },

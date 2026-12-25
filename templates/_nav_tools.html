@@ -10,8 +10,11 @@
     <li><a href="{% if tool.scoped %}{{ nav_base }}{% endif %}{{ tool.route }}"{% if !tool.key.is_empty() %} data-key="{{ tool.key }}"{% endif %}{% if crate::registry::is_current(nav_current, tool) %} aria-current="page"{% endif %} data-tool="{{ tool.id }}">{{ crate::assets::icon(tool.icon)|safe }}<span>{{ tool.name }}</span></a></li>
     {% endfor %}
   </ul>
-  {#- « Nouvelle note » suit Notes. -#}
+  {#- « Note rapide » suit Notes : un clic crée la note dans l'espace, et le dossier
+      de Fichiers ouvert (app.js, « Note rapide »). -#}
   {% if crate::registry::contains(nav_tools, "notes") %}
-  <a class="btn btn-block new-note" href="/notes/new" data-key="n">{{ crate::assets::icon("plus")|safe }}<span>Nouvelle note</span><kbd>N</kbd></a>
+  <form method="post" action="/notes" data-note-rapide>
+    <button class="btn btn-block new-note" type="submit" data-key="n" title="Nouvelle note dans l'endroit ouvert">{{ crate::assets::icon("pencil")|safe }}<span>Note rapide</span><kbd>N</kbd></button>
+  </form>
   {% endif %}
 </div>

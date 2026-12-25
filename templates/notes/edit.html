@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block title %}{% if title.is_empty() %}Sans titre{% else %}{{ title }}{% endif %} · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}{% if neuve %}Nouvelle note{% else %}{{ nom }}{% endif %} · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- data-mode (téléphone, frontend/editor.js) : « lecture » à l'ouverture d'une
     note qui a déjà du texte (Modifier la passe en « edition » : barre du bas
@@ -13,7 +13,7 @@
     {#- Ouverte depuis Perso, la note garde son espace : on le rappelle. -#}
     {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
     {% if let Some(a) = auteur %}{% include "notes/_auteur.html" %}{% endif %}
-    <span id="save-status" class="save-status" role="status" data-state="saved">{{ saved_label }}</span>
+    <span id="save-status" class="save-status" role="status" data-state="{% if neuve %}neuve{% else %}saved{% endif %}">{{ saved_label }}</span>
     {#- L'aile dit que la note est enregistrée ; le texte complet reste dans #save-status. -#}
     <span class="note-a-jour" aria-hidden="true"><span><svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>À jour</span></span>
     {#- Les autres personnes sur la note, en direct (frontend/editor/live.js). -#}
@@ -101,12 +101,12 @@
           Le serveur répond par le texte de l'indicateur d'état. En direct
           (data-live-url), l'éditeur enregistre par le canal et le formulaire
           ne sert plus que de repli. -#}
-      <form id="note-form" class="note-form" data-note-space="{{ space_id }}" data-save-url="/notes/{{ id }}" data-live-url="/notes/{{ id }}/live" data-csrf="{{ shell.csrf }}"{% if shell.has_tool("tableaux") %} data-tableaux{% endif %}
+      <form id="note-form" class="note-form" data-note-space="{{ space_id }}" data-save-url="/notes/{{ id }}" data-live-url="/notes/{{ id }}/live"{% if neuve %} data-neuve{% endif %} data-csrf="{{ shell.csrf }}"{% if shell.has_tool("tableaux") %} data-tableaux{% endif %}
             hx-post="/notes/{{ id }}" hx-trigger="input delay:2s, flush, submit"
             hx-target="#save-status" hx-swap="innerHTML" hx-sync="this:replace">
         <input class="note-title" type="text" name="title" value="{{ title }}" maxlength="200" autocomplete="off"
                spellcheck="{{ shell.spellcheck }}" autocorrect="{% if shell.spellcheck %}on{% else %}off{% endif %}"
-               placeholder="Sans titre" aria-label="Titre de la note">
+               placeholder="{% if neuve %}Titre (facultatif){% else %}{{ nom }}{% endif %}" aria-label="Titre de la note" data-nom="{{ nom }}" data-nom-vide="{{ nom_vide }}">
         {#- Source Markdown de la note. L'éditeur la lit à l'ouverture et la
             réécrit à chaque modification ; c'est elle qui part au serveur. -#}
         <textarea name="body_md" hidden>{{ body_md }}</textarea>
@@ -148,7 +148,7 @@
     adresses, même jeton CSRF (en-tête de #app). -#}
 <dialog id="sheet-note" class="sheet" aria-labelledby="sheet-note-t">
   <div class="sheet-group">
-    <p class="sheet-head"><b id="sheet-note-t">{% if title.is_empty() %}Sans titre{% else %}{{ title }}{% endif %}</b>{% if let Some(space) = space %}{{ space.name }}{% else %}{{ shell.active.name }}{% endif %}</p>
+    <p class="sheet-head"><b id="sheet-note-t">{{ nom }}</b>{% if let Some(space) = space %}{{ space.name }}{% else %}{{ shell.active.name }}{% endif %}</p>
     <button class="ios-row has-icon" type="button" data-pin-row hx-post="/notes/{{ id }}/pin" hx-target="#pin-btn" hx-swap="outerHTML" data-sheet-close>{{ crate::assets::icon("pin")|safe }}<span class="ios-t"><span class="ios-n" data-pin-label>{% if pinned %}Désépingler{% else %}Épingler{% endif %}</span></span></button>
     <button class="ios-row has-icon" type="button" data-share hidden>{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Partager</span></span></button>
     <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">Déplacer vers un dossier</span></span></button>

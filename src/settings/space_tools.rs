@@ -22,7 +22,7 @@ struct Fragment {
     /// latérale à remplacer.
     nav: Option<Vec<&'static Tool>>,
     /// La barre de raccourcis du téléphone, à remplacer avec la barre
-    /// latérale (« Nouvelle note » suit Notes).
+    /// latérale (« Note rapide » suit Notes).
     tabs: Vec<&'static crate::tabbar::Tab>,
     base: String,
     /// Couleur de l'espace actif (l'onglet allumé de la barre).

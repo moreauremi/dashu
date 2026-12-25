@@ -26,7 +26,7 @@ import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
 import { tableEditing, fixTables } from "prosemirror-tables";
 
-import { schema, parseMarkdown, toMarkdown, sliceToMarkdown, safeHref } from "./editor/format.js";
+import { schema, parseMarkdown, toMarkdown, sliceToMarkdown, safeHref, premiereLigne } from "./editor/format.js";
 import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, editorKeys } from "./editor/commands.js";
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { totaux } from "./editor/total.js";
@@ -34,6 +34,7 @@ import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref
 import { startLive, liveCursors, NOTE_TROP_LONGUE, PLUS_ACCES } from "./editor/live.js";
 import { lireSession, suivreSession } from "./editor/session.js";
 import { mobileMode } from "./editor/mobile.js";
+import { noteNeuve } from "./editor/neuve.js";
 import { creerPont } from "./editor/pont.js";
 import { images } from "./editor/images.js";
 import { adresses } from "./editor/adresses.js";
@@ -79,7 +80,7 @@ function tableauBlanc(form) {
     icon: "whiteboard",
     keys: ["canvas", "dessin", "schema", "postit", "whiteboard"],
     run: async (view) => {
-      const titre = form.elements.title.value.trim() || "Sans titre";
+      const titre = form.elements.title.value.trim() || form.elements.title.dataset.nom;
       const body = new URLSearchParams({ titre, space_id: form.dataset.noteSpace, _csrf: form.dataset.csrf });
       // Le serveur renvoie vers le tableau créé.
       const r = await fetch("/tableaux", { method: "POST", body }).catch(() => null);
@@ -150,6 +151,7 @@ function initEditor() {
   const spell = host?.dataset.spellcheck !== "off";
   const form = document.getElementById("note-form");
   const page = host?.closest(".editor-page");
+  const neuve = form && "neuve" in form.dataset;
   if (!host || !form || !page || host.pmView || host.dataset.starting) return;
 
   const textarea = form.querySelector("textarea[name=body_md]");
@@ -204,6 +206,11 @@ function initEditor() {
   let view = null;
 
   let dirty = false;
+  // Note neuve : la moindre saisie, même effacée ou pas encore partie, la garde (frontend/editor/neuve.js).
+  let touchee = false;
+  const toucher = () => {
+    touchee = true;
+  };
   const markDirty = () => {
     dirty = true;
     if (!live) setStatus("dirty", "Modifications en cours…");
@@ -254,7 +261,7 @@ function initEditor() {
     history(),
     dropCursor({ class: "ed-drop-cursor", color: false }),
     gapCursor(),
-    placeholder(),
+    placeholder(neuve ? "Écris ici…" : undefined),
     trailingParagraph(),
     totaux(),
     uploads(),
@@ -286,10 +293,22 @@ function initEditor() {
     view.setProps({ editable: () => false });
   };
 
+  /** Sans titre, la note porte le nom de sa première ligne : le champ la montre en gris, rien ne l'écrit. */
+  const montrerNom = () => {
+    if (!title || pont) return;
+    const ligne = premiereLigne(view.state.doc);
+    title.dataset.nom = ligne || title.dataset.nomVide;
+    title.placeholder = ligne || (neuve ? "Titre (facultatif)" : title.dataset.nomVide);
+  };
+
   function dispatchTransaction(tr) {
     if (live) tr = live.preparer(tr);
     if (!tr) return;
     view.updateState(view.state.apply(tr));
+    if (tr.docChanged) {
+      touchee = true;
+      montrerNom();
+    }
     if (live) {
       if (tr.docChanged) textarea.value = toMarkdown(view.state.doc);
       live.afterTransaction(tr);
@@ -352,10 +371,11 @@ function initEditor() {
     host.pmView = view;
     delete host.dataset.starting;
     mobile.refresh();
-    // Note vide : on commence par le titre, sinon directement dans le texte ;
-    // en lecture (téléphone), le clavier ne s'ouvre pas.
+    montrerNom();
+    // Note vide : on commence par le titre, sinon (et pour une note neuve)
+    // directement dans le texte ; en lecture (téléphone), le clavier ne s'ouvre pas.
     if (pont || !mobile.editing()) return view;
-    if (title && !title.value) title.focus();
+    if (title && !title.value && !neuve && !textarea.value.trim()) title.focus();
     else view.focus();
     return view;
   }
@@ -420,6 +440,25 @@ function initEditor() {
   } else {
     createView(classicState(docOf(textarea.value)));
   }
+
+  if (neuve) for (const type of ["beforeinput", "input", "compositionstart", "paste", "drop"]) page.addEventListener(type, toucher, true);
+  const naissance = neuve
+    ? noteNeuve({
+        form,
+        page,
+        compte: app?.dataset.compte,
+        intacte: () => Boolean(!touchee && !dirty && view && !title.value && !toMarkdown(view.state.doc).trim() && !live?.unsaved() && !live?.offline()),
+        figer() {
+          title.readOnly = true;
+          view.setProps({ editable: () => false });
+          return mobile.refresh;
+        },
+        ecrire() {
+          if (view && !view.hasFocus() && document.activeElement !== title) view.focus();
+        },
+        dire: (texte) => setStatus("saved", texte),
+      })
+    : null;
 
   // Titre : Entrée ou flèche bas descend dans le texte, comme dans Notion.
   title?.addEventListener("keydown", (event) => {
@@ -549,6 +588,7 @@ function initEditor() {
   const observer = new MutationObserver(() => {
     if (host.isConnected) return;
     observer.disconnect();
+    naissance?.fin();
     live?.close();
     live = null;
     document.removeEventListener("visibilitychange", onHide);

@@ -1,4 +1,4 @@
-{#- « + » du téléphone : le même POST /notes que « Nouvelle note » du bureau. -#}
-<form class="ios-plus" method="post" action="/notes">
-  <button class="gbtn gbtn-big glass" type="submit" aria-label="Nouvelle note">{{ crate::assets::icon("plus")|safe }}</button>
+{#- « + » du téléphone : le même POST /notes que « Note rapide » du bureau. -#}
+<form class="ios-plus" method="post" action="/notes" data-note-rapide>
+  <button class="gbtn gbtn-big glass" type="submit" aria-label="Note rapide">{{ crate::assets::icon("plus")|safe }}</button>
 </form>

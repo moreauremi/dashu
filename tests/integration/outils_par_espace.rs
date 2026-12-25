@@ -134,7 +134,7 @@ async fn notes_masquees_retirent_aussi_les_raccourcis_qui_en_dependent() {
     assert!(!page.body.contains("btn btn-block new-note"));
     // Ailleurs, rien ne change.
     let page = alice.get("/e/perso/").await;
-    assert_eq!(tabbar(&page.body), ["Notes", "Agenda", "Nouvelle note"]);
+    assert_eq!(tabbar(&page.body), ["Notes", "Agenda", "Note rapide"]);
     assert!(page.body.contains("btn btn-block new-note"));
 }
 
