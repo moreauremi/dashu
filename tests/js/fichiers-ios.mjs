@@ -155,8 +155,10 @@ try {
       if (taille) await p.evaluate(() => (document.querySelector(".app").dataset.size = "large"));
       const quoi = `${largeur} ${taille}`;
       const puces = await p.locator(".file-tools .chip:visible").evaluateAll((l) => l.map((e) => {
-        const r = e.getBoundingClientRect(), n = e.parentElement.getBoundingClientRect();
-        return { nom: e.textContent.trim(), g: r.left, d: r.right, entier: r.right <= n.right + 0.5 && e.scrollWidth <= e.clientWidth, y: r.top };
+        const r = e.getBoundingClientRect(), n = e.parentElement.getBoundingClientRect(), texte = document.createRange();
+        texte.selectNodeContents(e);
+        const c = texte.getBoundingClientRect();
+        return { nom: e.textContent.trim(), g: r.left, d: r.right, entier: r.right <= n.right + 0.5 && c.left >= r.left && c.right <= r.right, y: r.top };
       }));
       assert.equal(puces.length, 4, `${quoi} : Tout, Notes, Fichiers, Trier ${JSON.stringify(puces)}`);
       assert.ok(puces.every((c) => c.entier && c.g >= 0 && c.d <= largeur), `${quoi} : puces entières ${JSON.stringify(puces)}`);
