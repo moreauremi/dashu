@@ -227,6 +227,8 @@ try {
   await bureau.setOffline(false);
   await enregistree(p);
   assert.equal((await note(id)).body_md.trim(), "Encore là");
+  await p.goto(`${s.base}/e/perso/`);
+  await photo(p, "bureau");
   await bureau.close();
 
   etape = "téléphone";

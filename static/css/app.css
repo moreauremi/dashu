@@ -5594,6 +5594,11 @@ input.note-title[type="text"],
     field-sizing: fixed;
     text-wrap: nowrap;
   }
+
+  #note-form textarea.note-title::placeholder {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /* Liste des notes : une section par dossier du premier niveau. */
