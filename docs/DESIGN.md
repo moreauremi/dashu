@@ -1,0 +1,89 @@
+# Survol : le design
+
+Ce que Rémi a validé, où ça vit dans le code, et ce qu'il a refusé. À lire avant de toucher un écran. L'app iPhone a son propre dossier : [ios/DESIGN.md](../ios/DESIGN.md). Si `SPEC.md` ou `README.md` disent autre chose sur l'apparence, le code et ce document sont plus récents.
+
+## L'idée
+
+Survol, c'est prendre de la hauteur sur sa semaine. Trois signes le disent, et **chacun fait un travail**. Aucun n'est un décor.
+
+| Signe | Ce qu'il dit | Où |
+| --- | --- | --- |
+| **L'aile** | « maintenant » (heure en cours) et « c'est fait » (note « À jour », plus rien à faire) | `static/logo.svg`, `.aile` et `.aile-fin` dans `static/css/app.css` |
+| **La courbe** | la charge de chaque jour de la semaine | `src/calendar/courbe.rs`, `templates/_courbe.html`, `templates/_courbe_dessin.html` |
+| **Le ciel de l'heure** | l'accueil hors de l'app : connexion (téléphone), erreurs | `templates/_ciel.html`, `ciel` dans `src/web/error.rs` |
+
+Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo est figé** (aile et mot en Sora vectorisé) : pas de nouvelle variante sans demande de Rémi. Il passe toujours par `assets::logo()`, `assets::logo_mark()` et `assets::APP_NAME` (`src/assets.rs`).
+
+## La courbe de la semaine
+
+- **Elle ne ment pas** : elle passe par les sept valeurs, et une semaine légère reste basse. Les chiffres exacts sont écrits dans le libellé de chaque jour.
+- **Téléphone** : de l'air au-dessus des dates, un fondu long qui s'arrête **au-dessus** d'elles. La couleur ne descend jamais derrière les dates.
+- **Ordinateur** : en tête de l'Accueil et au-dessus des jours de l'Agenda, posée sur un trait, avec les chiffres sous chaque jour.
+
+## Le rail du jour (ordinateur)
+
+À droite de l'Accueil, de Notes, de Fichiers, de l'Agenda et des Tâches. Code : `src/dashboard/jour/rail.rs`, `templates/dashboard/_rail*.html`, « Rail du jour » dans `static/css/app.css`.
+
+- **Chaque chose une seule fois** : le rail dit aujourd'hui, la courbe dit la semaine, les widgets disent le reste. Avant d'ajouter une information, vérifier qu'elle n'est pas déjà à l'écran.
+- **Toujours le même ordre** : maintenant, la suite, à rendre. Un seul bloc teinté, un seul grand titre : « maintenant ».
+- **Il s'adapte à la page** : pas de tâches à rendre à côté des Tâches, pas de journée à côté de l'Agenda ; dans la note d'un cours, les autres séances de ce cours.
+- `J` ou le bouton l'ouvre et le replie ; le choix est gardé. Sans place, il passe par-dessus la page au lieu de la serrer.
+
+## Couleurs
+
+- Une couleur s'écrit une fois, en variable, avec `light-dark(clair, sombre)`, en tête de `static/css/app.css`. Jamais de code couleur dans une règle ou un gabarit.
+- Palette « Atelier » : noirs chauds et papier crème. Sur téléphone, noir pur et cartes en thème sombre.
+- **L'accent est celui de l'espace** (`--accent`), rare : sélection, action principale, élément actif. Dans Réglages, il est neutre.
+- **Le rouge (`--danger`) veut dire** retard, erreur ou suppression. « Aujourd'hui » s'écrit en gras, pas en couleur : dans Perso, l'orange se confondrait avec le rouge.
+
+## Typographie
+
+- **Ordinateur : Inter partout.** La chasse fixe (IBM Plex Mono) ne sert qu'au code, aux touches et au choix « Chasse fixe » des notes.
+- **Téléphone : la police du système**, qui suit la taille de texte réglée sur l'iPhone (`--font-sys`, `--f-body`).
+- Une note se lit sur **76 signes** par ligne, quelle que soit la largeur de l'écran ; son titre tient sur deux lignes. Titres de page : 32 px.
+
+## Le ton des textes
+
+- On tutoie. Phrases courtes, mots de tous les jours, aucun jargon : « Ajoute ton emploi du temps », pas « Configurer une source iCal ».
+- Un message d'erreur dit ce qui s'est passé et quoi faire. La saisie reste.
+- Un écran vide propose la première action.
+- L'aide parle de l'appareil qu'on a en main : pas de molette ni de clavier au doigt.
+- Typographie française : espaces insécables, « guillemets », pas d'emoji dans l'interface.
+
+## Téléphone et ordinateur
+
+La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-dessus, un poste de travail. Une retouche d'un côté ne change pas l'autre : les essais `tests/js/*-ios.mjs` le vérifient.
+
+**Téléphone** (« Interface du téléphone » dans `static/css/app.css`, `frontend/js/verre.js`) :
+
+- Barre du bas : quatre raccourcis au choix, puis « Plus ». Retour par « < » ou le geste du bord, laissé à iOS.
+- On prend **le langage d'iOS** (listes en cartes, feuilles, verre, grands titres), jamais ses écrans signatures, ses couleurs ni ses icônes.
+- Le verre va aux barres et aux boutons, jamais au contenu.
+- Cibles de 44 px au moins, champs de 16 px au moins (sinon iOS zoome).
+- L'Agenda a Jour et Mois ; la semaine est pour l'ordinateur.
+
+**Ordinateur** : le clavier va partout, et la largeur sert à montrer la suite, pas à étirer le texte.
+
+## Mouvement
+
+Un mouvement dit d'où vient une chose et où elle va. Une seule courbe (`--ease`, 120 et 240 ms) sur ordinateur ; les valeurs d'iOS sur téléphone (`--push` 420 ms, `--morph` 360 ms). Un onglet change sans animation. Rien ne bouge pendant qu'on lit ou qu'on navigue. Avec `prefers-reduced-motion` ou le réglage de Survol (`data-motion="reduced"`), tout apparaît d'un coup : prévoir **les deux**.
+
+## Accessibilité : fait partie du dessin
+
+- Contraste WCAG AA dans les deux thèmes ; contour des champs à 3 pour 1.
+- Tout se fait au clavier, le focus se voit, Échap ferme et rend le focus au bouton d'origine.
+- Une couleur ou l'aile ne porte jamais seule une information : le texte la dit aussi.
+- La taille d'interface va jusqu'à 112 % : une largeur en `vw` se divise par `var(--zoom, 1)`.
+
+## Ce que Rémi a refusé
+
+- Un pied de carte serré, un texte en double : **il faut aérer**.
+- Un motif derrière du texte ; une trame de points large et vive. La bonne : des points minuscules, à peine visibles, dans une zone vide.
+- Sur téléphone : le tiroir et le glissé entre espaces.
+- « Comme l'iPhone » pour le thème : on écrit « Automatique ».
+- Une navigation 3D « pas naturelle » dans le graphe : elle tourne autour du centre et zoome vers le curseur.
+- Une maquette à la place du rendu : **montrer une capture de la vraie page**.
+
+## Avant d'ajouter un écran
+
+Partir de `/styleguide` (`templates/styleguide.html`) et des composants existants (`_ios_en_tete.html`, `_ios_ligne.html`). Un composant nouveau s'y ajoute d'abord. Ensuite, regarder la capture en relisant la demande, pas le code : voir [VERIFIER.md](VERIFIER.md).
