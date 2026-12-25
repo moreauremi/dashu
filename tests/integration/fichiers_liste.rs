@@ -42,8 +42,8 @@ async fn sql(app: &TestApp, requete: &str) {
 async fn fichiers(app: &TestApp, user: i64, space: i64, n: i64) {
     sqlx::query(
         "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?3)
-         INSERT INTO files (user_id, space_id, name, mime, size, storage_key, created_at, updated_at)
-         SELECT ?1, ?2, printf('cours-%04d.pdf', n), 'application/pdf', 10,
+         INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, created_at, updated_at)
+         SELECT ?1, ?2, printf('cours-%04d.pdf', n), 'application/pdf', 10, '',
                 printf('cle-%d-%04d', ?2, n), unixepoch() - n * 3600, unixepoch() - n * 3600 FROM i",
     )
     .bind(user)
