@@ -183,6 +183,19 @@ async fn sans_fichiers_les_notes_gardent_leur_liste() {
     alice.upload("zebre.pdf", b"%PDF").await;
     let id = note(&mut alice, "/e/ecole/notes", "Fiche").await;
 
+    // Fichiers affiché : un filtre ou une recherche garde l'envoi et les trois types.
+    for adresse in [
+        "/e/ecole/files",
+        "/e/ecole/files?type=notes",
+        "/e/ecole/files?q=zebre",
+    ] {
+        let page = alice.get(adresse).await.body;
+        assert!(page.contains("data-upload-input"), "{adresse}");
+        if adresse.contains('?') {
+            assert!(page.contains("type=fichiers"), "{adresse}");
+        }
+    }
+
     for coupe in [
         format!("/settings/spaces/{ecole}/tools/files"),
         "/settings/modules/files".to_string(),
@@ -200,6 +213,9 @@ async fn sans_fichiers_les_notes_gardent_leur_liste() {
         for adresse in ["/e/ecole/files", "/e/ecole/files?q=zebre"] {
             let page = alice.get(adresse).await.body;
             assert!(page.contains("Fiche") && !page.contains("zebre.pdf"));
+            // Ni envoi, ni choix entre notes et fichiers.
+            assert!(!page.contains("data-upload-input"), "{adresse}");
+            assert!(!page.contains("type=fichiers"), "{adresse}");
         }
     }
     // Coupé : le reste de Fichiers n'existe plus, et la page n'y mène pas.

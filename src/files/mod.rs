@@ -357,10 +357,10 @@ pub async fn list(
     Query(query): Query<ListQuery>,
 ) -> AppResult<Response> {
     // Fichiers masqué, coupé ou pas installé, Notes affiché : les notes seules.
-    let seules =
+    let que_les_notes =
         ctx.tools.notes_seules() || (state.config.files.is_none() && ctx.tools.is_shown("notes"));
     // Outil masqué dans cet espace : retour à l'accueil (SPEC, « Outils par espace »).
-    if !seules && let Some(back) = crate::registry::guard(&ctx, "files").await? {
+    if !que_les_notes && let Some(back) = crate::registry::guard(&ctx, "files").await? {
         return Ok(back);
     }
     use crate::folders::{self, view_url};
@@ -508,7 +508,7 @@ pub async fn list(
     let contents = folders::contents(&state.db, user, &all).await?;
     // Le module Notes coupé, une tuile ne compte que ce que la liste montre.
     let compte_de = |c: &folders::Contents| {
-        (if seules { 0 } else { c.files }) + if notes_cut { 0 } else { c.notes }
+        (if que_les_notes { 0 } else { c.files }) + if notes_cut { 0 } else { c.notes }
     };
     // Fichiers coupé : les dossiers s'ouvrent, leurs actions n'existent plus.
     let files_cut = ctx.tools.is_cut("files");
@@ -544,7 +544,7 @@ pub async fn list(
                 let fin = rows.len() - 2;
                 rows.splice(fin..fin, dossiers_de(None));
             }
-            if seules {
+            if que_les_notes {
                 // Temporaire n'a que des fichiers.
                 rows.remove(rows.len() - 2);
             }
@@ -585,7 +585,7 @@ pub async fn list(
         View::Folder(_) => space_id == space.id && folder_id.is_some_and(|id| below.contains(&id)),
         View::Temp => false,
     };
-    let files_rows: Vec<DirFileRow> = if seules {
+    let files_rows: Vec<DirFileRow> = if que_les_notes {
         Vec::new()
     } else if temp {
         sqlx::query_as!(
@@ -928,7 +928,7 @@ pub async fn list(
     let filtres = (!temp && (total > liste::PEU || searching || filtre)).then(|| {
         let tag = tag.as_deref();
         Filtres {
-            types: if notes_cut || seules {
+            types: if notes_cut || que_les_notes {
                 Vec::new()
             } else {
                 [
@@ -986,7 +986,7 @@ pub async fn list(
         _ => None,
     };
     let files = state.config.files.as_ref();
-    let quota = match files.filter(|_| !seules) {
+    let quota = match files.filter(|_| !que_les_notes) {
         Some(f) => Some(quota::usage(&state.db, user, f.default_quota_bytes).await?),
         None => None,
     };
@@ -999,8 +999,8 @@ pub async fn list(
     let page = ListPage {
         shell: ctx.shell("files").await?,
         installe: files.is_some(),
-        enabled: files.is_some() || seules,
-        envoi: files.is_some() && !seules && !temp,
+        enabled: files.is_some() || que_les_notes,
+        envoi: files.is_some() && !que_les_notes && !temp,
         notes_ici: ctx.session.remove(NOTES_ICI).await?.unwrap_or(false),
         max_size: files
             .map(|f| human_size(i64::try_from(f.max_upload_bytes).unwrap_or(i64::MAX)))

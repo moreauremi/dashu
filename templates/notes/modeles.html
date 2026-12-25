@@ -30,7 +30,7 @@
     </form>
     <form method="post" action="/notes/modeles/utiliser">
       <input type="hidden" name="name" value="{{ template.name }}">
-      <button class="btn" type="submit">{{ crate::assets::icon("pencil")|safe }}<span>Écrire une note avec ce modèle</span></button>
+      <button class="btn" type="submit" aria-label="Écrire une note avec le modèle {{ template.name }}">{{ crate::assets::icon("pencil")|safe }}<span>Écrire une note</span></button>
     </form>
     {% if template.custom %}
     <form method="post" action="/notes/modeles/supprimer"{% if !template.restores %} hx-confirm="Supprimer ce modèle ?"{% endif %}>
