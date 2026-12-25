@@ -145,6 +145,8 @@ async fn adresse_d_un_outil_masque_ramene_a_l_accueil() {
     let mut alice = app.logged_in(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
     let perso = app.space_id(ALICE, "perso").await;
+    // Notes masqué aussi : seul, Fichiers masqué laisse la liste des notes.
+    toggle(&mut alice, ecole, "notes", false).await;
     toggle(&mut alice, ecole, "files", false).await;
     toggle(&mut alice, ecole, "calendar", false).await;
     toggle(&mut alice, perso, "tools", false).await;
@@ -160,7 +162,11 @@ async fn adresse_d_un_outil_masque_ramene_a_l_accueil() {
             .contains(r#"<a href="/settings/espaces">Ouvrir les réglages</a>"#)
     );
 
-    // Avec des paramètres, et pour l'agenda aussi.
+    // Avec des paramètres, et pour l'agenda et l'ancienne adresse de Notes aussi.
+    assert_eq!(
+        alice.get("/e/ecole/notes?q=x").await.location(),
+        "/e/ecole/"
+    );
     let back = alice.get("/e/ecole/calendar?view=week").await;
     assert_eq!(back.location(), "/e/ecole/");
 

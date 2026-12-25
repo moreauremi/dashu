@@ -352,7 +352,7 @@ async fn deposer_partout_et_coller_une_image() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     // Le script d'envoi est chargé sur toutes les pages (dépôt partout).
-    for path in ["/", "/notes", "/calendar", "/settings"] {
+    for path in ["/", "/files", "/calendar", "/settings"] {
         assert!(
             alice.get(path).await.body.contains("/static/js/files."),
             "{path}"

@@ -2245,7 +2245,7 @@ async fn service_arrete_memoire_injoignable_et_le_reste_de_dashu_marche() {
     }
 
     // Le reste de dashu marche : dashboard, notes, réglages, API.
-    for page in ["/", "/notes", "/tasks", "/calendar", "/settings"] {
+    for page in ["/", "/files", "/tasks", "/calendar", "/settings"] {
         assert_eq!(alice.get(page).await.status, StatusCode::OK, "{page}");
     }
     let (status, _) = app

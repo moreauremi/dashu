@@ -330,11 +330,15 @@ async fn une_note_ramene_a_la_page_d_ou_on_l_a_ouverte() {
         .get(&format!("/notes/{id}?depuis=%2Fe%2Fecole%2F"))
         .await;
     assert!(editor.body.contains("Retour : Accueil"));
-    // Une adresse d'un autre site est ignorée : la liste des notes.
+    // Une adresse d'un autre site est ignorée : le dossier de la note.
     let editor = alice
         .get(&format!("/notes/{id}?depuis=https%3A%2F%2Fexemple.com"))
         .await;
-    assert!(editor.body.contains("href=\"/notes\""));
+    assert!(
+        editor
+            .body
+            .contains(&format!("href=\"{place}\" data-retour"))
+    );
 
     // Supprimer ramène à la page d'origine.
     let deleted = alice
@@ -734,7 +738,7 @@ async fn les_notes_d_un_dossier_se_filtrent() {
         .await;
     assert_eq!(
         moved.location(),
-        format!("/e/ecole/files?type=notes&dossier={math}")
+        format!("/e/ecole/files?dossier={math}&type=notes")
     );
 
     // « #BTS » trouve le tag « bts », comme dans Fichiers.

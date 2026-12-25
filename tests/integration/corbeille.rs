@@ -434,7 +434,7 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     assert_ne!(back_slug, "entreprise");
     assert!(
         alice
-            .get(&format!("/e/{back_slug}/notes"))
+            .get(&format!("/e/{back_slug}/files?type=notes"))
             .await
             .body
             .contains("Budget")

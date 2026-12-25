@@ -17,10 +17,10 @@ async fn la_page_aide_est_publique_et_accessible() {
     assert_eq!(page.body.matches("<h1").count(), 2);
     assert!(page.body.contains("<h2>"));
     assert!(!page.body.contains("<h3"));
-    // 8 questions au plus, chacune repliable.
+    // 9 questions au plus, chacune repliable.
     let questions = page.body.matches("<summary>").count();
     assert_eq!(questions, page.body.matches("<details>").count());
-    assert!((1..=8).contains(&questions), "{questions} questions");
+    assert!((1..=9).contains(&questions), "{questions} questions");
     for sujet in [
         "me connecter",
         "oublié mon mot de passe",

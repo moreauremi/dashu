@@ -151,9 +151,14 @@ async fn tags_de_meme_nom_communs() {
     let on_note: i64 = field(&app, "SELECT COUNT(*) FROM note_tags WHERE note_id = ?", id).await;
     assert_eq!(on_note, 1);
 
-    // Bob voit le tag d'Alice et une seule pastille.
+    // Bob voit le tag d'Alice, une seule fois.
     let list = bob.get(&format!("/e/{slug}/files?type=notes")).await;
-    assert_eq!(list.body.matches("tag=bts").count(), 1, "{}", list.body);
+    assert_eq!(
+        list.body.matches("<span class=\"tag\">#bts</span>").count(),
+        1,
+        "{}",
+        list.body
+    );
     let filtered = bob
         .get(&format!("/e/{slug}/files?type=notes&tag=bts"))
         .await;
@@ -179,7 +184,10 @@ async fn tags_de_meme_nom_communs() {
     .await
     .unwrap();
     let list = bob.get(&format!("/e/{slug}/files?type=notes")).await;
-    assert_eq!(list.body.matches("tag=bts").count(), 1);
+    assert_eq!(
+        list.body.matches("<span class=\"tag\">#bts</span>").count(),
+        1
+    );
     let page = bob.get(&format!("/e/{slug}/notes/{id}")).await;
     assert_eq!(page.body.matches("/tags/").count(), 1, "{}", page.body);
     let tag_id: i64 = sqlx::query_scalar("SELECT MIN(id) FROM tags WHERE name = 'bts'")

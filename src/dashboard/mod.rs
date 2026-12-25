@@ -82,8 +82,15 @@ fn masked_links(ctx: &Ctx) -> Vec<&'static str> {
     layout::KINDS
         .iter()
         .filter_map(|kind| kind.link.map(|(href, _)| href))
-        .filter(|href| crate::registry::at(href).is_some_and(|tool| !ctx.tools.is_shown(tool.id)))
-        .filter(|href| *href != crate::notes::LISTE || !ctx.tools.notes_seules())
+        .filter(|href| {
+            // « Toutes les notes » mène à Fichiers, mais suit l'outil Notes.
+            let tool = if *href == crate::notes::LISTE {
+                Some("notes")
+            } else {
+                crate::registry::at(href).map(|tool| tool.id)
+            };
+            tool.is_some_and(|id| !ctx.tools.is_shown(id))
+        })
         .collect()
 }
 

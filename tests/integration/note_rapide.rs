@@ -308,7 +308,13 @@ async fn le_titre_automatique_est_le_meme_partout() {
         .await;
 
     const NOM: &str = "Lait &#38; œufs";
-    for page in ["/files", "/files?tri=nom", "/notes", &url, "/widgets/notes"] {
+    for page in [
+        "/files",
+        "/files?tri=nom",
+        "/files?type=notes",
+        &url,
+        "/widgets/notes",
+    ] {
         let corps = alice.get(page).await.body;
         let corps = corps.replace("&amp;", "&#38;");
         assert!(corps.contains(NOM), "{page}");

@@ -60,7 +60,7 @@ async fn l_ancienne_adresse_garde_ses_filtres_et_son_espace() {
     let ailleurs = alice.follow(ailleurs).await;
     assert_eq!(
         ailleurs.location(),
-        format!("/e/ecole/files?type=notes&q=zebre&dossier={math}")
+        format!("/e/ecole/files?dossier={math}&q=zebre&type=notes")
     );
     let page = alice.follow(ailleurs).await.body;
     assert!(page.contains(&format!("href=\"/notes/{dedans}\"")) && !page.contains("Dehors"));
@@ -129,7 +129,7 @@ async fn la_barre_montre_fichiers_et_l_api_garde_notes() {
         [
             "/e/ecole/",
             "/e/ecole/files",
-            "/e/ecole/calendar",
+            "/e/ecole/calendar?view=day",
             "/e/ecole/tasks"
         ]
     );

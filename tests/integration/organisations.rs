@@ -600,8 +600,8 @@ async fn une_ecole_ne_voit_rien_d_une_autre() {
         StatusCode::NOT_FOUND
     );
     for path in [
-        "/notes".to_string(),
-        format!("/notes?q={SECRET}"),
+        "/files?type=notes".to_string(),
+        format!("/files?type=notes&q={SECRET}"),
         format!("/cmd/suggest?q={SECRET}"),
         "/".to_string(),
     ] {
