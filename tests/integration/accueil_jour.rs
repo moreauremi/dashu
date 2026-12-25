@@ -630,7 +630,7 @@ async fn cocher_dans_le_rail_met_a_jour_la_section_et_le_nombre() {
     }
     let r = rail(&mut alice, "/e/ecole/").await.unwrap();
     assert!(r.contains("QCM") && !r.contains("Oral") && r.contains("Voir l'autre tâche"));
-    assert!(r.contains(r#"class="is-late" aria-hidden="true""#));
+    assert!(r.contains(r#"class="rail-bref is-late" aria-hidden="true""#));
     let vue = "/toggle?vue=rail\"";
     for reste in [1, 0] {
         let r = rail(&mut alice, "/e/ecole/").await.unwrap();
@@ -639,10 +639,7 @@ async fn cocher_dans_le_rail_met_a_jour_la_section_et_le_nombre() {
         let r = alice.post(&adresse, &[]).await;
         assert_eq!(r.status, StatusCode::OK);
         assert!(r.body.starts_with(r#"<section id="rail-taches""#));
-        assert!(
-            r.body
-                .contains(r#"id="rail-n" hx-swap-oob="true""#)
-        );
+        assert!(r.body.contains(r#"id="rail-n" hx-swap-oob="true""#));
         assert_eq!(
             r.body.contains("1 tâche à rendre"),
             reste == 1,
