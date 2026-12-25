@@ -35,7 +35,7 @@ use crate::auth::password;
 use crate::auth::session::{Ctx, Shell, sign_in};
 use crate::auth::tokens::hash;
 use crate::courrier::{Echec, gabarits};
-use crate::rejoindre::{message, prive};
+use crate::rejoindre::{lien_mort, message, prive};
 use crate::web::{self, AppError, AppResult, csrf, see_other};
 
 /// Invitations qu'un compte peut lancer en 24 heures.
@@ -324,7 +324,10 @@ pub async fn confirmer_page(
     Query(query): Query<JetonQuery>,
 ) -> AppResult<Response> {
     ouvert(&state)?;
-    let email = adresse_du_jeton(&state.db, &query.t, crate::time::now()).await?;
+    let email = match adresse_du_jeton(&state.db, &query.t, crate::time::now()).await {
+        Err(AppError::NotFound) => return Ok(lien_mort()),
+        autre => autre?,
+    };
     let csrf = crate::auth::csrf_anonyme(&session).await?;
     let username = crate::noms::proposer(&state.db, &email).await?;
     Ok(prive(

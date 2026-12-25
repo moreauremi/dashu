@@ -435,6 +435,11 @@ async fn un_jeton_ne_sert_qu_une_fois() {
         .get(&format!("/inscription/confirmer?t={}", "0".repeat(64)))
         .await;
     assert_eq!(inconnu.status, StatusCode::NOT_FOUND);
+    assert!(
+        inconnu.body.contains("Ce lien ne marche plus"),
+        "{}",
+        inconnu.body
+    );
     let mut autre = p.app.client();
     let rejoue = confirmer(&mut autre, &jeton, &BONS).await;
     assert_eq!(rejoue.status, StatusCode::NOT_FOUND);

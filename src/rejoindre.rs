@@ -97,6 +97,16 @@ pub(crate) fn message(status: StatusCode, titre: &str, message: &str, connexion:
     )
 }
 
+/// Un lien de courriel inconnu, expiré ou déjà servi : toujours le même 404, qui dit quoi faire.
+pub(crate) fn lien_mort() -> Response {
+    message(
+        StatusCode::NOT_FOUND,
+        "Ce lien ne marche plus",
+        "Il a expiré, ou il a déjà servi. Connecte-toi, ou redemande un lien (« Mot de passe oublié », ou le lien de ton école).",
+        true,
+    )
+}
+
 /// La réponse neutre : même statut, même corps, quoi qu'il se soit passé.
 fn neutre() -> Response {
     message(StatusCode::OK, "Vérifie ta boîte mail", NEUTRE, false)
@@ -251,7 +261,10 @@ pub async fn confirmer_page(
     session: Session,
     Query(query): Query<JetonQuery>,
 ) -> AppResult<Response> {
-    let (email, _, ecole) = jeton_valable(&state, &query.t, time::now()).await?;
+    let (email, _, ecole) = match jeton_valable(&state, &query.t, time::now()).await {
+        Err(AppError::NotFound) => return Ok(lien_mort()),
+        autre => autre?,
+    };
     let csrf = crate::auth::csrf_anonyme(&session).await?;
     // Pas de prénom ni de nom à l'inscription : jamais tiré de l'adresse.
     let username = crate::noms::proposer_ecole(&state.db, "", "").await?;

@@ -26,7 +26,7 @@ use crate::AppState;
 use crate::auth::session::sign_in;
 use crate::auth::{password, ratelimit};
 use crate::courrier::jetons::{self, Genre};
-use crate::rejoindre::{message, prive};
+use crate::rejoindre::{lien_mort, message, prive};
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
@@ -136,9 +136,10 @@ pub async fn nouveau_page(
     session: Session,
     Query(query): Query<JetonQuery>,
 ) -> AppResult<Response> {
-    let verifie = jetons::verifier(&state.db, Genre::Reinit, &query.t, time::now())
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let Some(verifie) = jetons::verifier(&state.db, Genre::Reinit, &query.t, time::now()).await?
+    else {
+        return Ok(lien_mort());
+    };
     let csrf = crate::auth::csrf_anonyme(&session).await?;
     Ok(prive(
         StatusCode::OK,
