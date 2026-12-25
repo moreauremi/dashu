@@ -246,6 +246,8 @@ async fn filtrer_par_tag() {
     assert!(!found.contains("Planning-"));
     assert!(found.contains("aria-current=\"true\">#réseau"));
     assert!(found.contains("Retirer le filtre"));
+    // Au téléphone, les tags sont dans « Trier », qui dit qu'un filtre est actif.
+    assert!(found.contains("un filtre est actif") && !page.contains("un filtre est actif"));
     // Recherche et tag ensemble.
     let found = alice
         .get("/files?dossier=espace&tag=r%C3%A9seau&q=ospf")

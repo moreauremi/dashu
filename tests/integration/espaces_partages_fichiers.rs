@@ -467,7 +467,8 @@ async fn deux_tags_de_meme_nom_n_en_font_qu_un() {
     let list = bob
         .get(&format!("/e/{slug}/files?dossier=espace&type=fichiers"))
         .await;
-    assert_eq!(list.body.matches("tag=maths").count(), 1, "{}", list.body);
+    let tags = crate::common::between(&list.body, "id=\"pm-tags\"", "</nav>").unwrap();
+    assert_eq!(tags.matches("tag=maths").count(), 1, "{tags}");
 
     // Bob retire le tag d'Alice : il disparaît pour les deux.
     let tag: i64 = sqlx::query_scalar("SELECT tag_id FROM file_tags WHERE file_id = ?")

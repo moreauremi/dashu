@@ -101,7 +101,8 @@
 
 <div id="file-results"{% if neuf %} data-neuf{% endif %}>
   {% if let Some(f) = filtres %}
-  {#- Les filtres défilent de côté s'ils ne tiennent pas ; les tags et le tri restent à droite. -#}
+  {#- Au téléphone, « Seulement Perso » et les tags sont dans le menu « Trier » (file-tel) :
+      les trois types et ce bouton tiennent entiers sur une ligne. -#}
   <div class="file-tools">
     <nav class="chips" aria-label="Filtrer">
       {%- for (nom, href, actif) in f.types %}
@@ -109,11 +110,11 @@
       {%- endfor %}
       {%- if let Some((href, actif, perso)) = f.seul %}
       {#- Reçoit aussi ce qu'on glisse : Perso n'a pas de tuile. -#}
-      <a class="chip" href="{{ href }}"{% if *actif %} aria-current="true"{% endif %} data-drop-space="{{ perso }}" data-drop-folder="">Seulement {{ shell.active.name }}</a>
+      <a class="chip file-bureau" href="{{ href }}"{% if *actif %} aria-current="true"{% endif %} data-drop-space="{{ perso }}" data-drop-folder="">Seulement {{ shell.active.name }}</a>
       {%- endif %}
     </nav>
     {% if !chips.is_empty() %}
-    <button class="chip" type="button" popovertarget="pm-tags"{% if tag.is_some() %} aria-current="true"{% endif %}>{% if let Some(tag) = tag %}#{{ tag }}{% else %}Tags{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</button>
+    <button class="chip file-bureau" type="button" popovertarget="pm-tags"{% if tag.is_some() %} aria-current="true"{% endif %}>{% if let Some(tag) = tag %}#{{ tag }}{% else %}Tags{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</button>
     <div id="pm-tags" class="pop-menu" popover>
       <nav aria-label="Filtrer par tag">
         {% for chip in chips %}
@@ -123,13 +124,25 @@
       </nav>
     </div>
     {% endif %}
-    <button class="chip" type="button" popovertarget="pm-tri">Trier{% for (nom, _, actif) in f.tris %}{% if *actif %}<span class="file-tri">{{ nom }}</span>{% endif %}{% endfor %}{{ crate::assets::icon("chevron-down")|safe }}</button>
+    <button class="chip{% if f.dans_le_menu(tag) %} is-filtre{% endif %}" type="button" popovertarget="pm-tri">Trier{% if f.dans_le_menu(tag) %}<span class="sr-only file-tel">, un filtre est actif</span>{% endif %}{% for (nom, _, actif) in f.tris %}{% if *actif %}<span class="file-tri">{{ nom }}</span>{% endif %}{% endfor %}{{ crate::assets::icon("chevron-down")|safe }}</button>
     <div id="pm-tri" class="pop-menu" popover>
       <nav aria-label="Trier">
         {% for (nom, href, actif) in f.tris %}
         <a href="{{ href }}"{% if *actif %} aria-current="true"{% endif %}>{{ nom }}</a>
         {% endfor %}
       </nav>
+      {% if f.seul.is_some() || !chips.is_empty() %}
+      <div class="pop-sep file-tel" role="separator"></div>
+      <nav class="file-tel" aria-label="Autres filtres">
+        {%- if let Some((href, actif, _)) = f.seul %}
+        <a href="{{ href }}"{% if *actif %} aria-current="true"{% endif %}>Seulement {{ shell.active.name }}</a>
+        {%- endif %}
+        {% for chip in chips %}
+        <a href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>#{{ chip.name }}<span class="chip-count">{{ chip.count }}</span></a>
+        {% endfor %}
+        {% if tag.is_some() %}<a href="{{ clear_tag_href }}">{{ crate::assets::icon("x")|safe }}Retirer le filtre</a>{% endif %}
+      </nav>
+      {% endif %}
     </div>
   </div>
   {% endif %}
@@ -155,7 +168,7 @@
     <li class="tuile folder-row"{% if let Some(at) = folder.drop %} data-drop-space="{{ at.space }}" data-drop-folder="{% if let Some(f) = at.folder %}{{ f }}{% endif %}"{% endif %}{% if let Some(id) = folder.id %} draggable="true" data-drag-move="/folders/{{ id }}/move" data-drag-folder="{{ id }}"{% endif %}>
       <a class="folder-name" href="{{ folder.href }}" title="{{ folder.name }} : {{ folder.summary }}"{% if let Some(color) = folder.color %} data-accent="{{ color }}"{% endif %}>
         {% if folder.color.is_some() %}<span class="dot" aria-hidden="true"></span>{% else %}{{ crate::assets::icon(folder.icon)|safe }}{% endif %}
-        <span>{{ folder.name }}</span>
+        <span{% if !folder.name.trim().contains(' ') %} class="un-mot"{% endif %}>{{ folder.name }}</span>
       </a>
       <span class="tuile-n" aria-hidden="true">{{ folder.count }}</span>
       {% if let Some(id) = folder.id %}

@@ -6566,6 +6566,10 @@ input.note-title[type="text"],
   height: 14px;
 }
 
+.file-tel {
+  display: none;
+}
+
 .pop-menu > nav > a > .chip-count {
   margin-left: auto;
   padding-left: 16px;
@@ -6657,6 +6661,26 @@ input.note-title[type="text"],
 .tuile > .file-actions {
   position: relative;
   z-index: 1;
+}
+
+/* À la souris, le nombre et le menu « … » partagent le bord droit : l'un
+   laisse la place à l'autre, et le nom ne bouge pas. */
+@media (hover: hover) and (min-width: 861px) {
+  .tuile-n {
+    min-width: 36px;
+    padding-right: 8px;
+    text-align: right;
+    transition: opacity var(--fast) var(--ease);
+  }
+
+  .tuile > .file-actions {
+    position: absolute;
+    right: 4px;
+  }
+
+  .tuile:is(:hover, :focus-within) > .tuile-n:not(:last-child) {
+    opacity: 0;
+  }
 }
 
 @media (hover: hover) {
@@ -14348,18 +14372,38 @@ html {
     font: var(--f-sub);
   }
 
-  /* Filtres et tri : une seule rangée, les filtres défilent sous le doigt. */
+  /* Filtres et tri : jamais une puce coupée ; sans place, elles passent à la ligne. */
+  .file-tools {
+    gap: 6px;
+  }
+
   .main:has(.ios-head) .file-tools > .chips {
-    margin: 0 0 0 -16px;
-    padding: 0 0 0 16px;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
   }
 
   .file-tools .chip {
     height: 36px;
+    padding: 0 11px;
+    gap: 5px;
   }
 
+  .file-tools .file-bureau,
   .file-tri {
     display: none;
+  }
+
+  .file-tel {
+    display: block;
+  }
+
+  .file-tools > .chip.is-filtre {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--bg);
   }
 
   .periode {
@@ -14390,9 +14434,14 @@ html {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    overflow-wrap: anywhere;
-    hyphens: auto;
+    text-overflow: ellipsis;
     white-space: normal;
+  }
+
+  /* Un seul mot trop long : une ligne et « … », jamais coupé au milieu. */
+  .tuile .folder-name > span.un-mot:last-child {
+    display: block;
+    white-space: nowrap;
   }
 
   .tuile-n {

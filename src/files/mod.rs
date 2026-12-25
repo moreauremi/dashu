@@ -192,6 +192,13 @@ struct Filtres {
     tris: [(&'static str, String, bool); 2],
 }
 
+impl Filtres {
+    /// Un filtre que le téléphone range dans le menu « Trier » est en cours.
+    fn dans_le_menu(&self, tag: &Option<String>) -> bool {
+        tag.is_some() || self.seul.as_ref().is_some_and(|(_, actif, _)| *actif)
+    }
+}
+
 /// Un pas du fil d'Ariane ; le dernier (l'endroit montré) n'a pas de lien.
 pub struct Crumb {
     pub label: String,

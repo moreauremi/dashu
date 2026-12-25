@@ -16,7 +16,7 @@ async fn id_of(app: &TestApp, table: &str, column: &str, name: &str) -> i64 {
 /// La ligne d'un élément de la liste, de son nom à la fin de la ligne.
 fn row<'a>(page: &'a str, name: &str) -> &'a str {
     let list = &page[page.find("id=\"file-results\"").expect("liste")..];
-    between(list, &format!("<span>{name}</span>"), "</li>")
+    between(list, &format!(">{name}</span>"), "</li>")
         .unwrap_or_else(|| panic!("« {name} » absent de la liste"))
 }
 

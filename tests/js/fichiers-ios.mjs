@@ -145,11 +145,52 @@ try {
   await tient(p, "corbeille");
   await p.close();
 
+  // ---- Filtres et tuiles : rien de coupé, à 390 et 360 px, taille normale et 112 %
+  await s.api("POST", "/folders", { name: "Administratif-et-comptabilité", space: "perso" });
+  for (let i = 1; i <= 8; i++) await s.api("POST", "/notes", { title: `Fiche ${i}`, body_md: "Texte.", space: "perso", tags: ["bts"] });
+  for (const largeur of [390, 360]) {
+    const ctx = await contexte(largeur);
+    p = await ouvrir(ctx, "/e/perso/files");
+    for (const taille of ["", "large"]) {
+      if (taille) await p.evaluate(() => (document.querySelector(".app").dataset.size = "large"));
+      const quoi = `${largeur} ${taille}`;
+      const puces = await p.locator(".file-tools .chip:visible").evaluateAll((l) => l.map((e) => {
+        const r = e.getBoundingClientRect(), n = e.parentElement.getBoundingClientRect();
+        return { nom: e.textContent.trim(), g: r.left, d: r.right, entier: r.right <= n.right + 0.5 && e.scrollWidth <= e.clientWidth, y: r.top };
+      }));
+      assert.equal(puces.length, 4, `${quoi} : Tout, Notes, Fichiers, Trier ${JSON.stringify(puces)}`);
+      assert.ok(puces.every((c) => c.entier && c.g >= 0 && c.d <= largeur), `${quoi} : puces entières ${JSON.stringify(puces)}`);
+      if (!(largeur === 360 && taille)) assert.ok(puces.every((c) => Math.abs(c.y - puces[0].y) < 1), `${quoi} : une seule ligne ${JSON.stringify(puces)}`);
+      const mot = await p.locator(".tuile .un-mot", { hasText: "Administratif" }).evaluate((e) => [e.getClientRects().length, e.offsetHeight, parseFloat(getComputedStyle(e).lineHeight)]);
+      assert.ok(mot[1] <= mot[2] + 1, `${quoi} : un seul mot, une seule ligne ${mot}`);
+    }
+    await p.tap("[popovertarget=pm-tri]");
+    await p.tap("#pm-tri a:has-text('#bts')");
+    await p.waitForSelector(".file-tools .is-filtre");
+    assert.equal(await p.locator(".file-list > li").count(), 8, "le tag filtre depuis « Trier »");
+    await p.tap("[popovertarget=pm-tri]");
+    assert.equal(await visible(p, "#pm-tri a:has-text('Seulement Perso')"), true);
+    await ctx.close();
+  }
+
   // ---- Bureau : rien ne change (l'en-tête de verre est caché, le grand titre et le fil d'Ariane restent)
   const bureau = await contexte(1280);
   p = await ouvrir(bureau, "/e/perso/files");
   assert.equal(await visible(p, ".mnav"), false, "pas d'en-tête de verre sur le bureau");
   assert.equal(await visible(p, ".page-head h1"), true, "le grand titre du bureau");
+
+  // Le nombre d'une tuile est au bord ; le menu prend sa place sans bouger le nom.
+  assert.equal(await visible(p, ".file-tel"), false, "« Trier » du bureau n'a que le tri");
+  const tuile = p.locator(".tuile", { hasText: "Administratif" });
+  const mesure = () => tuile.evaluate((t) => { const r = (q) => t.querySelector(q).getBoundingClientRect(); const n = r(".folder-name"); return { bord: t.getBoundingClientRect().right - r(".tuile-n").right, nom: [n.left, n.right, t.offsetHeight] }; });
+  const repos = await mesure();
+  assert.ok(repos.bord <= 6, `nombre au bord : ${repos.bord}`);
+  await tuile.hover();
+  assert.deepEqual((await mesure()).nom, repos.nom, "rien ne saute au survol");
+  await p.mouse.move(0, 0);
+  await tuile.locator(".icon-btn").first().focus();
+  await p.waitForFunction(() => { const t = [...document.querySelectorAll(".tuile")].find((e) => e.textContent.includes("Administratif")); return getComputedStyle(t.querySelector(".icon-btn")).opacity === "1" && getComputedStyle(t.querySelector(".tuile-n")).opacity === "0"; });
+  assert.deepEqual((await mesure()).nom, repos.nom, "rien ne saute au clavier");
 
   // ---- La suite arrive au défilement : chaque élément une fois, chaque période une fois
   for (let i = 1; i <= 90; i++) await s.api("POST", "/notes", { title: `Séance ${i}`, body_md: "Compte rendu.", space: "perso" });
