@@ -6709,6 +6709,10 @@ input.note-title[type="text"],
   font-size: 13px;
 }
 
+.file-x > mark {
+  color: var(--text);
+}
+
 .is-found .file-text {
   flex-direction: column;
   align-items: stretch;
