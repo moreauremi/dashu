@@ -154,7 +154,7 @@ envoyer() {
 }
 
 passe() {
-  local ligne date taille age horodatage b d pid p fichiers="" semaine
+  local ligne date taille age horodatage b d pid p fichiers="" semaine doublons
   charger "$CONF"
   verrouiller 3600
   trouver_conteneur || die "conteneur « $CONTENEUR » introuvable."
@@ -230,20 +230,29 @@ passe() {
   [ -n "$fichiers" ] || die "base envoyée, mais pas d'instantané des fichiers fichiers-$horodatage (dashu-backup-files)."
   ecrire "$ETAT/envoye" "$date $horodatage"
 
-  # 4. Rétention en jours réels, même après une panne : une par jour pendant 14
+  # 4. Un passage refait la même nuit remplace le précédent : à date égale,
+  # restic garderait l'un des deux au hasard.
+  doublons="$(depot snapshots --json --host dashu |
+    jq -r 'group_by([.time, .tags[0]])[] | sort_by(.summary.backup_start)[:-1][].id')" ||
+    die "envoi fait, mais la liste des sauvegardes est illisible."
+  if [ -n "$doublons" ]; then
+    xargs restic forget --quiet --retry-lock 10m <<<"$doublons" || die "envoi fait, mais l'ancien passage de la nuit reste."
+  fi
+
+  # 5. Rétention en jours réels, même après une panne : une par jour pendant 14
   # jours, une par semaine jusqu'à 28. --max-unused 0 : ce qui est oublié est
   # vraiment retiré des paquets (promesse d'effacement).
   depot forget --quiet --host dashu --group-by host,tags --keep-within-daily 14d --keep-within-weekly 28d --prune --max-unused 0 ||
     die "envoi fait, mais la rétention a échoué."
 
-  # 5. Une fois par semaine : structure du dépôt et un dixième des données.
+  # 6. Une fois par semaine : structure du dépôt et un dixième des données.
   if [ $(($(maintenant) - $(nombre "$ETAT/controle"))) -gt 561600 ]; then
     semaine=$(($(maintenant) / 604800 % 10 + 1))
     depot check --quiet --read-data-subset="$semaine/10" || die "envoi fait, mais le contrôle du dépôt a échoué."
     ecrire "$ETAT/controle" "$(maintenant)"
   fi
 
-  # 6. La clé des notes est-elle toujours celle que Rémi garde ailleurs ?
+  # 7. La clé des notes est-elle toujours celle que Rémi garde ailleurs ?
   # Une clé confirmée puis illisible alerte aussi.
   lire_cle || CLE=""
   if [ -n "$CLE" ] || [ -e "$CONF/cle-notes.sha256" ]; then

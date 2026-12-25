@@ -298,6 +298,9 @@ horsite essai >/dev/null || fail "essai après remise en ordre"
 sqlite3 "$W/ct/var/backups/dashu/dashu-2025-12-08_033000.db" "INSERT INTO files VALUES ('../../etc/passwd', 1, 'x');"
 horsite passe >/dev/null
 refuse "3 fichier(s) dans la base, dont 2 seulement de forme attendue" essai
+# Cinq passages la même nuit : seul le dernier reste, base et fichiers.
+[ "$(depot snapshots --json | jq '[.[] | select(.time | startswith("2025-12-08"))] | length')" = 2 ] ||
+  fail "un passage refait doit remplacer le précédent"
 nuit 2025-12-09 abcd1=cours cdef2=tp
 printf 'COURS' >"$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-09_033000/ab/abcd1"
 horsite passe >/dev/null
