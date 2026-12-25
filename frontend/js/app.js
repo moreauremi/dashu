@@ -2185,7 +2185,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   document.addEventListener("htmx:configRequest", (event) => {
     const detail = event.detail;
-    if (detail.elt.matches("[data-note-rapide]")) detail.path = noteRapide(detail.elt);
+    const note = detail.elt.matches("[data-note-rapide]");
+    if (note) detail.path = noteRapide(detail.elt);
+    // Un réseau qui ne répond plus n'échoue jamais de lui-même : on le dit au bout de 10 secondes (« htmx:timeout »).
+    if (note || /\/notes\/new$/.test(detail.path)) detail.timeout = 10_000;
     if (detail.verb !== "get") return;
     const url = new URL(detail.path, location.origin);
     if (FILE_PAGE.test(url.pathname) && !url.searchParams.has("depuis")) {

@@ -21,7 +21,12 @@ try {
     await p.waitForSelector(".splash", { state: "detached", timeout: 8000 }).catch(() => {});
     return p;
   };
-  const photo = async (p, nom) => (pages[nom] = await p.content());
+  // Le HTML pour les captures : les cadres chargés, le texte de l'éditeur dans son champ.
+  const photo = async (p, nom) => {
+    await p.waitForFunction(() => ![...document.querySelectorAll("#main .skeleton")].some((e) => e.checkVisibility()), null, { timeout: 5000 }).catch(() => {});
+    await p.evaluate(() => document.querySelectorAll("#main textarea").forEach((t) => (t.textContent = t.value)));
+    pages[nom] = await p.content();
+  };
   const editeur = async (p) => {
     await p.waitForURL(/\/notes\/\d+/);
     await p.waitForSelector(".ProseMirror");
@@ -254,6 +259,30 @@ try {
     assert.equal(await message(p), "Pas de connexion pour l'instant : la note n'a pas été créée", chemin);
     await tel.setOffline(false);
   }
+
+  etape = "téléphone, raccourci de la barre du bas sans réseau";
+  await p.goto(`${s.base}/e/perso/tasks`);
+  await p.evaluate(() => {
+    const a = document.querySelector("#tabbar a").cloneNode(true);
+    a.href = "/e/perso/notes/new";
+    a.id = "essai";
+    document.querySelector("#tabbar").prepend(a);
+    window.htmx.process(a);
+  });
+  await tel.setOffline(true);
+  await p.tap("#essai");
+  await p.waitForSelector(".toast-error:has-text('la note n')");
+  await tel.setOffline(false);
+
+  etape = "téléphone, réseau qui ne répond pas";
+  await p.goto(`${s.base}/e/perso/files`);
+  const muet = (u) => u.pathname === "/notes" || u.pathname === "/e/perso/notes";
+  await p.route(muet, () => {}); // ni réponse, ni échec
+  await p.tap(".gbtn-note");
+  await attendre(8000);
+  console.log("réseau muet, après 8 s :", await p.locator(".toast").count(), "message");
+  await p.waitForSelector(".toast-error:has-text('la note n')", { timeout: 5000 });
+  await p.unroute(muet);
 
   etape = "téléphone, note neuve";
   await p.goto(`${s.base}/e/perso/files`);

@@ -210,6 +210,7 @@ async fn un_mot_en_route_garde_la_note() {
 async fn ou_ranger_seulement_depuis_la_racine_de_perso() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
+    app.logged_in(BOB).await;
     let ecole = app.space_id(ALICE, "ecole").await;
     alice
         .post(
@@ -317,6 +318,10 @@ async fn le_titre_automatique_est_le_meme_partout() {
         let corps = alice.get_fragment(page).await.body;
         assert!(corps.contains("\"v\":\"Lait & œufs\""), "{page} : {corps}");
     }
+    // La première ligne ne se répète pas sous le nom qu'elle donne.
+    let liste = alice.get("/files").await.body;
+    assert!(liste.contains(r#"class="file-x">Pain<"#));
+
     let trouvee = alice.get("/files?q=lait").await.body;
     assert!(trouvee.contains("<mark>Lait</mark>"));
 

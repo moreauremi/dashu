@@ -786,6 +786,14 @@ pub(crate) fn nom(titre: &str, texte: &str, creee: i64) -> String {
     }
 }
 
+/// L'extrait d'une note, sans la première ligne si elle lui sert déjà de nom.
+pub(crate) fn suite<'a>(titre: &str, nom: &str, extrait: &'a str) -> &'a str {
+    if !titre.trim().is_empty() {
+        return extrait;
+    }
+    extrait.strip_prefix(nom).unwrap_or(extrait).trim_start()
+}
+
 /// [`nom`], pour qui n'a que le titre (déchiffré) : le texte n'est lu que s'il
 /// est vide. À n'appeler que pour une note que le compte peut lire.
 pub(crate) async fn nom_de(db: &SqlitePool, id: i64, titre: String) -> AppResult<String> {
@@ -937,7 +945,10 @@ pub(crate) async fn lire_items(
         let (title_html, excerpt_html) = match &mots {
             None => {
                 let head: String = body.chars().take(600).collect();
-                (escape(&nom), escape(&markdown::excerpt(&head, 160)))
+                (
+                    escape(&nom),
+                    escape(suite(&title, &nom, &markdown::excerpt(&head, 160))),
+                )
             }
             Some(mots) => (
                 mark_matches(&surligner(&nom, mots, &open, &close)),

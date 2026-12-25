@@ -761,10 +761,12 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
                 .chars()
                 .take(200)
                 .collect();
+            let titre = cle().titre(row.id, &row.title)?;
+            let nom = notes::nom_de(&state.db, row.id, titre.clone()).await?;
             out.push(Hit {
-                v: notes::nom_de(&state.db, row.id, cle().titre(row.id, &row.title)?).await?,
+                sub: notes::suite(&titre, &nom, &markdown::excerpt(&head, 70)).to_string(),
+                v: nom,
                 help: format!("Note · {name}"),
-                sub: markdown::excerpt(&head, 70),
                 href: format!("/notes/{}", row.id),
                 slug,
             });
