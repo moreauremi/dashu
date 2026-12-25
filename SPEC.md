@@ -432,6 +432,19 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
 - **Note vide** : fermée sans avoir jamais servi, elle s'efface, sans passer par la corbeille. Le serveur décide, jamais la page : il faut qu'elle n'ait eu aucun enregistrement, ni titre, ni texte, ni étiquette, ni épingle, qu'elle soit à celui qui la ferme et qu'aucune autre page, personne ou app ne l'ait ouverte. Au moindre doute, et après un redémarrage du serveur, elle reste. Une note vidée après coup reste. Fermer l'onglet ne l'efface pas : la prochaine « Note rapide » la reprend.
 - **Sans réseau**, ou après 10 secondes sans réponse, « Note rapide » dit que la note n'a pas été créée. Pas de brouillon hors ligne.
 
+### Un fichier Markdown devient une note
+
+Depuis le 25 décembre 2026, un `.md` ou `.markdown` envoyé depuis le site (glissé, bouton, téléphone) devient une note, dans l'espace et le dossier où il arrive (`src/files/arrivee.rs`, puis `files::en_note`). Son original reste dans la corbeille. `/api/v1`, l'app iPhone et le connecteur Claude ne changent pas : un `.md` y reste un fichier. Une image collée dans une note et un fichier joint à une note non plus. Module Notes coupé : pas de conversion.
+
+- **Il reste un fichier** s'il dépasse 200 000 caractères, s'il n'est pas en UTF-8, s'il est dans Temporaire, partagé par un lien ou utilisé ailleurs. Sa page dit pourquoi ; quand c'est possible, « Modifier » en fait une note. Une conversion qui échoue laisse le fichier intact.
+- **Résumé** après l'envoi : combien de fichiers ajoutés et où, combien devenus des notes, combien restés des fichiers et pourquoi.
+- **Même nom** (même dossier, sans tenir compte des majuscules ; la note « X » et le fichier « X.md » ont le même nom) : une question avant l'envoi, une seule pour un lot. « Garder les deux » d'abord : le nouveau prend « (2) ». « Remplacer » met l'ancien à la corbeille. Échap n'envoie rien. Si la question n'a pas de réponse du serveur en 10 secondes, tout part et les deux sont gardés. Une note sans titre n'a pas de nom à comparer.
+- **Rien ne se perd** : l'ancien part à la corbeille dans la même transaction que l'arrivée du nouveau. Le serveur revérifie alors qu'il est au même endroit, qu'il porte le même nom et que le compte peut le supprimer. Une note ouverte par quelqu'un, ou dont des mots ne sont pas encore enregistrés, n'est pas remplacée : les deux sont gardées et le résumé le dit.
+- **Une seule note par envoi** : la fin d'un envoi redemandée, même deux fois en même temps, rend la même note. Un envoi coupé avant la conversion laisse un fichier, que la reprise ou « Modifier » convertit.
+- La question ne parle que de ce que le compte peut lire : jamais d'un autre espace, de la corbeille ni de Temporaire. L'auteur n'est nommé que s'il est encore membre de l'espace.
+
+Tests : `tests/integration/md_depose.rs`, `tests/js/depot-md.mjs`.
+
 ### Aperçu et sécurité du contenu
 
 Un fichier envoyé est une donnée, jamais une page. Toute réponse qui sert un fichier porte `X-Content-Type-Options: nosniff` et `Content-Security-Policy: sandbox`.

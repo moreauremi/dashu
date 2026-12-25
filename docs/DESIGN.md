@@ -46,6 +46,12 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 - Un choix ne prend pas le curseur au texte.
 - Le bouton du téléphone porte ses mots, à gauche du « + » : un crayon seul ne dit pas ce qu'il fait.
 
+**Envoyer des fichiers** (`frontend/js/files.js`, `templates/files/_meme_nom.html`, `.upload-bilan`, `.meme-nom`, `.file-reste`) :
+
+- Une question seulement quand un nom est déjà pris, une seule pour un lot, le choix qui ne perd rien en premier. Chaque choix dit ce qu'il fait ; ses phrases ne sont jamais coupées.
+- Après un envoi, un résumé à la place des lignes arrivées ; un envoi refusé garde la sienne.
+- Un `.md` resté fichier dit pourquoi et ce qu'on peut faire.
+
 ## Couleurs
 
 - Une couleur s'écrit une fois, en variable, avec `light-dark(clair, sombre)`, en tête de `static/css/app.css`. Jamais de code couleur dans une règle ou un gabarit.
