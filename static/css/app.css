@@ -5587,11 +5587,13 @@ input.note-title[type="text"],
 }
 
 /* Le nom d'une note sans titre, en gris dans le champ : sur une ligne, pour que le texte ne bouge pas pendant la frappe. */
-#note-form textarea.note-title:placeholder-shown {
-  height: 40px;
-  overflow: hidden;
-  field-sizing: fixed;
-  text-wrap: nowrap;
+@media (min-width: 861px) {
+  #note-form textarea.note-title:placeholder-shown {
+    height: 40px;
+    overflow: hidden;
+    field-sizing: fixed;
+    text-wrap: nowrap;
+  }
 }
 
 /* Liste des notes : une section par dossier du premier niveau. */
