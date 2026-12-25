@@ -702,6 +702,84 @@ async fn un_membre_retire_qui_enregistre_ne_ferme_la_note_qu_a_lui() {
     assert_eq!(app.note_text(note).await.1, "Écrit par Alice");
 }
 
+/// Retiré par le propriétaire, ou parti de lui-même : la page ouverte est prévenue tout de suite (sans rien
+/// envoyer, sans attendre le battement), sortie de la session, et rien de ce qu'elle écrit ensuite n'est accepté,
+/// ni par le canal ni par l'enregistrement classique.
+#[tokio::test]
+async fn un_membre_qui_perd_l_acces_est_prevenu_sans_rien_envoyer() {
+    for depart in ["retire", "parti"] {
+        let (app, addr, mut alice, mut bob, note) = setup().await;
+        let mut a = open(addr, &alice, note, None).await.unwrap();
+        recv(&mut a).await;
+        let mut b = open(addr, &bob, note, None).await.unwrap();
+        recv(&mut b).await;
+        let space = app.space_id(ALICE, "ecole").await;
+        let bob_id = app.user_id(BOB).await;
+        let reponse = if depart == "retire" {
+            alice
+                .post(
+                    &format!("/settings/spaces/{space}/members/{bob_id}/remove"),
+                    &[],
+                )
+                .await
+        } else {
+            bob.post(&format!("/settings/spaces/{space}/leave"), &[])
+                .await
+        };
+        assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{depart}");
+
+        // Aucun envoi de sa part : le message arrive, puis le canal se ferme.
+        assert_eq!(recv_type(&mut b, "gone").await["type"], "gone", "{depart}");
+        assert!(recv(&mut b).await.is_null(), "{depart} : le canal se ferme");
+        // Alice voit qu'il n'est plus sur la note.
+        loop {
+            let peers = recv_type(&mut a, "peers").await;
+            if peers["peers"].as_array().unwrap().len() == 1 {
+                break;
+            }
+        }
+        // Une page qui ignorerait « gone » n'écrit plus rien : ni par le canal (fermé), ni par l'envoi classique.
+        let _ = b
+            .send(Message::Text(
+                json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "b",
+                        "doc": "Écrit après le départ", "title": "Projet" })
+                .to_string()
+                .into(),
+            ))
+            .await;
+        let revision = note_row(&app, note).await.2;
+        let classique = bob
+            .post(
+                &format!("/notes/{note}"),
+                &[
+                    ("title", "Projet"),
+                    ("body_md", "Écrit après le départ"),
+                    ("revision", &revision.to_string()),
+                ],
+            )
+            .await;
+        assert_eq!(classique.status, StatusCode::NOT_FOUND, "{depart}");
+        assert_eq!(
+            bob.get(&format!("/notes/{note}")).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            note_row(&app, note).await,
+            ("Projet".into(), "Bonjour".into(), revision),
+            "{depart}"
+        );
+        // Les autres continuent.
+        send(
+            &mut a,
+            json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a",
+                    "doc": "Écrit par Alice", "title": "Projet" }),
+        )
+        .await;
+        assert_eq!(recv_type(&mut a, "saved").await["version"], 1, "{depart}");
+        assert_eq!(app.note_text(note).await.1, "Écrit par Alice");
+    }
+}
+
 /// Des étapes en partant (avec le texte de la note), faites sur `version`.
 fn depart(client: &str, version: usize, steps: &[Value]) -> Value {
     json!({ "type": "steps", "version": version, "steps": steps, "clientID": client,

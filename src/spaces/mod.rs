@@ -1676,19 +1676,21 @@ pub async fn cancel_invitation(
 }
 
 /// Retire un membre (propriétaire seulement). Aussi pour l'API.
-pub(crate) async fn remove_from(db: &SqlitePool, space: &Space, user: i64) -> AppResult<()> {
+pub(crate) async fn remove_from(state: &AppState, space: &Space, user: i64) -> AppResult<()> {
     owner_only(space)?;
     let member = sqlx::query_scalar!(
         r#"SELECT user_id AS "user_id!: i64" FROM space_members WHERE space_id = ? AND user_id = ?"#,
         space.id,
         user
     )
-    .fetch_optional(db)
+    .fetch_optional(&state.db)
     .await?;
     if member.is_none() {
         return Err(AppError::NotFound);
     }
-    remove_member(db, space.id, user).await
+    remove_member(&state.db, space.id, user).await?;
+    state.live.acces_perdu(&state.db, user).await;
+    Ok(())
 }
 
 /// `POST /settings/spaces/{id}/members/{user}/remove`
@@ -1698,7 +1700,7 @@ pub async fn remove(
     Path((id, user)): Path<(i64, i64)>,
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
-    remove_from(&state.db, space, user).await?;
+    remove_from(&state, space, user).await?;
     ctx.flash_ok("Membre retiré : plus d'accès à l'espace")
         .await?;
     Ok(see_other(&members_url(id)))
@@ -1706,11 +1708,13 @@ pub async fn remove(
 
 /// Un membre quitte l'espace. Le propriétaire, lui, le supprime ou
 /// l'archive. Aussi pour l'API.
-pub(crate) async fn leave_space(db: &SqlitePool, user_id: i64, space: &Space) -> AppResult<()> {
+pub(crate) async fn leave_space(state: &AppState, user_id: i64, space: &Space) -> AppResult<()> {
     if space.mine {
         return Err(AppError::Forbidden);
     }
-    remove_member(db, space.id, user_id).await
+    remove_member(&state.db, space.id, user_id).await?;
+    state.live.acces_perdu(&state.db, user_id).await;
+    Ok(())
 }
 
 /// `POST /settings/spaces/{id}/leave`
@@ -1721,7 +1725,7 @@ pub async fn leave(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
-    leave_space(&state.db, ctx.user.id, space).await?;
+    leave_space(&state, ctx.user.id, space).await?;
     if ctx.active.id == id {
         ctx.session.remove::<String>(ACTIVE_SPACE).await?;
     }

@@ -15,13 +15,15 @@ const lire = () => lireSession("/notes/1", "12");
 
 // Ce que dit la page de la note.
 reponse = { status: 401 };
-assert.deepEqual(await lire(), { finie: true, jeton: null });
-for (const autre of [null, { status: 404 }, { status: 502 }, { status: 200, page: page(1, "abc") }]) {
+assert.deepEqual(await lire(), { finie: true, partie: false, jeton: null });
+for (const autre of [null, { status: 502 }, { status: 200, page: page(1, "abc") }]) {
   reponse = autre;
-  assert.deepEqual(await lire(), { finie: false, jeton: null }, "sans réseau, sans la note, ou un autre compte : rien");
+  assert.deepEqual(await lire(), { finie: false, partie: false, jeton: null }, "sans réseau, erreur du serveur, ou un autre compte : rien");
 }
+reponse = { status: 404 };
+assert.deepEqual(await lire(), { finie: false, partie: true, jeton: null }, "la note n'existe plus pour ce compte");
 reponse = { status: 200, page: page(12, "abc123") };
-assert.deepEqual(await lire(), { finie: false, jeton: "abc123" });
+assert.deepEqual(await lire(), { finie: false, partie: false, jeton: "abc123" });
 
 // L'éditeur : la consigne tient tant que le canal est fermé, puis le jeton neuf arrive.
 let ferme = true;
@@ -31,6 +33,9 @@ const s = suivreSession({ lire, poser: (jeton) => (pose = jeton), dire: () => di
 reponse = null;
 assert.equal(await s.sonder(), null);
 assert.equal(s.garde(), false, "simple coupure de réseau : « Reconnexion… » s'affiche");
+reponse = { status: 404 };
+assert.equal(await s.sonder(), "partie", "retiré de l'espace : le canal ne reviendra pas, live.js s'arrête");
+assert.equal(dits, 0);
 reponse = { status: 401 };
 assert.equal(await s.sonder(), null, "live.js continue d'essayer");
 assert.equal(dits, 1);

@@ -631,7 +631,7 @@ pub(crate) async fn member_remove(
     member: i64,
 ) -> ApiResult<()> {
     let space = user.space_at(slug)?;
-    spaces::remove_from(&state.db, space, member).await?;
+    spaces::remove_from(state, space, member).await?;
     tracing::info!("membre retiré");
     Ok(())
 }
@@ -648,7 +648,7 @@ async fn leave(
 
 pub(crate) async fn space_leave(state: &AppState, user: &ApiUser, slug: &str) -> ApiResult<()> {
     let space = user.space_at(slug)?;
-    Ok(spaces::leave_space(&state.db, user.id, space).await?)
+    Ok(spaces::leave_space(state, user.id, space).await?)
 }
 
 #[derive(Serialize)]

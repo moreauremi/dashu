@@ -50,6 +50,7 @@ const MAX_LOT = MAX_MESSAGE - 1024; // les étapes d'un envoi, sans ce qui les e
 const SANS_RESEAU = "Pas de connexion, ton texte partira au retour du réseau";
 const SANS_RESEAU_RIEN = "Pas de connexion pour l'instant"; // rien d'écrit en attente : on ne promet rien à envoyer
 const IMAGE_REFUSEE = "Image trop lourde pour être collée dans le texte : ajoute-la comme fichier";
+export const PLUS_ACCES = "Tu n'as plus accès à cette note";
 export const NOTE_TROP_LONGUE = "Note trop longue pour être enregistrée : retire une image collée, ou coupe-la en deux notes";
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 // App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
@@ -362,7 +363,7 @@ export function startLive(hooks) {
     else coupure();
     later("retry", Math.min(MAX_RETRY_DELAY, 1000 * 2 ** (attempts - 1)), connect);
     hooks.sonder?.().then((etat) => {
-      if (etat && !ended && !open()) stop("Tu n'as plus accès à cette note", etat);
+      if (etat && !ended && !open()) stop(PLUS_ACCES, etat);
     });
   }
 
@@ -429,7 +430,7 @@ export function startLive(hooks) {
       case "conflict":
         return stop("Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note", "conflit");
       case "gone":
-        return stop("Tu n'as plus accès à cette note", "partie");
+        return stop(PLUS_ACCES, "partie");
       case "full":
         if (direct) return stop("Trop de monde sur la note", "complet");
         // Pas de repli : enregistrer hors du direct le fermerait à tous les autres.

@@ -943,6 +943,7 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 **Quitter.** Un membre quitte un espace depuis Réglages, avec une confirmation. Qu'il parte ou qu'il soit retiré :
 
 - il n'a plus accès à l'espace dès la requête suivante ;
+- une note qu'il avait ouverte en direct le lui dit tout de suite, sans attendre qu'il tape : « Tu n'as plus accès à cette note ». La note passe en lecture seule, le texte reste affiché et copiable, et rien d'autre n'est créé. Le serveur prévient la page et la sort de la session au retrait ou au départ (`Live::acces_perdu`), puis refuse tout ce qu'elle enverrait encore. Une page en enregistrement classique (404 à l'envoi) ou qui se reconnecte à une note devenue introuvable dit la même chose. Une suppression d'espace, une modération ou un déplacement de la note n'ont pas ce message immédiat : il vient à la prochaine frappe, au plus tard au battement de 30 secondes ;
 - ce qu'il y a créé reste dans l'espace ;
 - ses agendas rattachés à l'espace reviennent dans son Perso ;
 - les liens de partage qu'il a créés vers les fichiers de l'espace sont révoqués ;

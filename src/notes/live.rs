@@ -678,6 +678,34 @@ impl Live {
         }
     }
 
+    /// Le compte `user` vient de perdre l'accès à un espace (retiré, parti) : ses pages ouvertes sur une note qu'il ne
+    /// peut plus lire sont prévenues tout de suite (`gone`) et sorties de la session. Sans cela, il garderait la note,
+    /// et les mots des autres, jusqu'à son prochain envoi ou au battement de 30 secondes (`run`). Ce qu'il avait envoyé
+    /// en partant (`depart`) n'est pas confié à une autre page.
+    pub async fn acces_perdu(&self, db: &SqlitePool, user: i64) {
+        let notes: Vec<i64> = self
+            .rooms()
+            .iter()
+            .filter(|(_, room)| room.peers.values().any(|p| p.user_id == user))
+            .map(|(note, _)| *note)
+            .collect();
+        for note in notes {
+            if has_access(db, user, note).await {
+                continue;
+            }
+            if let Some(room) = self.rooms().get_mut(&note) {
+                room.peers.retain(|_, peer| {
+                    let partie = peer.user_id == user;
+                    if partie {
+                        peer.file
+                            .envoyer(json!({ "type": "gone" }).to_string().into());
+                    }
+                    !partie
+                });
+            }
+        }
+    }
+
     /// Nombre de sessions ouvertes (pour les tests).
     pub fn open_rooms(&self) -> usize {
         self.rooms().len()

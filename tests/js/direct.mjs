@@ -572,4 +572,31 @@ for (const coupure of ["évènement offline", "canal muet", "canal fermé"]) {
   p.live.close();
 }
 
+
+// ---- Plus d'accès à la note (retiré de l'espace) : « gone » du serveur, ou page de la note devenue introuvable au retour
+const PLUS_ACCES = "Tu n'as plus accès à cette note";
+for (const par of ["message gone", "note introuvable à la reconnexion"]) {
+  sansEcouteurs();
+  let lecture = 0;
+  const p = ouvrir({}, { sonder: async () => (par === "message gone" ? null : "partie"), readOnly: () => (lecture += 1) });
+  p.taper("abc");
+  for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
+  assert.equal(serveur.note.trim(), "abc");
+  if (par === "message gone") {
+    serveur.ws.dire({ type: "gone" });
+  } else {
+    serveur.ferme = true;
+    serveur.ws.close();
+    await new Promise((fini) => setImmediate(fini));
+  }
+  assert.deepEqual([p.etat, p.texte, lecture], ["error", PLUS_ACCES, 1], par);
+  // Plus aucune tentative : la page ne se reconnecte pas à une note qui n'est plus la sienne.
+  serveur.ferme = false;
+  const avant = serveur.envois;
+  for (let i = 0; i < 40; i += 1) mock.timers.tick(1000);
+  assert.equal(serveur.envois, avant);
+  assert.equal(serveur.ws.readyState, 3, "canal fermé, pas rouvert");
+  p.live.close();
+}
+
 console.log("direct : ok");

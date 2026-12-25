@@ -31,7 +31,7 @@ import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, edito
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { totaux } from "./editor/total.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
-import { startLive, liveCursors, NOTE_TROP_LONGUE } from "./editor/live.js";
+import { startLive, liveCursors, NOTE_TROP_LONGUE, PLUS_ACCES } from "./editor/live.js";
 import { lireSession, suivreSession } from "./editor/session.js";
 import { mobileMode } from "./editor/mobile.js";
 import { creerPont } from "./editor/pont.js";
@@ -278,6 +278,14 @@ function initEditor() {
 
   const classicState = (doc, selection) => EditorState.create({ doc, plugins, selection });
 
+  /** Plus d'écriture possible : le texte reste affiché, sélectionnable et copiable. */
+  const lectureSeule = () => {
+    readOnly = true;
+    if (title) title.readOnly = true;
+    if (!view) createView(classicState(docOf(textarea.value)));
+    view.setProps({ editable: () => false });
+  };
+
   function dispatchTransaction(tr) {
     if (live) tr = live.preparer(tr);
     if (!tr) return;
@@ -407,12 +415,7 @@ function initEditor() {
           session.reprendre().then(flush);
         }
       },
-      readOnly: () => {
-        readOnly = true;
-        if (title) title.readOnly = true;
-        if (!view) createView(classicState(docOf(textarea.value)));
-        view.setProps({ editable: () => false });
-      },
+      readOnly: lectureSeule,
     });
   } else {
     createView(classicState(docOf(textarea.value)));
@@ -504,6 +507,14 @@ function initEditor() {
       if (status) status.dataset.state = "saved";
     } else if (e.detail.xhr?.status === 401) {
       session.perdue();
+    } else if (e.detail.xhr?.status === 404) {
+      // La note n'existe plus pour ce compte (retiré de l'espace, note supprimée ou déplacée) : rien n'a été écrit et
+      // rien ne le sera. Le texte reste à l'écran, en lecture seule ; aucune autre note n'est créée.
+      lectureSeule();
+      if (status) {
+        status.dataset.state = "error";
+        status.textContent = PLUS_ACCES;
+      }
     } else if (status) {
       status.dataset.state = "error";
       // 409 : la note a été modifiée ailleurs (espace partagé, autre onglet).
