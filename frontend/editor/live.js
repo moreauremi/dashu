@@ -47,6 +47,8 @@ const MAX_RETRY_DELAY = 15000; // reconnexion : 1 s, 2 s, 4 s… jusqu'à 15 s
 const MAX_STEPS = 1000; // étapes par envoi : au-delà, le serveur les ignore (MAX_STEPS_PER_MESSAGE)
 const MAX_MESSAGE = 1 << 20; // taille d'un envoi : au-delà, le serveur coupe
 const MAX_LOT = MAX_MESSAGE - 1024; // les étapes d'un envoi, sans ce qui les entoure
+const SANS_RESEAU = "Pas de connexion, ton texte partira au retour du réseau";
+const SANS_RESEAU_RIEN = "Pas de connexion pour l'instant"; // rien d'écrit en attente : on ne promet rien à envoyer
 const IMAGE_REFUSEE = "Image trop lourde pour être collée dans le texte : ajoute-la comme fichier";
 export const NOTE_TROP_LONGUE = "Note trop longue pour être enregistrée : retire une image collée, ou coupe-la en deux notes";
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
@@ -260,6 +262,7 @@ export function startLive(hooks) {
   let whole = false; // notre reprise remplace tout le texte, et n'est pas encore confirmée (app)
   let refus = false; // la dernière image collée, trop lourde, n'est pas entrée dans la note
   let hiddenAt = Infinity;
+  let sansReseau = false; // le navigateur ou le canal dit qu'il n'y a plus de réseau (site seulement)
   const timers = {};
 
   const open = () => ws && ws.readyState === WebSocket.OPEN;
@@ -293,6 +296,20 @@ export function startLive(hooks) {
   /** Des étapes confirmées, de n'importe qui, ne sont pas enregistrées. */
   const behind = () => getVersion(view.state) > savedVersion;
 
+  /** Du texte écrit ici n'est pas encore parti (étapes, titre) ou pas enregistré. */
+  const enAttente = () => dirty || titlePending || Boolean(view && sendableSteps(view.state));
+
+  /** Site : la coupure est connue. Le texte tapé reste dans la page et part au retour du réseau (même session, ou
+   *  enregistrement classique si le serveur en a une autre : `onInit`). L'état « offline » est visible sur téléphone,
+   *  où « Modifications en cours… » ne s'affiche pas. L'app (`direct`) garde son contrat. */
+  function coupure() {
+    if (direct || ended || !view) return;
+    sansReseau = true;
+    setStatus("offline", enAttente() ? SANS_RESEAU : SANS_RESEAU_RIEN, "hors_ligne");
+  }
+  /** Une frappe ou un titre : l'indicateur dit « en cours », sauf sans réseau. */
+  const enCours = () => (sansReseau ? coupure() : setStatus("dirty", "Modifications en cours…"));
+
   function connect() {
     if (ended) return;
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
@@ -307,6 +324,12 @@ export function startLive(hooks) {
     socket.onmessage = (event) => {
       if (socket !== ws) return;
       silence = 0;
+      // Le canal répond de nouveau (il était seulement muet) : l'état normal revient.
+      if (sansReseau) {
+        sansReseau = false;
+        if (enAttente()) setStatus("dirty", "Modifications en cours…");
+        else setStatus("saved", "Reconnecté");
+      }
       let message;
       try {
         message = JSON.parse(event.data);
@@ -333,8 +356,10 @@ export function startLive(hooks) {
       giveUp();
       return;
     }
-    setStatus("dirty", "Reconnexion…", "hors_ligne");
     attempts += 1;
+    // Site : la première fermeture est souvent un simple recalage, la suivante (ou le navigateur) dit la coupure.
+    if (direct || (navigator.onLine !== false && attempts < 2)) setStatus("dirty", "Reconnexion…", "hors_ligne");
+    else coupure();
     later("retry", Math.min(MAX_RETRY_DELAY, 1000 * 2 ** (attempts - 1)), connect);
     hooks.sonder?.().then((etat) => {
       if (etat && !ended && !open()) stop("Tu n'as plus accès à cette note", etat);
@@ -421,6 +446,7 @@ export function startLive(hooks) {
     clearTimeout(timers.first);
     clearTimeout(timers.init);
     attempts = 0;
+    sansReseau = false;
     me = message.me;
     const { base } = message; // la version d'où partent `steps`
     sent = null;
@@ -691,6 +717,8 @@ export function startLive(hooks) {
         cut();
         return;
       }
+      // Site : des envois sans aucune réponse, sans que le navigateur ait fermé le canal.
+      if (silence >= 2) coupure();
       maybeSend();
     });
   }
@@ -728,8 +756,8 @@ export function startLive(hooks) {
   };
   const onTitle = () => {
     dirty = true;
-    setStatus("dirty", "Modifications en cours…");
     titlePending = true;
+    enCours();
     later("title", TITLE_DELAY, sendTitle);
     planSave(true);
   };
@@ -743,6 +771,12 @@ export function startLive(hooks) {
     // App : après une mise en veille ou un changement de réseau, le canal peut
     // sembler ouvert et ne plus l'être. On en ouvre un neuf.
     if (direct && (event.type === "online" || Date.now() - hiddenAt > LONG_SLEEP)) cut();
+    // Site : le réseau revient. Un canal qui passait pour muet est remplacé par un neuf.
+    else if (!direct && event.type === "online") {
+      const muet = sansReseau && ws;
+      sansReseau = false;
+      if (muet) cut();
+    }
     hiddenAt = Infinity;
     if (ws) return;
     clearTimeout(timers.retry);
@@ -751,10 +785,12 @@ export function startLive(hooks) {
   title.addEventListener("input", onTitle);
   document.addEventListener("visibilitychange", onWake);
   window.addEventListener("online", onWake);
+  window.addEventListener("offline", coupure);
   function detachGlobal() {
     title.removeEventListener("input", onTitle);
     document.removeEventListener("visibilitychange", onWake);
     window.removeEventListener("online", onWake);
+    window.removeEventListener("offline", coupure);
   }
 
   timers.first = setTimeout(() => {
@@ -777,7 +813,7 @@ export function startLive(hooks) {
       if (tr.docChanged && !isRemote(tr)) {
         dirty = true;
         refus = false;
-        setStatus("dirty", "Modifications en cours…");
+        enCours();
         maybeSend();
       }
       if (tr.selectionSet || tr.docChanged) later("cursor", CURSOR_DELAY, sendCursor);

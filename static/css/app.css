@@ -5271,7 +5271,8 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   }}
 
 .save-status[data-state="dirty"],
-.save-status[data-state="saving"] {
+.save-status[data-state="saving"],
+.save-status[data-state="offline"] {
   color: var(--text-2);
 }
 
@@ -13092,7 +13093,7 @@ html {
   }
 
   /* L'état de l'enregistrement reste lu par les lecteurs d'écran ; il ne s'affiche qu'en cas d'erreur. */
-  .editor-head > .save-status:not([data-state="error"]) {
+  .editor-head > .save-status:not([data-state="error"], [data-state="offline"]) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -13129,7 +13130,8 @@ html {
     white-space: nowrap;
   }
 
-  .editor-head > .save-status[data-state="error"] {
+  .editor-head > .save-status[data-state="error"],
+  .editor-head > .save-status[data-state="offline"] {
     position: absolute;
     inset: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 56px) 16px auto;
     padding: 4px 12px;

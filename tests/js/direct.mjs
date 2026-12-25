@@ -13,7 +13,12 @@ import { startLive, liveCursors } from "../../frontend/editor/live.js";
 
 mock.timers.enable({ apis: ["setTimeout"] });
 
-const ecouteurs = { addEventListener() {}, removeEventListener() {} };
+/** Les écouteurs posés sur `window` et `document`, par évènement : `declencher("offline")` les appelle. */
+const evenements = {};
+const ecouteurs = { addEventListener: (type, f) => (evenements[type] ??= new Set()).add(f), removeEventListener: (type, f) => evenements[type]?.delete(f) };
+const declencher = (type) => [...(evenements[type] ?? [])].forEach((f) => f({ type }));
+const sansEcouteurs = () => Object.keys(evenements).forEach((type) => delete evenements[type]);
+globalThis.navigator = { onLine: true };
 globalThis.location = { protocol: "http:", host: "essai" };
 globalThis.document = { ...ecouteurs, visibilityState: "visible", activeElement: null };
 globalThis.window = ecouteurs;
@@ -490,6 +495,80 @@ for (const debut of ["", "x"]) {
   for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
   assert.equal(session(), debut + "😀".repeat(300_000));
   assert.ok(serveur.etapes.length > 1 && serveur.etapes.every((e) => !/\\ud[89a-f]/.test(JSON.stringify(e))), "émoji coupé");
+  p.live.close();
+}
+
+
+// ---- Pas de réseau : la page le dit, sans promettre un texte qu'il n'y a pas, et tout part au retour
+const PAS_DE_RESEAU = "Pas de connexion, ton texte partira au retour du réseau";
+for (const coupure of ["évènement offline", "canal muet", "canal fermé"]) {
+  sansEcouteurs();
+  const p = ouvrir();
+  const attendre = (fois) => {
+    for (let i = 0; i < fois; i += 1) mock.timers.tick(1000);
+  };
+  p.taper("a");
+  attendre(3);
+  assert.equal(p.etat, "saved");
+  // Rien n'est en attente : un message court et vrai, pas de promesse.
+  if (coupure === "évènement offline") {
+    declencher("offline");
+    assert.deepEqual([p.etat, p.texte], ["offline", "Pas de connexion pour l'instant"]);
+    declencher("online");
+    attendre(3);
+    assert.equal(p.etat, "saved");
+  }
+  if (coupure === "canal muet") serveur.muet = true;
+  if (coupure === "canal fermé") {
+    navigator.onLine = false;
+    serveur.ferme = true;
+    serveur.ws.close();
+    attendre(4);
+  }
+  p.taper("bc");
+  if (coupure === "évènement offline") declencher("offline");
+  if (coupure === "canal muet") attendre(6);
+  assert.deepEqual([p.etat, p.texte], ["offline", PAS_DE_RESEAU], coupure);
+  assert.ok(p.live.unsaved());
+  // Une frappe de plus ne remet pas « Modifications en cours… ».
+  p.taper("d");
+  p.titre.value = "Chimie";
+  p.titre.saisie();
+  assert.deepEqual([p.etat, p.texte], ["offline", PAS_DE_RESEAU], `${coupure} : après une frappe`);
+  // Le réseau revient.
+  navigator.onLine = true;
+  serveur.ferme = false;
+  serveur.muet = false;
+  serveur.attente = [];
+  declencher("online");
+  attendre(12);
+  assert.equal(p.etat, "saved", coupure);
+  assert.equal(serveur.note.trim(), "abcd", `${coupure} : tout est enregistré`);
+  assert.equal(serveur.titre, "Chimie");
+  assert.equal(session(), "abcd");
+  assert.equal(p.live.unsaved(), false);
+  p.live.close();
+}
+
+// ---- Sans réseau, et le serveur a une autre session au retour : le texte part par l'enregistrement classique
+{
+  sansEcouteurs();
+  let repli = null;
+  const p = ouvrir({}, { fallback: (enAttente) => (repli = enAttente) });
+  p.taper("abc");
+  for (let i = 0; i < 3; i += 1) mock.timers.tick(1000);
+  serveur.ferme = true;
+  serveur.ws.close();
+  declencher("offline");
+  p.taper("def");
+  assert.equal(p.texte, PAS_DE_RESEAU);
+  // Le serveur a redémarré : session neuve, sans nos étapes.
+  serveur.ferme = false;
+  Object.assign(serveur, { etapes: [], ids: [], epoch: "autre", sauve: 0 });
+  declencher("online");
+  for (let i = 0; i < 12; i += 1) mock.timers.tick(1000);
+  assert.equal(repli, true, "le texte en attente est confié à l'enregistrement classique, pas perdu");
+  assert.equal(p.vue.state.doc.textContent, "abcdef");
   p.live.close();
 }
 
