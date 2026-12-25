@@ -314,6 +314,9 @@ AM="$(find /var/backups/dashu -maxdepth 1 -name 'avant-maj-*.db' -printf '%f\n' 
 [ -n "$AM" ] || fail "pas d'instantané avant-maj"
 sleep 1
 changer_mdp "$MDP3" || fail "mot de passe changé après la mise à jour"
+# Les commandes du README, mot pour mot : le test et la marche à suivre ne divergent pas.
+grep -qF 'install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu' "$ICI/README.md" || fail "README : retour, première commande"
+grep -qF "dashu-restore \"\$(ls /var/backups/dashu | grep '^avant-maj-' | tail -1)\"" "$ICI/README.md" || fail "README : retour, deuxième commande"
 install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu
 dashu-restore "$AM" >"$TMP/retour.log" 2>&1 || { cat "$TMP/retour.log"; fail "retour à la version précédente"; }
 [ "$(dashu version)" = "dashu 9.9.11 $C1" ] || fail "retour : version $(dashu version)"

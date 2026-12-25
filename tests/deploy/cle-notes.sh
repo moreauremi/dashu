@@ -87,6 +87,7 @@ printf '%s \n' "$(cat "$TMP/cle3")" >"$DIR/cle-notes-secours"
 MSG="$("$SCRIPT" pour "$TMP/base3" 2>&1 >/dev/null)" && fail "une copie mal collée est acceptée"
 grep -q "Copie ignorée : $DIR/cle-notes-secours " <<<"$MSG" || fail "la copie mal collée n'est pas nommée : $MSG"
 grep -q '[0-9a-f]\{64\}' <<<"$MSG" && fail "le message montre une clé"
+grep -q 'Copie ignorée' README.md || fail "le README ne parle plus du message « Copie ignorée »"
 rm -f "$DIR/cle-notes-secours"
 grep -q '0001$' "$DASHU_CLE_NOTES" || fail "clé touchée alors qu'aucune n'ouvre la base"
 # Une base sans note chiffrée convient même sans clé (dashu en créera une).

@@ -676,7 +676,7 @@ tailscale serve --bg 3000
 dashu-update
 ```
 
-Le script télécharge la dernière version du canal (noté dans `/etc/dashu/branch` : `stable` ou `v1`), vérifie son empreinte et la compare à `dashu version`. S'il y a du nouveau, il sauvegarde la base (`avant-maj-*.db`), remplace le binaire et redémarre : une à deux minutes. Si la nouvelle version ne répond pas sur `/health` dans les 20 secondes, il remet l'ancien binaire et la base d'avant. Une archive qui ne correspond pas à son empreinte ne change rien en service. La version en service est notée dans `/etc/dashu/deployed-commit`. Les scripts de `deploy/lxc/` et `/opt/dashu/share` sont remis à jour en même temps que le binaire. Les migrations de la base s'appliquent au démarrage.
+Le script télécharge la dernière version du canal (noté dans `/etc/dashu/branch` : `stable` ou `v1`), vérifie son empreinte et la compare à `dashu version`. S'il y a du nouveau, il sauvegarde la base (`avant-maj-*.db`), remplace le binaire et redémarre : une à deux minutes. Si la nouvelle version ne répond pas sur `/health` dans les 20 secondes, il remet l'ancien binaire et la base d'avant. Une archive qui ne correspond pas à son empreinte ne change rien en service. La version en service est notée dans `/etc/dashu/deployed-commit`. Les scripts de `deploy/lxc/` et `/opt/dashu/share` sont remis à jour en même temps que le binaire. Les migrations de la base s'appliquent au démarrage. Revenir à la version précédente après une mise à jour qui a démarré : « Sauvegardes et restauration › Jour de panne », B.
 
 Le mode est noté dans `/etc/dashu/source`. En mode `sources` (un serveur installé avant les binaires, avec le code dans `/opt/dashu/src`), le script récupère la branche et recompile, comme avant : 10 à 20 minutes ; si la compilation échoue, rien ne change en service. `dashu-update --depuis-les-sources` force ce mode une fois.
 
@@ -1793,6 +1793,56 @@ Les tests de la mémoire : `bash tests/deploy/memoire.sh`.
 
 ## Sauvegardes et restauration
 
+### Jour de panne (à lire en premier)
+
+Rejoué le 25 décembre 2026 avec le vrai binaire et les vrais scripts, sur une instance jetable et des données inventées (compte, notes chiffrées, tâches, fichiers, tableau) : sauvegarde, modifications, restauration sur place, restauration dans une machine neuve, clé absente ou fausse, mise à jour et retour en arrière. **Pas rejoué** : Proxmox (`pct`), restic et Scaleway pour de vrai, Tailscale, Cloudflare, les propriétaires des fichiers dans le conteneur.
+
+| Ce qui arrive | Quoi faire |
+| --- | --- |
+| Une note, un fichier ou un espace supprimé par erreur | La corbeille (30 jours par défaut), pas la sauvegarde. |
+| Un mauvais changement, serveur vivant | **A.** |
+| Une mise à jour qui marche mal | **B.** |
+| Le serveur est perdu (disque, incendie, vol) | **C.** |
+
+**À avoir hors du serveur, avant d'en avoir besoin** :
+
+1. La fiche « Survol, sauvegarde hors site » : le mot de passe du dépôt, le nom du seau, la clé d'accès, la clé secrète. Sans le mot de passe, la sauvegarde est illisible, pour tout le monde.
+2. La fiche « Survol, clé des notes » : 64 caractères hexadécimaux, en minuscules, sans espace. Sans elle, les notes restent chiffrées : `dashu-restore` s'arrête et dashu refuse de démarrer.
+3. L'empreinte (40 caractères) d'un commit de Survol déjà relu : la commande d'installation de la sauvegarde hors site en a besoin, et elle n'est dans aucune des deux fiches. À noter dans la fiche 1 après chaque mise à jour validée. À défaut, `git ls-remote https://github.com/moreauremi/dashu refs/tags/canal-v1` donne le dernier binaire publié : à relire avant de s'en servir.
+4. De quoi ouvrir les comptes Scaleway, Cloudflare et Tailscale, et le support d'installation de Proxmox.
+
+**A. Restaurer sur place** (console du conteneur dashu, en root ; durée : quelques secondes avec une base de 150 Mio) :
+
+1. `dashu-restore` liste les sauvegardes, la plus récente en premier.
+2. `dashu-restore dashu-AAAA-MM-JJ_HHMMSS.db` (le nom choisi). Le script met la base actuelle de côté, arrête dashu, remplace la base, redémarre et le dit.
+3. Vérifier : se connecter, ouvrir une note et un fichier. Si ce n'est pas bon : `dashu-restore avant-restauration-….db` (le nom est affiché à la fin) remet l'état d'avant.
+4. Refaire les suppressions de comptes faites depuis la sauvegarde (elles reviennent avec elle). Les iPhone connectés à l'app se reconnectent.
+
+**B. Revenir à la version précédente** (console du conteneur dashu, en root). Si `dashu-update` a dit « La nouvelle version ne démarre pas : retour à la précédente », tout est déjà remis : rien à faire. Après une mise à jour qui a démarré mais qui est mauvaise :
+
+1. L'ancien programme **d'abord**, puis la base d'avant la mise à jour :
+
+```bash
+install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu
+```
+
+```bash
+dashu-restore "$(ls /var/backups/dashu | grep '^avant-maj-' | tail -1)"
+```
+
+2. Vérifier : `dashu version`, se connecter. **Tout ce qui a été écrit depuis la mise à jour est perdu** (la base revient à celle d'avant). L'ancien programme seul ne démarre pas : une migration déjà appliquée (la 0084, le rail du jour, ou la 0051, le chiffrement) lui est inconnue (« migration 84 was previously applied but is missing »). Dans l'autre ordre, la nouvelle version remonte la base.
+3. `dashu.prev` n'est que la version d'avant la **dernière** mise à jour : un seul pas en arrière. Ne pas relancer `dashu-update`, ni dire Oui à une mise à jour sur l'iPhone, avant d'avoir un correctif : elle remettrait la version qu'on vient de quitter.
+
+**C. Machine neuve** (durée : surtout le téléchargement de la sauvegarde hors site, au débit de la maison ; les étapes 3 et 4 ne prennent que quelques secondes à quelques minutes, 3 secondes mesurées pour 150 Mio de base et 2 Gio de fichiers sur un SSD du PC) :
+
+1. Proxmox, puis la commande de l'étape 10 de « Sauvegarde hors site » (elle a besoin de l'empreinte du point 3 et des deux fiches).
+2. `dashu-horsite restaurer /root/survol` (le dossier reçoit la base, les fichiers et la configuration **en clair** : l'effacer à la fin).
+3. Recréer le conteneur et installer dashu en répondant **oui à la question sur les fichiers** (sans elle, la restauration des fichiers s'arrête et le dit).
+4. Copier la sauvegarde dans le conteneur, remettre la clé, restaurer : les commandes sont dans « Sauvegarde hors site › Restaurer › Sur une machine neuve », étapes 3 et 4. La clé, une seule ligne, sans espace.
+5. Vérifier comme en A, reconnecter Tailscale, relancer la commande de l'étape 10, effacer `/root/survol`.
+
+**Si la clé des notes manque ou est fausse** : `dashu-restore` s'arrête avant de toucher à la base en service (« Aucune clé des notes … n'ouvre cette base »), dashu continue de tourner. Une copie de la clé mal collée (espace, fin de ligne Windows, majuscules) est nommée (« Copie ignorée : … ») : la refaire. Une base copiée à la main sans la bonne clé : dashu refuse de démarrer et ne crée jamais une autre clé.
+
 **Export par compte.** Chacun télécharge ses propres données dans Réglages › Données (une archive ZIP écrite au fil de l'eau, sans compression, ZIP64 au-delà de 4 Go ; un export à la fois par compte ; un fichier absent du disque est noté dans `erreurs.txt`). Ce n'est pas une sauvegarde du serveur : la base et les fichiers se sauvegardent chaque nuit (ci-dessous).
 
 **Corbeille.** Avant la sauvegarde, il y a la corbeille : supprimer une note, un fichier, un dossier (avec son contenu) ou un espace le met de côté (30 jours par défaut ; 7 ou 90 dans Réglages › Données) au lieu de l'effacer. Il disparaît de partout (listes, recherche, barre de commandes, Perso, widgets, API), ses liens de partage sont révoqués, et le dossier **Corbeille**, à la racine de l'onglet Fichiers (dans un espace, ce qui en vient ; depuis Perso, tout ; Réglages y mène aussi), dit d'où il vient, qui l'a supprimé, quand et par où (le site, ou le nom du jeton). **Restaurer** le remet à sa place, ou à la racine de son espace si son dossier n'existe plus ; **Supprimer définitivement** et **Vider la corbeille** ne se font que sur le site, avec confirmation ; « Vider » n'efface que ce qu'on a supprimé soi-même. Au bout de cette durée, dashu efface tout seul, fichiers du disque compris (vérifié toutes les heures). La corbeille d'un espace suit la durée de son propriétaire, y compris pour ce qu'un membre y supprime. Dans un espace partagé, la corbeille est commune à ses membres ; un espace supprimé ne se restaure que par son propriétaire, sans ses membres (ils sont retirés à la suppression, comme avant). Les tâches, les événements et les fichiers de Temporaire ne passent pas par la corbeille. Ce qui est dans la corbeille compte toujours dans la place occupée sur le disque.
@@ -1853,7 +1903,7 @@ Ce qui reste lisible sans la clé, à dire franchement :
 - **les sauvegardes faites avant le chiffrement** gardent les notes en clair jusqu'à leur purge (14 jours, 30 pour `avant-maj-*` et `avant-restauration-*`) ;
 - le chiffrement protège d'une copie de la base ou de ses sauvegardes seules (export, envoi hors site, erreur de manipulation), pas de qui a le disque du conteneur, ni de l'administrateur : **l'administrateur peut techniquement accéder aux notes** ; il s'engage à ne le faire que pour le support demandé ou une obligation légale.
 
-Retour à une version d'avant le chiffrement (`dashu.prev`, à la main) : elle refuse de démarrer, la base ayant une migration qu'elle ne connaît pas (0051). `dashu-update` qui échoue remet l'instantané d'avant la mise à jour avec l'ancien binaire : rien n'est perdu.
+Retour à une version d'avant le chiffrement : l'ancien programme refuse de démarrer sur une base qui a une migration qu'il ne connaît pas (0051). La marche à suivre est « Jour de panne », B. `dashu-update` qui échoue remet l'instantané d'avant la mise à jour avec l'ancien binaire : rien n'est perdu.
 
 ### Sauvegarde hors site
 
@@ -1935,7 +1985,7 @@ Une sauvegarde plus ancienne : la même commande suivie de l'identifiant d'une l
 **Sur une machine neuve**, après un sinistre, avec les deux fiches :
 
 1. Installer Proxmox, puis la commande de l'étape 10 : elle ouvre le dépôt existant et, sans conteneur dashu, laisse les minuteries éteintes. Puis `dashu-horsite restaurer /root/survol`.
-2. Recréer le conteneur et installer dashu (« Déploiement », 1 et 2), nommé `dashu` ; l'ancien réglage est dans `/root/survol/configuration/conteneur.conf`.
+2. Recréer le conteneur et installer dashu (« Déploiement », 1 et 2), nommé `dashu` ; l'ancien réglage est dans `/root/survol/configuration/conteneur.conf`. À la question sur les fichiers, répondre **oui** : sans le dossier `/srv/dashu/fichiers`, la restauration des fichiers s'arrête (code 5) après celle de la base.
 3. Sur l'hôte, copier la sauvegarde dans le conteneur :
 
 ```bash
@@ -1948,7 +1998,7 @@ pct push $CT configuration/dashu.env /etc/dashu/dashu.env --user root --group da
 [ ! -f configuration/secret ] || pct push $CT configuration/secret /var/lib/dashu/secret --user dashu --group dashu --perms 600
 ```
 
-4. Dans le conteneur (`pct enter`), remettre la clé des notes, en saisie masquée (coller, puis Entrée), puis restaurer la base et ses fichiers :
+4. Dans le conteneur (`pct enter`), remettre la clé des notes (64 caractères hexadécimaux en minuscules, sans espace), en saisie masquée (coller, puis Entrée), puis restaurer la base et ses fichiers :
 
 ```bash
 mkdir -p -m 700 /var/backups/dashu-cle; read -rs CLE; (umask 077; printf '%s\n' "$CLE" > /var/backups/dashu-cle/cle-notes-secours); unset CLE
