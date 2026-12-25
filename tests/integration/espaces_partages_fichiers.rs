@@ -464,7 +464,9 @@ async fn deux_tags_de_meme_nom_n_en_font_qu_un() {
     assert_eq!(linked, 1, "un seul tag est lié au fichier");
 
     // Une seule pastille de filtre, avec un fichier.
-    let list = bob.get(&format!("/e/{slug}/files?dossier=espace")).await;
+    let list = bob
+        .get(&format!("/e/{slug}/files?dossier=espace&type=fichiers"))
+        .await;
     assert_eq!(list.body.matches("tag=maths").count(), 1, "{}", list.body);
 
     // Bob retire le tag d'Alice : il disparaît pour les deux.

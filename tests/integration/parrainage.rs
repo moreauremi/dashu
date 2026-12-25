@@ -669,7 +669,7 @@ async fn l_essai_dure_30_jours_et_ne_touche_que_les_comptes_invites() {
         .unwrap();
     assert!((fin - now - 30 * 86_400).abs() < 60, "{fin} {now}");
     // 2 Go, comme tout le monde ; en cours d'essai, on écrit et pas de bandeau.
-    let page = filleul.get("/files").await.body;
+    let page = filleul.get("/files?dossier=espace").await.body;
     assert!(page.contains("0 o / 2 Go"), "{page}");
     assert!(!page.contains("lecture seule"));
     assert_eq!(

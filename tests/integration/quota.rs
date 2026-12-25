@@ -330,7 +330,8 @@ async fn un_plafond_baisse_sous_l_usage_ne_supprime_rien() {
 async fn la_jauge_montre_l_usage_sans_rien_pour_le_changer() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/files").await.body;
+    // (Un compte neuf ne voit que l'invitation à la racine.)
+    let page = alice.get("/files?dossier=espace").await.body;
     assert!(
         page.contains("id=\"quota-gauge\" class=\"quota\""),
         "{page}"
