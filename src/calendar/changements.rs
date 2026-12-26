@@ -68,6 +68,27 @@ fn normaliser(texte: &str) -> String {
         .to_lowercase()
 }
 
+/// Les salles d'un lieu, rangées : Hyperplanning ne garde pas leur ordre d'une
+/// lecture à l'autre.
+fn salles(lieu: &str) -> String {
+    let mut salles: Vec<_> = lieu
+        .split(',')
+        .map(normaliser)
+        .filter(|s| !s.is_empty())
+        .collect();
+    salles.sort_unstable();
+    salles.join(", ")
+}
+
+/// « Cours annulé : Maths » : Pronote et Hyperplanning laissent un cours annulé à
+/// sa place, sans `STATUS`. Rend son titre d'avant, « Maths ».
+fn barre(e: &ParsedEvent) -> Option<&str> {
+    const MARQUE: &str = "cours annulé";
+    let (marque, titre) = e.title.split_at_checked(MARQUE.len())?;
+    (marque.to_lowercase() == MARQUE)
+        .then(|| titre.trim_start_matches(|c: char| c == ':' || c.is_whitespace()))
+}
+
 fn sujet(e: &ParsedEvent) -> String {
     normaliser(ical::subject(&e.title))
 }
@@ -81,7 +102,7 @@ fn jour(e: &ParsedEvent) -> NaiveDate {
 fn identite(e: &ParsedEvent) -> (String, String, i64, i64) {
     (
         normaliser(&e.title),
-        normaliser(&e.location),
+        salles(&e.location),
         e.starts_at.div_euclid(60),
         e.ends_at.div_euclid(60),
     )
@@ -108,9 +129,9 @@ struct Plage {
 struct Plages(HashMap<(String, NaiveDate), Vec<Plage>>);
 
 impl Plages {
-    fn de(dates: &[ParsedEvent]) -> Self {
+    fn de<'a>(dates: impl IntoIterator<Item = &'a ParsedEvent>) -> Self {
         let mut jours: HashMap<_, Vec<(i64, i64)>> = HashMap::new();
-        for e in dates.iter().filter(|e| !e.all_day) {
+        for e in dates.into_iter().filter(|e| !e.all_day) {
             let heures = jours.entry((sujet(e), jour(e))).or_default();
             heures.push((e.starts_at, e.ends_at));
         }
@@ -161,7 +182,7 @@ impl Plages {
 /// pas bougé, l'annoncer ferait partir trop tôt.
 fn meme_cours_decoupe(avant: &Plages, apres: &Plages, x: &ParsedEvent, y: &ParsedEvent) -> bool {
     normaliser(&x.title) == normaliser(&y.title)
-        && normaliser(&x.location) == normaliser(&y.location)
+        && salles(&x.location) == salles(&y.location)
         && apres.couvre(x)
         && avant.couvre(y)
 }
@@ -226,15 +247,17 @@ pub fn comparer<'a>(
     flux: &'a Flux,
     now: i64,
 ) -> Vec<(usize, Sort<'a>)> {
-    let apres = &flux.events;
-    if avant.len() + parties.len() > MAX_DATES || apres.len() > MAX_DATES {
+    let lues = &flux.events;
+    if avant.len() + parties.len() > MAX_DATES || lues.len() > MAX_DATES {
         return Vec::new();
     }
+    let (barrees, apres): (Vec<&ParsedEvent>, Vec<&ParsedEvent>) =
+        lues.iter().partition(|e| barre(e).is_some());
 
     // 1. Ce qui est identique, quel que soit l'`uid`. Au passage : les `uid`
     // tiennent-ils d'une lecture à l'autre, ou sont-ils refaits ?
     let mut presentes: HashMap<_, HashSet<&str>> = HashMap::new();
-    for e in apres {
+    for e in lues {
         presentes.entry(identite(e)).or_default().insert(&e.uid);
     }
     let mut sorts = Vec::new();
@@ -262,7 +285,7 @@ pub fn comparer<'a>(
     }
     let uid_fiables = tenus >= refaits;
     let minuit = time::day_start(time::paris_date(now));
-    for e in apres {
+    for &e in &apres {
         if e.ends_at > minuit && deja.insert(identite(e)) {
             restes.apres.push(e);
         }
@@ -273,20 +296,17 @@ pub fn comparer<'a>(
     for e in avant.iter().chain(parties) {
         comptes.entry(&e.uid).or_default().0 += 1;
     }
-    for e in apres {
+    for e in lues {
         comptes.entry(&e.uid).or_default().1 += 1;
     }
-    let encore_la: HashSet<&str> = apres.iter().map(|e| origine(e).0).collect();
-    let annules_titre: HashSet<(String, i64)> = flux
-        .annules
-        .iter()
-        .map(|e| (normaliser(&e.title), e.starts_at))
+    let encore_la: HashSet<&str> = apres.iter().map(|&e| origine(e).0).collect();
+    let annules = || flux.annules.iter().chain(barrees.iter().copied());
+    let annules_titre: HashSet<(String, i64)> = annules()
+        .map(|e| (normaliser(barre(e).unwrap_or(&e.title)), e.starts_at))
         .collect();
-    let annules_origine: HashSet<(&str, i64)> = flux.annules.iter().map(origine).collect();
+    let annules_origine: HashSet<(&str, i64)> = annules().map(origine).collect();
     // L'événement entier (toutes ses occurrences), s'il n'en reste aucune.
-    let annules_entiers: HashSet<&str> = flux
-        .annules
-        .iter()
+    let annules_entiers: HashSet<&str> = annules()
         .map(|e| e.uid.as_str())
         .filter(|uid| !encore_la.contains(uid))
         .collect();
@@ -348,7 +368,7 @@ pub fn comparer<'a>(
         );
     }
 
-    let (heures_avant, heures_apres) = (Plages::de(avant), Plages::de(apres));
+    let (heures_avant, heures_apres) = (Plages::de(avant), Plages::de(apres.iter().copied()));
     for (n, x, y) in restes.paires {
         let sort = if meme_cours_decoupe(&heures_avant, &heures_apres, x, y) {
             Sort::Retrouvee
@@ -365,8 +385,7 @@ pub fn comparer<'a>(
     // entière isolée (des vacances) ne prouve rien pour un cours.
     let bornes = |journees: bool| {
         let debuts = || {
-            apres
-                .iter()
+            lues.iter()
                 .filter(|e| journees || !e.all_day)
                 .map(|e| e.starts_at)
         };
@@ -379,7 +398,10 @@ pub fn comparer<'a>(
     };
     let mut disparues = Vec::new();
     for (n, x) in restes.avant {
-        if nouvelles.contains(&(sujet(x), jour(x))) || heures_apres.touche(x) {
+        if barre(x).is_some() {
+            // Déjà annulée : qu'elle quitte l'agenda n'apprend rien.
+            sorts.push((n, Sort::Retrouvee));
+        } else if nouvelles.contains(&(sujet(x), jour(x))) || heures_apres.touche(x) {
             // Plusieurs candidates le même jour : laquelle est-ce ? Ou le sujet a
             // toujours lieu à cette heure (un remplaçant, un autre groupe) : même
             // si le flux annule celle-ci, « Annulé » ferait rater l'autre.
@@ -904,7 +926,7 @@ fn titre(a: &Vue, b: &Vue) -> String {
             parts.push(("Heure changée", heures_a, heures_b));
         }
     }
-    if normaliser(a.lieu) != normaliser(b.lieu) {
+    if salles(a.lieu) != salles(b.lieu) {
         let mot = match (a.lieu.is_empty(), b.lieu.is_empty()) {
             (true, _) => "Lieu ajouté",
             (_, true) => "Lieu retiré",
@@ -1422,6 +1444,63 @@ mod tests {
         );
         let apres = ical::analyser(&retire, NOW).unwrap();
         assert_eq!(dits(&avant.events, &apres, NOW), ["absent Maths 05 08:30 "]);
+    }
+
+    /// Des flux inventés, avec la forme décrite pour chaque logiciel, lus deux
+    /// fois. Pronote refait tous ses `uid` à chaque export et écrit « Cours
+    /// annulé : » ; Hyperplanning l'écrit aussi, garde ses `uid`, et change
+    /// l'ordre des salles ; ADE garde ses `uid` et retire un cours annulé. Pour
+    /// les deux derniers, la période lue glisse.
+    #[test]
+    fn flux_des_logiciels_d_ecole() {
+        macro_rules! lu {
+            ($nom:literal) => {{
+                let texte = include_str!(concat!("../../tests/fixtures/agendas/", $nom, ".ics"));
+                ical::analyser(texte, NOW).unwrap()
+            }};
+        }
+        let (avant, apres) = (lu!("pronote-avant"), lu!("pronote-apres"));
+        assert_eq!(
+            dits(&avant.events, &apres, NOW),
+            [
+                "annule MATHS - DUVAL A. 05 09:00 S12",
+                "change HISTOIRE - MARTEL B. 05 14:00 S14 → ANGLAIS - PERRIN C. 05 14:00 S07",
+                "change ANGLAIS - PERRIN C. 06 10:00 S07 → ANGLAIS - PERRIN C. 06 10:00 S08",
+                "change SVT - ROCHE E. 08 08:00 S22 → SVT - ROCHE E. 08 11:00 S22",
+            ]
+        );
+        // Le cours annulé a lieu, finalement ; le remplacement, non.
+        assert_eq!(
+            dits(&apres.events, &avant, NOW)[..2],
+            [
+                "change Cours annulé : MATHS - DUVAL A. 05 09:00 S12 → MATHS - DUVAL A. 05 09:00 S12",
+                "absent ANGLAIS - PERRIN C. 05 14:00 S07",
+            ]
+        );
+
+        let (avant, apres) = (lu!("hyperplanning-avant"), lu!("hyperplanning-apres"));
+        assert_eq!(
+            dits(&avant.events, &apres, NOW),
+            [
+                "annule Gestion - PERRIN C. 06 09:00 A1",
+                "change Statistiques - NOËL D. 07 09:00 A1 → Statistiques - NOËL D. 07 09:00 C4",
+                "change Algorithmique - ROCHE E. 08 09:00 A1 → Algorithmique - ROCHE E. 08 14:00 A1",
+            ]
+        );
+        // Le cours annulé quitte l'agenda : rien de neuf.
+        let mut sans = lu!("hyperplanning-apres");
+        sans.events.retain(|e| barre(e).is_none());
+        assert!(dits(&apres.events, &sans, NOW).is_empty());
+
+        let (avant, apres) = (lu!("ade-avant"), lu!("ade-apres"));
+        assert_eq!(
+            dits(&avant.events, &apres, NOW),
+            [
+                "change R1-02 TP 05 09:00 Salle 1 → R1-02 TP 05 09:00 Salle 9",
+                "absent R1-03 CM 06 09:00 Amphi B",
+                "change R1-04 TD 07 09:00 Salle 2 → R1-04 TD 07 13:00 Salle 2",
+            ]
+        );
     }
 
     /// Dix mille dates au même instant, `uid` refaits : la base est verrouillée
