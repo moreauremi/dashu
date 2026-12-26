@@ -369,8 +369,12 @@ pub(super) async fn fragment(
     let cours = match &ouverte {
         Some(o) => {
             let memes = j.sujets.du_sujet(&j.notes, o.space_id, o.space_id, &o.nom);
-            let memes = memes.into_iter().filter(|(n, _)| n.id != o.id);
-            let titre = match maintenant.as_ref().filter(|m| m.ici) {
+            let ici = maintenant.as_ref().filter(|m| m.ici);
+            // Une note préparée pour plus tard n'est pas « d'avant ».
+            let memes = memes
+                .into_iter()
+                .filter(|(n, jour)| n.id != o.id && (ici.is_none() || *jour <= o.date));
+            let titre = match ici {
                 Some(m) if m.tete.ligne.cours => "Séances d'avant de ce cours".to_string(),
                 Some(_) => "Les fois d'avant".to_string(),
                 None => format!("Autres séances de {}", o.nom),

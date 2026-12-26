@@ -19299,6 +19299,13 @@ form.color-picks {
     line-height: 36px;
   }
 
+  /* Les cartes de la journée, pas les groupes nus des pages à en-tête de verre. */
+  .moment .card {
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--group);
+  }
+
   .moment-ajout input {
     font-size: 16px;
   }

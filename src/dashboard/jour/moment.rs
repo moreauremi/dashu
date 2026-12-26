@@ -434,7 +434,7 @@ pub(crate) async fn suivre_source(
 /// Le début d'une note, en texte nu : ce qui a été écrit pendant, si elle a
 /// gardé ses parties, sinon le texte depuis le haut.
 fn debut_de_note(texte: &str) -> String {
-    let texte = format!("{texte}\n");
+    let texte = format!("\n{texte}\n");
     let ecrit = texte.split_once(PENDANT).map_or(texte.as_str(), |(_, s)| s);
     let nu = markdown::plain(&ecrit.replace(A_FAIRE, "\n"));
     let nu = nu.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -886,7 +886,10 @@ pub async fn page(
         details: if nom == super::court(&e.title) {
             String::new()
         } else {
-            ical::details(&e.title)
+            // Pronote répète la salle dans le titre.
+            let details = ical::details(&e.title);
+            let details = details.split(" · ").filter(|d| *d != e.location);
+            details.collect::<Vec<_>>().join(" · ")
         },
         space: ctx.space_by_id(e.space_id).map(|s| SpaceTag {
             name: s.name.clone(),
@@ -1169,6 +1172,7 @@ mod tests {
             "Vert sapin retenu. Envoyer le devis"
         );
         assert_eq!(debut_de_note("Une note libre"), "Une note libre");
+        assert_eq!(debut_de_note("## Pendant\n\nSeul"), "Seul");
         let long = debut_de_note(&"é".repeat(1000));
         assert_eq!(long.chars().count(), EXTRAIT_MAX + 1);
 

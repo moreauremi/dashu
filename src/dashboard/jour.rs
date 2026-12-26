@@ -116,7 +116,7 @@ struct Tete {
     /// « En cours · jusqu'à 15:30 », « Ensuite · 13:30 – 15:30 »
     quand: String,
     ligne: Ligne,
-    /// Les notes des autres séances : (identifiant, jour).
+    /// Les notes des séances d'avant : (identifiant, jour).
     notes: Vec<(i64, NaiveDate)>,
 }
 
@@ -353,7 +353,7 @@ impl Journee {
                 .sujets
                 .fil(&self.notes, e)
                 .into_iter()
-                .filter(|(n, _)| Some(n.id) != ligne.note)
+                .filter(|(n, jour)| Some(n.id) != ligne.note && *jour <= date)
                 .map(|(n, jour)| (n.id, jour))
                 .take(NOTES_MAX)
                 .collect(),

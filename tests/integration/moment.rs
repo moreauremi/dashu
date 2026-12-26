@@ -136,7 +136,7 @@ async fn la_note_suit_son_moment_renomme_relu_deplace_annule() {
     relire(&app, s, &trois(ici)).await;
 
     let p = page(&mut alice, ecole, RESEAUX, ici).await;
-    assert!(p.contains("<h1>RESEAUX</h1>") && p.contains("MARTIN P. · B12"));
+    assert!(p.contains("<h1>RESEAUX</h1>") && p.contains(">MARTIN P.</p>"));
     assert!(p.contains("Aujourd'hui · 14:00 – 16:00") && p.contains("Matière : RESEAUX"));
     assert!(p.contains("Prendre des notes") && p.contains("Pas de note la dernière fois."));
 
