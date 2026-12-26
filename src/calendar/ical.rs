@@ -51,7 +51,7 @@ pub struct ParsedEvent {
 
 /// Un flux lu, avec ce qui permet de le comparer à la lecture d'avant
 /// ([`super::changements`]).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Flux {
     pub events: Vec<ParsedEvent>,
     /// Les dates que le flux dit annulées (`STATUS:CANCELLED`) ; l'`uid` porte

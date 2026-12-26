@@ -12,7 +12,7 @@ use std::time::Duration;
 use sqlx::SqlitePool;
 use url::{Host, Url};
 
-use super::changements::{self, AFFICHER_CHANGEMENTS};
+use super::changements::{self, AFFICHER_CHANGEMENTS, Comparaison};
 use super::ical::{self, Flux, ParsedEvent};
 use crate::AppState;
 use crate::time;
@@ -220,7 +220,8 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
     match lire(url).await {
         Ok(flux) => {
             let count = flux.events.len();
-            ranger(&state.db, source_id, &flux, now, state.config.changements)
+            let comparaison = Comparaison::de(state.config.changements);
+            ranger(&state.db, source_id, &flux, now, comparaison)
                 .await
                 .map_err(|error| {
                     tracing::error!(%error, "enregistrement des événements impossible");
@@ -257,23 +258,33 @@ pub async fn store(
         annules: Vec::new(),
         complet: true,
     };
-    ranger(db, source_id, &flux, now, AFFICHER_CHANGEMENTS).await
+    // Jamais dans les nombres du journal : ce n'est pas un agenda reçu.
+    let comparaison = if AFFICHER_CHANGEMENTS {
+        Comparaison::Noter
+    } else {
+        Comparaison::Eteinte
+    };
+    ranger(db, source_id, &flux, now, comparaison).await
 }
 
 /// Remplace tous les événements d'une source, dans une transaction : un
-/// lecteur voit soit l'ancienne version complète, soit la nouvelle. Avec
-/// `comparer`, note aussi ce qui a changé depuis la dernière lecture.
+/// lecteur voit soit l'ancienne version complète, soit la nouvelle. Compte ou
+/// note aussi ce qui a changé depuis la dernière lecture, selon `comparaison`.
 pub async fn ranger(
     db: &SqlitePool,
     source_id: i64,
     flux: &Flux,
     now: i64,
-    comparer: bool,
+    comparaison: Comparaison,
 ) -> sqlx::Result<()> {
     let events = &flux.events;
+    let avant = match comparaison {
+        Comparaison::Compter => changements::lecture_d_avant(db, source_id).await,
+        _ => None,
+    };
     let mut tx = db.begin().await?;
     let mut bilan = None;
-    if comparer {
+    if comparaison == Comparaison::Noter {
         // Une écriture d'abord : elle prend le verrou, deux relectures en même
         // temps passent l'une après l'autre. Aucune ligne : l'agenda a été retiré,
         // ou une lecture commencée après celle-ci est déjà rangée.
@@ -318,6 +329,10 @@ pub async fn ranger(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // L'agenda est à jour : la suite ne peut plus lui nuire.
+    if let Some(avant) = avant {
+        bilan = changements::compter(avant, flux.clone(), now).await;
+    }
     if let Some(bilan) = bilan {
         bilan.journal();
     }
