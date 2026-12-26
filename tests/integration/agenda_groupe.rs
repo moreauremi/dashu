@@ -182,7 +182,13 @@ async fn tous_les_membres_ont_les_dates_et_eux_seuls() {
     let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     // Rangé dans l'espace partagé sans être partagé, comme avant : privé.
-    agenda(&app, BOB, espace, &lien(9), "Secret de Bob").await;
+    let prive = agenda(&app, BOB, espace, &lien(9), "Secret de Bob").await;
+    // Plus tard que la date du groupe : l'Accueil n'annonce que la première.
+    sqlx::query("UPDATE calendar_events SET starts_at = starts_at + 7200, ends_at = ends_at + 7200 WHERE source_id = ?")
+        .bind(prive)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     for (_, corps) in lectures(&app, &mut g.alice).await {
         assert!(!corps.contains("Secret de Bob"));
     }
