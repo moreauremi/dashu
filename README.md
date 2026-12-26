@@ -2178,7 +2178,6 @@ AXE_JS=/chemin/axe-core/axe.min.js PLAYWRIGHT_CORE=/chemin/node_modules/playwrig
 ## Limites connues de la v1
 
 - Événements qui se répètent dans un agenda importé (`RRULE`) : dashu les affiche d'un an avant à un an après aujourd'hui, avec leurs dates retirées, déplacées ou annulées. « Le premier jour ouvré du mois » (`BYSETPOS`) et les dates ajoutées une à une (`RDATE`) sont compris. Une règle plus rare (plusieurs fois par jour, « le vendredi 13 ») n'affiche que la première fois ; une date ajoutée avec sa propre durée (`PERIOD`) est sautée ; le journal les compte. Un agenda ajoute au plus 2 Mo de répétitions (environ 12 000 cours) et 20 000 dates `RDATE`.
-- La validation d'une URL iCal porte sur le nom saisi : un nom public qui résoudrait vers une adresse privée n'est pas détecté.
 - `dashu set-password` affiche le mot de passe pendant la saisie.
 - La page d'onglet garde l'ancien titre d'une note tant qu'elle n'est pas rechargée.
 - Google Agenda dans un seul sens : ce qu'on modifie directement dans Google ne revient pas dans dashu. Supprimer un espace avec son contenu supprime aussi les copies de ses événements chez Google ; déconnecter Google Agenda les laisse.

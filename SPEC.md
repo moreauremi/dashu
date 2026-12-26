@@ -219,13 +219,13 @@ Règles :
 
 L'identité visuelle est propre à dashu : sobre, dense en information, pensée pour travailler longtemps dessus. Aucun look de template ni de dashboard générique.
 
-- **Thèmes** : sombre par défaut, clair disponible, bascule enregistrée par utilisateur ; respect de `prefers-color-scheme` à la première visite.
-- **Couleurs** : définies uniquement en variables CSS (`--bg`, `--surface`, `--text`, `--accent`…) ; une couleur d'accent par espace (Perso, École, Entreprise) qui teinte la barre latérale et les éléments actifs. Le fond de la barre latérale porte une trame de points tirée de `--accent`, dense en bas et effacée en montant (dégradé CSS, sans image, sans effet sur la lecture ni les clics). La taille de l'interface se choisit dans Réglages › Apparence, pas dans la barre latérale.
+- **Thèmes** : six (Atelier d'office, Nuit, Forêt, Prune, Pêche, Lagon), chacun en clair et en sombre. Clair ou sombre suit le système tant que la personne n'a pas choisi, puis son choix est enregistré par utilisateur.
+- **Couleurs** : définies uniquement en variables CSS (`--bg`, `--surface`, `--text`, `--accent`…) ; une couleur d'accent par espace (Perso, École, Entreprise) qui teinte la barre latérale et les éléments actifs. Le fond de la barre latérale porte une trame de points tirée de `--accent`, dense en bas et effacée en montant (dégradé CSS, sans image, sans effet sur la lecture ni les clics). La taille de l'interface se choisit dans Réglages › Personnaliser, pas dans la barre latérale.
 - **Typographie** : une police sans-serif lisible pour l'interface et une police monospace pour l'éditeur et le code, auto-hébergées (pas d'appel à Google Fonts).
 - **Icônes** : un jeu SVG open source léger, intégré en sprite unique (pas de police d'icônes).
 - **Responsive** : utilisable sur téléphone (barre latérale repliée en menu), confortable sur écran large.
 - **À éviter** : dégradés violets, effets de lueur, emojis dans l'interface, badges « Nouveau », animations décoratives.
-- **Animations** : uniquement fonctionnelles (apparition d'un fragment HTMX, ouverture de la palette), moins de 150 ms, désactivées si `prefers-reduced-motion`.
+- **Animations** : uniquement fonctionnelles (apparition d'un fragment HTMX, ouverture de la palette), moins de 150 ms, désactivées si `prefers-reduced-motion` ou si le compte coupe les animations (Réglages › Personnaliser). L'écran de lancement animé de l'app, lui, est un réglage qu'on peut couper.
 - **Accessibilité** : navigation complète au clavier, focus visible, contrastes conformes WCAG AA, libellés sur tous les boutons d'icône.
 
 Livrable attendu avant le code des pages : une page `/styleguide` (accessible seulement connecté) qui montre couleurs, typographie, boutons, champs, cartes et widgets dans les deux thèmes.

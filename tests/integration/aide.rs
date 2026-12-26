@@ -28,6 +28,9 @@ async fn la_page_aide_est_publique_et_accessible() {
         "emploi du temps",
         "fichiers",
         "quitter l'école",
+        "Ordinateur partagé",
+        "Lecture seule pour les autres",
+        "Copier dans mes fichiers",
     ] {
         assert!(page.body.contains(sujet), "{sujet}");
     }
