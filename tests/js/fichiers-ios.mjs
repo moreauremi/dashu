@@ -25,11 +25,13 @@ try {
   const visible = (p, sel) => p.locator(sel).first().isVisible();
   const titre = async (p) => (await p.locator(".mnav-t h1").innerText()).trim();
   // Rien ne dépasse de l'écran : ni la page, ni l'en-tête (la pastille d'espace reste entière), ni le titre sous elle.
-  const tient = async (p, quoi) => {
+  const tient = async (p, quoi, rond = true) => {
     // Sur un téléphone, une page trop large agrandit la fenêtre d'affichage (innerWidth suit) : on compare à 390, la largeur réelle.
     const large = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth, [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > 391 && !e.closest(".tabbar, .toast, dialog")).slice(0, 3).map((e) => e.className || e.tagName)]);
     assert.ok(large[0] <= 390 && large[1] <= 390, `${quoi} : pas de défilement horizontal ${large}`);
-    if (await p.locator(".mnav .pastille").count()) assert.equal((await p.locator(".mnav .pastille").boundingBox()).width, 44, `${quoi} : pastille en rond`);
+    if (await p.locator(".mnav .pastille").count()) {
+      assert.equal((await p.locator(".mnav .pastille").boundingBox()).width === 44, rond, `${quoi} : pastille en rond ${rond}`);
+    }
     const r = await p.evaluate(() => {
       const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
       const t = box(".mnav-t h1"), pa = box(".mnav-r .gbtn"), n = box(".mnav");
@@ -46,7 +48,9 @@ try {
   // ---- Racine (vue par espaces) : titre centré, pas de « < », recherche en capsule, lignes de 44 px au moins
   assert.equal(await titre(p), "Fichiers");
   assert.equal(await visible(p, ".mnav [data-retour]"), false, "pas de « < » à la racine");
-  await tient(p, "racine");
+  await tient(p, "racine", false);
+  assert.ok(await visible(p, ".mnav .pastille .lbl"), "l'espace est écrit, pas seulement un point");
+  assert.equal(await p.locator(".mnav-t h1").evaluate((e) => e.scrollWidth > e.clientWidth), false, "« Fichiers » tient en entier");
   const cap = await p.locator(".searchbar").boundingBox();
   assert.ok(cap.height >= 44 && cap.height <= 48, `capsule de recherche : ${cap.height}`);
   assert.ok(Math.abs(cap.x + cap.width / 2 - 195) < 2, "capsule centrée dans l'écran");

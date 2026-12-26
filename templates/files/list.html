@@ -2,9 +2,9 @@
 {% block title %}{% if view == "dossier" || view == "temporaire" %}{% if let Some(last) = crumbs.last() %}{{ last.label }} · {% endif %}{% endif %}Fichiers · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Téléphone : en-tête de verre (« < » vers le niveau au-dessus, le nom de l'endroit au centre, la pastille de
-    l'espace en rond) ; « + » rond, en bas, ouvre la feuille des actions. -#}
+    l'espace, en rond dans un dossier pour laisser la place au titre) ; « + » rond, en bas, ouvre la feuille des actions. -#}
 <div class="ios-head">
-  <header class="mnav" data-mini data-nom>
+  <header class="mnav" data-mini {% if up.is_empty() %}data-nom{% else %}data-rond{% endif %}>
     <div class="mnav-l">{% if !up.is_empty() %}<a class="gbtn glass" href="{{ up }}" data-retour aria-label="Remonter d'un niveau">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}</div>
     <div class="mnav-t" data-fixe><h1>{% if let Some(last) = crumbs.last() %}{{ last.label }}{% endif %}</h1></div>
     <div class="mnav-r">{% include "_pastille_espace.html" %}</div>

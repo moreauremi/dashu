@@ -10371,7 +10371,7 @@ ol.setup-hint {
     max-width: 72px;
   }
 
-  /* Fichiers : la pastille garde son nom, le titre un peu plus de place que ci-dessus. */
+  /* Entrée de Fichiers : la pastille écrit l'espace, « Fichiers » tient en entier. */
   .mnav[data-nom]:has(.pastille) .mnav-t {
     max-width: 90px;
   }
