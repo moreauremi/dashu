@@ -5,7 +5,9 @@ CREATE TABLE calendar_changes (
     source_id       INTEGER NOT NULL REFERENCES calendar_sources (id) ON DELETE CASCADE,
     uid             TEXT    NOT NULL,
     -- `a_confirmer` : la date manque dans une seule lecture ; jamais montré.
-    etat            TEXT    NOT NULL CHECK (etat IN ('change', 'annule', 'a_confirmer', 'absent')),
+    -- `beaucoup` : une ligne pour tout l'agenda, sans titre ; ses heures disent
+    -- jusqu'à quand la montrer.
+    etat            TEXT    NOT NULL CHECK (etat IN ('change', 'annule', 'a_confirmer', 'absent', 'beaucoup')),
     avant_title     TEXT    NOT NULL,
     avant_location  TEXT    NOT NULL,
     avant_starts_at INTEGER NOT NULL,

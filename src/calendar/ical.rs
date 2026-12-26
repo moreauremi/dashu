@@ -72,17 +72,40 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
     analyser(text, now).map(|flux| flux.events)
 }
 
+/// L'erreur d'un flux coupé en route.
+pub const INCOMPLET: &str = "l'agenda reçu est incomplet";
+
+/// Le flux, sa dernière ligne écrite comme la bibliothèque la lit : majuscules,
+/// espaces et fins de ligne varient d'un site à l'autre, et un calendrier jamais
+/// fermé se lirait comme un calendrier vide. `None` : il est coupé.
+fn entier(text: &str) -> Option<String> {
+    // Des lignes finies par un seul `\r`.
+    let lignes = if text.contains('\n') {
+        text.to_string()
+    } else {
+        text.replace('\r', "\n")
+    };
+    let mut bout = lignes.len();
+    loop {
+        let debut = lignes[..bout].rfind('\n').map_or(0, |n| n + 1);
+        let ligne: String = lignes[debut..bout].split_whitespace().collect();
+        if ligne.eq_ignore_ascii_case("END:VCALENDAR") {
+            // Un second calendrier commencé après celui-ci, jamais fini.
+            let coupe = lignes[bout..].contains("BEGIN:VCALENDAR");
+            return (!coupe).then(|| format!("{}END:VCALENDAR\r\n", &lignes[..debut]));
+        }
+        bout = debut.checked_sub(1)?;
+    }
+}
+
 /// Analyse un flux en entier : ses dates, et celles qu'il dit annulées.
 pub fn analyser(text: &str, now: i64) -> Result<Flux, String> {
     if !text.contains("BEGIN:VCALENDAR") {
         return Err("ce lien n'est pas un calendrier iCal (BEGIN:VCALENDAR absent)".into());
     }
-    // Un flux coupé en route : refusé, l'ancienne lecture reste. Sans cela, un
-    // calendrier jamais fermé se lit comme un calendrier vide.
-    if !text.lines().any(|l| l.trim() == "END:VCALENDAR") {
-        return Err("le calendrier est arrivé incomplet (END:VCALENDAR absent)".into());
-    }
-    let calendar: Calendar = text
+    // Un flux coupé en route : refusé, l'ancienne lecture reste.
+    let calendar: Calendar = entier(text)
+        .ok_or(INCOMPLET)?
         .parse()
         .map_err(|e| format!("fichier iCal illisible : {e}"))?;
 
@@ -525,6 +548,22 @@ END:VCALENDAR\r\n",
         for fin in (1..entier.len() - 2).filter(|&n| entier.is_char_boundary(n)) {
             assert!(analyser(&entier[..fin], now).is_err(), "coupé à {fin}");
         }
+
+        // Fermé autrement : lu pareil, et surtout pas comme un calendrier vide.
+        let corps = entier.strip_suffix("END:VCALENDAR\r\n").unwrap();
+        for fin in [
+            "end:vcalendar",
+            "END:VCALENDAR  \r\n\r\n",
+            " End : VCalendar\n",
+            "END:VCALENDAR\r\n<!-- fin -->\r\n",
+        ] {
+            let lu = analyser(&format!("{corps}{fin}"), now).unwrap();
+            assert_eq!(lu.events.len(), 2, "{fin:?}");
+        }
+        let vieux = entier.replace("\r\n", "\r");
+        assert_eq!(analyser(&vieux, now).unwrap().events.len(), 2);
+        let second = format!("{entier}BEGIN:VCALENDAR\r\nVERSION:2.0\r\n");
+        assert_eq!(analyser(&second, now).unwrap_err(), INCOMPLET);
 
         // Une règle non comprise, ou une date illisible : le flux n'est pas complet.
         for lignes in ["RRULE:FREQ=SECONDLY", "RRULE:FREQ=WEEKLY;BYHOUR=9"] {

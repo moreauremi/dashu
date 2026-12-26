@@ -26,7 +26,7 @@ use crate::messagerie;
 use crate::notes::cle::cle;
 use crate::push::{self, Kind, Payload};
 use crate::settings::instance::require_admin;
-use crate::spaces::{nom_vu_par_un_autre, remove_member};
+use crate::spaces::{nom_vu_par_un_autre, remove_member, vider};
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
@@ -1396,11 +1396,6 @@ async fn retirer_espace(
     if !le_meme {
         return Ok(false);
     }
-    let membres: Vec<i64> =
-        sqlx::query_scalar("SELECT user_id FROM space_members WHERE space_id = ?")
-            .bind(space)
-            .fetch_all(db)
-            .await?;
     sqlx::query("DELETE FROM space_invitations WHERE space_id = ?")
         .bind(space)
         .execute(db)
@@ -1413,9 +1408,7 @@ async fn retirer_espace(
     .bind(space)
     .execute(db)
     .await?;
-    for membre in &membres {
-        remove_member(db, space, *membre).await?;
-    }
+    vider(db, space).await?;
     Ok(true)
 }
 

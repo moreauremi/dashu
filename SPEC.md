@@ -1006,10 +1006,10 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 - Un lien déjà dans Survol se partage tel quel, sans une deuxième lecture. Un agenda rangé dans un espace partagé sans avoir été partagé reste privé.
 - **Le lien ne se relit nulle part**, ni par celui qui l'a collé, ni par le propriétaire (Réglages et l'API n'en donnent que le domaine à qui le gère) ; les membres ne voient que le nom de l'agenda.
-- Cinq agendas partagés au plus par espace, jamais deux fois le même lien. La personne qui l'a collé et le propriétaire de l'espace le retirent ; ses dates disparaissent chez tous.
-- La personne part ou supprime son compte : l'agenda reste au groupe, confié au propriétaire de l'espace. C'est dit avant de partager. Contenu versé dans un autre espace : il redevient privé.
+- Cinq agendas partagés au plus par espace, de 5 000 dates au plus quand on les partage, jamais deux fois le même lien. La personne qui l'a collé et le propriétaire de l'espace le retirent ; ses dates disparaissent chez tous.
+- La personne part ou supprime son compte : l'agenda reste au groupe, confié au propriétaire de l'espace. C'est dit avant de partager. Le groupe s'arrête (espace supprimé, son contenu versé ailleurs ou non, ou compte du propriétaire supprimé) : chacun reprend ses agendas dans son Perso, privés, et ses événements.
 - Une date que l'on a aussi dans un agenda à soi ne s'affiche et ne se rappelle qu'une fois ; l'espace du groupe la montre toujours (vue `agenda_items`, colonne `doublon`).
-- « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq minutes.
+- « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq minutes ; la lecture est réservée avant de commencer, une classe entière n'en fait qu'une.
 - L'invitation dit combien de dates a le groupe, sans les montrer.
 - **La note et les choses « pour la prochaine fois »** d'une date du groupe naissent chez soi, jamais dans le groupe : dans son École si elle n'est partagée avec personne, sinon dans Perso (« Un moment et son fil »). Elles restent à la personne qui quitte le groupe.
 

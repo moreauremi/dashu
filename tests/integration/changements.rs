@@ -7,7 +7,9 @@ use std::sync::Arc;
 use crate::common::{ALICE, BOB, TestApp};
 use axum::http::StatusCode;
 use chrono::Duration;
-use dashu::calendar::changements::{AFFICHER_CHANGEMENTS, Changement, a_montrer, vu};
+use dashu::calendar::changements::{
+    AFFICHER_CHANGEMENTS, Changement, Ligne, a_montrer, menage, vu,
+};
 use dashu::calendar::ical::{Flux, ParsedEvent};
 use dashu::calendar::sync;
 use dashu::time;
@@ -231,10 +233,12 @@ async fn montre_dans_son_espace_pour_les_sept_jours_puis_efface() {
     // Celui de dans huit jours est gardé : il se verra demain.
     assert_eq!(e.dits(24 * H).await.len(), 3);
 
-    // Une fois la date finie : plus montré, puis effacé à la lecture suivante.
+    // Une fois la date finie : plus montré, puis effacé par le ménage.
     let fini = cours[1].ends_at - e.now;
     assert_eq!(e.dits(fini).await, ["change A03 B6", "change A03 B7"]);
     e.lire(source, &cours, fini).await;
+    assert_eq!(e.notes().await, 3);
+    menage(&e.app.state.db, e.now + fini).await.unwrap();
     assert_eq!(e.notes().await, 2);
 
     // L'espace archivé, puis l'agenda retiré.
@@ -276,6 +280,67 @@ async fn le_meme_agenda_deux_fois_ne_se_dit_qu_une() {
     // Vu une fois : l'autre copie ne revient pas.
     assert!(vu(&e.app.state.db, alice, premier).await.unwrap());
     assert!(e.dits(2 * H).await.is_empty());
+}
+
+#[tokio::test]
+async fn une_date_encore_dans_un_autre_agenda_n_est_pas_annoncee() {
+    let e = Essai::new().await;
+    let (a, b) = (
+        e.agenda("ecole", "École").await,
+        e.agenda("perso", "Copie").await,
+    );
+    let mut cours = e.cours();
+    e.lire(a, &cours, 0).await;
+    e.lire(b, &cours, 0).await;
+    let annule = cours.remove(1);
+    cours.remove(2);
+    // Une annulée, une disparue, dans l'un seulement.
+    for heure in 1..3 {
+        e.ranger(a, &cours, std::slice::from_ref(&annule), heure * H)
+            .await;
+    }
+    assert_eq!(e.notes().await, 2);
+    assert!(e.dits(2 * H).await.is_empty());
+    // L'autre agenda le dit aussi : annoncé, une fois.
+    for heure in 3..5 {
+        e.ranger(b, &cours, std::slice::from_ref(&annule), heure * H)
+            .await;
+    }
+    assert_eq!(e.dits(4 * H).await, ["annule A03 -", "absent A03 -"]);
+}
+
+#[tokio::test]
+async fn tout_change_d_un_coup_une_seule_ligne() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "École").await;
+    let mut cours = e.cours();
+    e.lire(source, &cours, 0).await;
+    cours[1].location = "B12".into();
+    e.lire(source, &cours, H).await;
+    assert_eq!(e.dits(H).await, ["change A03 B12"]);
+    // Onze dates sur douze : une ligne, à la place de celle d'avant.
+    for c in &mut cours[1..] {
+        c.location = "C01".into();
+    }
+    e.lire(source, &cours, 2 * H).await;
+    let montres = e.montres(ALICE, "perso", 2 * H).await;
+    assert_eq!(montres.len(), 1);
+    let ligne = Ligne::de(&montres[0], e.now + 2 * H);
+    assert_eq!(
+        ligne.titre.replace('\u{a0}', " "),
+        "Beaucoup de dates ont changé dans « École »"
+    );
+    // Relu sans rien de neuf : la même ligne. Puis un changement seul s'ajoute.
+    e.lire(source, &cours, 3 * H).await;
+    assert_eq!(e.montres(ALICE, "perso", 3 * H).await[0].id, montres[0].id);
+    cours[2].location = "D02".into();
+    e.lire(source, &cours, 4 * H).await;
+    assert_eq!(e.dits(4 * H).await, ["beaucoup  ", "change C01 D02"]);
+    // Vue, elle s'en va ; sinon, au bout de sept jours.
+    assert!(e.dits(10 * 24 * H).await.is_empty());
+    let alice = e.app.user_id(ALICE).await;
+    assert!(vu(&e.app.state.db, alice, montres[0].id).await.unwrap());
+    assert_eq!(e.dits(4 * H).await, ["change C01 D02"]);
 }
 
 #[tokio::test]

@@ -705,13 +705,15 @@ async fn verser_supprimer_puis_restaurer_l_espace() {
             &[("content", "move"), ("target", &arrivee.to_string())],
         )
         .await;
-    assert_eq!(
-        etat(&app, source).await,
-        Some((ALICE.into(), arrivee, false))
-    );
+    // Le groupe n'existe plus : l'agenda revient à Bob, chez lui.
+    let chez_bob = Some((BOB.to_string(), app.space_id(BOB, "perso").await, false));
+    assert_eq!(etat(&app, source).await, chez_bob);
+    assert_voit(&app, &mut g.bob).await;
+    assert_ne_voit_rien(&app, &mut g.alice).await;
     assert_ne_voit_rien(&app, &mut g.claire).await;
 
-    // Corbeille, puis retour : Alice retrouve l'agenda, les membres sont partis.
+    // Corbeille, puis retour : l'espace revient à Alice sans les membres, et sans
+    // leur agenda.
     let app = TestApp::new().await;
     let (espace, mut g) = groupe(&app).await;
     let source = partage(&app, &mut g.bob, espace).await;
@@ -722,15 +724,97 @@ async fn verser_supprimer_puis_restaurer_l_espace() {
             &[("content", "delete")],
         )
         .await;
+    let chez_bob = Some((BOB.to_string(), app.space_id(BOB, "perso").await, false));
+    assert_eq!(etat(&app, source).await, chez_bob);
     assert_ne_voit_rien(&app, &mut g.alice).await;
-    assert_ne_voit_rien(&app, &mut g.bob).await;
+    assert_voit(&app, &mut g.bob).await;
     g.alice
         .web
         .post(&format!("/settings/trash/espace/{espace}/restore"), &[])
         .await;
-    assert_eq!(etat(&app, source).await, Some((ALICE.into(), espace, true)));
-    assert_voit(&app, &mut g.alice).await;
-    assert_ne_voit_rien(&app, &mut g.bob).await;
+    assert_eq!(etat(&app, source).await, chez_bob);
+    assert_ne_voit_rien(&app, &mut g.alice).await;
+}
+
+#[tokio::test]
+async fn le_proprietaire_supprime_son_compte_chacun_reprend_ses_agendas() {
+    let app = TestApp::new().await;
+    let (_, mut g) = groupe(&app).await;
+    app.share_space(BOB, "entreprise", CLAIRE).await;
+    let espace = app.space_id(BOB, "entreprise").await;
+    // Un agenda de Claire partagé avec le groupe, un autre rangé là pour elle
+    // seule, et un rendez-vous.
+    let perso = app.space_id(CLAIRE, "perso").await;
+    let partage = agenda(&app, CLAIRE, perso, &lien(1), "ZOOLOGIE").await;
+    assert_eq!(
+        partager(&mut g.claire.web, partage, espace).await,
+        StatusCode::SEE_OTHER
+    );
+    let prive = agenda(&app, CLAIRE, espace, &lien(2), "Dentiste").await;
+    sqlx::query(
+        "INSERT INTO events (user_id, space_id, title, location, starts_at, ends_at, all_day, created_at, updated_at)
+         VALUES (?, ?, 'Rendez-vous', '', 10, 20, 0, 0, 0)",
+    )
+    .bind(app.user_id(CLAIRE).await)
+    .bind(espace)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    // Et un agenda de Bob, qui part avec lui.
+    let de_bob = agenda(&app, BOB, espace, &lien(3), "Bob").await;
+
+    let r = g
+        .bob
+        .web
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(r.location(), "/login?compte=supprime");
+    for source in [partage, prive] {
+        assert_eq!(
+            etat(&app, source).await,
+            Some((CLAIRE.into(), perso, false))
+        );
+    }
+    assert_eq!(etat(&app, de_bob).await, None);
+    let rendez_vous: i64 =
+        sqlx::query_scalar("SELECT space_id FROM events WHERE title = 'Rendez-vous'")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(rendez_vous, perso);
+    assert_voit(&app, &mut g.claire).await;
+}
+
+#[tokio::test]
+async fn un_agenda_de_plus_de_5000_dates_ne_se_partage_pas() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let perso = app.space_id(BOB, "perso").await;
+    // La date d'`agenda`, et cinq mille autres.
+    let source = agenda(&app, BOB, perso, &lien(1), "ZOOLOGIE").await;
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+         INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at)
+         SELECT ?, 'n' || i, 'Cours', '', i, i + 1 FROM n",
+    )
+    .bind(source)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    partager(&mut g.bob.web, source, espace).await;
+    assert_eq!(
+        etat(&app, source).await,
+        Some((BOB.into(), perso, false)),
+        "refusé"
+    );
+    let page = g.bob.web.get("/e/perso/").await.body.replace('\u{a0}', " ");
+    assert!(page.contains("plus de 5 000 dates"), "{page}");
+    sqlx::query("DELETE FROM calendar_events WHERE uid = 'n1'")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    partager(&mut g.bob.web, source, espace).await;
+    assert_eq!(etat(&app, source).await, Some((BOB.into(), espace, true)));
 }
 
 #[tokio::test]
@@ -743,7 +827,10 @@ async fn deux_membres_qui_rafraichissent_ne_font_qu_une_lecture() {
         "/edt.ics",
         get(move || {
             vues.fetch_add(1, Ordering::SeqCst);
-            async { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//essai//FR\r\nEND:VCALENDAR\r\n" }
+            async {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//essai//FR\r\nEND:VCALENDAR\r\n"
+            }
         }),
     );
     let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -774,7 +861,11 @@ async fn deux_membres_qui_rafraichissent_ne_font_qu_une_lecture() {
         .unwrap();
     g.david.web.post("/calendar/refresh", &[]).await;
     assert_eq!(lectures.load(Ordering::SeqCst), 1);
-    g.bob.web.post("/calendar/refresh", &[]).await;
+    // Les deux en même temps : la première réserve la lecture.
+    tokio::join!(
+        g.alice.web.post("/calendar/refresh", &[]),
+        g.bob.web.post("/calendar/refresh", &[])
+    );
     assert_eq!(lectures.load(Ordering::SeqCst), 2);
 }
 
@@ -908,4 +999,39 @@ async fn la_note_de_chaque_membre_suit_la_date_du_groupe() {
         .get(&format!("/e/ecole/notes/{}", notes[1]))
         .await;
     assert_eq!(r.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn l_agenda_d_un_autre_ne_deplace_pas_ma_note() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let ecole = app.space_id(BOB, "ecole").await;
+    let (ici, ailleurs, plus_tard) = (moment::a_14h(1), moment::a_14h(5), moment::a_14h(3));
+    // Bob a son agenda à lui, et une note.
+    let a_lui = agenda(&app, BOB, ecole, &lien(1), "Date").await;
+    moment::relire(&app, a_lui, &[moment::cours("a", CEJM, ici)]).await;
+    let note = moment::prendre(&mut g.bob.web, ecole, CEJM, ici).await;
+    // Alice partage un agenda qui porte le même `uid`, un autre jour.
+    let perso = app.space_id(ALICE, "perso").await;
+    let source = agenda(&app, ALICE, perso, &lien(2), "Autre").await;
+    partager(&mut g.alice.web, source, espace).await;
+    moment::relire(&app, source, &[moment::cours("a", CEJM, ailleurs)]).await;
+    let page = moment::page(&mut g.bob.web, ecole, CEJM, ici).await;
+    assert!(moment::ouvre(&page, note));
+
+    // Son agenda à lui la déplace toujours.
+    moment::relire(&app, a_lui, &[moment::cours("a", CEJM, plus_tard)]).await;
+    let page = moment::page(&mut g.bob.web, ecole, CEJM, plus_tard).await;
+    assert!(moment::ouvre(&page, note));
+
+    // Retiré, puis collé à nouveau : le nouveau prend la suite.
+    sqlx::query("DELETE FROM calendar_sources WHERE id = ?")
+        .bind(a_lui)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let neuf = agenda(&app, BOB, ecole, &lien(3), "Date").await;
+    moment::relire(&app, neuf, &[moment::cours("a", CEJM, ici)]).await;
+    let page = moment::page(&mut g.bob.web, ecole, CEJM, ici).await;
+    assert!(moment::ouvre(&page, note));
 }

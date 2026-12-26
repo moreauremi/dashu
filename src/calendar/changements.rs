@@ -39,6 +39,9 @@ const PAUSE: i64 = 30 * 60;
 const MAX_DATES: usize = 10_000;
 /// Changements notés par lecture, et gardés par agenda, les plus proches d'abord.
 const MAX_GARDES: usize = 500;
+/// Au-delà, et si c'est plus d'un tiers des dates à venir, un seul changement
+/// (`beaucoup`) : une liste de cent lignes ne se lit pas.
+const BEAUCOUP: usize = 10;
 /// Jours montrés après aujourd'hui.
 const JOURS_MONTRES: u64 = 7;
 
@@ -462,6 +465,16 @@ impl Bilan {
     }
 }
 
+/// Efface les changements des dates passées, pour tous les agendas : ceux qui ne
+/// répondent plus aussi. Une fois par passage de la synchro.
+pub async fn menage(db: &SqlitePool, now: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM calendar_changes WHERE max(avant_ends_at, COALESCE(ends_at, 0)) <= ?")
+        .bind(now)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Compare le flux au cache de la source, et note ce qui a changé. À appeler
 /// avant de remplacer le cache, dans la même transaction. `None` : rien à
 /// comparer, c'est la première lecture.
@@ -471,11 +484,6 @@ pub async fn noter(
     flux: &Flux,
     now: i64,
 ) -> sqlx::Result<Option<Bilan>> {
-    // Le ménage, pour tous les agendas : ceux qui ne répondent plus aussi.
-    sqlx::query("DELETE FROM calendar_changes WHERE max(avant_ends_at, COALESCE(ends_at, 0)) <= ?")
-        .bind(now)
-        .execute(&mut *db)
-        .await?;
     let derniere: Option<i64> =
         sqlx::query_scalar("SELECT last_fetched_at FROM calendar_sources WHERE id = ?")
             .bind(source)
@@ -515,7 +523,34 @@ pub async fn noter(
     // Les dates sont dans l'ordre : au-delà du plafond, les plus lointaines
     // passent, et l'écriture reste bornée.
     let mut notees = 0;
-    for (n, sort) in comparer(&avant, &parties, flux, now) {
+    let sorts = comparer(&avant, &parties, flux, now);
+    let a_venir = avant.iter().filter(|e| e.ends_at > now).count();
+    let bougees = sorts
+        .iter()
+        .filter(|(n, s)| *n < avant.len() && matches!(s, Sort::Changee(_) | Sort::Annulee))
+        .count();
+    let en_masse = bougees > BEAUCOUP.max(a_venir / 3);
+    if en_masse {
+        // Une seule ligne, pendant sept jours, à la place de tout ce qui était
+        // annoncé pour cet agenda. `title` vide : ce n'est pas une date suivie.
+        sqlx::query("DELETE FROM calendar_changes WHERE source_id = ? AND title IS NOT NULL")
+            .bind(source)
+            .execute(&mut *db)
+            .await?;
+        sqlx::query(
+            "INSERT INTO calendar_changes
+                 (source_id, uid, etat, avant_title, avant_location, avant_starts_at, avant_ends_at,
+                  avant_all_day, title, location, starts_at, ends_at, all_day, lu_avant, lu_a)
+             VALUES (?1, '', 'beaucoup', '', '', ?2, ?3, 0, '', '', ?2, ?3, 0, ?4, ?2)",
+        )
+        .bind(source)
+        .bind(now)
+        .bind(now + JOURS_MONTRES as i64 * 86_400)
+        .bind(derniere)
+        .execute(&mut *db)
+        .await?;
+    }
+    for (n, sort) in sorts {
         let suivie = n.checked_sub(avant.len()).map(|n| &suivies[n]);
         let date = avant.get(n).unwrap_or_else(|| &parties[n - avant.len()]);
         let (etat, apres) = match (sort, suivie) {
@@ -537,6 +572,9 @@ pub async fn noter(
             (Sort::Disparue, Some(_)) => ("absent", None),
         };
         bilan.compter(etat, date, apres);
+        if en_masse && suivie.is_none() && etat != "a_confirmer" {
+            continue;
+        }
         if suivie.is_none() {
             notees += 1;
             if notees > MAX_GARDES {
@@ -610,7 +648,7 @@ async fn effacer(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Changement {
     pub id: i64,
-    /// `change`, `annule` ou `absent`.
+    /// `change`, `annule`, `absent` ou `beaucoup`.
     pub etat: String,
     pub avant_title: String,
     pub avant_location: String,
@@ -645,7 +683,8 @@ pub async fn a_montrer(
     now: i64,
 ) -> sqlx::Result<Vec<Changement>> {
     let fin = time::day_start(time::paris_date(now) + Days::new(JOURS_MONTRES + 1));
-    // Un changement dont l'heure n'est plus dans l'agenda n'est plus vrai.
+    // Un changement dont l'heure n'est plus dans l'agenda n'est plus vrai. Une date
+    // partie d'un agenda, mais encore dans un autre, a peut-être lieu : on se tait.
     let mut changements: Vec<Changement> = sqlx::query_as(
         "SELECT c.id, c.etat, c.avant_title, c.avant_location, c.avant_starts_at, c.avant_ends_at,
                 c.avant_all_day, c.title, c.location, c.starts_at, c.ends_at, c.all_day,
@@ -661,6 +700,10 @@ pub async fn a_montrer(
             AND (c.etat <> 'change' OR EXISTS (
                     SELECT 1 FROM calendar_events e
                      WHERE e.source_id = c.source_id AND e.starts_at = c.starts_at AND e.ends_at = c.ends_at))
+            AND (c.etat NOT IN ('annule', 'absent') OR NOT EXISTS (
+                    SELECT 1 FROM agenda_items i
+                     WHERE i.user_id = ?1 AND i.starts_at = c.avant_starts_at AND i.title = c.avant_title
+                       AND i.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)))
           ORDER BY min(c.avant_starts_at, COALESCE(c.starts_at, c.avant_starts_at)), c.id",
     )
     .bind(user)
@@ -754,7 +797,7 @@ pub struct Ligne {
     pub id: i64,
     /// « Lieu changé : A03 → B12 », « Annulé », « N'est plus dans l'agenda ».
     pub titre: String,
-    /// « Réseaux »
+    /// « Réseaux » ; vide : beaucoup de dates à la fois.
     pub nom: String,
     /// « aujourd'hui à 14:00 »
     pub quand: String,
@@ -894,6 +937,22 @@ fn titre(a: &Vue, b: &Vue) -> String {
 
 impl Ligne {
     pub fn de(c: &Changement, now: i64) -> Self {
+        if c.etat == "beaucoup" {
+            return Self {
+                id: c.id,
+                titre: format!(
+                    "Beaucoup de dates ont changé dans «\u{a0}{}\u{a0}»",
+                    c.agenda
+                ),
+                nom: String::new(),
+                quand: String::new(),
+                agenda: c.agenda.clone(),
+                avant: String::new(),
+                maintenant: String::new(),
+                lu_avant: lu(c.lu_avant, now),
+                lu_a: lu(c.lu_a, now),
+            };
+        }
         let avant = Vue {
             titre: &c.avant_title,
             lieu: &c.avant_location,

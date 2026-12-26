@@ -7,22 +7,24 @@
         {{ crate::assets::icon("alert")|safe }}
         <span class="chg-mots">
           <strong>{{ c.titre }}</strong>
-          <span>{{ c.nom }}, {{ c.quand }}</span>
+          <span>{% if c.nom.is_empty() %}Regarde tes prochaines dates dans l'Agenda{% else %}{{ c.nom }}, {{ c.quand }}{% endif %}</span>
           <span>Lu dans « {{ c.agenda }} » {{ c.lu_a }}</span>
         </span>
         {{ crate::assets::icon("chevron-right")|safe }}
       </summary>
+      {% if !c.nom.is_empty() %}
       <dl>
         <div><dt>Avant</dt><dd><b>{{ c.avant }}</b><span>lu {{ c.lu_avant }}</span></dd></div>
         <div><dt>Maintenant</dt><dd><b>{{ c.maintenant }}</b><span>lu {{ c.lu_a }}</span></dd></div>
       </dl>
+      {% endif %}
       <p>Survol recopie cet agenda, il ne décide rien. Un doute ? Demande à la personne qui le tient.</p>
       <div class="chg-actes">
         <form method="post" action="/calendar/refresh">
           <input type="hidden" name="next" value="/">
           <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Relire l'agenda</span></button>
         </form>
-        <button class="btn btn-primary" type="button" aria-label="J'ai vu : {{ c.titre }}, {{ c.nom }}"
+        <button class="btn btn-primary" type="button" aria-label="J'ai vu : {{ c.titre }}{% if !c.nom.is_empty() %}, {{ c.nom }}{% endif %}"
                 hx-post="/widgets/changements/{{ c.id }}/vu{% if rail %}?rail=true{% endif %}" hx-target="closest section" hx-swap="outerHTML">J'ai vu</button>
       </div>
     </details>

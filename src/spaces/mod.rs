@@ -940,7 +940,8 @@ async fn transfer_content(db: &SqlitePool, user_id: i64, id: i64, target: i64) -
     )
     .execute(&mut *tx)
     .await?;
-    // Un agenda du groupe redevient privé : l'espace d'arrivée a ses propres membres.
+    // Un agenda du groupe redevient privé : l'espace d'arrivée a ses propres
+    // membres. Ceux des autres sont déjà revenus chez eux (`vider`).
     sqlx::query!(
         "UPDATE calendar_sources SET space_id = ?, partagee = 0 WHERE space_id = ? AND user_id = ?",
         target,
@@ -1055,15 +1056,7 @@ pub(crate) async fn delete_space(
 
     // Les membres s'en vont d'abord : leurs agendas rentrent dans leur Perso
     // et leurs liens de partage vers l'espace sont révoqués.
-    let members = sqlx::query_scalar!(
-        r#"SELECT user_id AS "user_id!: i64" FROM space_members WHERE space_id = ?"#,
-        id
-    )
-    .fetch_all(db)
-    .await?;
-    for member in members {
-        remove_member(db, id, member).await?;
-    }
+    vider(db, id).await?;
 
     Ok(Ok(match target {
         Some(target) => {
@@ -1254,6 +1247,24 @@ pub(crate) async fn remove_member(db: &SqlitePool, space_id: i64, user_id: i64) 
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Le groupe s'arrête (espace supprimé, ou rendu à son seul propriétaire) : tous
+/// les membres s'en vont, chacun avec ses agendas, même partagés.
+pub(crate) async fn vider(db: &SqlitePool, space_id: i64) -> AppResult<()> {
+    let mut conn = db.begin().await?;
+    groupe::rendre(&mut conn, space_id).await?;
+    conn.commit().await?;
+    let members = sqlx::query_scalar!(
+        r#"SELECT user_id AS "user_id!: i64" FROM space_members WHERE space_id = ?"#,
+        space_id
+    )
+    .fetch_all(db)
+    .await?;
+    for member in members {
+        remove_member(db, space_id, member).await?;
+    }
     Ok(())
 }
 

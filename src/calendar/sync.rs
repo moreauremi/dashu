@@ -69,6 +69,8 @@ pub enum Echec {
     Injoignable,
     Reseau,
     Redirection(&'static str),
+    /// Coupé en route : la fin du calendrier manque.
+    Incomplet,
     PasUnCalendrier(String),
 }
 
@@ -81,6 +83,7 @@ impl std::fmt::Display for Echec {
             Echec::Injoignable => f.write_str("serveur injoignable"),
             Echec::Reseau => f.write_str("erreur réseau pendant le téléchargement"),
             Echec::Redirection(message) => f.write_str(message),
+            Echec::Incomplet => f.write_str(ical::INCOMPLET),
             Echec::PasUnCalendrier(message) => f.write_str(message),
         }
     }
@@ -113,6 +116,9 @@ pub fn spawn_hourly(state: AppState) {
 }
 
 async fn sync_all(state: &AppState) {
+    if let Err(error) = changements::menage(&state.db, time::now()).await {
+        tracing::warn!(%error, "ménage des changements d'agenda");
+    }
     let sources = match sqlx::query!(r#"SELECT id AS "id!", ical_url FROM calendar_sources"#)
         .fetch_all(&state.db)
         .await
@@ -134,8 +140,6 @@ async fn sync_all(state: &AppState) {
 pub(crate) struct ARelire {
     id: i64,
     ical_url: String,
-    /// Partagé, et tenté il y a moins de [`PARTAGE_RELU`].
-    recent: bool,
     en_echec: bool,
 }
 
@@ -148,8 +152,7 @@ pub(crate) async fn a_relire(
     overview: bool,
 ) -> sqlx::Result<Vec<ARelire>> {
     sqlx::query_as(
-        "SELECT s.id, s.ical_url, s.last_error IS NOT NULL AS en_echec,
-                v.partagee AND COALESCE(s.last_attempt_at, 0) > ?4 AS recent
+        "SELECT s.id, s.ical_url, s.last_error IS NOT NULL AS en_echec
            FROM agendas_vus v JOIN calendar_sources s ON s.id = v.source_id
           WHERE v.user_id = ?1
             AND (?2 IS NULL OR v.space_id = ?2
@@ -158,21 +161,40 @@ pub(crate) async fn a_relire(
     .bind(user)
     .bind(espace)
     .bind(overview)
-    .bind(time::now() - PARTAGE_RELU)
     .fetch_all(db)
     .await
 }
 
-/// Relit ces agendas ; rend combien sont en échec.
+/// Prend la lecture d'un agenda, avant de la commencer : une classe entière qui
+/// appuie en même temps n'en fait qu'une. Faux : agenda partagé, lu ou en cours
+/// de lecture depuis moins de [`PARTAGE_RELU`].
+async fn reserver(db: &SqlitePool, source: i64) -> sqlx::Result<bool> {
+    let prise = sqlx::query(
+        "UPDATE calendar_sources SET last_attempt_at = ?2
+          WHERE id = ?1 AND (partagee = 0 OR COALESCE(last_attempt_at, 0) <= ?2 - ?3)",
+    )
+    .bind(source)
+    .bind(time::now())
+    .bind(PARTAGE_RELU)
+    .execute(db)
+    .await?;
+    Ok(prise.rows_affected() == 1)
+}
+
+/// Relit ces agendas ; rend combien sont en échec. Un agenda qu'on ne relit pas
+/// garde l'état de sa dernière lecture.
 pub(crate) async fn relire(state: &AppState, agendas: &[ARelire]) -> usize {
     let mut echecs = 0;
     for agenda in agendas {
-        let echec = if agenda.recent {
-            agenda.en_echec
-        } else {
-            sync_source(state, agenda.id, &agenda.ical_url)
+        let echec = match reserver(&state.db, agenda.id).await {
+            Ok(true) => sync_source(state, agenda.id, &agenda.ical_url)
                 .await
-                .is_err()
+                .is_err(),
+            Ok(false) => agenda.en_echec,
+            Err(error) => {
+                tracing::error!(%error, "réservation d'une lecture d'agenda impossible");
+                true
+            }
         };
         echecs += usize::from(echec);
     }
@@ -182,7 +204,13 @@ pub(crate) async fn relire(state: &AppState, agendas: &[ARelire]) -> usize {
 /// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
 pub async fn lire(url: &str) -> Result<Flux, Echec> {
     let text = fetch(&ICAL_HTTP, url).await?;
-    ical::analyser(&text, time::now()).map_err(Echec::PasUnCalendrier)
+    ical::analyser(&text, time::now()).map_err(|message| {
+        if message == ical::INCOMPLET {
+            Echec::Incomplet
+        } else {
+            Echec::PasUnCalendrier(message)
+        }
+    })
 }
 
 /// Synchronise une source. En cas d'échec, le cache existant est conservé et

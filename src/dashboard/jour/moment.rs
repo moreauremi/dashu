@@ -405,8 +405,8 @@ pub(super) async fn adopter(db: &SqlitePool, ctx: &Ctx, note: &Note, e: &Eveneme
 }
 
 /// Rattache une note, ou une tâche, à un moment du compte. Un lien déjà posé ne
-/// change que si son `uid` n'est plus dans l'agenda : une série entière décalée
-/// d'une heure change aussi les `uid` de ses dates.
+/// change que si son `uid` n'est plus dans l'agenda où il a été posé : une série
+/// entière décalée d'une heure change aussi les `uid` de ses dates.
 async fn lier(
     conn: &mut SqliteConnection,
     user: i64,
@@ -414,15 +414,19 @@ async fn lier(
     e: &Evenement,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO moment_liens (user_id, note_id, task_id, event_id, titre, debut, uid)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, CASE WHEN ?4 IS NULL THEN COALESCE((
-             SELECT c.uid FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
-              WHERE s.user_id = ?1 AND s.space_id = ?7 AND c.starts_at = ?6 AND c.title = ?5
-              LIMIT 1), '') ELSE '' END)
-         ON CONFLICT DO UPDATE SET uid = excluded.uid, titre = excluded.titre, debut = excluded.debut
+        "INSERT INTO moment_liens (user_id, note_id, task_id, event_id, titre, debut, uid, source_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, COALESCE(a.uid, ''), a.source_id
+           FROM (SELECT 1) LEFT JOIN (
+             SELECT c.uid, c.source_id
+               FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
+              WHERE ?4 IS NULL AND s.user_id = ?1 AND s.space_id = ?7 AND c.starts_at = ?6 AND c.title = ?5
+              ORDER BY s.partagee, c.id LIMIT 1) a ON true
+          WHERE true
+         ON CONFLICT DO UPDATE SET uid = excluded.uid, titre = excluded.titre, debut = excluded.debut,
+                                   source_id = excluded.source_id
           WHERE moment_liens.uid <> '' AND excluded.uid <> '' AND NOT EXISTS (
              SELECT 1 FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
-              WHERE s.user_id = ?1 AND c.uid = moment_liens.uid)",
+              WHERE s.user_id = ?1 AND c.source_id = moment_liens.source_id AND c.uid = moment_liens.uid)",
     )
     .bind(user)
     .bind(note)
@@ -437,8 +441,9 @@ async fn lier(
 }
 
 /// Après une relecture : les liens de tous ceux qui voient cet agenda suivent
-/// leur événement (heure, titre), par son `uid`. Une séance passée ne bouge
-/// plus. Un `uid` porté par plusieurs lignes (une série sans son `#`, un flux
+/// leur événement (heure, titre), par son `uid`. Seul l'agenda où le lien a été
+/// posé le déplace ; retiré, puis collé à nouveau, le nouveau prend sa suite.
+/// Une séance passée ne bouge plus. Un `uid` porté par plusieurs lignes (une série sans son `#`, un flux
 /// mal fait) ne dit pas laquelle : le lien garde alors son jour. La transaction
 /// tient le verrou d'écriture : les conditions partent du lien (`l.uid`) et de
 /// l'index, jamais de chaque événement.
@@ -448,10 +453,12 @@ pub(crate) async fn suivre_source(
     now: i64,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE moment_liens AS l SET debut = c.starts_at, titre = c.title
+        "UPDATE moment_liens AS l SET debut = c.starts_at, titre = c.title, source_id = ?1
            FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
           WHERE c.source_id = ?1 AND c.uid <> '' AND l.user_id = s.user_id AND l.uid = c.uid
             AND l.debut > ?2
+            AND (l.source_id = ?1 OR NOT EXISTS (
+                SELECT 1 FROM agendas_vus v WHERE v.user_id = l.user_id AND v.source_id = l.source_id))
             AND (instr(l.uid, '#') > 0 OR NOT EXISTS (
                 SELECT 1 FROM calendar_events d
                  WHERE d.source_id = ?1 AND d.uid = l.uid AND d.id <> c.id)

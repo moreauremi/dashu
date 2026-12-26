@@ -363,15 +363,7 @@ pub(crate) async fn folder_in(
 /// eux) ; ils ne reviennent pas si l'espace est restauré. Le slug est libéré
 /// pour un nouvel espace, et repris à la restauration s'il est encore libre.
 pub async fn space(db: &SqlitePool, who: Who<'_>, space_id: i64) -> AppResult<()> {
-    let members = sqlx::query_scalar!(
-        r#"SELECT user_id AS "user_id!: i64" FROM space_members WHERE space_id = ?"#,
-        space_id
-    )
-    .fetch_all(db)
-    .await?;
-    for member in members {
-        crate::spaces::remove_member(db, space_id, member).await?;
-    }
+    crate::spaces::vider(db, space_id).await?;
     let now = time::now();
     let mut tx = db.begin().await?;
     sqlx::query!("DELETE FROM space_invitations WHERE space_id = ?", space_id)
@@ -895,6 +887,7 @@ async fn erase_op(tx: &mut Transaction<'_, Sqlite>, op: i64) -> sqlx::Result<Vec
 /// tâches, agendas et fichiers sont supprimés un par un (les déclencheurs de
 /// la recherche plein texte suivent), puis l'espace : la cascade emporte le
 /// reste (étiquettes des notes, événements, envois en cours, conversions).
+/// Les agendas et les événements des autres personnes leur reviennent d'abord.
 pub(crate) async fn erase_space(db: &SqlitePool, id: i64) -> AppResult<Vec<String>> {
     let mut tx = crate::files::quota::begin(db).await?;
     let keys = erase_space_in(&mut tx, id).await?;
@@ -918,6 +911,7 @@ pub(crate) async fn erase_space_in(
     .fetch_all(&mut **tx)
     .await?;
     for space in ids {
+        crate::calendar::groupe::rendre(tx, space).await?;
         keys.extend(
             sqlx::query_scalar!("SELECT storage_key FROM files WHERE space_id = ?", space)
                 .fetch_all(&mut **tx)

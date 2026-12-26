@@ -60,6 +60,7 @@ impl Refus {
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
                 "Ce lien ouvre une page web, pas un emploi du temps."
             }
+            Refus::Illisible(Echec::Incomplet) => "L'agenda reçu est incomplet.",
             Refus::Illisible(Echec::TropGros) => "Cet agenda est trop gros pour Survol.",
             Refus::Illisible(Echec::Redirection(_)) => {
                 "Ce lien renvoie vers une adresse que Survol n'ouvre pas."
@@ -89,6 +90,9 @@ impl Refus {
             }
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
                 "C'est sans doute l'adresse de la page où tu lis tes cours. Il faut le lien iCal\u{a0}: «\u{a0}Où trouver mon lien\u{a0}?\u{a0}», plus bas, t'aide à le trouver."
+            }
+            Refus::Illisible(Echec::Incomplet) => {
+                "Le lien est bon, mais le site n'a pas tout envoyé. Réessaie dans quelques minutes\u{a0}; si ça continue, reprends un lien neuf sur le site de tes cours."
             }
             Refus::Illisible(Echec::TropGros) => {
                 "La limite est de 5\u{a0}Mo. Choisis moins de semaines sur le site de tes cours, ou un agenda qui ne contient que tes cours."

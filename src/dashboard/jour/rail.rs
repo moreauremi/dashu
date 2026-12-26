@@ -358,9 +358,9 @@ pub(super) async fn fragment(
             .partition(|e| !e.all_day && e.ends_at <= j.now);
         // Plus rien d'autre à heure fixe aujourd'hui : le premier cours d'après.
         let ensuite = if tete_du_jour && reste.iter().all(|e| e.all_day) {
-            super::evenements(db, ctx, (j.demain, i64::MAX), false, 1).await?
+            super::premier(db, ctx, j.demain).await?
         } else {
-            Vec::new()
+            None
         };
         let lignes = |evenements: &[&Evenement]| -> Vec<Ligne> {
             evenements
@@ -376,7 +376,7 @@ pub(super) async fn fragment(
                 ..Suite::default()
             });
         }
-        if let Some(e) = ensuite.first() {
+        if let Some(e) = &ensuite {
             suites.push(Suite {
                 titre: time::relative_day(time::paris_date(e.starts_at), j.aujourdhui),
                 lignes: lignes(&[e]),

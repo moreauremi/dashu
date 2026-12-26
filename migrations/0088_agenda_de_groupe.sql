@@ -10,6 +10,10 @@ CREATE INDEX calendar_sources_partagees ON calendar_sources (space_id) WHERE par
 DROP INDEX calendar_events_by_time;
 CREATE INDEX calendar_events_by_time ON calendar_events (source_id, starts_at, ends_at, title);
 
+-- L'agenda où un lien a été posé (0087) : lui seul le déplace, tant qu'on le
+-- voit. Sinon l'agenda partagé par un autre, avec le même `uid`, le pourrait.
+ALTER TABLE moment_liens ADD COLUMN source_id INTEGER;
+
 -- Les agendas que chaque compte voit : les siens, et ceux partagés dans ses
 -- espaces. Jamais l'adresse, qui est un secret.
 CREATE VIEW agendas_vus (user_id, source_id, space_id, partagee, name, last_fetched_at, last_error) AS

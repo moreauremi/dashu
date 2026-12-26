@@ -7,7 +7,7 @@
 use axum::extract::{Path, State};
 use axum::response::Response;
 use serde::Deserialize;
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 
 use super::ajout::permis;
 use crate::AppState;
@@ -18,6 +18,9 @@ use crate::web::{AppError, AppResult, see_other};
 
 /// Agendas partagés au plus dans un espace.
 pub(crate) const PARTAGES_MAX: usize = 5;
+
+/// Dates au plus dans un agenda partagé : chaque membre les lit à chaque page.
+const DATES_MAX: i64 = 5000;
 
 /// Ce qui arrive au lien quand la personne qui l'a collé s'en va : dit avant de
 /// partager, et fait par [`confier`]. Les deux se changent ensemble.
@@ -38,6 +41,31 @@ pub(crate) async fn confier(
     .bind(user)
     .bind(espace)
     .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Le groupe n'existe plus (espace supprimé, vidé, ou compte du propriétaire
+/// supprimé) : chacun reprend dans son Perso ses agendas, partagés ou non, et
+/// ses événements. À appeler avant d'effacer l'espace.
+pub(crate) async fn rendre(conn: &mut SqliteConnection, espace: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE calendar_sources AS c SET partagee = 0, space_id = p.id
+           FROM spaces p, spaces e
+          WHERE p.user_id = c.user_id AND p.slug = 'perso'
+            AND e.id = c.space_id AND e.id = ? AND e.user_id <> c.user_id",
+    )
+    .bind(espace)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE events AS c SET space_id = p.id
+           FROM spaces p, spaces e
+          WHERE p.user_id = c.user_id AND p.slug = 'perso'
+            AND e.id = c.space_id AND e.id = ? AND e.user_id <> c.user_id",
+    )
+    .bind(espace)
+    .execute(conn)
     .await?;
     Ok(())
 }
@@ -153,13 +181,14 @@ pub async fn partager(
 ) -> AppResult<Response> {
     permis(&ctx)?;
     let espace = ouvert(&ctx, form.espace)?;
-    // Une seule requête : l'accès, le plafond et le doublon tiennent même si
+    // Une seule requête : l'accès, les plafonds et le doublon tiennent même si
     // deux membres partagent en même temps.
     let fait = sqlx::query(
         "UPDATE calendar_sources SET partagee = 1, space_id = ?2
           WHERE id = ?1 AND user_id = ?3 AND partagee = 0
             AND EXISTS (SELECT 1 FROM space_access WHERE user_id = ?3 AND space_id = ?2)
             AND (SELECT count(*) FROM calendar_sources g WHERE g.space_id = ?2 AND g.partagee = 1) < ?4
+            AND (SELECT count(*) FROM calendar_events WHERE source_id = ?1) <= ?5
             AND NOT EXISTS (SELECT 1 FROM calendar_sources g
                              WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = calendar_sources.ical_url)",
     )
@@ -167,6 +196,7 @@ pub async fn partager(
     .bind(espace.id)
     .bind(ctx.user.id)
     .bind(PARTAGES_MAX as i64)
+    .bind(DATES_MAX)
     .execute(&state.db)
     .await?
     .rows_affected()
@@ -178,19 +208,24 @@ pub async fn partager(
             .await?;
         return Ok(see_other(&membres));
     }
-    let deja: Option<(bool, bool)> = sqlx::query_as(
+    let deja: Option<(bool, bool, bool)> = sqlx::query_as(
         "SELECT s.partagee, EXISTS (SELECT 1 FROM calendar_sources g
-                                     WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = s.ical_url)
+                                     WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = s.ical_url),
+                (SELECT count(*) FROM calendar_events WHERE source_id = s.id) > ?4
            FROM calendar_sources s WHERE s.id = ?1 AND s.user_id = ?3",
     )
     .bind(id)
     .bind(espace.id)
     .bind(ctx.user.id)
+    .bind(DATES_MAX)
     .fetch_optional(&state.db)
     .await?;
     let refus = match deja.ok_or(AppError::NotFound)? {
-        (true, _) => "Cet agenda est déjà partagé avec un groupe.",
-        (_, true) => "Le groupe a déjà cet agenda\u{a0}: quelqu'un a partagé le même lien.",
+        (true, ..) => "Cet agenda est déjà partagé avec un groupe.",
+        (_, true, _) => "Le groupe a déjà cet agenda\u{a0}: quelqu'un a partagé le même lien.",
+        (.., true) => {
+            "Cet agenda a plus de 5\u{a0}000 dates\u{a0}: c'est trop pour un groupe. Choisis moins de semaines sur le site d'où il vient, puis colle le nouveau lien."
+        }
         _ => "Cinq agendas partagés au plus dans un groupe. Retires-en un d'abord.",
     };
     ctx.flash_error(refus).await?;

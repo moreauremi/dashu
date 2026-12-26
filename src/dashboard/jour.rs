@@ -206,6 +206,17 @@ async fn evenements(
     .await?)
 }
 
+/// Le premier événement à une heure depuis `de`. Le mois d'abord : sans borne,
+/// toutes les dates à venir sont lues et triées.
+async fn premier(db: &SqlitePool, ctx: &Ctx, de: i64) -> AppResult<Option<Evenement>> {
+    for a in [de + 31 * 86_400, i64::MAX] {
+        if let Some(e) = evenements(db, ctx, (de, a), false, 1).await?.pop() {
+            return Ok(Some(e));
+        }
+    }
+    Ok(None)
+}
+
 /// Un cours (ou un événement à une heure) aujourd'hui dans cet espace : de quoi
 /// montrer la journée avant « Pour commencer » sur le téléphone.
 pub(super) async fn a_un_cours(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
@@ -307,9 +318,7 @@ impl Journee {
         if !ctx.tools.is_cut("calendar") {
             jour = evenements(db, ctx, (time::day_start(aujourdhui), demain), true, 50).await?;
             if !jour.iter().any(|e| !e.all_day && e.ends_at > now) {
-                suivant = evenements(db, ctx, (demain, i64::MAX), false, 1)
-                    .await?
-                    .pop();
+                suivant = premier(db, ctx, demain).await?;
             }
             sources = !jour.is_empty() || suivant.is_some() || a_un_agenda(db, ctx).await?;
         }
