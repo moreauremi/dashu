@@ -413,7 +413,7 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     let all = ["calendar", "courses", "tasks", "notes", "files"];
-    let defaut = ["notes", "month", "files", "quick-note"];
+    let defaut = ["notes", "month", "files"];
     assert_eq!(widget_kinds(&alice.get("/").await.body), defaut);
     let tout = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
     alice.post("/dashboard/layout", &[("layout", tout)]).await;

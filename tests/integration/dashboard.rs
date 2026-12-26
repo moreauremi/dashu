@@ -683,7 +683,6 @@ async fn widget_taches_vue_d_ensemble_suit_le_module_taches() {
 
     // Au catalogue seulement : la disposition par défaut ne change pas.
     let page = alice.get("/").await;
-    // Absent de la grille d'un compte neuf, mais toujours proposé.
     assert!(proposed(&page.body));
     assert_eq!(widgets(&page.body).len(), 3);
     alice
@@ -938,7 +937,7 @@ async fn widget_partages_actifs_suit_les_modules_et_les_fichiers() {
     // Au catalogue seulement : la disposition par défaut ne change pas.
     let page = alice.get("/").await;
     assert!(proposed(&page.body));
-    assert_eq!(widgets(&page.body).len(), 4);
+    assert_eq!(widgets(&page.body).len(), 3);
     alice
         .post("/dashboard/layout", &[("layout", "shares:2x1,notes:2x1")])
         .await;
@@ -1057,8 +1056,9 @@ async fn widget_note_rapide_suit_le_module_notes() {
     let proposed = |body: &str| body.contains("data-dash-option data-kind=\"quick-note\"");
 
     let page = alice.get("/").await;
+    // Proposé, mais absent de la grille d'un compte neuf.
     assert!(proposed(&page.body));
-    assert_eq!(widgets(&page.body).len(), 4);
+    assert_eq!(widgets(&page.body).len(), 3);
     alice
         .post(
             "/dashboard/layout",
