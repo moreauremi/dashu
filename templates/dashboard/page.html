@@ -9,7 +9,7 @@
   <div class="ios-head">
     <header class="mnav" data-mini>
       <div class="mnav-l">
-        <button class="gbtn gbtn-txt glass dash-ios-edit" type="button" data-dash-edit>Modifier</button>
+        <button class="gbtn gbtn-txt glass dash-ios-edit" type="button" data-dash-edit aria-label="Modifier l'Accueil">Modifier</button>
         <button class="gbtn gbtn-txt gbtn-prom glass dash-ios-done" type="button" data-dash-done>OK</button>
       </div>
       {#- La date en grand est le titre de la page, juste dessous ; ce rappel la relaie après le défilement. -#}
@@ -28,7 +28,7 @@
     </div>
     <div class="dash-head-end">
       {% include "dashboard/_personnes.html" %}
-      <button class="btn dash-edit" type="button" data-dash-edit>Modifier</button>
+      <button class="btn dash-edit" type="button" data-dash-edit>Modifier l'Accueil</button>
     </div>
     {% if let Some(c) = courbe %}{% if !c.vide %}
     <div class="semaine">

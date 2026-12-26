@@ -453,7 +453,7 @@ pub async fn page(
 }
 
 /// Un agenda iCal ou un événement, même passé : l'espace a un emploi du temps.
-async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
+pub(crate) async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
     Ok(sqlx::query_scalar(
         r#"SELECT EXISTS (
                SELECT 1 FROM (

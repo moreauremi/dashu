@@ -305,7 +305,12 @@ pub async fn semaine(
     .bind(!ctx.tools.is_cut("tasks"))
     .fetch_all(db)
     .await?;
-    Ok(dessiner(lundi, date, now, &charges(lundi, &lignes), agenda))
+    let mut courbe = dessiner(lundi, date, now, &charges(lundi, &lignes), agenda);
+    // Sans emploi du temps, « Semaine libre » laisserait croire qu'il n'y a pas cours.
+    if courbe.vide && !crate::dashboard::jour::a_un_agenda(db, ctx).await? {
+        courbe.legende = "Pas encore d'emploi du temps".to_string();
+    }
+    Ok(courbe)
 }
 
 fn dessiner(

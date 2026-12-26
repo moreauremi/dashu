@@ -1018,23 +1018,15 @@ html.app-android {
 }
 }
 
-/* Page en cours : le texte passe en clair et un carré de la couleur de
-   l'espace s'affiche à droite. */
+/* Page en cours : le texte passe en clair et la ligne a un fond (un point de
+   couleur se lisait comme une alerte non lue). */
 .nav a[aria-current="page"] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
 }
 
 .nav a[aria-current="page"] .i {
   color: var(--text);
-}
-
-.nav a[aria-current="page"]::after {
-  content: "";
-  width: 7px;
-  height: 7px;
-  margin-left: auto;
-  border-radius: 2px;
-  background: var(--accent);
 }
 
 /* .btn.new-note : plus spécifique que .btn, défini plus bas dans la feuille. */
