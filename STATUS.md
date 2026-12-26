@@ -1400,8 +1400,14 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Agenda d'un groupe par lien : une personne colle le lien iCal dans la page Membres, vérifie les dates, puis partage ; tous les membres les ont. La note et les tâches de chacun restent chez lui. Cinq agendas par groupe et 5 000 dates par agenda au plus, vérifiés au partage. Migration `0088`. Tests `tests/integration/agenda_groupe.rs`.
 - [x] Un groupe supprimé, ou le compte de son propriétaire supprimé : chacun reprend ses agendas et ses événements dans son Perso.
 - [x] Un agenda reçu incomplet (sans fin de calendrier) est refusé et l'ancienne lecture reste. L'Accueil dit quand l'agenda a été mis à jour.
-- [ ] « Ce qui a changé » : écrit et essayé, **éteint** (`AFFICHER_CHANGEMENTS`, `src/calendar/changements.rs`) : rien n'est comparé ni affiché. À essayer d'abord sur un vrai agenda d'école. Migration `0089`. Tests `tests/integration/changements.rs`.
+- [ ] « Ce qui a changé » : écrit et essayé, **rien ne s'affiche** (`AFFICHER_CHANGEMENTS`). La comparaison tourne en ligne (`COMPARER_AGENDAS`, accord de Rémi du 27 décembre) : seulement des nombres dans le journal, rien en base. À lire sur un vrai agenda d'école avant d'allumer. Migration `0089`. Tests `tests/integration/changements.rs`.
 
 ## Les tâches dans l'Agenda (26 décembre 2026)
 
 - [x] Demande d'un testeur : les tâches datées s'affichent dans une bande « À rendre » (Jour, Semaine), se cochent sur place, et marquent leur jour dans les deux Mois. Sept jours tiennent sans défilement dès 1280 px. Sans migration, API inchangée. Tests `tests/integration/taches_agenda.rs`, `tests/js/agenda-ios.mjs`.
+
+## Des mots plus clairs (27 décembre 2026)
+
+- [x] Relecture des écrans par quelqu'un qui découvre Survol : « À faire » au lieu de « À rendre », lien « Agenda du groupe » dans l'Agenda, « Ne plus partager », message clair d'un agenda en échec, toute la ligne de « Ta journée » ouvre le cours, message après « Accepter ».
+- [x] Essais justes à minuit, le dimanche et aux changements d'heure.
+- [ ] La visite guidée dit encore « Ton emploi du temps ».
