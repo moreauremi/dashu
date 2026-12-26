@@ -1360,4 +1360,4 @@ SPEC : « Un fichier Markdown devient une note ». Sans migration.
 
 Sans migration. Adresse gardée : `/settings/apparence`.
 
-- [ ] « À toi » (thème, taille, « Ta couleur », animations, enregistrés au toucher), couleur de chaque espace à soi en un geste (la couleur seule est écrite), « Le reste se règle sur place », retour aux réglages d'origine, étape « Mets Survol à ta main », prénom dans la phrase du jour. Tests `tests/integration/personnaliser.rs`, `visite.rs`, `notes_direct.rs`, `tests/js/reglages-ios.mjs`. **Pas encore compilé.**
+- [x] « À toi » (thème, taille, « Ta couleur », animations, enregistrés au toucher), couleur de chaque espace à soi en un geste (la couleur seule est écrite), « Le reste se règle sur place », retour aux réglages d'origine, étape « Mets Survol à ta main », prénom dans la phrase du jour. Tests `tests/integration/personnaliser.rs`, `visite.rs`, `notes_direct.rs`, `tests/js/reglages-ios.mjs`. Compilé et joué sur le PC le 26 décembre : tests, clippy, démo, essais navigateur `reglages-ios`, `accueil-ios`, `rail`, `verre-ios` ; pages vues en 390 (100 % et 112 %) et 1 280 px, clair et sombre.

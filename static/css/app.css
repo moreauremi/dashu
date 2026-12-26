@@ -18474,7 +18474,7 @@ form.color-picks {
     font: 500 14px/20px var(--font-ui);
   }
 
-  .lieux > .ios-row + .ios-row::before {
+  .lieux > .ios-row.has-icon + .ios-row::before {
     inset-inline: 0;
     height: 1px;
     background: var(--border);
@@ -18520,15 +18520,23 @@ form.color-picks {
     inset: -6px;
   }
 
-  /* Sous le nom de l'espace, pas sous son icône. */
   /* « Automatique » en gras a besoin de plus de place que « Clair ». */
   .settings .perso .segmented > button {
     flex: 1 1 auto;
     padding: 0 8px;
   }
 
+  /* Sous le nom de l'espace, pas sous son icône ; les six sur une ligne, même à 112 %. */
   .espace-couleur .color-picks {
+    flex: 1 1 232px;
+    justify-content: space-between;
+    gap: 6px;
+    max-width: 260px;
     margin-left: 40px;
+  }
+
+  .espace-couleur .color-pick::before {
+    inset: -6px -3px;
   }
 
   .perso-pied {
