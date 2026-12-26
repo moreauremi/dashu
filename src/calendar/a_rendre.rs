@@ -88,14 +88,17 @@ pub async fn entre(
 }
 
 /// La bande des jours affichés, `au_plus` tâches par jour ; `None` si aucun n'en
-/// a. Une tâche faite ne prend jamais la place d'une tâche à faire ; l'ordre reste celui des heures.
+/// a. Une tâche faite ne prend jamais la place d'une tâche à faire, sauf `garde`, qu'on vient de
+/// cocher : elle garde la sienne, pour se décocher. L'ordre reste celui des heures.
 pub fn bande(
     dates: &[NaiveDate],
     taches: Vec<Tache>,
     au_plus: usize,
+    garde: Option<i64>,
     ici: String,
     csrf: String,
 ) -> Option<Bande> {
+    let passe_apres = |t: &Tache| t.faite && Some(t.id) != garde;
     let mut jours: Vec<Jour> = dates
         .iter()
         .map(|date| Jour {
@@ -115,9 +118,14 @@ pub fn bande(
     for jour in &mut jours {
         let total = jour.taches.len();
         let mut a_faire = au_plus;
-        let mut faites = au_plus.saturating_sub(jour.taches.iter().filter(|t| !t.faite).count());
+        let mut faites =
+            au_plus.saturating_sub(jour.taches.iter().filter(|t| !passe_apres(t)).count());
         jour.taches.retain(|t| {
-            let places = if t.faite { &mut faites } else { &mut a_faire };
+            let places = if passe_apres(t) {
+                &mut faites
+            } else {
+                &mut a_faire
+            };
             let montree = *places > 0;
             *places -= usize::from(montree);
             montree
@@ -150,7 +158,14 @@ pub(crate) mod tests {
     fn trois_par_jour_puis_le_reste() {
         let jour = |d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
         let bande = |dates: &[NaiveDate], taches, au_plus| {
-            super::bande(dates, taches, au_plus, String::new(), String::new())
+            super::bande(
+                dates,
+                taches,
+                au_plus,
+                Some(2),
+                String::new(),
+                String::new(),
+            )
         };
         let semaine = [jour(9), jour(10)];
         let cinq = || (1..=5).map(|id| tache(id, jour(10))).collect::<Vec<_>>();
@@ -173,8 +188,10 @@ pub(crate) mod tests {
             assert_eq!(b.jours[0].reste, 2);
             b.jours[0].taches.iter().map(|t| t.id).collect::<Vec<_>>()
         };
-        assert_eq!(montrees(&[1, 2]), [3, 4, 5]);
-        assert_eq!(montrees(&[1, 2, 4]), [1, 3, 5]);
+        assert_eq!(montrees(&[1, 3]), [2, 4, 5]);
+        assert_eq!(montrees(&[1, 3, 4]), [1, 2, 5]);
         assert_eq!(montrees(&[1, 2, 3, 4, 5]), [1, 2, 3]);
+        // La 2 vient d'être cochée : elle garde sa place.
+        assert_eq!(montrees(&[2]), [1, 2, 3]);
     }
 }

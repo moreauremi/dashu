@@ -175,8 +175,10 @@ async fn cocher_puis_revenir_au_meme_endroit() {
 async fn trois_par_jour_en_semaine_toutes_au_jour() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
+    let mut ids = Vec::new();
     for n in 1..=5 {
-        tache(&app, ECOLE, &format!("Tâche {n}"), Some("2026-12-08"), None).await;
+        let id = tache(&app, ECOLE, &format!("Tâche {n}"), Some("2026-12-08"), None).await;
+        ids.push(id);
     }
     let semaine = bande(&mut alice, "ecole", SEMAINE).await;
     assert_eq!(semaine.matches("class=\"cal-tache\"").count(), 3);
@@ -186,6 +188,19 @@ async fn trois_par_jour_en_semaine_toutes_au_jour() {
     let jour = bande(&mut alice, "ecole", "/calendar?view=day&date=2026-12-08").await;
     assert_eq!(jour.matches("class=\"cal-tache\"").count(), 5);
     assert!(!jour.contains("cal-rendre-plus"));
+
+    // Cochée : elle garde sa place dans la page qui revient (htmx nomme son
+    // formulaire), pour se décocher ; au chargement suivant, elle la laisse.
+    let formulaire = format!("tache-{}", ids[0]);
+    assert!(semaine.contains(&format!("<form id=\"{formulaire}\"")));
+    alice
+        .post(&format!("/tasks/{}/status", ids[0]), &[("status", "done")])
+        .await;
+    alice.with_header("hx-trigger", &formulaire);
+    let retour = bande(&mut alice, "ecole", SEMAINE).await;
+    assert!(retour.contains("Fait : Tâche 1") && !retour.contains("Tâche 4"));
+    let ensuite = bande(&mut alice, "ecole", SEMAINE).await;
+    assert!(!ensuite.contains("Tâche 1") && ensuite.contains("Tâche 4"));
 }
 
 #[tokio::test]
@@ -196,8 +211,15 @@ async fn une_tache_du_week_end_n_est_pas_perdue() {
     let page = format!("/e/ecole{SEMAINE}");
     assert!(alice.get(&page).await.body.contains("class=\"cal cal-d5\""));
     // En automatique, une tâche le dimanche montre le week-end, comme un événement.
-    tache(&app, ECOLE, "Dimanche", Some("2026-12-13"), None).await;
+    let id = tache(&app, ECOLE, "Dimanche", Some("2026-12-13"), None).await;
     assert!(alice.get(&page).await.body.contains("class=\"cal cal-d7\""));
+    // Cochée, elle ne l'ouvre plus, mais pas sous la main de qui vient de la cocher.
+    let route = format!("/tasks/{id}/status");
+    alice.post(&route, &[("status", "done")]).await;
+    alice.with_header("hx-trigger", &format!("tache-{id}"));
+    assert!(alice.get(&page).await.body.contains("class=\"cal cal-d7\""));
+    assert!(alice.get(&page).await.body.contains("class=\"cal cal-d5\""));
+    alice.post(&route, &[("status", "todo")]).await;
     // Cinq jours toujours : la grille la signale.
     let moi = app.user_id(ALICE).await;
     sql(&app, "UPDATE users SET cal_week = '5' WHERE id = ?", moi).await;

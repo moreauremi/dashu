@@ -14,6 +14,7 @@ pub mod view;
 
 use askama::Template;
 use axum::extract::{Query, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::Deserialize;
@@ -281,6 +282,7 @@ pub async fn page(
     ctx: Ctx,
     State(state): State<AppState>,
     Query(query): Query<PageQuery>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     // Outil masqué dans cet espace : retour à l'accueil (SPEC, « Outils par espace »).
     if let Some(back) = crate::registry::guard(&ctx, "calendar").await? {
@@ -319,13 +321,17 @@ pub async fn page(
     let events = events_between(&state.db, user, space, overview, first, last).await?;
     let taches = a_rendre::entre(&state.db, &ctx, first, last).await?;
     let has_taches = !taches.is_empty();
+    // La case qu'on vient de toucher : htmx nomme son formulaire (`_a_rendre.html`), redirection comprise.
+    let garde: Option<i64> = headers
+        .get("hx-trigger")
+        .and_then(|v| v.to_str().ok()?.strip_prefix("tache-")?.parse().ok());
 
     let prefs = Prefs::of(&ctx.user);
     let (dates, hidden) = if is_week {
         let samedi = monday + Duration::days(5);
         let ce_week_end = taches
             .iter()
-            .filter(|t| t.jour >= samedi && !t.faite)
+            .filter(|t| t.jour >= samedi && (!t.faite || Some(t.id) == garde))
             .count();
         week_days(monday, &events, ce_week_end, &prefs.week)
     } else {
@@ -392,6 +398,7 @@ pub async fn page(
             &dates,
             taches,
             au_plus,
+            garde,
             href(view_name, date),
             ctx.csrf.clone(),
         );

@@ -9,7 +9,7 @@
     <ul role="list" aria-label="À rendre, {{ jour.label }}">
       {%- for tache in jour.taches %}
       <li class="cal-tache{% if tache.faite %} is-done{% endif %}" data-accent="{{ tache.couleur }}">
-        <form method="post" action="/tasks/{{ tache.id }}/status" hx-swap="innerHTML show:none">
+        <form id="tache-{{ tache.id }}" method="post" action="/tasks/{{ tache.id }}/status" hx-swap="innerHTML show:none">
           <input type="hidden" name="_csrf" value="{{ bande.csrf }}">
           <input type="hidden" name="status" value="{% if tache.faite %}todo{% else %}done{% endif %}">
           <input type="hidden" name="next" value="{{ bande.ici }}">
