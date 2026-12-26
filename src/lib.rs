@@ -19,6 +19,8 @@ pub mod dashboard;
 pub mod db;
 #[cfg(feature = "demo")]
 pub mod demo;
+#[cfg(unix)]
+pub mod descripteurs;
 pub mod ecole;
 pub mod empreintes;
 pub mod essai;

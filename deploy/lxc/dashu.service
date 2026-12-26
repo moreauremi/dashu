@@ -16,6 +16,10 @@ MemoryMax=256M
 # mémoire de dashu (pages de fichiers comprises) et le ralentit, au lieu de
 # le tuer en arrivant à MemoryMax.
 MemoryHigh=192M
+# Descripteurs ouverts (connexions, canaux en direct, fichiers) : 1024 par
+# défaut. Le serveur relève aussi sa limite au démarrage (src/descripteurs.rs),
+# pour les installations dont l'unité date d'avant cette ligne.
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target

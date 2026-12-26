@@ -130,6 +130,8 @@ async fn serve() -> anyhow::Result<()> {
     // Les logs d'abord : la lecture de la configuration peut déjà avertir.
     let env = Env::load();
     init_logging(env.get("LOG_FORMAT").as_deref() == Some("json"));
+    #[cfg(unix)]
+    dashu::descripteurs::relever();
     let (config, pool) = Config::load(&env).await?;
     let bind_addr = config.bind_addr;
     if let Some(files) = &config.files {
