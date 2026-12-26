@@ -176,7 +176,7 @@ jobs:
           node tests/js/sphere.mjs
       # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
       - name: Test JS des liens de l'éditeur
-        run: node tests/js/wikilinks.mjs && node tests/js/adresses.mjs && node tests/js/exif.mjs
+        run: node tests/js/wikilinks.mjs && node tests/js/adresses.mjs && node tests/js/exif.mjs && node tests/js/editeur-vitesse.mjs
       # Les totaux des tableaux : nombres français, Markdown, deux personnes en direct.
       - name: Test JS du total des tableaux
         run: node tests/js/total.mjs && node tests/js/direct.mjs && node tests/js/session.mjs
