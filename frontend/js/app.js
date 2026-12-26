@@ -29,6 +29,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // connexion ».
   const racine = document.documentElement.classList;
   const PARTAGE = "survol.partage";
+  // La connexion, avec ce qui reste à faire sur un ordinateur partagé, et sans page d'arrivée.
+  const SORTI = "/login?compte=sorti";
   const jetonDePage = () => !$(".demo-banner") && $('form[action="/logout"] [name="_csrf"]')?.value;
   let verification = 0;
 
@@ -54,14 +56,20 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         // Le geste peut être le clic qui quitte la page.
         keepalive: true,
       });
-      if (reponse.ok) return;
-    } catch {}
-    gesteEnvoye = 0;
+      if (!reponse.ok) veiller();
+    } catch {
+      // Sans réseau : un nouvel essai dans 5 secondes, au prochain geste.
+      gesteEnvoye -= 55_000;
+    }
   }
   for (const geste of ["pointerdown", "keydown", "wheel"])
     addEventListener(geste, direLeGeste, { capture: true, passive: true });
 
+  // Le formulaire de connexion vaut une heure (`ANONYMOUS_HOURS`).
+  const arrivee = Date.now();
+
   function veiller() {
+    if (location.pathname === "/login" && Date.now() - arrivee > 3600_000) location.replace("/login");
     if (!partagee()) return;
     if (tropTard()) racine.add("gelee");
     verifierSession(true);
@@ -91,8 +99,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       // Un autre onglet a servi pendant ce temps.
       if (tropTard()) dernierGeste = Date.now();
     } else if (partagee()) {
-      // La connexion, sans page d'arrivée.
-      location.replace("/login");
+      location.replace(SORTI);
     } else {
       location.reload();
     }
@@ -100,8 +107,13 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   addEventListener("pagehide", () => {
     if (jetonDePage()) racine.add("gelee");
-    // La page de connexion se quitte vide.
-    $$('#connexion :is([name="email"], [name="password"])').forEach((champ) => (champ.value = ""));
+    // Une page de connexion ou d'inscription se quitte vide.
+    $$('.auth-card :is([type="email"], [type="password"])').forEach((champ) => (champ.value = ""));
+  });
+  // Vers Google ou Microsoft, le mot de passe ne sert pas : il ne part pas avec le formulaire.
+  document.addEventListener("click", (event) => {
+    const bouton = event.target.closest(".auth-card button[formaction]");
+    if (bouton) [...bouton.form.elements].forEach((champ) => champ.type === "password" && (champ.value = ""));
   });
   addEventListener("pageshow", (event) => {
     if (!event.persisted || !jetonDePage()) return;
@@ -152,7 +164,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   function onPage() {
     const app = $("#app");
-    if (app || location.pathname === "/login") tenirLeStockage(app);
+    if ((app || location.pathname === "/login") && tenirLeStockage(app) && location.href.endsWith("/login"))
+      location.replace(SORTI);
     if (location.pathname === "/login") oublierLeCompte();
 
     // Le thème choisi est porté par #app (remplacé à chaque navigation) ; on
@@ -1476,16 +1489,21 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   /** Un compte ouvert sur un ordinateur partagé marque ce que garde le
    *  navigateur ; la première page qui n'est plus à lui l'efface, même quand la
-   *  session a fini sans déconnexion. */
+   *  session a fini sans déconnexion. Vrai si elle vient de le faire. */
   function tenirLeStockage(app) {
     const compte = app?.dataset.partage === undefined ? "" : app.dataset.compte;
+    let efface = false;
     try {
       for (const stockage of [localStorage, sessionStorage]) {
         const avant = stockage.getItem(PARTAGE);
-        if (avant && avant !== compte) stockage.clear();
+        if (avant && avant !== compte) {
+          stockage.clear();
+          efface = true;
+        }
         if (compte) stockage.setItem(PARTAGE, compte);
       }
     } catch {}
+    return efface;
   }
 
   /** Sur la page de connexion : le compte suivant ne voit ni les commandes ni

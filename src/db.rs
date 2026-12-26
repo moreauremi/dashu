@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{ConnectOptions, Connection, SqlitePool};
+use tower_sessions::SessionStore;
+use tower_sessions::session::{Id, Record};
+use tower_sessions::session_store;
 use tower_sessions_sqlx_store::SqliteStore;
 
 /// Nom de la table des sessions, gérée par tower-sessions.
@@ -84,4 +87,50 @@ pub fn session_store(pool: &SqlitePool) -> SqliteStore {
     SqliteStore::new(pool.clone())
         .with_table_name(SESSIONS_TABLE)
         .expect("nom de table de sessions valide")
+}
+
+/// Le magasin des requêtes du site : celui de la bibliothèque, sauf `save`, qui
+/// n'écrit que sur une ligne existante. Une session neuve ou qui change
+/// d'identifiant passe par `create`.
+#[derive(Clone, Debug)]
+pub struct Sessions {
+    store: SqliteStore,
+    pool: SqlitePool,
+}
+
+impl Sessions {
+    pub fn new(pool: &SqlitePool) -> Self {
+        Self {
+            store: session_store(pool),
+            pool: pool.clone(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl SessionStore for Sessions {
+    async fn create(&self, record: &mut Record) -> session_store::Result<()> {
+        self.store.create(record).await
+    }
+
+    async fn save(&self, record: &Record) -> session_store::Result<()> {
+        let data = rmp_serde::to_vec(record)
+            .map_err(|error| session_store::Error::Encode(error.to_string()))?;
+        sqlx::query("UPDATE sessions SET data = ?, expiry_date = ? WHERE id = ?")
+            .bind(data)
+            .bind(record.expiry_date)
+            .bind(record.id.to_string())
+            .execute(&self.pool)
+            .await
+            .map_err(|error| session_store::Error::Backend(error.to_string()))?;
+        Ok(())
+    }
+
+    async fn load(&self, id: &Id) -> session_store::Result<Option<Record>> {
+        self.store.load(id).await
+    }
+
+    async fn delete(&self, id: &Id) -> session_store::Result<()> {
+        self.store.delete(id).await
+    }
 }

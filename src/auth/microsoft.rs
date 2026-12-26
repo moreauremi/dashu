@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tower_sessions::Session;
 
-use super::partage::Choix;
+use super::partage::{COCHEE, Choix};
 use super::profil_externe;
 use super::session::{self, Ctx, dater, set_flash, sign_in};
 use crate::AppState;
@@ -698,6 +698,9 @@ pub async fn retour(
     };
     // Le flux est à usage unique : on le retire de la session quoi qu'il arrive.
     let flux = session.remove::<Flux>(FLUX).await?;
+    if flux.as_ref().is_some_and(|flux| flux.partage) {
+        session.insert(COCHEE, true).await?;
+    }
     if let Some(error) = query.error.as_deref() {
         let consentement = matches!(error, "access_denied" | "consent_required")
             || query

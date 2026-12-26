@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 use tower_sessions::Session;
 
-use super::partage::Choix;
+use super::partage::{COCHEE, Choix};
 use super::profil_externe;
 use super::session::{Compte, compte, dater, set_flash, sign_in};
 use crate::AppState;
@@ -115,7 +115,7 @@ impl GoogleOidc {
         .set_redirect_uri(self.redirect_url.clone());
 
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let demande = client
+        let (url, state, nonce) = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 CsrfToken::new_random,
@@ -124,14 +124,10 @@ impl GoogleOidc {
             .add_scope(Scope::new("email".to_string()))
             // Prénom, nom et photo, pour pré-remplir le profil.
             .add_scope(Scope::new("profile".to_string()))
-            .set_pkce_challenge(challenge);
-        // Ordinateur partagé : Google demande quel compte ouvrir.
-        let demande = if partage {
-            demande.add_prompt(CoreAuthPrompt::SelectAccount)
-        } else {
-            demande
-        };
-        let (url, state, nonce) = demande.url();
+            .set_pkce_challenge(challenge)
+            // Google demande quel compte ouvrir, comme Microsoft.
+            .add_prompt(CoreAuthPrompt::SelectAccount)
+            .url();
 
         let flow = Flow {
             state: state.secret().clone(),
@@ -254,6 +250,9 @@ pub async fn callback(
     }
     // Le flux est à usage unique : on le retire de la session quoi qu'il arrive.
     let flow = session.remove::<Flow>(FLOW_KEY).await?;
+    if flow.as_ref().is_some_and(|flow| flow.partage) {
+        session.insert(COCHEE, true).await?;
+    }
     let (Some(flow), Some(code), Some(returned_state)) = (flow, query.code, query.state) else {
         return Ok(see_other("/login?e=google"));
     };

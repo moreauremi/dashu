@@ -245,7 +245,7 @@ impl AppState {
 pub fn build_router(state: AppState) -> Router {
     // --- Sessions : cookie signé, contenu stocké dans SQLite -------------
     let https = state.config.is_https();
-    let sessions = SessionManagerLayer::new(db::session_store(&state.db))
+    let sessions = SessionManagerLayer::new(db::Sessions::new(&state.db))
         // Le préfixe __Host- oblige le navigateur à n'accepter le cookie
         // qu'en HTTPS, pour ce seul domaine.
         .with_name(if https { "__Host-dashu" } else { "dashu" })

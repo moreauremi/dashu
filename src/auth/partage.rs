@@ -28,6 +28,9 @@ use crate::web::AppResult;
 /// Dans la session : elle a été ouverte sur un ordinateur partagé. Posée ou
 /// retirée par `session::sign_in`, à chaque connexion.
 pub const PARTAGE: &str = "partage";
+/// Dans une session sans compte : la case revient cochée sur la page de
+/// connexion, et reste décochable. Le choix, lui, part avec le formulaire.
+pub const COCHEE: &str = "partage-coche";
 /// Sans un geste pendant ce temps, la session est finie.
 pub const HEURES: i64 = 2;
 

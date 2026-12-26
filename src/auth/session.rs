@@ -503,6 +503,7 @@ pub async fn sign_in(
     } else {
         session.remove::<bool>(partage::PARTAGE).await?;
     }
+    session.remove::<bool>(partage::COCHEE).await?;
     // Partagée : `partage::tenir` remplace cette durée.
     session.set_expiry(Some(Expiry::OnInactivity(Duration::days(LOGGED_IN_DAYS))));
     // Les espaces de départ existent dès la première connexion.

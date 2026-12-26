@@ -25,6 +25,10 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 # Authentification
 tower-sessions = { version = "0.15.0", default-features = false, features = ["axum-core", "signed"] }
 tower-sessions-sqlx-store = { version = "0.15.1", default-features = false, features = ["sqlite"] }
+# Déjà tirées par tower-sessions, mêmes versions : le magasin des sessions
+# (src/db.rs) suit son trait et son format.
+async-trait = "0.1.92"
+rmp-serde = "1.3.1"
 argon2 = "0.6.0"
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
 # Déjà tirée par tower_governor, même version : compteurs par compte.

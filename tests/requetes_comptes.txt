@@ -72,7 +72,7 @@ dynamique src/reinit.rs 4 : mot de passe oublié : numéro du compte de l'adress
 dynamique src/auth/session.rs 1 : nombre d'invitations en attente du compte connecté (space_invitations, user_id = lui), `users` non lu
 dynamique src/dashboard/depart.rs 1 : « Pour commencer » : le compte lui-même (son nom d'utilisateur, le nom de son école) et quatre booléens sur ses propres données
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
-dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
+dynamique src/db.rs 2 : pragma_foreign_key_check au démarrage ; l'enregistrement de la session en cours, par son propre identifiant (table sessions seulement)
 dynamique src/ecole.rs 4 : page « Gérer l'école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue) ; actifs par semaine : total de l'école du compte, masqué sous 5
 dynamique src/essai.rs 1 : fin d'essai du compte connecté (ou du compte de l'API) : une date, par identifiant, jointe à sa seule ligne d'abonnement (compte_id = u.id) ; rien d'autre n'est lu
 dynamique src/annuaire.rs 7 : annuaire « Mon école » : toujours organisation_id = l'école du compte connecté (lue par Ctx, jamais un paramètre), trouvable = 1 et nom d'utilisateur posé, jamais soi-même ; rend prénom, nom, @nom, initiales, administrateur d'école et photo présente (booléen), jamais l'adresse ; photo d'un camarade : même école, trouvable, case cochée ; ouverture de l'école (table organisations) ; case photo du compte lui-même

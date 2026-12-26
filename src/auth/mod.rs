@@ -33,9 +33,9 @@ use session::{ANONYMOUS_HOURS, sign_in};
 /// ou que l'adresse ne soit pas autorisée : le formulaire ne révèle rien.
 const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
 
-/// Après la déconnexion d'un ordinateur partagé : ce que Survol ne peut pas
+/// Après la fin d'une session sur un ordinateur partagé : ce que Survol ne peut pas
 /// effacer lui-même.
-const SORTI: &str = "Tu es déconnecté de Survol. L'historique du navigateur et tes téléchargements restent sur cet ordinateur. Si tu es passé par Google ou Microsoft, déconnecte-toi aussi chez eux.";
+const SORTI: &str = "Tu es déconnecté de Survol. Déconnecte-toi aussi de Google ou Microsoft si tu es passé par là. L'historique, tes téléchargements et un mot de passe gardé par le navigateur restent sur cet ordinateur.";
 
 #[derive(Template)]
 #[template(path = "login.html")]
@@ -54,7 +54,8 @@ struct LoginPage<'a> {
     app: bool,
     /// Le ciel de l'heure, sur téléphone (`_ciel.html`).
     ciel: &'static str,
-    /// « Ordinateur partagé » reste coché après un mot de passe refusé.
+    /// « Ordinateur partagé » reste coché après un mot de passe refusé, un retour
+    /// raté de Google ou Microsoft, ou « Se reconnecter ».
     partage: bool,
 }
 
@@ -96,8 +97,12 @@ pub async fn reconnecter(
         compte: ctx.user.id,
         page: page.into(),
     };
+    let partage = partage::est_partagee(&ctx.session).await?;
     ctx.session.flush().await?;
     csrf_anonyme(&ctx.session).await?;
+    if partage {
+        ctx.session.insert(partage::COCHEE, true).await?;
+    }
     ctx.session.insert(RECONNEXION, demande).await?;
     Ok(see_other("/login"))
 }
@@ -108,12 +113,15 @@ pub async fn reconnecter(
 /// demandé une reconnexion ([`reconnecter`]), sinon le dashboard. L'autorisation en attente est gardée dans la session, que
 /// la connexion conserve.
 pub async fn after_sign_in(session: &Session) -> AppResult<String> {
+    let partage = partage::est_partagee(session).await?;
     // La page demandée avant la connexion (session expirée), gardée par
-    // `Ctx` : on y revient, espace compris (`/e/ecole/notes`).
+    // `Ctx` : on y revient, espace compris (`/e/ecole/notes`). Pas sur un
+    // ordinateur partagé : la demande peut venir d'une autre personne.
     let wanted = session
         .remove::<String>(session::AFTER_LOGIN)
         .await?
         .filter(|path| crate::web::local_path(Some(path)) == path.as_str());
+    let wanted = wanted.filter(|_| !partage);
     let reconnexion = session.remove::<Reconnexion>(RECONNEXION).await?;
     if let Some(app) = crate::appli::connexion::suite(session).await? {
         return Ok(app.to_string());
@@ -141,7 +149,8 @@ pub struct LoginQuery {
     /// Code d'erreur posé par le retour de Google.
     e: Option<String>,
     /// `supprime` : le compte vient d'être supprimé (`settings::suppression`).
-    /// `sorti` : déconnexion d'un ordinateur partagé ([`logout`]).
+    /// `sorti` : fin d'une session sur un ordinateur partagé ([`logout`], et
+    /// app.js quand elle finit toute seule).
     compte: Option<String>,
 }
 
@@ -170,10 +179,15 @@ pub async fn login_page(
         Some("supprime") => Some(
             "Ton compte est supprimé. Il disparaît aussi des sauvegardes au plus tard dans 30 jours.",
         ),
-        Some("sorti") => Some(SORTI),
+        Some("sorti") => {
+            // La connexion suivante commence à l'Accueil.
+            session.remove::<String>(session::AFTER_LOGIN).await?;
+            Some(SORTI)
+        }
         _ => None,
     };
-    render_login(&state, &session, "", error, notice, false, StatusCode::OK).await
+    let partage = session.get::<bool>(partage::COCHEE).await?.unwrap_or(false);
+    render_login(&state, &session, "", error, notice, partage, StatusCode::OK).await
 }
 
 /// Le jeton CSRF d'une page de formulaire sans compte connecté : il vit dans
@@ -307,7 +321,8 @@ pub async fn logout(session: Session) -> AppResult<Response> {
     };
     // Supprime la session côté serveur et le cookie.
     session.flush().await?;
-    Ok(see_other(suite))
+    // Et ce que le navigateur a gardé en cache : photo, aperçus de fichiers.
+    Ok(([("clear-site-data", "\"cache\"")], see_other(suite)).into_response())
 }
 
 /// `GET /session` : 204 si la page qui demande (son jeton CSRF, propre à une
