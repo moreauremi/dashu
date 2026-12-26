@@ -21,6 +21,7 @@ src/dashboard/mod.rs 6ca38a02efd1 : widget Fichiers : rangés dans un espace du 
 src/dashboard/mod.rs b3d1da7f1011 : leur nombre, même filtre
 src/dashboard/mod.rs 0998fd78eb78 : widget des liens : fichiers rangés dans un espace du compte (space_access)
 src/dashboard/mod.rs 53cee3430133 : nombre et taille seulement ; la règle complète
+src/dashboard/jour/moment.rs 96758c2d0769 : page d'un moment : nom des fichiers cités par la note du compte, dans un espace auquel il a accès (space_access)
 src/files/acces.rs 0ff378c7194a : voir : le contrôle unique (fichier_visible!)
 src/files/acces.rs 29a33a6b75f4 : par_lien : le jeton du lien tient lieu de compte ; son auteur doit encore voir l'espace
 src/files/acces.rs fb1f06bdac36 : pour_export : espaces dont le compte est propriétaire

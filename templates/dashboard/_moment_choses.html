@@ -1,0 +1,35 @@
+{#- « Pour aujourd'hui » et « Pour la prochaine fois » d'un moment (src/dashboard/jour/moment.rs) : aussi la réponse
+    d'une case cochée et d'un ajout. Les cases sont celles de Tâches. -#}
+{%- macro liste(choses, requete) %}
+<ul class="tasks" role="list">
+  {% for t in choses %}
+  <li class="task{% if t.done %} is-done{% endif %}">
+    <button id="chose-{{ t.id }}" class="check" type="button" role="checkbox" aria-checked="{{ t.done }}" aria-label="{{ t.title }}, {{ t.quand }}"
+            hx-vals='{"tache": {{ t.id }}}' hx-post="/moment/coche?{{ requete }}" hx-target="#moment-choses" hx-swap="outerHTML">{{ crate::assets::icon("check")|safe }}</button>
+    <span class="task-main">
+      <span class="task-title"><a class="task-text" href="/tasks/{{ t.id }}">{{ t.title }}</a></span>
+      <span class="moment-date{% if t.retard %} is-late{% endif %}">{{ t.quand }}</span>
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro -%}
+<div id="moment-choses">
+  <section aria-labelledby="moment-ici-t">
+    <h2 id="moment-ici-t">{% if aujourdhui %}Pour aujourd'hui{% else %}Pour ce jour-là{% endif %}</h2>
+    <div class="card">
+      {% if ici.is_empty() %}<p class="moment-vide">Rien à faire {% if aujourdhui %}pour aujourd'hui{% else %}pour ce jour-là{% endif %}.</p>{% else %}{% call liste(ici, requete) %}{% endcall %}{% endif %}
+    </div>
+  </section>
+  <section aria-labelledby="moment-suite-t">
+    <h2 id="moment-suite-t">Pour la prochaine fois</h2>
+    <div class="card">
+      {% if !ensuite.is_empty() %}{% call liste(ensuite, requete) %}{% endcall %}{% endif %}
+      <form class="moment-ajout" hx-post="/moment/tache?{{ requete }}" hx-target="#moment-choses" hx-swap="outerHTML">
+        <input id="moment-chose" type="text" name="titre" maxlength="200" required autocomplete="off" aria-label="Chose à faire pour la prochaine fois" aria-describedby="moment-quand" placeholder="Une chose à faire">
+        <button class="btn btn-primary" type="submit">Ajouter</button>
+      </form>
+    </div>
+    <p id="moment-quand" class="hint">{% if let Some(jour) = prochaine %}Datée toute seule : la prochaine fois, c'est {{ jour }}.{% else %}Pas de prochaine date connue : la chose à faire reste sans date, tu pourras la dater dans Tâches.{% endif %}</p>
+  </section>
+</div>

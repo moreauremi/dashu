@@ -4,8 +4,8 @@
 //! cours en tête et ce qui presse. Il se charge après la page, par `GET /widgets/aujourdhui?page=…` ;
 //! `layout.html` ne pose que son cadre. Sous 861 px, il n'existe pas.
 //!
-//! Dans la note d'un cours (titre « matière – date »), il parle de ce cours :
-//! ses autres séances et la prochaine.
+//! Dans la note d'un moment, il parle de lui : ses autres séances et la
+//! prochaine.
 
 use askama::Template;
 use axum::response::Response;
@@ -13,7 +13,8 @@ use chrono::{Datelike, Days, NaiveDate};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-use super::{Evenement, Journee, Ligne, Note, SEPARATEUR, TacheDatee, Tete};
+use super::moment::{self, Note};
+use super::{Evenement, Journee, Ligne, TacheDatee, Tete};
 use crate::auth::session::Ctx;
 use crate::dashboard::depart;
 use crate::spaces::SpaceTag;
@@ -24,13 +25,11 @@ use crate::web::{self, AppResult};
 const LIGNES: usize = 3;
 /// Tâches de la semaine montrées à côté de l'Agenda.
 const TACHES_SEMAINE: usize = 8;
-/// Cours à venir relus pour trouver le prochain d'une matière.
-const A_VENIR: i64 = 300;
 /// La page à côté de laquelle se tient le rail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Page {
-    /// Aussi Notes, Fichiers et une note sans cours : le rail complet.
+    /// Aussi Notes, Fichiers, un moment et une note sans moment : le rail complet.
     Accueil,
     Note,
     Agenda,
@@ -80,6 +79,7 @@ fn page_de(chemin: &str) -> Option<(Page, Option<i64>)> {
     match chemin {
         "/" | "/files" => Some((Page::Accueil, None)),
         "/calendar" => Some((Page::Agenda, None)),
+        "/moment" => Some((Page::Accueil, None)),
         "/tasks" => Some((Page::Taches, None)),
         _ => numero("/notes/")
             .map(|id| (Page::Note, Some(id)))
@@ -105,37 +105,24 @@ pub async fn compte_neuf(db: &SqlitePool, user: &crate::auth::session::User) -> 
     .await?)
 }
 
-/// La note ouverte, si son titre est celui d'une note de cours.
+/// La note ouverte, si elle tient à un moment.
 struct Ouverte {
     id: i64,
     space_id: i64,
-    matiere: String,
+    nom: String,
     date: NaiveDate,
-}
-
-/// « Bloc 2 – SQL – 1er mars 2027 » : la matière et le jour. Un titre changé
-/// à la main n'est plus reconnu.
-fn cours_du_titre(titre: &str) -> Option<(&str, NaiveDate)> {
-    let (nom, date) = titre.trim().rsplit_once(SEPARATEUR)?;
-    let mots: Vec<&str> = date.split_whitespace().collect();
-    let [jour, mois, annee] = mots.as_slice() else {
-        return None;
-    };
-    let mois = (0..12).find(|&m| time::month_name(m) == mois.to_lowercase())?;
-    let jour = jour.trim_end_matches("er").parse().ok()?;
-    NaiveDate::from_ymd_opt(annee.parse().ok()?, mois + 1, jour).map(|date| (nom.trim(), date))
 }
 
 /// La note `id` parmi celles que le compte peut lire. Celle d'un autre compte
 /// répond comme une note qui n'existe pas : le rail complet, sans rien en dire.
 fn ouverte(notes: &[Note], id: i64) -> Option<Ouverte> {
     let note = notes.iter().find(|n| n.id == id)?;
-    let (matiere, date) = cours_du_titre(&note.titre)?;
+    let lien = note.lien.as_ref()?;
     Some(Ouverte {
         id,
         space_id: note.space_id,
-        matiere: matiere.to_string(),
-        date,
+        nom: lien.nom.clone(),
+        date: time::paris_date(lien.debut),
     })
 }
 
@@ -146,33 +133,26 @@ struct Seance {
 }
 
 /// Les séances, de la plus récente à la plus ancienne.
-fn seances<'a>(notes: impl Iterator<Item = (i64, &'a str)>, aujourdhui: NaiveDate) -> Vec<Seance> {
-    let mut dates: Vec<(i64, NaiveDate)> = notes
-        .filter_map(|(id, titre)| Some((id, cours_du_titre(titre)?.1)))
-        .collect();
+fn seances(mut dates: Vec<(i64, NaiveDate)>, aujourdhui: NaiveDate) -> Vec<Seance> {
     dates.sort_by_key(|&(id, date)| std::cmp::Reverse((date, id)));
     dates
         .into_iter()
         .map(|(id, date)| Seance {
             id,
-            jour: if date.year() == aujourdhui.year() {
-                time::weekday_day_month(date)
-            } else {
-                time::date_long(date)
-            },
+            jour: moment::jour_dit(date, aujourdhui),
         })
         .collect()
 }
 
-/// Un cours à venir d'une matière.
+/// La prochaine séance du même sujet.
 struct Prochain {
+    cours: bool,
     jour: String,
     /// « 15:30 – 18:30 · B112 »
     detail: String,
 }
 
 /// Le prochain cours de la matière, après le jour de la note.
-// raccourci : les 300 prochains cours du compte sont relus, le titre d'un cours n'étant pas indexé par matière ; à filtrer en base si un agenda dépasse 300 cours entre deux séances.
 async fn prochain(
     db: &SqlitePool,
     ctx: &Ctx,
@@ -183,23 +163,26 @@ async fn prochain(
         return Ok(None);
     }
     let de = j.now.max(time::day_start(o.date + Days::new(1)));
-    let nom = o.matiere.to_lowercase();
-    Ok(super::evenements(db, ctx, (de, i64::MAX), false, A_VENIR)
-        .await?
-        .into_iter()
-        .filter(|e| e.starts_at >= de && e.space_id == o.space_id)
-        .find(|e| super::matiere(&e.title).to_lowercase() == nom)
-        .map(|e| {
-            let heures = time::span(e.starts_at, e.ends_at);
-            Prochain {
-                jour: time::weekday_day_month(time::paris_date(e.starts_at)),
-                detail: if e.location.is_empty() {
-                    heures
+    Ok(
+        moment::prochaine(db, ctx.user.id, &j.sujets, (o.space_id, &o.nom), de)
+            .await?
+            .map(|e| {
+                let heures = if e.all_day {
+                    "toute la journée".to_string()
                 } else {
-                    format!("{heures} · {}", e.location)
-                },
-            }
-        }))
+                    time::span(e.starts_at, e.ends_at)
+                };
+                Prochain {
+                    cours: e.cours(),
+                    jour: time::weekday_day_month(time::paris_date(e.starts_at)),
+                    detail: if e.location.is_empty() {
+                        heures
+                    } else {
+                        format!("{heures} · {}", e.location)
+                    },
+                }
+            }),
+    )
 }
 
 /// La part du cours déjà passée, entre 0 et 1.
@@ -385,19 +368,16 @@ pub(super) async fn fragment(
     }
     let cours = match &ouverte {
         Some(o) => {
-            let memes = j.notes.iter().filter(|n| {
-                n.space_id == o.space_id
-                    && n.id != o.id
-                    && super::de_la_matiere(n.titre.trim(), &o.matiere)
-            });
-            let titre = if maintenant.as_ref().is_some_and(|m| m.ici) {
-                "Séances d'avant de ce cours".to_string()
-            } else {
-                format!("Autres séances de {}", o.matiere)
+            let memes = j.sujets.du_sujet(&j.notes, o.space_id, o.space_id, &o.nom);
+            let memes = memes.into_iter().filter(|(n, _)| n.id != o.id);
+            let titre = match maintenant.as_ref().filter(|m| m.ici) {
+                Some(m) if m.tete.ligne.cours => "Séances d'avant de ce cours".to_string(),
+                Some(_) => "Les fois d'avant".to_string(),
+                None => format!("Autres séances de {}", o.nom),
             };
             Some((
                 titre,
-                seances(memes.map(|n| (n.id, n.titre.as_str())), j.aujourdhui),
+                seances(memes.map(|(n, jour)| (n.id, jour)).collect(), j.aujourdhui),
                 prochain(db, ctx, &j, o).await?,
             ))
         }
@@ -490,10 +470,7 @@ fn maintenant(ctx: &Ctx, j: &Journee, e: &Evenement, ouverte: Option<&Ouverte>) 
             de: time::hm(e.starts_at),
             a: time::hm(e.ends_at),
         }),
-        seances: seances(
-            tete.notes.iter().map(|(id, titre)| (*id, titre.as_str())),
-            j.aujourdhui,
-        ),
+        seances: seances(tete.notes.clone(), j.aujourdhui),
         ici,
         compact: ouverte.is_some() && !ici,
         creer: jour <= j.aujourdhui + Days::new(1),
@@ -718,36 +695,13 @@ mod tests {
     }
 
     #[test]
-    fn la_note_d_un_cours_se_reconnait_a_son_titre() {
-        let titre = super::super::titre_de_note("Bloc 2 – SQL", jour(2027, 3, 1));
-        assert_eq!(
-            cours_du_titre(&titre),
-            Some(("Bloc 2 – SQL", jour(2027, 3, 1)))
-        );
-        assert_eq!(
-            cours_du_titre("CEJM – 24 Décembre 2026"),
-            Some(("CEJM", jour(2026, 12, 24)))
-        );
-        // Renommée, ou une date qui n'existe pas.
-        for titre in [
-            "CEJM : le RGPD",
-            "CEJM – fiches",
-            "CEJM – 24 décembre",
-            "CEJM – 31 février 2027",
-            "CEJM – 24 décembre 2026 (relu)",
-        ] {
-            assert_eq!(cours_du_titre(titre), None, "{titre}");
-        }
-    }
-
-    #[test]
     fn les_seances_vont_de_la_plus_recente_a_la_plus_ancienne() {
-        let notes = [
-            (1, "CEJM – 10 décembre 2026"),
-            (2, "CEJM – 24 décembre 2026"),
-            (3, "CEJM – 3 septembre 2025"),
+        let notes = vec![
+            (1, jour(2026, 12, 10)),
+            (2, jour(2026, 12, 24)),
+            (3, jour(2025, 9, 3)),
         ];
-        let liste = seances(notes.into_iter(), jour(2026, 12, 24));
+        let liste = seances(notes, jour(2026, 12, 24));
         let dit: Vec<_> = liste.iter().map(|s| (s.id, s.jour.as_str())).collect();
         assert_eq!(
             dit,
@@ -768,7 +722,8 @@ mod tests {
             starts_at,
             ends_at,
             all_day,
-            cours: true,
+            event_id: None,
+            ecole: true,
         };
         let au = |now, jour: Vec<Evenement>| {
             let j = Journee {
@@ -779,6 +734,7 @@ mod tests {
                 suivant: None,
                 sources: true,
                 notes: Vec::new(),
+                sujets: Default::default(),
             };
             recharge(j.en_tete(), &j)
         };
@@ -814,7 +770,8 @@ mod tests {
             cours,
             space_id: 1,
             debut: 0,
-            titre: String::new(),
+            empreinte: String::new(),
+            moment: String::new(),
             note: None,
         };
         assert_eq!(
@@ -841,6 +798,7 @@ mod tests {
                 suivant: None,
                 sources: true,
                 notes: Vec::new(),
+                sujets: Default::default(),
             };
             let e = Evenement {
                 space_id: 1,
@@ -849,7 +807,8 @@ mod tests {
                 starts_at: debut,
                 ends_at: fin,
                 all_day,
-                cours: true,
+                event_id: None,
+                ecole: true,
             };
             bref(Some(&e), &j).map(|b| format!("{} {} {}", b.mot, b.heure, b.en_cours))
         };

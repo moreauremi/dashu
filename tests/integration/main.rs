@@ -75,6 +75,7 @@ mod minuteur;
 mod modeles_notes;
 mod modules_acces;
 mod modules_compte;
+mod moment;
 mod noms_utilisateur;
 mod note_rapide;
 mod notes;

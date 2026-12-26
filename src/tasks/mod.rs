@@ -27,7 +27,7 @@ pub mod repeat;
 pub const PRIORITIES: &[&str] = &["low", "normal", "high"];
 /// Colonnes du Kanban (statuts d'une tâche).
 pub const STATUSES: &[&str] = &["todo", "doing", "done"];
-const TITLE_MAX: usize = 200;
+pub(crate) const TITLE_MAX: usize = 200;
 /// Longueur d'une note de tâche, en caractères.
 pub const NOTE_MAX: usize = 4000;
 pub(crate) const ITEM_MAX: usize = 200;

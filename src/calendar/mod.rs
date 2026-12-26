@@ -460,26 +460,52 @@ pub(crate) async fn events_between(
 ) -> AppResult<Vec<EventRow>> {
     let from = time::day_start(first);
     let to = time::day_start(last + Duration::days(1));
-    let events = sqlx::query_as!(
-        EventRow,
-        r#"SELECT e.title AS "title!: String", e.location AS "location!: String",
-                  e.starts_at AS "starts_at!: i64", e.ends_at AS "ends_at!: i64",
-                  e.all_day AS "all_day!: bool", e.event_id AS "event_id: i64",
-                  CASE WHEN e.space_id = ?2 THEN '' ELSE sp.name END AS "tag!: String",
-                  CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END AS "tag_color!: String"
-           FROM agenda_items e
-           JOIN spaces sp ON sp.id = e.space_id
-           WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND e.ends_at > ?4 AND e.starts_at < ?5
-           ORDER BY e.starts_at, e.ends_at"#,
-        user,
-        space,
-        overview,
-        from,
-        to
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(events)
+    type Lu = (
+        String,
+        String,
+        i64,
+        i64,
+        bool,
+        Option<i64>,
+        i64,
+        String,
+        String,
+    );
+    let rows: Vec<Lu> =
+        sqlx::query_as(
+            r#"SELECT e.title, e.location, e.starts_at, e.ends_at, e.all_day, e.event_id, e.space_id,
+                      CASE WHEN e.space_id = ?2 THEN '' ELSE sp.name END,
+                      CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END
+               FROM agenda_items e
+               JOIN spaces sp ON sp.id = e.space_id
+               WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND e.ends_at > ?4 AND e.starts_at < ?5
+               ORDER BY e.starts_at, e.ends_at"#,
+        )
+        .bind(user)
+        .bind(space)
+        .bind(overview)
+        .bind(from)
+        .bind(to)
+        .fetch_all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(title, location, starts_at, ends_at, all_day, event_id, espace, tag, tag_color)| {
+                EventRow {
+                    href: crate::dashboard::jour::moment::adresse(espace, starts_at, &title),
+                    title,
+                    location,
+                    starts_at,
+                    ends_at,
+                    all_day,
+                    tag,
+                    tag_color,
+                    event_id,
+                }
+            },
+        )
+        .collect())
 }
 
 /// Grille du widget « Calendrier » du dashboard, avec les mêmes règles que
@@ -592,7 +618,7 @@ pub async fn refresh(
     Ok(retour)
 }
 
-fn capitalize(text: &str) -> String {
+pub(crate) fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -618,6 +644,7 @@ mod tests {
             tag: String::new(),
             tag_color: "teal".into(),
             event_id: None,
+            href: String::new(),
         }
     }
 

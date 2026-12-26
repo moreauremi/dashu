@@ -615,16 +615,12 @@ async fn une_journee_ajoutee_va_dans_la_fiche_l_agenda_le_gantt_et_google() {
     );
     assert!(!fiche.body.contains(&format!("/calendar/events/{event}")));
 
-    // Dans l'Agenda : l'événement ordinaire, avec son formulaire habituel.
+    // Dans l'Agenda : l'événement ordinaire, avec la page de son moment.
     let agenda = alice
         .get(&format!("/e/entreprise/calendar?view=week&date={week}"))
         .await;
     assert!(agenda.body.contains("Atelier Test — Paramétrage"));
-    assert!(
-        agenda
-            .body
-            .contains(&format!("href=\"/calendar/events/{event}\""))
-    );
+    assert!(agenda.body.contains("href=\"/moment?espace="));
 
     // Dans le Gantt de la période qui la contient.
     let gantt = alice.get(&format!("{LIST}?vue=globale&du={week}")).await;

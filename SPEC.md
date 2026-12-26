@@ -4558,4 +4558,34 @@ Un tableau blanc partagé dans un espace : dessin, formes, flèches, textes, pos
 
 ## Hors de la version 1
 
-Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, cours d'un agenda importé (ils n'ont pas de page).
+Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, bouton « Nouveau tableau » sur un cours d'agenda importé.
+
+# Un moment et son fil
+
+Lot 1 de la vision du 26 décembre 2026 (maquette validée par Rémi le même jour). Un **moment** est un événement de l'Agenda, d'où qu'il vienne : créé dans Survol, reçu de Google, reçu par un lien iCal. Son **fil** réunit les moments du même sujet : un cours, un client, un projet. Migration `0087_moments.sql`, code dans `src/dashboard/jour/moment.rs`.
+
+## Fonctionnement
+
+- **La page d'un moment** (`GET /moment`) s'ouvre depuis la journée du téléphone, le rail de l'ordinateur et l'Agenda : heure, titre, lieu, espace, sujet. « Modifier » n'est là que pour un événement créé dans Survol.
+- **Son adresse** porte l'espace, l'instant de début et une empreinte courte du titre (12 caractères de SHA-256), jamais le titre : le nom d'un rendez-vous ne va ni dans l'historique ni dans un journal. L'identifiant d'une ligne change à chaque relecture, il ne sert donc pas. Un moment déplacé ou annulé rend 404 à son ancienne adresse.
+- **La dernière fois** : la note la plus récente du même sujet, dans le même espace, un jour d'avant. On en montre le début (ce qui est écrit sous « Pendant », sinon le haut). Séance passée sans note : on le dit, avec son jour. Sinon : « C'est la première fois. »
+- **Pour aujourd'hui** (« Pour ce jour-là » à une autre date) : les tâches notées sur ce sujet, dues ce jour, et celles en retard. **Pour la prochaine fois** : on écrit une chose, elle devient une tâche ordinaire, datée de la prochaine séance connue du sujet. Sans prochaine séance, elle reste sans date et la page le dit.
+- **La note du moment** : « Prendre des notes » la crée une seule fois, préparée : date, heure et lieu, « Avant » (la dernière fois, ce qui était à faire), « Pendant », « À faire ». Une note qui existe n'est jamais modifiée. Elle tient au moment par un lien : renommée, elle est toujours trouvée ; l'agenda relu ou la séance déplacée, elle suit. Une note d'avant ces liens, reconnue à son titre « nom – date », reçoit le sien dès qu'elle est vue. Deux séances du même nom le même jour partagent la même note.
+- **Le sujet** est le nom de l'événement, sans l'enseignant ni la salle dans un espace d'école. Il se corrige sur la page (un sujet connu, un autre, ou « Aucun sujet ») ; la correction vaut pour tous les moments du même nom dans cet espace, passés et à venir. On écrit « Matière » pour un vrai cours, « Sujet » ailleurs.
+- **Notes et fichiers** : les autres notes du sujet, et les fichiers posés dans la note du moment.
+- **Chacun son fil** : les liens et les corrections sont par compte, même dans un espace partagé. Une note d'espace partagé en lecture seule se lit, et le compte prend la sienne.
+- **Export** : `moments.csv` (notes et tâches rattachées, sujets corrigés). La suppression du compte, d'une note, d'une tâche ou d'un espace emporte ce qui en dépend.
+
+## Critères d'acceptation
+
+- [ ] L'agenda relu, une séance déplacée ou une note renommée : la note du moment est toujours la bonne, une seule fois.
+- [ ] Une série garde une note par date, même si toute la série change d'heure.
+- [ ] Deux touchers rapprochés sur « Prendre des notes » font une seule note.
+- [ ] Le moment d'un autre compte rend 404, à la lecture comme à l'écriture, même dans un espace partagé.
+- [ ] Une chose notée pour la prochaine fois est dans Tâches, à la bonne date, et sur la page de la séance suivante.
+- [ ] « Appel Mme Brun » corrigé en « Maison Brun » retrouve la dernière fois, aujourd'hui et aux prochains moments du même nom.
+- [ ] Aucun titre d'événement dans une adresse.
+
+## Hors de ce lot
+
+Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à un sujet, tâche redatée quand la séance bouge, fichiers rattachés sans passer par une note, recherche par moment, démo.
