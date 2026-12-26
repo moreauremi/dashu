@@ -10,7 +10,7 @@
     <button class="ios-row" value="garder"><span class="ios-t"><span class="ios-n">Garder les deux</span><span class="ios-s">{% if en_note %}La nouvelle{% else %}Le nouveau{% endif %} s'appellera « {{ libre }} ».</span></span></button>
     <button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer {% if note %}l'ancienne{% else %}l'ancien{% endif %}</span><span class="ios-s">{% if note %}Elle{% else %}Il{% endif %} va dans la corbeille, où {% if note %}elle{% else %}il{% endif %} reste {{ jours }} jours.</span></span></button>
     {% else %}
-    <p class="sheet-head"><b id="meme-nom-t" tabindex="-1" autofocus>{% if autres > 0 %}{{ noms.len() }} des {{ noms.len() + autres }} fichiers existent déjà ici{% else %}Les {{ noms.len() }} fichiers existent déjà ici{% endif %}</b>Un seul choix pour les {{ noms.len() }}.{% if autres == 1 %} L'autre est envoyé dans tous les cas.{% else if autres > 1 %} Les {{ autres }} autres sont envoyés dans tous les cas.{% endif %}</p>
+    <p class="sheet-head"><b id="meme-nom-t" tabindex="-1" autofocus>{% if autres > 0 %}{{ noms.len() }} des {{ noms.len() + autres }} fichiers existent déjà ici{% else %}Les {{ noms.len() }} fichiers existent déjà ici{% endif %}</b>Un seul choix pour les {{ noms.len() }}.{% if autres == 1 %} L'autre est nouveau.{% else if autres > 1 %} Les {{ autres }} autres sont nouveaux.{% endif %}</p>
     <ul class="meme-nom-liste" role="list">
       {% for nom in noms.iter().take(5) %}<li>{{ crate::assets::icon("file")|safe }}<span>{{ nom }}</span></li>{% endfor %}
       {% if noms.len() > 5 %}<li>et {{ noms.len() - 5 }} de plus</li>{% endif %}
