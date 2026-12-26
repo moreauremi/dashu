@@ -7,6 +7,7 @@ mod common;
 mod abonnement;
 mod accueil_ios;
 mod accueil_jour;
+mod administration;
 mod adresse;
 mod agenda_ajout;
 mod agenda_evenements;

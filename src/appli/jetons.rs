@@ -18,9 +18,9 @@ use crate::web::{AppResult, csrf};
 const PREFIXE: &str = "survolapp_";
 const JOUR: i64 = 86_400;
 const CODE_SECONDES: i64 = 60;
-pub(super) const ACCES_SECONDES: i64 = 3600;
+pub(crate) const ACCES_SECONDES: i64 = 3600;
 /// Sans usage, le téléphone est à reconnecter.
-const SANS_USAGE: i64 = 30 * JOUR;
+pub(crate) const SANS_USAGE: i64 = 30 * JOUR;
 /// Un compte d'école se reconnecte au plus tard au bout de 90 jours.
 const ECOLE: i64 = 90 * JOUR;
 /// Réponse de renouvellement perdue (tunnel, téléphone verrouillé) : l'ancien

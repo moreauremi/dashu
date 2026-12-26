@@ -816,7 +816,7 @@ impl Live {
         Some(message)
     }
 
-    /// Nombre de sessions ouvertes (pour les tests).
+    /// Nombre de notes ouvertes en direct (page d'administration, tests).
     pub fn open_rooms(&self) -> usize {
         self.rooms().len()
     }

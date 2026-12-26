@@ -4,6 +4,7 @@
 //! requêtes SQL. Ce fichier assemble le tout : état partagé et routeur.
 
 pub mod abonnement;
+pub mod administration;
 pub mod annonces;
 pub mod annuaire;
 pub mod api;
@@ -132,6 +133,8 @@ pub struct AppState {
     pub exports: export::Running,
     /// Tenu pendant l'envoi d'une annonce par courriel : un seul à la fois.
     pub envoi_annonce: Arc<tokio::sync::Mutex<()>>,
+    /// Démarrage de ce processus (page `administration`).
+    pub demarre_le: i64,
     /// Tenu par tout ce qui change un abonnement chez Stripe (payer, se
     /// rétracter, webhook, suppression de compte) : une chose à la fois.
     /// raccourci : un seul verrou pour tous les comptes, un par compte si les
@@ -231,6 +234,7 @@ impl AppState {
             restart: Arc::default(),
             exports: Arc::default(),
             envoi_annonce: Arc::default(),
+            demarre_le: time::now(),
             paiement: Arc::default(),
             devices_seen: Arc::default(),
             connexions: Arc::default(),
@@ -1035,6 +1039,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/messages/ecrire/{user}", post(messagerie::ecrire_a))
         .nest("/messages/api", messagerie::routes())
         .merge(signalements::routes(state.config.signalement))
+        // L'usage de Survol en nombres, pour l'administrateur.
+        .route("/administration", get(administration::page))
         // Annonces à tous les comptes, et leur page d'administration.
         .route(annonces::PAGE, get(annonces::page).post(annonces::lue))
         .route(
