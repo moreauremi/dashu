@@ -723,6 +723,7 @@ async fn deux_seances_le_meme_jour_gardent_chacune_leur_note() {
 #[tokio::test]
 async fn un_tres_gros_agenda_ne_bloque_pas_les_ecritures() {
     let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
     let espace = app.space_id(ALICE, "ecole").await;
     let s = source(&app, ALICE, espace).await;
     let gros: Vec<_> = (0..10_000)
