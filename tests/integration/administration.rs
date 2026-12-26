@@ -151,7 +151,9 @@ async fn les_nombres_sont_justes_et_ne_designent_personne() {
     ] {
         assert!(page.contains(&attendu), "{attendu}\n{page}");
     }
-    assert!(page.contains("Sessions sur le web : environ 5. Dans l'app iPhone : environ 5."));
+    assert!(
+        page.contains("Sessions sur le web\u{a0}: environ 5. Dans l'app iPhone\u{a0}: environ 5.")
+    );
     // La courbe : deux jours d'un seul compte, à la même hauteur que pour deux.
     assert_eq!(page.matches("width=\"8\" height=\"4\"/>").count(), 2);
     assert_eq!(page.matches("<td>moins de 3</td>").count(), 3);
