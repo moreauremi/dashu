@@ -290,6 +290,7 @@ async fn le_menu_d_une_ligne_ouvre_le_bloc_de_l_apercu_avec_les_memes_droits() {
     let bloc = alice.get(&format!("/files/{pdf}/share")).await;
     assert_eq!(bloc.status, StatusCode::OK);
     assert!(bloc.body.contains("Créer un lien valable") && !bloc.body.contains("share-note"));
+    assert!(bloc.body.contains("Partager « cours.pdf »"));
     let (_, lien) = share(&app, &mut alice, pdf, "1h").await;
     let bloc = alice.get(&format!("/files/{pdf}/share")).await.body;
     assert!(bloc.contains(&format!("/files/{pdf}/share/{lien}/revoke")));

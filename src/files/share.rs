@@ -136,10 +136,16 @@ pub async fn bloc(
     let fichier = super::acces::voir(&state.db, ctx.user.id, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    // Le titre de la fenêtre commune (layout.html, `aria-labelledby`).
+    let titre = format!(
+        r#"<p class="pop-dialog-title" id="picker-title">Partager « {} »</p>"#,
+        crate::web::escape(&fichier.name)
+    );
     if fichier.from_link && fichier.expires_at.is_none() {
-        return Ok(
-            Html(format!(r#"<p class="muted" role="status">{FROM_LINK}</p>"#)).into_response(),
-        );
+        return Ok(Html(format!(
+            r#"{titre}<p class="muted" role="status">{FROM_LINK}</p>"#
+        ))
+        .into_response());
     }
     let partage = ShareFragment::pour(&state.db, ctx.user.id, id, &fichier)
         .await?
@@ -149,7 +155,7 @@ pub async fn bloc(
         _ => String::new(),
     };
     let bloc = partage.render().map_err(|e| AppError::Internal(e.into()))?;
-    Ok(Html(note + &bloc).into_response())
+    Ok(Html(titre + &note + &bloc).into_response())
 }
 
 /// Empreinte d'un jeton, telle qu'elle est en base.
