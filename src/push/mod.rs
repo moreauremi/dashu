@@ -497,31 +497,29 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             }
         }
 
-        // Les cours des agendas iCal du compte, de même.
+        // Les cours des agendas iCal du compte et de ses groupes, de même : une
+        // date qui est dans les deux n'est rappelée qu'une fois.
         if user.remind_courses > 0 && !cut.contains(&"calendar") {
-            let courses = sqlx::query!(
-                r#"SELECT c.source_id, c.uid, c.title, c.location, c.starts_at
-                   FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id
-                   WHERE s.user_id = ?1 AND c.all_day = 0
-                     AND c.starts_at > ?2 AND c.starts_at <= ?2 + ?3 * 60
-                   ORDER BY c.starts_at"#,
-                user.id,
-                now,
-                user.remind_courses
+            let courses: Vec<(i64, String, String, String, i64)> = sqlx::query_as(
+                "SELECT source_id, uid, title, location, starts_at FROM agenda_items
+                  WHERE user_id = ?1 AND event_id IS NULL AND NOT doublon AND all_day = 0
+                    AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
+                    AND starts_at > ?2 AND starts_at <= ?2 + ?3 * 60
+                  ORDER BY starts_at",
             )
+            .bind(user.id)
+            .bind(now)
+            .bind(user.remind_courses)
             .fetch_all(db)
             .await?;
-            for course in courses {
-                let key = format!(
-                    "cours:{}:{}:{}",
-                    course.source_id, course.uid, course.starts_at
-                );
+            for (source, uid, title, location, starts_at) in courses {
+                let key = format!("cours:{source}:{uid}:{starts_at}");
                 if claim(db, user.id, &key, now).await? {
                     let payload = Payload {
-                        title: course.title,
-                        body: when(course.starts_at, now, &course.location),
-                        url: day_href(course.starts_at),
-                        tag: format!("cours-{}-{}", course.source_id, course.starts_at),
+                        title,
+                        body: when(starts_at, now, &location),
+                        url: day_href(starts_at),
+                        tag: format!("cours-{source}-{starts_at}"),
                     };
                     notify(state, user.id, &payload, true).await?;
                 }
