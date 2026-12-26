@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE calendar_sources SET space_id = ?, partagee = 0 WHERE space_id = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "16ed7d668cad822830203ef23c7a1b97b323a8dd7b016017c96f8a708a733f49"
+}

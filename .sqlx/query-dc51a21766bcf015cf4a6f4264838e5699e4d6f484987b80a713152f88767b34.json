@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.title AS \"title!: String\" FROM agenda_items e\n               WHERE e.user_id = ?1 AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)\n                 AND e.all_day = 0 AND e.starts_at <= ?4 AND e.ends_at > ?4\n               ORDER BY e.starts_at\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "title!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dc51a21766bcf015cf4a6f4264838e5699e4d6f484987b80a713152f88767b34"
+}

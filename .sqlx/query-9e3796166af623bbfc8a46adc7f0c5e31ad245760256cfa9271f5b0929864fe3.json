@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT e.title AS \"title!: String\", e.location AS \"location!: String\",\n                  e.starts_at AS \"starts_at!: i64\", e.ends_at AS \"ends_at!: i64\",\n                  e.all_day AS \"all_day!: bool\", e.space_id AS \"space_id!: i64\",\n                  e.event_id AS \"event_id?: i64\"\n           FROM agenda_items e\n           WHERE e.user_id = ?1 AND (?2 IS NULL OR e.space_id = ?2)\n             AND e.ends_at > ?3 AND e.starts_at < ?4\n           ORDER BY e.starts_at, e.ends_at\n           LIMIT 1000",
+  "query": "SELECT e.title AS \"title!: String\", e.location AS \"location!: String\",\n                  e.starts_at AS \"starts_at!: i64\", e.ends_at AS \"ends_at!: i64\",\n                  e.all_day AS \"all_day!: bool\", e.space_id AS \"space_id!: i64\",\n                  e.event_id AS \"event_id?: i64\"\n           FROM agenda_items e\n           WHERE e.user_id = ?1 AND (?2 IS NULL AND NOT e.doublon OR e.space_id = ?2)\n             AND e.ends_at > ?3 AND e.starts_at < ?4\n           ORDER BY e.starts_at, e.ends_at\n           LIMIT 1000",
   "describe": {
     "columns": [
       {
@@ -52,5 +52,5 @@
       true
     ]
   },
-  "hash": "ef18916fb631373ca0ebe3d0faf3b5230c8032de41d83a2a0e818867a8b6914b"
+  "hash": "9e3796166af623bbfc8a46adc7f0c5e31ad245760256cfa9271f5b0929864fe3"
 }

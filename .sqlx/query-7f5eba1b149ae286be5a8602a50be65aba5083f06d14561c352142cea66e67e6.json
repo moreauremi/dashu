@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_fetched_at AS \"last_fetched_at?: i64\", last_error IS NOT NULL AS \"failed!: bool\"\n           FROM agendas_vus WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_fetched_at?: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "failed!: bool",
+        "ordinal": 1,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "7f5eba1b149ae286be5a8602a50be65aba5083f06d14561c352142cea66e67e6"
+}
