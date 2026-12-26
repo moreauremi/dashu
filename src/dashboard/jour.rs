@@ -318,7 +318,7 @@ impl Journee {
         };
         for e in &jour {
             if let Some(note) = moment::note_de(&notes, e) {
-                moment::adopter(db, ctx.user.id, note, e).await?;
+                moment::adopter(db, ctx, note, e).await;
             }
         }
         Ok(Self {

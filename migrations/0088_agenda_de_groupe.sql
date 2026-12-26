@@ -5,6 +5,10 @@
 ALTER TABLE calendar_sources ADD COLUMN partagee INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX calendar_sources_by_user ON calendar_sources (user_id);
 CREATE INDEX calendar_sources_partagees ON calendar_sources (space_id) WHERE partagee = 1;
+-- Le doublon se trouve en une recherche, même si tout un agenda commence à la
+-- même heure ; sert aussi tout ce que servait l'index d'avant.
+DROP INDEX calendar_events_by_time;
+CREATE INDEX calendar_events_by_time ON calendar_events (source_id, starts_at, ends_at, title);
 
 -- Les agendas que chaque compte voit : les siens, et ceux partagés dans ses
 -- espaces. Jamais l'adresse, qui est un secret.

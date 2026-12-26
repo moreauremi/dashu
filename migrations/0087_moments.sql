@@ -18,6 +18,7 @@ CREATE TABLE moment_liens (
     UNIQUE (user_id, task_id)
 );
 CREATE INDEX moment_liens_uid ON moment_liens (user_id, uid);
+CREATE INDEX calendar_events_uid ON calendar_events (source_id, uid);
 CREATE INDEX moment_liens_note ON moment_liens (note_id);
 CREATE INDEX moment_liens_tache ON moment_liens (task_id);
 CREATE INDEX moment_liens_evenement ON moment_liens (event_id);

@@ -691,3 +691,48 @@ async fn un_evenement_de_survol_garde_sa_note_et_l_agenda_y_mene() {
     let entrees = crate::export::read_zip(&r.bytes).unwrap();
     assert!(!entrees.contains_key("moments.csv"));
 }
+
+/// Une séance déplacée le même jour qu'une autre du même nom : chacune garde sa note.
+#[tokio::test]
+async fn deux_seances_le_meme_jour_gardent_chacune_leur_note() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let espace = app.space_id(ALICE, "ecole").await;
+    let s = source(&app, ALICE, espace).await;
+    let mardi = a_14h(3);
+    let avant = [
+        cours("a", "RESEAUX", a_14h(2)),
+        cours("b", "RESEAUX", mardi),
+    ];
+    relire(&app, s, &avant).await;
+    let a = prendre(&mut alice, espace, "RESEAUX", a_14h(2)).await;
+    let b = prendre(&mut alice, espace, "RESEAUX", mardi).await;
+    assert_ne!(a, b);
+    let plus_tard = a_14h(2) + 3 * 3600;
+    let apres = [
+        cours("a", "RESEAUX", a_14h(2)),
+        cours("b", "RESEAUX", plus_tard),
+    ];
+    relire(&app, s, &apres).await;
+    assert_eq!(prendre(&mut alice, espace, "RESEAUX", a_14h(2)).await, a);
+    assert_eq!(prendre(&mut alice, espace, "RESEAUX", plus_tard).await, b);
+}
+
+/// La relecture tient le verrou d'écriture de toute la base : son temps ne doit
+/// pas suivre le carré du nombre d'événements (10 000 : 44 s, puis moins de 1 s).
+#[tokio::test]
+async fn un_tres_gros_agenda_ne_bloque_pas_les_ecritures() {
+    let app = TestApp::new().await;
+    let espace = app.space_id(ALICE, "ecole").await;
+    let s = source(&app, ALICE, espace).await;
+    let gros: Vec<_> = (0..10_000)
+        .map(|n| cours(&format!("u{n}"), "RESEAUX", a_14h(1) + n * 60))
+        .collect();
+    let depart = std::time::Instant::now();
+    relire(&app, s, &gros).await;
+    assert!(
+        depart.elapsed().as_secs() < 20,
+        "{:?} pour une relecture",
+        depart.elapsed()
+    );
+}
