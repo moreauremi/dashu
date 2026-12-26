@@ -621,7 +621,7 @@ async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
     wait_for(&got, 1).await;
     let message = decrypt(&mut bob_phone, &body_of(&got, "/bob"));
     assert_eq!(message["title"], "Invitation dans « BTS SIO 2 »");
-    assert_eq!(message["body"], "@alice.m t'invite à rejoindre cet espace.");
+    assert_eq!(message["body"], "@alice.m t'invite à rejoindre ce groupe.");
     assert!(!message.to_string().contains(ALICE), "{message}");
     assert_eq!(message["url"], "/settings/espaces#invitations");
     assert_eq!(got.lock().unwrap().len(), 1, "rien pour Alice");

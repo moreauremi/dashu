@@ -611,10 +611,10 @@
   </section>
 
   <section class="card" id="agendas" aria-labelledby="s-calendars">
-    <header class="card-head"><h2 id="s-calendars">Agendas iCal</h2></header>
+    <header class="card-head"><h2 id="s-calendars">Agendas reçus par lien</h2></header>
     <div class="card-body">
       {% if sources.is_empty() %}
-      <p class="hint">Aucun agenda pour l'instant. Colle le lien de ton emploi du temps : on te montre où le trouver.</p>
+      <p class="hint">Aucun agenda pour l'instant. Colle le lien d'un agenda : on te montre où le trouver.</p>
       {% else %}
       <ul class="sources" role="list">
         {% for source in sources %}
@@ -627,7 +627,7 @@
           {#- L'URL complète contient un jeton d'accès : seul le domaine est affiché. -#}
           <code class="source-url">{{ source.masked_url }}</code>
           {% if let Some(error) = source.error %}
-          <span class="with-icon status-warn">{{ crate::assets::icon("alert")|safe }}Dernière synchro en échec : {{ error }}. {{ source.status }}.</span>
+          <span class="with-icon status-warn">{{ crate::assets::icon("alert")|safe }}{{ error }}</span>
           {% else %}
           <span class="muted">{{ source.status }}</span>
           {% endif %}
@@ -640,8 +640,8 @@
       </ul>
       {% endif %}
 
-      <div><a class="btn btn-primary" href="/calendar/ajouter">Ajouter un emploi du temps</a></div>
-      <p class="hint">Les agendas sont resynchronisés toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
+      <div><a class="btn btn-primary" href="/calendar/ajouter">Ajouter un agenda</a></div>
+      <p class="hint">Survol relit tes agendas toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
     </div>
   </section>
 
@@ -735,7 +735,7 @@
             </select>
           </label>
           <label class="field">
-            <span class="field-label">Cours (agendas iCal)</span>
+            <span class="field-label">Agendas reçus par lien</span>
             <select name="courses">
               {% for choice in course_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
             </select>

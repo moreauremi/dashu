@@ -53,12 +53,12 @@ impl Refus {
             Refus::SansLien => "Il n'y a pas de lien dans ce que tu as collé.",
             Refus::PlusieursLiens => "Il y a plusieurs liens dans ce que tu as collé.",
             Refus::Adresse(raison) => raison,
-            Refus::Deja(_) => "Cet emploi du temps est déjà dans Survol.",
+            Refus::Deja(_) => "Cet agenda est déjà dans Survol.",
             Refus::Complet => "Tu as déjà le maximum d'agendas.",
             Refus::Illisible(Echec::Statut(401 | 403)) => "Ce lien refuse l'accès.",
             Refus::Illisible(Echec::Statut(404 | 410)) => "Ce lien ne mène plus à rien.",
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
-                "Ce lien ouvre une page web, pas un emploi du temps."
+                "Ce lien ouvre une page web, pas un agenda."
             }
             Refus::Illisible(Echec::Incomplet) => "L'agenda reçu est incomplet.",
             Refus::Illisible(Echec::TropGros) => "Cet agenda est trop gros pour Survol.",
@@ -79,26 +79,26 @@ impl Refus {
                 "Il commence par https:// ou webcal://. Copie-le en entier, puis colle-le ici."
             }
             Refus::PlusieursLiens => {
-                "Garde seulement celui de ton emploi du temps\u{a0}: il contient souvent «\u{a0}ical\u{a0}» ou «\u{a0}.ics\u{a0}»."
+                "Garde seulement celui de l'agenda\u{a0}: il contient souvent «\u{a0}ical\u{a0}» ou «\u{a0}.ics\u{a0}»."
             }
             Refus::Adresse(_) => {
-                "Copie le lien en entier depuis le site de tes cours. S'il est toujours refusé, demande à ton école un lien iCal en https://."
+                "Copie le lien en entier depuis le site de l'agenda. S'il est toujours refusé, demande un lien iCal en https:// à la personne qui tient cet agenda."
             }
             Refus::Deja(_) => "Il se met à jour tout seul, toutes les heures.",
             Refus::Illisible(Echec::Statut(401 | 403 | 404 | 410)) => {
-                "Il a peut-être expiré ou été remplacé. Reprends un lien neuf sur le site de tes cours, puis colle-le ici."
+                "Il a peut-être expiré ou été remplacé. Reprends un lien neuf sur le site de l'agenda, puis colle-le ici."
             }
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
-                "C'est sans doute l'adresse de la page où tu lis tes cours. Il faut le lien iCal\u{a0}: «\u{a0}Où trouver mon lien\u{a0}?\u{a0}», plus bas, t'aide à le trouver."
+                "C'est sans doute l'adresse de la page où tu lis l'agenda. Il faut le lien iCal\u{a0}: «\u{a0}Où trouver mon lien\u{a0}?\u{a0}», plus bas, t'aide à le trouver."
             }
             Refus::Illisible(Echec::Incomplet) => {
-                "Le lien est bon, mais le site n'a pas tout envoyé. Réessaie dans quelques minutes\u{a0}; si ça continue, reprends un lien neuf sur le site de tes cours."
+                "Le lien est bon, mais le site n'a pas tout envoyé. Réessaie dans quelques minutes\u{a0}; si ça continue, reprends un lien neuf sur le site de l'agenda."
             }
             Refus::Illisible(Echec::TropGros) => {
-                "La limite est de 5\u{a0}Mo. Choisis moins de semaines sur le site de tes cours, ou un agenda qui ne contient que tes cours."
+                "La limite est de 5\u{a0}Mo. Choisis moins de semaines sur le site de l'agenda, ou un agenda plus petit."
             }
             Refus::Illisible(Echec::Redirection(_)) => {
-                "Reprends le lien iCal sur le site de tes cours, sans passer par un lien raccourci."
+                "Reprends le lien iCal sur le site de l'agenda, sans passer par un lien raccourci."
             }
             Refus::Illisible(_) => {
                 "Vérifie que le lien est entier, ou réessaie dans quelques minutes."
@@ -129,6 +129,17 @@ struct AjouterPage {
     refus: Option<Refus>,
 }
 
+impl AjouterPage {
+    /// En-tête du téléphone.
+    fn titre(&self) -> &'static str {
+        if self.groupe.is_some() {
+            "Agenda du groupe"
+        } else {
+            "Agenda"
+        }
+    }
+}
+
 #[derive(Template)]
 #[template(path = "calendar/source.html")]
 struct SourcePage {
@@ -139,7 +150,7 @@ struct SourcePage {
     /// « 42 cours trouvés » ; un agenda encore vide est ajouté quand même.
     bilan: String,
     vide: bool,
-    /// Pourquoi la dernière synchro a échoué.
+    /// La dernière lecture a échoué (`calendar::lecture_ratee`).
     erreur: Option<String>,
     /// « Droit, lundi à 8 h 30 » ; `None` si aucun cours n'est à venir.
     prochain: Option<String>,
@@ -148,6 +159,17 @@ struct SourcePage {
     partage: Option<String>,
     /// Le groupe avec qui il est proposé de le partager.
     cible: Option<Cible>,
+}
+
+impl SourcePage {
+    /// En-tête du téléphone.
+    fn titre(&self) -> &'static str {
+        if self.cible.is_some() || self.partage.is_some() {
+            "Agenda du groupe"
+        } else {
+            "Agenda"
+        }
+    }
 }
 
 /// « Partager avec les 26 autres » : ce que le groupe verra, avant de décider.
@@ -207,7 +229,7 @@ fn lien(colle: &str) -> Result<String, Refus> {
 /// Le nom proposé, d'après le site du lien. Il se change ensuite.
 fn nom_devine(url: &str) -> &'static str {
     let Ok(url) = Url::parse(url) else {
-        return "Emploi du temps";
+        return "Agenda";
     };
     // Le domaine et le chemin seulement : les paramètres portent le jeton.
     let adresse = format!("{}{}", url.host_str().unwrap_or_default(), url.path()).to_lowercase();
@@ -220,7 +242,7 @@ fn nom_devine(url: &str) -> &'static str {
     ]
     .iter()
     .find(|(indice, _)| adresse.contains(*indice))
-    .map_or("Emploi du temps", |(_, nom)| *nom)
+    .map_or("Agenda", |(_, nom)| *nom)
 }
 
 /// L'espace proposé : École s'il existe, sinon Perso, qui montre tout.
@@ -394,8 +416,8 @@ pub async fn source(
 ) -> AppResult<Response> {
     permis(&ctx)?;
     let now = time::now();
-    let (nom, space_id, erreur, partagee, total): (String, i64, Option<String>, bool, i64) = sqlx::query_as(
-        "SELECT name, space_id, last_error, partagee, (SELECT count(*) FROM calendar_events WHERE source_id = s.id)
+    let (nom, space_id, erreur, lu, partagee, total): (String, i64, Option<String>, Option<i64>, bool, i64) = sqlx::query_as(
+        "SELECT name, space_id, last_error, last_fetched_at, partagee, (SELECT count(*) FROM calendar_events WHERE source_id = s.id)
            FROM calendar_sources s WHERE s.id = ? AND s.user_id = ?",
     )
     .bind(id)
@@ -452,7 +474,7 @@ pub async fn source(
             n => format!("{n} cours trouvés"),
         },
         vide: total == 0,
-        erreur,
+        erreur: erreur.map(|e| super::lecture_ratee(&e, lu, now)),
         prochain: prochain.map(|(titre, _, debut, journee)| {
             format!("{}, {}", ical::subject(titre), quand(*debut, *journee, now))
         }),
@@ -497,7 +519,7 @@ pub async fn modifier(
     if change.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
-    ctx.flash_ok("Emploi du temps modifié").await?;
+    ctx.flash_ok("Agenda modifié").await?;
     Ok(retour)
 }
 
@@ -561,7 +583,7 @@ mod tests {
                 "https://p01-caldav.icloud.com/published/2/x",
                 "Calendrier Apple",
             ),
-            ("https://edt.ecole.fr/a.ics?k=pronote", "Emploi du temps"),
+            ("https://edt.ecole.fr/a.ics?k=pronote", "Agenda"),
         ] {
             assert_eq!(nom_devine(url), nom, "{url}");
         }

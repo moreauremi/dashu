@@ -8,7 +8,7 @@ use sqlx::SqlitePool;
 use crate::auth::session::Ctx;
 use crate::web::AppResult;
 
-/// Où mène l'étape « Ajoute ton emploi du temps ».
+/// Où mène l'étape « Ajoute ton agenda ».
 const AGENDA: &str = "/calendar/ajouter";
 
 /// L'étape « Travaille à plusieurs » : la page la remplace par la fenêtre
@@ -58,8 +58,8 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
     let mut etapes = Vec::new();
     if !agenda && !ctx.tools.is_cut("calendar") {
         etapes.push(Etape {
-            titre: "Ajoute ton emploi du temps",
-            texte: "Un lien à coller, et tes cours arrivent tout seuls. On te montre où le trouver.",
+            titre: "Ajoute ton agenda",
+            texte: "Un lien à coller, et tes cours ou tes rendez-vous arrivent tout seuls. On te montre où le trouver.",
             href: AGENDA,
             bouton: "Ajouter",
         });

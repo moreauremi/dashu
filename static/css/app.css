@@ -4447,6 +4447,18 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-weight: 500;
 }
 
+.agenda-groupe {
+  margin-top: 16px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.agenda-groupe h2 {
+  scroll-margin-top: 16px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
 .space-archived-row {
   display: flex;
   flex-wrap: wrap;
@@ -8316,7 +8328,7 @@ a.cal-allday.is-own:hover {
 }
 }
 
-/* Tâches à rendre (calendar/_a_rendre.html) : une bande entre les dates et les heures. */
+/* Tâches à faire (calendar/_a_rendre.html) : une bande entre les dates et les heures. */
 .cal-rendre {
   border-bottom: 1px solid var(--border);
 }
@@ -17682,7 +17694,7 @@ li > .msg-boutons {
 }
 
 /* « Aujourd'hui » (src/dashboard/jour.rs) : la date en titre, puis le cours en
-   tête, la journée et « À rendre », qui reprennent les sections de l'Accueil (à la fin du fichier). */
+   tête, la journée et « À faire », qui reprennent les sections de l'Accueil (à la fin du fichier). */
 @media (max-width: 860px) {
   .dash-ios-date {
     display: block;
@@ -18791,7 +18803,7 @@ li > .msg-boutons {
   font: 600 14px/20px var(--font-ui);
 }
 
-/* Niveaux 2 et 3, la suite et « À rendre » : des listes, sans cadre. */
+/* Niveaux 2 et 3, la suite et « À faire » : des listes, sans cadre. */
 .rail-sec,
 .rail-finis {
   padding: 16px 8px 0;
@@ -19593,6 +19605,18 @@ form.color-picks {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   border-radius: 8px;
+}
+
+:is(.jour-ligne, .rail-ligne) > .i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+/* Dans la ligne de 20 px du nom, en haut. */
+.rail-ligne > .i {
+  margin-top: 3px;
 }
 
 .jour-ligne > :is(.jour-note, form),

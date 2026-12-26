@@ -137,7 +137,7 @@ async fn export_de_la_demo() {
         .iter()
         .filter(|p| p.ends_with("members/index.html"))
         .map(|p| std::fs::read_to_string(p).unwrap())
-        .find(|t| t.contains("Membres de «\u{a0}École\u{a0}»"))
+        .find(|t| t.contains("Membres et agenda de «\u{a0}École\u{a0}»"))
         .expect("page Membres de École exportée");
     assert!(
         page.contains("noindex"),

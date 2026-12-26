@@ -544,7 +544,7 @@ async fn coller_pour_un_groupe_montre_les_dates_avant_de_partager() {
         .get(&format!("/calendar/sources/{source}"))
         .await
         .body;
-    assert!(page.contains("Partagé avec") && page.contains("Retirer du groupe"));
+    assert!(page.contains("Partagé avec") && page.contains("Ne plus partager avec le groupe"));
 
     // Partagé, il se renomme mais ne change plus d'espace.
     g.bob
@@ -570,6 +570,54 @@ async fn coller_pour_un_groupe_montre_les_dates_avant_de_partager() {
     let accueil = g.claire.web.get("/").await.body;
     assert!(accueil.contains("1 date. Tu l'auras en acceptant."));
     assert!(!accueil.contains("ZOOLOGIE"));
+
+    // Acceptée : le message dit où est la date. Sans agenda partagé, rien de plus.
+    for (reste, suite) in [(true, " Sa date est dans ton agenda."), (false, "")] {
+        if !reste {
+            sqlx::raw_sql(
+                "DELETE FROM calendar_sources WHERE partagee = 1;
+                 INSERT INTO space_invitations (space_id, user_id, invited_by, created_at)
+                   SELECT space_id, user_id, user_id, 0 FROM space_members WHERE user_id = (SELECT id FROM users WHERE email LIKE 'claire%');
+                 DELETE FROM space_members WHERE user_id = (SELECT id FROM users WHERE email LIKE 'claire%');",
+            )
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        }
+        let inv: i64 = sqlx::query_scalar("SELECT id FROM space_invitations")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        let r = g
+            .claire
+            .web
+            .post(&format!("/settings/invitations/{inv}/accept?next=/"), &[])
+            .await;
+        let page = g.claire.web.follow(r).await.body;
+        assert!(
+            page.contains(&format!("Tu es dans «\u{a0}École\u{a0}».{suite}<")),
+            "{page}"
+        );
+    }
+
+    // L'Agenda du groupe y mène ; celui de Perso, non.
+    let lien = format!("/settings/spaces/{espace}/members#agenda-groupe");
+    assert!(
+        g.alice
+            .web
+            .get("/e/ecole/calendar")
+            .await
+            .body
+            .contains(&lien)
+    );
+    assert!(
+        !g.alice
+            .web
+            .get("/e/perso/calendar")
+            .await
+            .body
+            .contains("#agenda-groupe")
+    );
 }
 
 #[tokio::test]

@@ -1,16 +1,16 @@
 {% extends "layout.html" %}
-{% block title %}{% if groupe.is_some() %}Agenda du groupe{% else %}Ajouter mon emploi du temps{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}{% if groupe.is_some() %}Agenda du groupe{% else %}Ajouter un agenda{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Un seul champ (src/calendar/ajout.rs) : le nom et l'espace se devinent, et se changent ensuite. Le lien
     est un secret : refusé, il n'est pas remis dans le champ. -#}
 {% let ios_back_href = "/calendar" %}
 {% let ios_back_label = "Retour à l'agenda" %}
-{% let ios_title = "Emploi du temps" %}
+{% let ios_title = self.titre() %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
-    <h1>{% if let Some((_, nom)) = groupe %}Agenda de « {{ nom }} »{% else %}Ajouter mon emploi du temps{% endif %}</h1>
+    <h1>{% if let Some((_, nom)) = groupe %}Agenda de « {{ nom }} »{% else %}Ajouter un agenda{% endif %}</h1>
   </div>
 </header>
 
@@ -18,22 +18,22 @@
   <div class="card-body">
     {% if let Some(r) = refus %}
     <p id="edt-refus" class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span><strong>{{ r.titre() }}</strong> {{ r.conseil() }}</span></p>
-    {% if let Some(id) = r.deja() %}<div><a class="btn" href="/calendar/sources/{{ id }}">Voir cet emploi du temps</a></div>{% endif %}
+    {% if let Some(id) = r.deja() %}<div><a class="btn" href="/calendar/sources/{{ id }}">Voir cet agenda</a></div>{% endif %}
     {% endif %}
     <form id="edt-lien" class="stack" method="post" action="/calendar/ajouter" hx-disabled-elt="#edt-lien button">
       {% if let Some((id, _)) = groupe %}<input type="hidden" name="espace" value="{{ id }}">{% endif %}
       <label class="field">
-        <span class="field-label">Colle ton lien</span>
+        <span class="field-label">Colle le lien de l'agenda</span>
         <input type="text" inputmode="url" name="lien" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="https://… ou webcal://…" aria-describedby="edt-aide"{% if refus.is_some() %} aria-invalid="true" aria-errormessage="edt-refus"{% endif %}>
       </label>
       {% if groupe.is_some() %}
-      <p id="edt-aide" class="hint">C'est le lien iCal de l'agenda du groupe. Tu verras d'abord ses dates, et rien n'est partagé avant ton accord.</p>
+      <p id="edt-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Tu verras d'abord ses dates, et rien n'est partagé avant ton accord.</p>
       {% else %}
-      <p id="edt-aide" class="hint">C'est le lien iCal de ton emploi du temps. Tes cours iront dans l'espace {{ espace }}, tu pourras changer après.</p>
+      <p id="edt-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Ses dates iront dans l'espace {{ espace }}, tu pourras changer après.</p>
       {% endif %}
       <div class="edt-envoi">
-        <button class="btn btn-primary" type="submit">{% if groupe.is_some() %}Voir les dates{% else %}Ajouter mes cours{% endif %}</button>
-        <span class="edt-attente muted" role="status">{% if groupe.is_some() %}Survol lit l'agenda…{% else %}Survol lit tes cours…{% endif %}</span>
+        <button class="btn btn-primary" type="submit">{% if groupe.is_some() %}Voir les dates{% else %}Ajouter{% endif %}</button>
+        <span class="edt-attente muted" role="status">Survol lit l'agenda…</span>
       </div>
     </form>
   </div>
@@ -42,7 +42,7 @@
 <section class="card form-card" aria-labelledby="edt-ou">
   <header class="card-head"><h2 id="edt-ou">Où trouver mon lien ?</h2></header>
   <div class="card-body edt-guide">
-    <p class="hint">Choisis où tu lis tes cours.</p>
+    <p class="hint">Choisis où tu lis cet agenda.</p>
     <div>
       <details name="edt-ou">
         <summary>Hyperplanning, Pronote Campus{{ crate::assets::icon("chevron-down")|safe }}</summary>
@@ -89,8 +89,8 @@
         <p>Qui a ce lien peut lire ce calendrier : ne le donne à personne d'autre.</p>
       </details>
     </div>
-    <p><strong>Un autre site ?</strong> Cherche un lien qui finit par « .ics », souvent sous « Exporter » ou « iCal ». Sinon, demande à ton école « le lien iCal de mon emploi du temps ».</p>
-    <p class="hint">Ce lien est un secret : il ouvre ton emploi du temps à qui l'a. Survol ne l'affiche jamais en entier.</p>
+    <p><strong>Un autre site ?</strong> Cherche un lien qui finit par « .ics », souvent sous « Exporter » ou « iCal ». Sinon, demande le « lien iCal » à la personne qui tient cet agenda.</p>
+    <p class="hint">Ce lien est un secret : il ouvre l'agenda à qui l'a. Survol ne l'affiche jamais en entier.</p>
   </div>
 </section>
 {% endblock %}

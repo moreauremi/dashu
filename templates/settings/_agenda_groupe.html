@@ -1,8 +1,8 @@
 {#- L'agenda du groupe (src/calendar/groupe.rs), dans la page Membres et sa
     fenêtre. Le lien collé est un secret : il n'est jamais remis ici.
     Variables : agendas, members, space. -#}
-<section class="stack" aria-labelledby="agenda-groupe">
-  <h3 class="space-archived-title" id="agenda-groupe">Agenda du groupe</h3>
+<section class="stack agenda-groupe" aria-labelledby="agenda-groupe">
+  <h2 id="agenda-groupe">Agenda du groupe</h2>
   {% if agendas.is_empty() %}
   <p>Pas d'agenda partagé.</p>
   <p class="hint">Si le groupe a un agenda en ligne, une seule personne colle son lien. {% if members.is_empty() %}Les personnes que tu invites{% else %}Les {{ members.len() + 1 }} membres, et ceux qui arriveront ensuite,{% endif %} l'auront sans rien faire.</p>
@@ -13,8 +13,8 @@
       <span class="space-name">{{ agenda.nom }}</span>
       <span class="muted">{{ agenda.detail }}</span>
       {% if agenda.retirable %}
-      <form method="post" action="/calendar/sources/{{ agenda.id }}/retirer" hx-confirm="Retirer « {{ agenda.nom }} » du groupe ? Ses dates disparaissent chez tout le monde, chez toi aussi. Rien d'autre n'est effacé.">
-        <button class="btn btn-danger-outline" type="submit" aria-label="Retirer l'agenda {{ agenda.nom }}">Retirer</button>
+      <form method="post" action="/calendar/sources/{{ agenda.id }}/retirer" hx-confirm="Ne plus partager « {{ agenda.nom }} » avec le groupe ? Ses dates disparaissent chez tout le monde, chez toi aussi. Rien d'autre n'est effacé.">
+        <button class="btn btn-danger-outline" type="submit" aria-label="Ne plus partager l'agenda {{ agenda.nom }}">Ne plus partager</button>
       </form>
       {% endif %}
       {% if let Some(panne) = agenda.panne %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}{{ panne }}</p>{% endif %}
@@ -26,9 +26,9 @@
   <form class="stack form-narrow" id="agenda-lien" method="post" action="/calendar/ajouter" hx-disabled-elt="#agenda-lien button">
     <input type="hidden" name="espace" value="{{ space.id }}">
     <label class="field">
-      <span class="field-label">{% if agendas.is_empty() %}Coller le lien iCal de l'agenda{% else %}Ajouter un autre agenda{% endif %}</span>
+      <span class="field-label">{% if agendas.is_empty() %}Colle le lien de l'agenda{% else %}Ajouter un autre agenda{% endif %}</span>
       <input type="text" inputmode="url" name="lien" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="https://… ou webcal://…" aria-describedby="agenda-aide">
-      <span id="agenda-aide" class="hint">Tu verras d'abord ses dates, et rien n'est partagé avant ton accord. <a href="/calendar/ajouter">Où trouver ce lien ?</a></span>
+      <span id="agenda-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Tu verras d'abord ses dates, et rien n'est partagé avant ton accord. <a href="/calendar/ajouter">Où trouver ce lien ?</a></span>
     </label>
     <div class="edt-envoi">
       <button class="btn" type="submit">Voir les dates</button>
@@ -36,6 +36,6 @@
     </div>
   </form>
   {% else %}
-  <p class="hint">Cinq agendas partagés au plus dans un groupe. Retires-en un pour en ajouter un autre.</p>
+  <p class="hint">Cinq agendas partagés au plus dans un groupe. Arrête d'en partager un pour en ajouter un autre.</p>
   {% endif %}
 </section>

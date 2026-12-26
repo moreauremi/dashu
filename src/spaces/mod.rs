@@ -1290,6 +1290,17 @@ struct MembersPage {
     agendas: Option<Vec<groupe::Partage>>,
 }
 
+impl MembersPage {
+    /// Titre de la page, avant le nom de l'espace.
+    fn titre(&self) -> &'static str {
+        if self.agendas.is_some() {
+            "Membres et agenda"
+        } else {
+            "Membres"
+        }
+    }
+}
+
 /// Ce que le formulaire « Inviter » remontre quand tout n'est pas passé ; vide
 /// à la première ouverture.
 #[derive(Default)]
@@ -1668,7 +1679,7 @@ pub(crate) async fn invite_to(
     .await?;
     if member.is_some() {
         return Ok(Err(reponse(Refus::Deja(format!(
-            "{saisie} est déjà membre de cet espace."
+            "{saisie} est déjà membre de ce groupe."
         )))));
     }
     let pending = sqlx::query_scalar!(
@@ -1768,7 +1779,7 @@ async fn prevenir(state: &AppState, ctx: &Ctx, space: &Space, invitation: i64) -
             crate::push::Kind::Invitations,
             crate::push::Payload {
                 title: format!("Invitation dans « {} »", space.name),
-                body: format!("{inviter} t'invite à rejoindre cet espace."),
+                body: format!("{inviter} t'invite à rejoindre ce groupe."),
                 url: "/settings/espaces#invitations".into(),
                 tag: format!("invitation-{invitation}"),
             },
@@ -2036,7 +2047,7 @@ pub async fn remove(
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
     remove_from(&state, space, user).await?;
-    ctx.flash_ok("Membre retiré : plus d'accès à l'espace")
+    ctx.flash_ok("Membre retiré\u{a0}: plus d'accès au groupe")
         .await?;
     Ok(see_other(&members_url(id)))
 }
@@ -2159,6 +2170,17 @@ pub async fn accept_invitation(
     Path(inv): Path<i64>,
     Query(retour): Query<Retour>,
 ) -> AppResult<Response> {
+    // Lu avant : accepter efface l'invitation, qui porte le nombre de dates.
+    let dates = if ctx.tools.is_cut("calendar") {
+        String::new()
+    } else {
+        crate::settings::received_invitations(&state.db, ctx.user.id)
+            .await?
+            .into_iter()
+            .find(|i| i.id == inv)
+            .map(|i| i.agenda)
+            .unwrap_or_default()
+    };
     match accept_for(&state.db, ctx.user.id, &ctx.all_spaces(), inv).await? {
         Ok((space_id, name)) => {
             let owner = sqlx::query_scalar!("SELECT user_id FROM spaces WHERE id = ?", space_id)
@@ -2184,7 +2206,13 @@ pub async fn accept_invitation(
                     },
                 );
             }
-            ctx.flash_ok(format!("Tu as rejoint « {name} »")).await?
+            let agenda = match dates.as_str() {
+                "" => String::new(),
+                "1 date" => " Sa date est dans ton agenda.".into(),
+                dates => format!(" Ses {dates} sont dans ton agenda."),
+            };
+            ctx.flash_ok(format!("Tu es dans «\u{a0}{name}\u{a0}».{agenda}"))
+                .await?
         }
         Err(message) => ctx.flash_error(message).await?,
     }

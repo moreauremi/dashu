@@ -763,7 +763,7 @@ pub async fn move_task(
 
 #[derive(Deserialize)]
 pub struct Vue {
-    /// `jour` : la réponse est la section « À rendre » du téléphone ; `rail`,
+    /// `jour` : la réponse est la section « À faire » du téléphone ; `rail`,
     /// `rail-note`, `rail-agenda` : celle du rail.
     vue: Option<String>,
 }
@@ -1186,9 +1186,9 @@ struct SettingsWidget {
     /// `dark`, `light`, ou vide pour suivre le système.
     theme: String,
     compact: bool,
-    /// « 2 agendas · synchronisés il y a 20 min », vide sans agenda.
+    /// « 2 agendas · mis à jour il y a 20 min », vide sans agenda.
     calendars: String,
-    /// Agendas dont la dernière synchro a échoué.
+    /// Agendas dont la dernière lecture a échoué.
     calendar_errors: i64,
     /// « 34 fichiers · 1,2 Go », vide si les fichiers ne sont pas activés.
     storage: String,
@@ -1220,8 +1220,8 @@ pub async fn quick_settings(
                 format!("{n} agendas")
             };
             match sources.iter().filter_map(|s| s.last_fetched_at).min() {
-                Some(ts) => format!("{count} · synchronisés {}", time::ago(ts, now)),
-                None => format!("{count} · jamais synchronisés"),
+                Some(ts) => format!("{count} · mis à jour {}", time::ago(ts, now)),
+                None => format!("{count} · jamais mis à jour"),
             }
         }
     };

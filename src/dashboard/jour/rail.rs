@@ -524,7 +524,7 @@ fn maintenant(ctx: &Ctx, j: &Journee, e: &Evenement, ouverte: Option<&Ouverte>) 
     }
 }
 
-/// Ce que « À rendre » montre, selon la page.
+/// Ce que « À faire » montre, selon la page.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Portee {
     /// Trois tâches au plus.
@@ -577,7 +577,7 @@ struct ARendre {
     groupes: Vec<Groupe>,
     /// « Voir les 3 autres tâches » ; vide si tout est montré.
     plus: String,
-    /// Rien à montrer : « Rien à rendre cette semaine. »
+    /// Rien à montrer : « Rien à faire cette semaine. »
     rien: &'static str,
     bouclee: bool,
     outil: bool,
@@ -588,7 +588,7 @@ struct ARendre {
     oob: bool,
 }
 
-/// « À rendre » seul, après avoir coché une tâche.
+/// « À faire » seul, après avoir coché une tâche.
 pub(in crate::dashboard) async fn section(
     db: &SqlitePool,
     ctx: &Ctx,
@@ -653,15 +653,15 @@ async fn a_rendre(db: &SqlitePool, ctx: &Ctx, portee: Portee, oob: bool) -> AppR
     };
     Ok(ARendre {
         titre: if portee == Portee::Semaine {
-            "À rendre cette semaine"
+            "À faire cette semaine"
         } else {
-            "À rendre"
+            "À faire"
         },
         vue: portee.vue(),
         rien: if portee == Portee::Presse && dues > 0 {
-            "Rien à rendre aujourd'hui."
+            "Rien à faire aujourd'hui."
         } else {
-            "Rien à rendre cette semaine."
+            "Rien à faire cette semaine."
         },
         groupes,
         plus,

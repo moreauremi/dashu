@@ -1,4 +1,4 @@
-{#- Le contenu du rail du jour (src/dashboard/jour/rail.rs) : « Maintenant », la suite, « À rendre » ; puis la bande
+{#- Le contenu du rail du jour (src/dashboard/jour/rail.rs) : « Maintenant », la suite, « À faire » ; puis la bande
     du rail replié. La ligne du cours est un dessin : le texte dit déjà l'heure. app.js
     (« Rail du jour ») la fait avancer, et recharge le tout à l'instant `data-recharge`. Pas d'attribut style (CSP). -#}
 <div id="rail-corps" data-recharge="{{ recharge }}">
@@ -71,8 +71,8 @@
       <h3 id="rail-now-t">Rien d'autre à venir</h3>
       <p class="rail-lieu">Ton agenda n'a plus de cours ni d'événement. Il se met à jour tout seul.</p>
       {% else %}
-      <h3 id="rail-now-t">Ajoute ton emploi du temps</h3>
-      <p class="rail-lieu">Tes cours s'affichent ici chaque jour, avec la note de chacun.</p>
+      <h3 id="rail-now-t">Ajoute ton agenda</h3>
+      <p class="rail-lieu">Tes cours ou tes rendez-vous s'affichent ici chaque jour, avec leur note.</p>
       <div class="rail-actes"><a class="btn btn-primary" href="/calendar/ajouter">Ajouter</a></div>
       {% endif %}
     </section>

@@ -4,7 +4,7 @@
 {#- Après l'ajout, ou depuis Réglages › Agenda : ce que Survol a trouvé, puis le nom et l'espace. -#}
 {% let ios_back_href = "/calendar" %}
 {% let ios_back_label = "Retour à l'agenda" %}
-{% let ios_title = "Emploi du temps" %}
+{% let ios_title = self.titre() %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
@@ -27,7 +27,7 @@
       {% endif %}
     </div>
     <p><strong>Tout le groupe « {{ c.nom }} » verra ces dates</strong>, avec leur lieu. Vérifie que c'est bien l'agenda du groupe, pas ton agenda personnel.</p>
-    <p class="hint">{{ crate::calendar::groupe::APRES_DEPART }} Personne ne peut relire le lien. L'agenda passe dans l'espace « {{ c.nom }} » : tu l'y retrouves, et dans Perso.</p>
+    <p class="hint">{{ crate::calendar::groupe::APRES_DEPART }} Personne ne peut relire le lien. L'agenda passe dans le groupe « {{ c.nom }} » : tu l'y retrouves, et dans Perso.</p>
     <div class="space-actions">
       <form method="post" action="/calendar/sources/{{ id }}/partager">
         <input type="hidden" name="espace" value="{{ c.id }}">
@@ -51,16 +51,16 @@
       <p>Aucun cours à venir pour l'instant.</p>
       {% endif %}
     </div>
-    {% if let Some(e) = erreur %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Dernière synchro en échec : {{ e }}.</p>{% endif %}
+    {% if let Some(e) = erreur %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}{{ e }}</p>{% endif %}
     <div><a class="btn btn-primary" href="{{ agenda_href }}">Voir mon agenda</a></div>
     {% if let Some(g) = partage %}
     <p>Partagé avec « {{ g }} » : tous ses membres ont ces dates.</p>
-    <form method="post" action="/calendar/sources/{{ id }}/retirer" hx-confirm="Retirer « {{ nom }} » du groupe ? Ses dates disparaissent chez tout le monde, chez toi aussi. Rien d'autre n'est effacé.">
-      <button class="btn btn-danger-outline" type="submit">Retirer du groupe</button>
+    <form method="post" action="/calendar/sources/{{ id }}/retirer" hx-confirm="Ne plus partager « {{ nom }} » avec le groupe ? Ses dates disparaissent chez tout le monde, chez toi aussi. Rien d'autre n'est effacé.">
+      <button class="btn btn-danger-outline" type="submit">Ne plus partager avec le groupe</button>
     </form>
     <p class="hint">{{ crate::calendar::groupe::APRES_DEPART }} Un agenda se partage avec un seul groupe.</p>
     {% endif %}
-    <p class="hint">Survol relit {% if partage.is_some() %}cet agenda{% else %}ton emploi du temps{% endif %} toutes les heures.</p>
+    <p class="hint">Survol relit cet agenda toutes les heures.</p>
   </div>
 </section>
 
@@ -82,7 +82,7 @@
           <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
           {% endfor %}
         </select>
-        <span class="hint">Tes cours prennent la couleur de cet espace. Toi seul les vois, même dans un espace partagé.</span>
+        <span class="hint">Tes cours prennent la couleur de cet espace. Toi seul les vois, même dans un groupe.</span>
       </label>
       {% endif %}
       <div><button class="btn" type="submit">Enregistrer</button></div>

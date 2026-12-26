@@ -249,12 +249,15 @@ async fn synchro_en_echec_le_cache_reste_affiche() {
     // … et la page les affiche, en signalant l'échec et la date du cache.
     let week = alice.get("/calendar?date=2026-11-10").await;
     assert!(week.body.contains("<strong>RESEAUX</strong>"));
-    assert!(week.body.contains("la synchro a échoué"));
-    assert!(week.body.contains("dernière synchro réussie"));
+    assert!(week.body.contains("pas pu relire cet agenda"));
+    assert!(
+        week.body
+            .contains("Tu vois les dates de la dernière lecture, ")
+    );
     // Le message d'erreur ne contient pas l'URL du flux (elle porte un jeton).
     assert!(!week.body.contains("pronote.ics"));
 
-    // Le bouton « Rafraîchir » retente, échoue de même, et le dit.
+    // Le bouton « Relire » retente, échoue de même, et le dit.
     let refreshed = alice
         .post(
             "/calendar/refresh",
@@ -262,7 +265,7 @@ async fn synchro_en_echec_le_cache_reste_affiche() {
         )
         .await;
     let page = alice.follow(refreshed).await;
-    assert!(page.body.contains("La synchro a échoué"));
+    assert!(page.body.contains("pas pu relire tous tes agendas"));
     assert!(page.body.contains("<strong>RESEAUX</strong>"));
 }
 
@@ -472,7 +475,7 @@ async fn perso_reunit_les_agendas_mais_pas_l_inverse() {
     let only = alice.get("/calendar?date=2026-11-10").await;
     assert_eq!(only.body.matches("<strong>RESEAUX</strong>").count(), 1);
 
-    // « Rafraîchir » depuis École ne tente que sa source, depuis Perso toutes.
+    // « Relire » depuis École ne tente que sa source, depuis Perso toutes.
     // Ici les tentatives échouent (rien n'écoute sur le port 1) : l'erreur
     // enregistrée montre quelles sources ont été tentées.
     let failed = |id: i64| {

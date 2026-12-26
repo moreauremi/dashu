@@ -76,7 +76,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         slug: "agenda",
         label: "Agenda et tâches",
-        hint: "Agendas iCal, Google Agenda",
+        hint: "Agendas reçus par lien, Google Agenda",
         icon: "calendar",
     },
     Menu {
@@ -657,11 +657,10 @@ async fn calendar_sources(state: &AppState, ctx: &Ctx) -> AppResult<Vec<SourceRo
             masked_url: sync::mask_url(&s.ical_url),
             space_name: space.map(|sp| sp.name.clone()).unwrap_or_default(),
             space_color: space.map(|sp| sp.color.clone()).unwrap_or_default(),
-            status: match s.last_fetched_at {
-                Some(ts) => format!("Synchronisé {}", time::ago(ts, now)),
-                None => "Jamais synchronisé".into(),
-            },
-            error: s.last_error,
+            status: crate::calendar::lecture(s.last_fetched_at, now),
+            error: s
+                .last_error
+                .map(|e| crate::calendar::lecture_ratee(&e, s.last_fetched_at, now)),
             partagee: s.partagee,
         }
     })
@@ -1097,7 +1096,7 @@ pub async fn add_calendar(
         }
         Err(error) => {
             ctx.flash_error(format!(
-                "Agenda « {name} » ajouté, mais la première synchro a échoué ({error}). Nouvel essai dans l'heure."
+                "Agenda « {name} » ajouté, mais Survol n'a pas pu le lire ({error}). Nouvel essai dans l'heure."
             ))
             .await?;
         }

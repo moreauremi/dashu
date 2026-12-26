@@ -24,7 +24,7 @@ const DATES_MAX: i64 = 5000;
 
 /// Ce qui arrive au lien quand la personne qui l'a collé s'en va : dit avant de
 /// partager, et fait par [`confier`]. Les deux se changent ensemble.
-pub(crate) const APRES_DEPART: &str = "Le lien reste au groupe même si tu pars ou si tu supprimes ton compte\u{a0}; tu peux le retirer avant.";
+pub(crate) const APRES_DEPART: &str = "Le lien reste au groupe même si tu pars ou si tu supprimes ton compte\u{a0}; tu peux arrêter de le partager avant.";
 
 /// Un départ (d'un espace, ou de tous : `None`) : les agendas partagés restent au
 /// groupe, confiés au propriétaire de l'espace.
@@ -149,7 +149,7 @@ pub(crate) async fn partages(db: &SqlitePool, espace: &Space, moi: i64) -> AppRe
                     format!(
                         "Survol n'arrive plus à lire ce lien. Les dernières dates restent affichées. {}",
                         if a_moi {
-                            "S'il ne remarche pas, retire-le, puis colle un lien neuf.".to_string()
+                            "S'il ne remarche pas, arrête de le partager, puis colle un lien neuf.".to_string()
                         } else {
                             format!("S'il ne remarche pas, demande à {qui} d'en coller un neuf.")
                         }
@@ -226,7 +226,7 @@ pub async fn partager(
         (.., true) => {
             "Cet agenda a plus de 5\u{a0}000 dates\u{a0}: c'est trop pour un groupe. Choisis moins de semaines sur le site d'où il vient, puis colle le nouveau lien."
         }
-        _ => "Cinq agendas partagés au plus dans un groupe. Retires-en un d'abord.",
+        _ => "Cinq agendas partagés au plus dans un groupe. Arrête d'en partager un d'abord.",
     };
     ctx.flash_error(refus).await?;
     Ok(see_other(&membres))
@@ -252,6 +252,6 @@ pub async fn retirer(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    ctx.flash_ok("Agenda retiré du groupe").await?;
+    ctx.flash_ok("Cet agenda n'est plus partagé").await?;
     Ok(see_other(&format!("/settings/spaces/{espace}/members")))
 }

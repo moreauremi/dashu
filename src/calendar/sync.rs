@@ -1,6 +1,6 @@
 //! Synchronisation des sources iCal : téléchargement, analyse, remplacement
 //! du cache local. Tourne toutes les heures en tâche de fond, et à la demande
-//! (bouton « Rafraîchir »).
+//! (bouton « Relire »).
 //!
 //! L'URL d'un flux Pronote contient un jeton d'accès : elle n'apparaît ni
 //! dans les logs, ni dans les messages d'erreur, ni en entier dans l'interface.
@@ -20,7 +20,7 @@ use crate::time;
 /// Taille maximale d'un flux (un an d'emploi du temps pèse quelques centaines de Ko).
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const HOUR: Duration = Duration::from_secs(3600);
-/// « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq
+/// « Relire » ne relit pas un agenda partagé tenté depuis moins de cinq
 /// minutes : toute une classe peut appuyer en même temps.
 const PARTAGE_RELU: i64 = 5 * 60;
 
@@ -135,7 +135,7 @@ async fn sync_all(state: &AppState) {
     }
 }
 
-/// Un agenda que « Rafraîchir » relit.
+/// Un agenda que « Relire » relit.
 #[derive(sqlx::FromRow)]
 pub(crate) struct ARelire {
     id: i64,

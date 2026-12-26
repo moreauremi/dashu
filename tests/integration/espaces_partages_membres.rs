@@ -292,7 +292,7 @@ async fn un_membre_ne_gere_pas_l_espace() {
     // Sa page Membres : lecture et « Quitter », sans formulaire d'invitation.
     let members = bob.get(&format!("/settings/spaces/{space}/members")).await;
     assert_eq!(members.status, StatusCode::OK);
-    assert!(members.body.contains("Quitter l'espace"));
+    assert!(members.body.contains("Quitter le groupe"));
     assert!(!members.body.contains("/invitations\""));
     // Ce que chaque membre peut faire du contenu des autres est dit.
     assert!(
@@ -420,7 +420,7 @@ async fn retirer_un_membre() {
     let members = alice
         .get(&format!("/settings/spaces/{space}/members"))
         .await;
-    assert!(members.body.contains("Retirer"));
+    assert!(members.body.contains(">Retirer du groupe<"));
     let response = alice
         .post(
             &format!("/settings/spaces/{space}/members/{bob_id}/remove"),

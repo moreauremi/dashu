@@ -1,4 +1,4 @@
-//! Les tâches datées dans l'Agenda : la bande « À rendre » du Jour et de la
+//! Les tâches datées dans l'Agenda : la bande « À faire » du Jour et de la
 //! Semaine, et les jours marqués du Mois. Une tâche n'a pas de durée : elle
 //! n'entre pas dans la grille des heures.
 

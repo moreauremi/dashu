@@ -1,4 +1,4 @@
-{#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À rendre ».
+{#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À faire ».
     Au-dessus, la courbe de la semaine. -#}
 <div id="jour-corps">
   {% if !salut.is_empty() || !resume.is_empty() %}<p class="jour-resume">{% if !salut.is_empty() %}<b>{{ salut }}</b> {% endif %}{{ resume }}{% if !salut.is_empty() && !resume.is_empty() %}.{% endif %}</p>{% endif %}
@@ -35,8 +35,8 @@
     <h2>Rien d'autre à venir</h2>
     <p class="jour-lieu">Ton agenda n'a plus de cours ni d'événement. Il se met à jour tout seul.</p>
     {% else %}
-    <h2>Ajoute ton emploi du temps</h2>
-    <p class="jour-lieu">Tes cours s'affichent ici chaque jour, avec la note de chacun.</p>
+    <h2>Ajoute ton agenda</h2>
+    <p class="jour-lieu">Tes cours ou tes rendez-vous s'affichent ici chaque jour, avec leur note.</p>
     <div class="jour-actions"><a class="btn btn-primary" href="/calendar/ajouter">Ajouter</a></div>
     {% endif %}
   </section>
@@ -73,6 +73,7 @@
         </form>
         {% endif %}
         {% endif %}
+        {{ crate::assets::icon("chevron-right")|safe }}
       </li>
       {% endfor %}
     </ul>

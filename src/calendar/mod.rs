@@ -47,9 +47,29 @@ pub struct PageQuery {
 /// État de synchro d'une source, affiché quand la dernière tentative a échoué.
 struct SourceIssue {
     name: String,
-    error: String,
-    /// « dernière synchro réussie il y a 3 h », ou « jamais synchronisé ».
-    last_ok: String,
+    /// Voir [`lecture_ratee`].
+    message: String,
+}
+
+/// Ce que dit un agenda dont la dernière lecture a échoué, partout.
+pub(crate) fn lecture_ratee(erreur: &str, lu: Option<i64>, now: i64) -> String {
+    match lu {
+        Some(lu) => format!(
+            "Survol n'a pas pu relire cet agenda ({erreur}). Tu vois les dates de la dernière lecture, {}.",
+            time::ago(lu, now)
+        ),
+        None => format!(
+            "Survol n'a pas pu lire cet agenda ({erreur}). Aucune date n'a encore été lue\u{a0}: vérifie le lien."
+        ),
+    }
+}
+
+/// « Mis à jour il y a 12 min », partout où un agenda va bien.
+pub(crate) fn lecture(lu: Option<i64>, now: i64) -> String {
+    match lu {
+        Some(lu) => format!("Mis à jour {}", time::ago(lu, now)),
+        None => "Jamais mis à jour".into(),
+    }
 }
 
 #[derive(Template)]
@@ -76,14 +96,16 @@ struct CalendarPage {
     today_href: String,
     week_href: String,
     day_href: String,
-    /// URL de la page courante, pour y revenir après « Rafraîchir ».
+    /// URL de la page courante, pour y revenir après « Relire ».
     self_href: String,
     has_sources: bool,
+    /// L'agenda du groupe, sur sa page Membres ; vide si l'espace n'est partagé avec personne.
+    groupe_href: String,
     /// Un agenda iCal ou au moins un événement de dashu dans l'espace, ou une tâche datée dans la période.
     has_items: bool,
     /// « Nouvel événement », sur le jour affiché.
     new_href: String,
-    /// « Ta semaine · le plus chargé : jeudi, 8 h · Synchronisé il y a 12 min »
+    /// « Ta semaine · le plus chargé : jeudi, 8 h · Mis à jour il y a 12 min »
     sous_titre: String,
     issues: Vec<SourceIssue>,
 }
@@ -104,7 +126,7 @@ pub struct MonthDay {
     /// Colonne (1 = lundi) du premier jour du mois, 0 pour les autres : place le jour dans la grille.
     pub first_col: u32,
     pub bars: Vec<MonthBar>,
-    /// Ce que disent les barres : « événements prévus », « tâches à rendre », ou rien.
+    /// Ce que disent les barres : « événements prévus », « tâches à faire », ou rien.
     pub prevu: &'static str,
 }
 
@@ -170,8 +192,8 @@ pub(crate) fn month_blocks(
                     let prevu = match (bars.is_empty(), marques.peek().is_none()) {
                         (true, true) => "",
                         (false, true) => "événements prévus",
-                        (true, false) => "tâches à rendre",
-                        (false, false) => "événements prévus et tâches à rendre",
+                        (true, false) => "tâches à faire",
+                        (false, false) => "événements prévus et tâches à faire",
                     };
                     let place = MONTH_BARS - bars.len();
                     bars.extend(marques.take(place));
@@ -443,10 +465,10 @@ pub async fn page(
         > 0;
 
     let last_sync = sources.iter().filter_map(|s| s.last_fetched_at).min();
-    let sync_label = match last_sync {
-        Some(ts) => format!("Synchronisé {}", time::ago(ts, now)),
-        None if sources.is_empty() => String::new(),
-        None => "Jamais synchronisé".into(),
+    let sync_label = if sources.is_empty() {
+        String::new()
+    } else {
+        lecture(last_sync, now)
     };
     let sync_label = match (overview, sync_label.is_empty()) {
         (true, true) => "Vue d'ensemble de tous les espaces".to_string(),
@@ -467,11 +489,7 @@ pub async fn page(
         .filter_map(|s| {
             s.last_error.as_ref().map(|error| SourceIssue {
                 name: s.name.clone(),
-                error: error.clone(),
-                last_ok: match s.last_fetched_at {
-                    Some(ts) => format!("dernière synchro réussie {}", time::ago(ts, now)),
-                    None => "jamais synchronisé".into(),
-                },
+                message: lecture_ratee(error, s.last_fetched_at, now),
             })
         })
         .collect();
@@ -495,6 +513,13 @@ pub async fn page(
         day_href: href("day", date),
         self_href: href(view_name, date),
         has_sources: !sources.is_empty(),
+        groupe_href: if groupe::ouvert(&ctx, space).is_ok()
+            && groupe::personnes(&state.db, space).await? > 1
+        {
+            format!("/settings/spaces/{space}/members#agenda-groupe")
+        } else {
+            String::new()
+        },
         has_items,
         new_href: format!("/calendar/events/new?date={}", date.format("%Y-%m-%d")),
         sous_titre: sous_titre.join(" · "),
@@ -652,7 +677,7 @@ pub async fn refresh(
         (_, 0) => ctx.flash_ok("Agenda à jour").await?,
         _ => {
             ctx.flash_error(
-                "La synchro a échoué : la dernière version connue reste affichée. Réessaie plus tard ; le détail est dans Réglages › Agenda.",
+                "Survol n'a pas pu relire tous tes agendas\u{a0}: tu vois les dates de la dernière lecture. Réessaie plus tard\u{a0}; le détail est dans Réglages › Agenda.",
             )
             .await?
         }
@@ -671,6 +696,18 @@ pub(crate) fn capitalize(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_agenda_jamais_lu_ne_montre_pas_de_derniere_lecture() {
+        let jamais = lecture_ratee("serveur injoignable", None, 7200);
+        assert!(jamais.ends_with("Aucune date n'a encore été lue\u{a0}: vérifie le lien."));
+        let deja = lecture_ratee("serveur injoignable", Some(0), 7200);
+        assert!(deja.contains("relire cet agenda (serveur injoignable)"));
+        assert!(
+            deja.ends_with("de la dernière lecture, il y a 2 h."),
+            "{deja}"
+        );
+    }
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -743,11 +780,11 @@ mod tests {
         };
         assert_eq!(
             jour(22),
-            (MONTH_BARS, "événements prévus et tâches à rendre")
+            (MONTH_BARS, "événements prévus et tâches à faire")
         );
         // L'événement d'abord.
         assert_eq!(december.days[21].bars[0].space, "teal");
-        assert_eq!(jour(23), (1, "tâches à rendre"));
+        assert_eq!(jour(23), (1, "tâches à faire"));
         // Faite, elle ne le marque plus.
         assert_eq!(jour(24), (0, ""));
     }

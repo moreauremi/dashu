@@ -57,7 +57,7 @@ try {
       .join(" "),
   );
   assert.deepEqual(await p.locator(".rail-bref").allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, " "))), ["Fin 23:59", "Retard 2"]);
-  assert.match(nom, /Bloc 2, en cours jusqu'à 23:59\. 2 tâches à rendre/);
+  assert.match(nom, /Bloc 2, en cours jusqu'à 23:59\. 2 tâches à faire/);
 
   // Le survol de la bande l'ouvre par-dessus, sans prendre le focus ; il se referme en partant.
   await p.mouse.move(1260, 400);
@@ -109,7 +109,7 @@ try {
   assert.equal(await largeurDuRail(p), 344);
   await p.click(`#rail-taches .check[aria-label^="Fiche E5"]`);
   await p.waitForFunction(() => !document.querySelector("#rail-taches").textContent.includes("Fiche E5"));
-  assert.equal(await p.locator("#rail-n-dit").textContent(), "1 tâche à rendre");
+  assert.equal(await p.locator("#rail-n-dit").textContent(), "1 tâche à faire");
   await sansDebord(p, "Agenda 1440");
   await p.context().close();
 

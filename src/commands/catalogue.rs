@@ -463,7 +463,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
             },
             Action::Sidebar,
         ),
-        Node::new("refresh", "Resynchroniser l'agenda", Action::Refresh),
+        Node::new("refresh", "Relire l'agenda", Action::Refresh),
         Node::new("logout", "Se déconnecter", Action::Logout),
     ]);
 

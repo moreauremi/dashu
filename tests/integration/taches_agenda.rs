@@ -1,4 +1,4 @@
-//! Les tâches datées dans l'Agenda : la bande « À rendre » du Jour et de la
+//! Les tâches datées dans l'Agenda : la bande « À faire » du Jour et de la
 //! Semaine, la case qui y revient, et les jours marqués du Mois.
 
 use crate::common::{ALICE, BOB, Client, TestApp, between};
@@ -53,7 +53,7 @@ async fn les_taches_sont_a_leur_jour() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    // Rien à rendre : pas de bande, et l'invitation à ajouter un agenda reste.
+    // Rien à faire : pas de bande, et l'invitation à ajouter un agenda reste.
     let vide = alice.get(&format!("/e/ecole{SEMAINE}")).await;
     assert!(!vide.body.contains("cal-rendre"));
     assert!(vide.body.contains("Aucun agenda dans l"));
@@ -77,7 +77,7 @@ async fn les_taches_sont_a_leur_jour() {
     let semaine = bande(&mut alice, "ecole", SEMAINE).await;
     let mardi = between(
         &semaine,
-        "aria-label=\"À rendre, mardi 8 décembre\"",
+        "aria-label=\"À faire, mardi 8 décembre\"",
         "</ul>",
     )
     .unwrap();
@@ -90,8 +90,8 @@ async fn les_taches_sont_a_leur_jour() {
     );
     // Avec une heure d'abord.
     assert!(mardi.find("Rendre le TP") < mardi.find("Fiche"));
-    assert!(semaine.contains("À rendre, lundi 7 décembre"));
-    assert!(semaine.contains("À rendre, dimanche 13 décembre"));
+    assert!(semaine.contains("À faire, lundi 7 décembre"));
+    assert!(semaine.contains("À faire, dimanche 13 décembre"));
     for absent in ["Un jour", "Avant", "Après"] {
         assert!(!semaine.contains(absent), "{absent}");
     }
@@ -184,7 +184,7 @@ async fn trois_par_jour_en_semaine_toutes_au_jour() {
     assert_eq!(semaine.matches("class=\"cal-tache\"").count(), 3);
     let plus = between(&semaine, "class=\"cal-rendre-plus\" ", "</a>").unwrap();
     assert!(plus.contains("view=day") && plus.contains("date=2026-12-08"));
-    assert!(plus.ends_with("aria-label=\"+ 2 autres à rendre, mardi 8 décembre\">+ 2 autres"));
+    assert!(plus.ends_with("aria-label=\"+ 2 autres à faire, mardi 8 décembre\">+ 2 autres"));
     let jour = bande(&mut alice, "ecole", "/calendar?view=day&date=2026-12-08").await;
     assert_eq!(jour.matches("class=\"cal-tache\"").count(), 5);
     assert!(!jour.contains("cal-rendre-plus"));
@@ -297,7 +297,7 @@ async fn mois_et_module_coupe() {
     let petit = alice.get_fragment("/e/ecole/widgets/month?w=1&h=1").await;
     assert!(petit.body.contains(">1 tâche<"));
     let mois = alice.get(&format!("/e/ecole{agenda}")).await.body;
-    assert_eq!(mois.matches("· tâches à rendre\"").count(), 1);
+    assert_eq!(mois.matches("· tâches à faire\"").count(), 1);
     assert_eq!(mois.matches("<i class=\"mb ").count(), 1);
 
     // Module coupé.

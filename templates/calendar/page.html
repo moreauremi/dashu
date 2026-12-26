@@ -39,29 +39,30 @@
       <a href="{{ day_href }}"{% if !is_week && !is_month %} aria-current="true"{% endif %}>Jour</a>
       <a href="{{ week_href }}"{% if is_week %} aria-current="true"{% endif %}>Semaine</a>
     </div>
+    {% if !groupe_href.is_empty() %}<a class="btn" href="{{ groupe_href }}">{{ crate::assets::icon("users")|safe }}<span>Agenda du groupe</span></a>{% endif %}
     {% if has_sources %}
     <form method="post" action="/calendar/refresh">
       <input type="hidden" name="next" value="{{ self_href }}">
-      <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Rafraîchir</span></button>
+      <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Relire</span></button>
     </form>
     {% endif %}
   </div>
 </header>
 
-{#- Échec de synchro : on le dit, et on affiche quand même la dernière version connue. -#}
+{#- Lecture ratée : on le dit, et on affiche quand même les dernières dates lues. -#}
 {% for issue in issues %}
 <p class="alert alert-warn" role="status">
   {{ crate::assets::icon("alert")|safe }}
-  <span><strong>{{ issue.name }}</strong> : la synchro a échoué ({{ issue.error }}). La dernière version connue reste affichée, {{ issue.last_ok }}.</span>
+  <span><strong>{{ issue.name }}</strong> : {{ issue.message }}</span>
 </p>
 {% endfor %}
 
 {% if !has_items %}
 <div class="empty-state">
   {{ crate::assets::icon("calendar")|safe }}
-  <p><strong>Aucun agenda dans l'espace {{ shell.active.name }}</strong>Colle le lien de ton emploi du temps : tes cours arrivent ici et restent à jour.</p>
+  <p><strong>Aucun agenda dans l'espace {{ shell.active.name }}</strong>Colle le lien d'un agenda : ses dates arrivent ici et restent à jour.</p>
   <div class="cta-row">
-    <a class="btn btn-primary" href="/calendar/ajouter">Ajouter un emploi du temps</a>
+    <a class="btn btn-primary" href="/calendar/ajouter">Ajouter un agenda</a>
     <a class="btn" href="{{ new_href }}">Ajouter un événement</a>
   </div>
 </div>
@@ -90,6 +91,7 @@
     quand on défile : le « aujourd'hui » et le « + » restent sous le pouce. -#}
 <div class="bar-search bar-seul bar-cal">
   <a class="gbtn gbtn-txt glass" href="{{ today_href }}">Aujourd'hui</a>
+  {% if !groupe_href.is_empty() %}<a class="gbtn gbtn-txt glass" href="{{ groupe_href }}">Agenda du groupe</a>{% endif %}
   <a class="gbtn gbtn-big glass" href="{{ new_href }}" aria-label="Nouvel événement">{{ crate::assets::icon("plus")|safe }}</a>
 </div>
 </div>

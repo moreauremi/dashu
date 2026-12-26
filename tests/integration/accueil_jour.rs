@@ -1,5 +1,5 @@
 //! « Aujourd'hui », l'Accueil du téléphone (src/dashboard/jour.rs) : le cours en
-//! tête et sa note, la journée, « À rendre », et la place laissée aux widgets
+//! tête et sa note, la journée, « À faire », et la place laissée aux widgets
 //! réglés.
 
 use crate::common::{ALICE, BOB, Client, TestApp, between};
@@ -307,15 +307,15 @@ async fn sans_cours_l_etat_dit_quoi_faire() {
     let mut alice = app.logged_in(ALICE).await;
     // Compte neuf : « Pour commencer », au-dessus, le propose déjà. Une seule fois à l'écran.
     let accueil = alice.get("/e/ecole/").await.body;
-    assert!(accueil.contains("Pour commencer") && accueil.contains("Ajoute ton emploi du temps"));
+    assert!(accueil.contains("Pour commencer") && accueil.contains("Ajoute ton agenda"));
     let vide = jour(&mut alice).await;
-    assert!(!vide.contains("Ajoute ton emploi du temps"));
-    assert!(vide.contains("Rien à rendre cette semaine."));
+    assert!(!vide.contains("Ajoute ton agenda"));
+    assert!(vide.contains("Rien à faire cette semaine."));
 
     // « Pour commencer » fermé : « Aujourd'hui » le dit à son tour.
     alice.post("/visite", &[]).await;
     let vide = jour(&mut alice).await;
-    assert!(vide.contains("Ajoute ton emploi du temps") && vide.contains("/calendar/ajouter"));
+    assert!(vide.contains("Ajoute ton agenda") && vide.contains("/calendar/ajouter"));
 
     // Vacances : le prochain cours, avec son jour.
     let debut = cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
@@ -372,7 +372,7 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     alice.get("/e/ecole/").await;
-    // Sans agenda ni tâche : pas de courbe plate au-dessus de « Ajoute ton emploi du temps ».
+    // Sans agenda ni tâche : pas de courbe plate au-dessus de « Ajoute ton agenda ».
     assert!(!jour(&mut alice).await.contains(r#"class="courbe""#));
     let semaine = "/e/ecole/calendar?view=week";
     assert!(!alice.get(semaine).await.body.contains("cal-courbe"));
@@ -385,7 +385,7 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
     let aujourdhui = time::paris_date(time::now());
     let date = time::date_long(aujourdhui);
     assert!(courbe.contains(&format!(
-        "{}, aujourd'hui\u{a0}: 2\u{a0}tâches à rendre",
+        "{}, aujourd'hui\u{a0}: 2\u{a0}tâches à faire",
         &date[1..]
     )));
     assert!(courbe.contains("courbe-aile") && !courbe.contains("style="));
@@ -469,13 +469,13 @@ async fn le_rail_suit_la_page_et_manque_aux_autres() {
         assert!(rail(&mut alice, page).await.unwrap().contains("Fiche E5"));
     }
 
-    // Tâches sans « À rendre », Agenda par jour et sans « Ta journée ».
+    // Tâches sans « À faire », Agenda par jour et sans « Ta journée ».
     cours(&app, "ecole", "CEJM", 86_400 * 9, 86_400 * 9 + 60).await;
     let taches = rail(&mut alice, "/e/ecole/tasks").await.unwrap();
-    assert!(!taches.contains("À rendre") && !taches.contains("Fiche E5"));
+    assert!(!taches.contains("À faire") && !taches.contains("Fiche E5"));
     assert!(taches.contains("CEJM"));
     let agenda = rail(&mut alice, "/e/ecole/calendar").await.unwrap();
-    assert!(agenda.contains("À rendre cette semaine") && agenda.contains("En retard"));
+    assert!(agenda.contains("À faire cette semaine") && agenda.contains("En retard"));
     assert!(!agenda.contains("CEJM") && !agenda.contains("rail-suite"));
     let page = alice.get("/e/ecole/calendar").await.body;
     assert!(page.contains("data-rail-large"));
@@ -655,12 +655,7 @@ async fn cocher_dans_le_rail_met_a_jour_la_section_et_le_nombre() {
         assert_eq!(r.status, StatusCode::OK);
         assert!(r.body.starts_with(r#"<section id="rail-taches""#));
         assert!(r.body.contains(r#"id="rail-n" hx-swap-oob="true""#));
-        assert_eq!(
-            r.body.contains("1 tâche à rendre"),
-            reste == 1,
-            "{}",
-            r.body
-        );
+        assert_eq!(r.body.contains("1 tâche à faire"), reste == 1, "{}", r.body);
         assert_eq!(r.body.contains("C'est tout pour aujourd'hui."), reste == 0);
     }
 }
@@ -690,7 +685,7 @@ async fn sans_emploi_du_temps_la_semaine_ne_se_dit_pas_libre() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get("/e/ecole/").await.body.replace("&#39;", "'");
-    assert!(page.contains("Pas encore d'emploi du temps") && !page.contains("Semaine libre"));
+    assert!(page.contains("Pas encore d'agenda") && !page.contains("Semaine libre"));
     // Un agenda, mais rien cette semaine : la semaine est vraiment libre.
     cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
     let page = alice.get("/e/ecole/").await.body.replace("&#39;", "'");

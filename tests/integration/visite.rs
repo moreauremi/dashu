@@ -7,7 +7,7 @@ use crate::organisations::{A1, deux_ecoles};
 use axum::http::StatusCode;
 
 const BLOC: &str = "id=\"depart-titre\"";
-const AGENDA: &str = "Ajoute ton emploi du temps";
+const AGENDA: &str = "Ajoute ton agenda";
 const NOTE: &str = "Écris ta première note";
 const GROUPE: &str = "Travaille à plusieurs";
 const MAIN: &str = "Mets Survol à ta main";

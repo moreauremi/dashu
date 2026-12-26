@@ -135,7 +135,7 @@ try {
   const cibles = await p.locator(".bar-cal a, .mnav a, .cal-strip a").evaluateAll((l) => l.filter((e) => e.offsetParent).map((e) => Math.min(e.offsetWidth, e.offsetHeight)).filter((x) => x < 44));
   assert.deepEqual(cibles, [], "cibles de 44 px au moins");
 
-  // ---- « À rendre » : une tâche du jour, au-dessus des heures ; cochée en haut de la page, on y reste (pas de saut à l'heure qu'il est)
+  // ---- « À faire » : une tâche du jour, au-dessus des heures ; cochée en haut de la page, on y reste (pas de saut à l'heure qu'il est)
   await s.api("POST", "/tasks", { title: "Rendre le TP de réseau", space: "perso", due_date: aujourdhui });
   await p.goto(`${s.base}/calendar?view=day&date=${aujourdhui}`);
   await p.addStyleTag({ content: calme });

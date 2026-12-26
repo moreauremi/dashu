@@ -558,7 +558,7 @@ fn note_preparee(
         texte += "\nC'est la première fois : rien à rappeler.\n";
     }
     if !a_faire.is_empty() {
-        texte += "\n**Pour aujourd'hui :**\n\n";
+        texte += "\n**À faire pour ce jour :**\n\n";
         for t in a_faire {
             texte += &format!("- {}\n", neutre(t));
         }
@@ -1202,7 +1202,7 @@ mod tests {
             texte,
             "Mardi 12 janvier 2027, 14:00 – 15:30\n\nLieu : 12 rue des Tanneurs\n\n## Avant\n\n\
              **La dernière fois, mardi 29 décembre 2026 :** Deux verts : \\*sapin\\* ou \\[olive\\] \
-             [Ouvrir la note](/notes/7)\n\n**Pour aujourd'hui :**\n\n- Apporter les nuanciers\n\
+             [Ouvrir la note](/notes/7)\n\n**À faire pour ce jour :**\n\n- Apporter les nuanciers\n\
              \n## Pendant\n\n## À faire\n"
         );
         // Rien d'écrit pendant : l'extrait est vide, pas la préparation.
@@ -1221,6 +1221,6 @@ mod tests {
 
         let premiere = note_preparee(&evenement("Notaire", false), None, true, &[]);
         assert!(premiere.contains("C'est la première fois"));
-        assert!(!premiere.contains("Pour aujourd'hui"));
+        assert!(!premiere.contains("pour ce jour"));
     }
 }

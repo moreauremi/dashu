@@ -29,7 +29,7 @@ pub struct Jour {
     pub iso: String,
     pub lettre: &'static str,
     pub numero: u32,
-    /// « Jeudi 4 février 2027 : 8 h de cours et 4 tâches à rendre »
+    /// « Jeudi 4 février 2027 : 8 h de cours et 4 tâches à faire »
     pub label: String,
     /// « 8 h 15 », puis « 1 tâche », ou « libre » : sous le jour, sur ordinateur.
     pub chiffres: Vec<String>,
@@ -133,7 +133,7 @@ impl Charge {
             .collect()
     }
 
-    /// « 8 h et 4 tâches » ; `long` : « 8 h de cours et 4 tâches à rendre ».
+    /// « 8 h et 4 tâches » ; `long` : « 8 h de cours et 4 tâches à faire ».
     fn texte(self, long: bool) -> String {
         let heures = (self.minutes > 0).then(|| {
             let suite = match (long, self.cours) {
@@ -148,7 +148,7 @@ impl Charge {
                 "{}\u{a0}tâche{}{}",
                 self.taches,
                 if self.taches > 1 { "s" } else { "" },
-                if long { " à rendre" } else { "" }
+                if long { " à faire" } else { "" }
             )
         });
         match (heures, taches) {
@@ -308,7 +308,7 @@ pub async fn semaine(
     let mut courbe = dessiner(lundi, date, now, &charges(lundi, &lignes), agenda);
     // Sans emploi du temps, « Semaine libre » laisserait croire qu'il n'y a pas cours.
     if courbe.vide && !crate::dashboard::jour::a_un_agenda(db, ctx).await? {
-        courbe.legende = "Pas encore d'emploi du temps".to_string();
+        courbe.legende = "Pas encore d'agenda".to_string();
     }
     Ok(courbe)
 }
@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(sommet(&c), Some(0));
         assert_eq!(
             c[0].texte(true),
-            "3\u{a0}h de cours et 1\u{a0}tâche à rendre"
+            "3\u{a0}h de cours et 1\u{a0}tâche à faire"
         );
         assert_eq!(c[3].texte(false), "rien de prévu");
         assert_eq!(duree(90), "1\u{a0}h\u{a0}30");

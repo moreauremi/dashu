@@ -1,12 +1,12 @@
-{#- La bande « À rendre » (src/calendar/a_rendre.rs), entre les dates et les heures : les
+{#- La bande « À faire » (src/calendar/a_rendre.rs), entre les dates et les heures : les
     tâches datées de chaque jour. La case est celle du Kanban : sans JavaScript, son
     formulaire revient ici ; avec, `show:none` et l'id gardent la place et le clavier. -#}
 <div class="cal-row cal-rendre">
-  <div class="cal-corner" aria-hidden="true">À rendre</div>
+  <div class="cal-corner" aria-hidden="true">À faire</div>
   {%- for jour in bande.jours %}
   <div class="cal-rendre-j">
     {%- if !jour.taches.is_empty() %}
-    <ul role="list" aria-label="À rendre, {{ jour.label }}">
+    <ul role="list" aria-label="À faire, {{ jour.label }}">
       {%- for tache in jour.taches %}
       <li class="cal-tache{% if tache.faite %} is-done{% endif %}" data-accent="{{ tache.couleur }}">
         <form id="tache-{{ tache.id }}" method="post" action="/tasks/{{ tache.id }}/status" hx-swap="innerHTML show:none">
@@ -21,7 +21,7 @@
     </ul>
     {%- endif %}
     {%- if jour.reste > 0 %}
-    <a class="cal-rendre-plus" href="/calendar?view=day&amp;date={{ jour.iso }}" aria-label="+ {{ jour.reste }} autre{% if jour.reste > 1 %}s{% endif %} à rendre, {{ jour.label }}">+ {{ jour.reste }} autre{% if jour.reste > 1 %}s{% endif %}</a>
+    <a class="cal-rendre-plus" href="/calendar?view=day&amp;date={{ jour.iso }}" aria-label="+ {{ jour.reste }} autre{% if jour.reste > 1 %}s{% endif %} à faire, {{ jour.label }}">+ {{ jour.reste }} autre{% if jour.reste > 1 %}s{% endif %}</a>
     {%- endif %}
   </div>
   {%- endfor %}

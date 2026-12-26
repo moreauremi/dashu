@@ -219,12 +219,12 @@ async fn les_widgets_suivent_leur_taille() {
             .body
             .contains("value=\"system\" aria-pressed=\"true\"")
     );
-    assert!(settings.body.contains("Ajouter un emploi du temps"));
+    assert!(settings.body.contains("Ajouter un agenda"));
     assert!(settings.body.contains("3 fichiers · "));
     // En petit carré, seulement le thème.
     let small = alice.get_fragment("/widgets/settings?w=1&h=1").await;
     assert!(small.body.contains("action=\"/settings/theme\""));
-    assert!(!small.body.contains("Ajouter un emploi du temps"));
+    assert!(!small.body.contains("Ajouter un agenda"));
 }
 
 #[tokio::test]
@@ -278,7 +278,7 @@ async fn widget_calendrier() {
     // Sans agenda : de quoi en ajouter.
     let empty = alice.get_fragment("/widgets/calendar?w=2&h=3").await;
     assert_eq!(empty.status, StatusCode::OK);
-    assert!(empty.body.contains("Ajouter un emploi du temps"));
+    assert!(empty.body.contains("Ajouter un agenda"));
 
     // La grille de la page Agenda : la largeur choisit les jours montrés.
     course_today(&app, "ecole", "RESEAUX - MARTIN P.").await;
@@ -531,8 +531,7 @@ async fn l_entete_montre_la_date_puis_la_semaine() {
     let page = alice.get("/").await.body;
     let tete = between(&page, "dash-head\">", "</header>").expect("en-tête");
     assert!(
-        tete.replace("&#39;", "'")
-            .contains("Pas encore d'emploi du temps")
+        tete.replace("&#39;", "'").contains("Pas encore d'agenda")
             && !tete.contains("<svg class=\"courbe-dessin")
     );
 

@@ -28,7 +28,7 @@ use crate::time;
 use crate::web::{self, AppResult};
 use moment::{Note, Sujets};
 
-/// Tâches montrées dans « À rendre » ; les suivantes sont dans Tâches.
+/// Tâches montrées dans « À faire » ; les suivantes sont dans Tâches.
 const TACHES_MAX: usize = 8;
 /// Notes des autres séances montrées au plus.
 const NOTES_MAX: usize = 20;
@@ -586,7 +586,7 @@ async fn a_rendre(db: &SqlitePool, ctx: &Ctx) -> AppResult<ARendre> {
     })
 }
 
-/// La section « À rendre » seule, après avoir coché une tâche.
+/// La section « À faire » seule, après avoir coché une tâche.
 pub(super) async fn section_a_rendre(db: &SqlitePool, ctx: &Ctx) -> AppResult<Response> {
     Ok(web::html(a_rendre(db, ctx).await?))
 }
