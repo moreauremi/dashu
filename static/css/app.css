@@ -9287,6 +9287,10 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
+.invite h2 + p {
+  margin: 0 0 12px;
+}
+
 .invite-actions {
   display: flex;
   flex-wrap: wrap;
