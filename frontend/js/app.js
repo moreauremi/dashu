@@ -2208,7 +2208,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       // Retour du navigateur : la page a pu être demandée avant l'effacement.
       for (const lien of liens) lien.closest("li")?.remove();
       window.htmx?.trigger(document.body, "files-changed");
-    } else if (document.activeElement === document.body) liens[0]?.focus({ preventScroll: true });
+      // #main : l'arrivée sur la page a pu y poser le focus juste avant.
+    } else if ([document.body, $("#main")].includes(document.activeElement)) liens[0]?.focus({ preventScroll: true });
     let bouton = null;
     if (ranger) {
       bouton = document.createElement("button");

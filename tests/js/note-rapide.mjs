@@ -56,10 +56,13 @@ try {
   assert.equal(await p.locator(".note-ou").count(), 0, "rien à demander dans un dossier");
   await p.keyboard.type("Sous-réseaux");
   assert.equal(await p.locator(".note-title").getAttribute("placeholder"), "Sous-réseaux", "la première ligne, en gris");
+  // Un serveur lent : la page suivante a déjà pris le focus quand la fermeture répond.
+  await p.route("**/fermer", async (route) => { await attendre(600); await route.continue(); });
   await p.click("[data-retour]");
   await p.waitForSelector(".file-list a:has-text('Sous-réseaux')");
   assert.equal(await message(p), "Note rangée dans École / Réseaux.");
   assert.ok(await p.evaluate((n) => document.activeElement?.pathname?.endsWith(`/notes/${n}`), id), "le focus sur la ligne de la note");
+  await p.unroute("**/fermer");
   assert.deepEqual([(await note(id)).title, (await note(id)).folder], ["", dossier]);
 
   etape = "touche N avant que htmx ait vu la page";
