@@ -109,7 +109,7 @@ async fn run(
         messagerie: false,
         messagerie_pour_tous: 0,
         signalement: false,
-        changements: false,
+        changements: crate::calendar::changements::AFFICHER_CHANGEMENTS,
         // La mémoire de Claude non plus : pas de service.
         memoire: None,
         app_ios: false,

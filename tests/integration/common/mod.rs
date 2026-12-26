@@ -391,6 +391,7 @@ impl TestApp {
             messagerie: false,
             messagerie_pour_tous: 0,
             signalement: false,
+            changements: dashu::calendar::changements::AFFICHER_CHANGEMENTS,
             memoire: None,
             app_ios: true,
             from_env,
