@@ -21,7 +21,7 @@ use crate::organisations::{A1, A2, B1, deux_ecoles};
 // Aides
 // ---------------------------------------------------------------------
 
-async fn ouvrir(app: &TestApp, email: &str) -> Client {
+pub(crate) async fn ouvrir(app: &TestApp, email: &str) -> Client {
     let mut client = app.logged_in(email).await;
     let r = client
         .post("/settings/modules/tableaux", &[("actif", "1")])
@@ -30,7 +30,7 @@ async fn ouvrir(app: &TestApp, email: &str) -> Client {
     client
 }
 
-async fn creer(client: &mut Client, espace: i64, titre: &str) -> i64 {
+pub(crate) async fn creer(client: &mut Client, espace: i64, titre: &str) -> i64 {
     let r = client
         .post(
             "/tableaux",

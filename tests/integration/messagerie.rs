@@ -1602,3 +1602,24 @@ async fn l_app_signale_et_montre_l_avertissement_du_site() {
         "rien de plus chez l'administrateur"
     );
 }
+
+#[tokio::test]
+async fn sur_un_ordinateur_partage_le_canal_finit_avec_la_session() {
+    use crate::ordinateur_partage::{connecter, finir_dans};
+    let app = ecoles().await;
+    let mut aline = ouvrir(&app, A1).await;
+    ouvrir(&app, A2).await;
+    let mut bruno = app.client();
+    connecter(&mut bruno, A2, true).await;
+    let c = a_deux(&app, &mut aline, A2).await;
+    let addr = app.serve().await;
+    let mut ws = canal(addr, &bruno, &format!("http://{addr}"))
+        .await
+        .unwrap();
+    assert_eq!(evenement(&mut ws, "ready").await["type"], "ready");
+    dire(&mut aline, c, "avant").await;
+    assert_eq!(evenement(&mut ws, "message").await["type"], "message");
+    finir_dans(&app, &bruno, -1).await;
+    dire(&mut aline, c, "après").await;
+    assert!(evenement(&mut ws, "message").await.is_null());
+}

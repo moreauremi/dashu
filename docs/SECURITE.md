@@ -49,6 +49,10 @@ Deux modèles de menace complets sont dans [SPEC.md](../SPEC.md) :
 11. **Une phrase publique sur les données se prouve** par un test ou une ligne de code : une durée dans la purge ou dans `deploy/`, un chiffrement par la recherche des mots isolés dans toute la base (`tests/integration/notes_chiffrees.rs`).
 12. **`deploy/lxc/dashu-admin` garde six actions**, sans paramètre libre et sans restauration.
 
+## Les sessions
+
+Toute requête du site passe par `db::Sessions` : `save` n'écrit que sur une ligne existante, `create` sert aux sessions neuves et à celles qui changent d'identifiant. Une session effacée ne revient donc pas. Ne pas remettre `db::session_store` dans la couche des sessions : il sert à relire et à faire le ménage.
+
 ## Sur un ordinateur partagé
 
 La case « Ordinateur partagé » (`src/auth/partage.rs`) limite la session à 2 heures sans geste.
@@ -56,6 +60,7 @@ La case « Ordinateur partagé » (`src/auth/partage.rs`) limite la session à 2
 - **Seul `POST /session` repousse la fin**, et app.js ne l'appelle que sur un geste. Une nouvelle route, un minuteur ou un canal en direct ne doit jamais le faire à sa place.
 - **Tout nouveau chemin de connexion** passe par `session::sign_in`, qui demande le choix : montrer la case (`templates/_partage.html`), ou passer `false` et le dire ici. Passent `false` : le premier lancement (`/setup`). L'app iPhone et les applications autorisées ont leurs propres jetons.
 - **Tout nouveau stockage du navigateur** (`localStorage`, `sessionStorage`) est vidé par `tenirLeStockage` (app.js). IndexedDB et `caches` ne servent pas : s'en servir demande d'y penser.
+- **Le choix se garde sans s'imposer** : la case revient cochée après « Se reconnecter » ou un retour raté (`partage::COCHEE`), et c'est le formulaire envoyé qui décide. `PARTAGE` n'est posée que par `sign_in`.
 - **Ne pas promettre plus** : l'historique, les téléchargements, les mots de passe gardés par le navigateur et la session Google ou Microsoft restent.
 
 ## Où regarder

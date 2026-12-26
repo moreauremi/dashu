@@ -14,6 +14,7 @@ Case de la page de connexion, décochée d'office, pour les portables prêtés p
 
 - [ ] Cookie sans durée et fin 2 h après le dernier geste, imposée par le serveur ; décochée, rien ne change — `ordinateur_partage::*`.
 - [ ] Mot de passe, Google, Microsoft (bouton, lien d'école, création du compte), nouveau mot de passe, inscription, invitation — mêmes tests, `rejoindre`, `parrainage`.
+- [ ] Une session effacée le reste, même si une page se préparait ; case gardée après « Se reconnecter » ou un retour raté ; connexion suivante à l'Accueil — `ordinateur_partage::*`.
 - [ ] Rien dans le stockage du navigateur ni par « précédent » après la déconnexion ou la fin de la session — `tests/js/ordinateur-partage.mjs` (à ajouter à la CI).
 - [ ] En vrai : un portable de l'école, Firefox et Edge, « rouvrir les onglets » compris ; un vrai retour arrière dans Safari.
 

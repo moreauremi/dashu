@@ -7,22 +7,40 @@
 // CAPTURES=<dossier> : photos de la page de connexion.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { demarrer } from "./serveur.mjs";
 
 const [bin, port = "3991"] = process.argv.slice(2);
 const A = "camille@demo.invalid";
+const B = "leo@demo.invalid";
 const MDP = "mot-de-passe-de-test-12";
-const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
+const s = await demarrer({
+  bin,
+  port: Number(port),
+  staticDir: new URL("../../static", import.meta.url).pathname,
+  env: { ALLOWED_EMAILS: `${A},${B}` },
+  preparer: ({ cli }) => {
+    cli(["set-password", B], MDP + "\n");
+    return [];
+  },
+});
+/** Le temps passe pour le serveur : toutes les sessions sont finies. */
+const finir = () => {
+  const code = "import sqlite3,sys; c=sqlite3.connect(sys.argv[1],timeout=10); c.execute(\"UPDATE sessions SET expiry_date='2020-01-01T00:00:00Z'\"); c.commit()";
+  const fait = spawnSync("python3", ["-I", "-c", code, join(s.dir, "dashu.db")], { encoding: "utf8" });
+  assert.equal(fait.status, 0, fait.stderr);
+};
 try {
   const ctx = await s.nav.newContext({ viewport: { width: 1280, height: 900 } });
   const p = await ctx.newPage();
   const gestes = [];
   p.on("request", (r) => r.method() === "POST" && r.url().endsWith("/session") && gestes.push(r));
-  const connecter = async (partage) => {
+  // Cinq connexions d'affilée au plus par compte (serveur.mjs en fait une) : les essais alternent.
+  const connecter = async (partage, email = A) => {
     await p.goto(`${s.base}/login`);
     assert.equal(await p.isChecked("input[name=partage]"), false, "décochée d'office");
     assert.ok(await p.isVisible(".partage .si-prive"));
-    await p.fill("input[name=email]", A);
+    await p.fill("input[name=email]", email);
     await p.fill("input[name=password]", MDP);
     if (partage) {
       await p.check("input[name=partage]");
@@ -90,11 +108,57 @@ try {
   await connecter(true);
   await p.goto(`${s.base}/notes`);
   await remplir();
-  // Vu de la page, une session finie (la durée elle-même : tests/integration/ordinateur_partage.rs).
-  await ctx.clearCookies();
+  finir();
   await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await p.waitForURL(/\/login/, { timeout: 10_000 });
+  await p.waitForURL(/\/login\?compte=sorti/, { timeout: 10_000 });
   assert.deepEqual(await garde(), RIEN, "après la fin de la session");
+  // Un onglet rouvert sur une page, une fois la session finie : la même sortie, et l'Accueil pour la suite.
+  await connecter(true, B);
+  await remplir();
+  finir();
+  await p.goto(`${s.base}/notes`).catch(() => {}); // la page part ailleurs avant d'être chargée
+  await p.waitForURL(/\/login\?compte=sorti/, { timeout: 10_000 });
+  assert.deepEqual(await garde(), RIEN, "après un onglet rouvert");
+
+  // L'ordinateur sort de veille après 2 h : la page est cachée tant que le serveur n'a pas répondu, puis s'en va.
+  await p.clock.install();
+  await connecter(true, B);
+  await p.goto(`${s.base}/plus`);
+  finir();
+  await p.route("**/session", async (route) => {
+    await new Promise((ok) => setTimeout(ok, 700));
+    await route.continue();
+  });
+  // Le saut déclenche aussi la veille de la page (toutes les minutes).
+  await p.clock.fastForward("02:01:00");
+  await p.waitForFunction(() => document.documentElement.classList.contains("gelee"));
+  assert.ok(!(await p.innerText("body")).includes(B), "rien à l'écran au réveil");
+  await p.waitForURL(/\/login\?compte=sorti/, { timeout: 10_000 });
+  await p.unroute("**/session");
+  // La page de connexion ouverte depuis plus d'une heure se recharge : son formulaire vaut encore.
+  await p.fill("input[name=email]", "tape@demo.invalid");
+  await Promise.all([p.waitForNavigation(), p.clock.fastForward("01:01:00")]);
+  assert.equal(await p.inputValue("input[name=email]"), "");
+  await p.clock.resume();
+
+  // Page figée d'un poste partagé, puis un autre compte : rien du premier.
+  await connecter(true);
+  await p.goto(`${s.base}/plus`);
+  await p.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  assert.equal((await p.innerText("body")).trim(), "", "la page se fige déjà cachée");
+  const second = await ctx.newPage();
+  await second.goto(`${s.base}/plus`);
+  await Promise.all([second.waitForURL(/\/login/), second.locator("form[action='/logout'] button:visible").first().click()]);
+  // Elle a pu partir d'elle-même, prévenue par l'autre onglet.
+  await p.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))).catch(() => {});
+  await p.waitForURL(/\/login/, { timeout: 10_000 });
+  await second.close();
+  await connecter(true, B);
+  await p.goto(`${s.base}/plus`);
+  assert.ok((await p.content()).includes(B) && !(await p.content()).includes(A), "le second compte seul");
+  assert.deepEqual((await garde()).local.includes("survol.partage"), true);
+  await Promise.all([p.waitForURL(/\/login/), p.locator("form[action='/logout'] button:visible").first().click()]);
+
   await connecter(false);
   assert.equal(new URL(p.url()).pathname, "/", "la connexion suivante arrive à l'Accueil");
 

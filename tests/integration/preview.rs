@@ -81,6 +81,15 @@ async fn la_vignette_est_faite_a_l_arrivee_puis_affichee() {
     let small = image::load_from_memory(&thumb.bytes).unwrap();
     assert_eq!((small.width(), small.height()), (256, 171));
 
+    // Sur un ordinateur partagé, le navigateur ne garde ni l'image ni sa vignette.
+    let mut partage = app.client();
+    crate::ordinateur_partage::connecter(&mut partage, ALICE, true).await;
+    for suite in ["thumb", "raw", "download"] {
+        let image = partage.get(&format!("/files/{id}/{suite}")).await;
+        assert_eq!(image.status, StatusCode::OK, "{suite}");
+        assert_eq!(image.header("cache-control"), "no-store", "{suite}");
+    }
+
     // L'effacer pour de bon (depuis la corbeille) efface aussi sa vignette.
     assert_eq!(app.stored_files().len(), 2);
     alice.post(&format!("/files/{id}/delete"), &[]).await;

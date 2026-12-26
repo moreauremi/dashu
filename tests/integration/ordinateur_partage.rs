@@ -3,21 +3,26 @@
 //! passe pas à la connexion suivante. L'horloge n'attend pas : les tests
 //! écrivent la fin de la session en base.
 
-use axum::http::StatusCode;
+use std::sync::Arc;
+
+use axum::http::{Method, StatusCode};
 use dashu::auth::google::GoogleOidc;
 use dashu::config::{GoogleConfig, GoogleEndpoints};
 use openidconnect::IssuerUrl;
 use openidconnect::core::CoreProviderMetadata;
+use tower_sessions::Session;
 use tower_sessions::cookie::time::{Duration, OffsetDateTime};
 
 use crate::common::entra::{CLIENT_ID, CLIENT_SECRET, FauxEntra, Jeton};
 use crate::common::smtp::FauxSmtp;
 use crate::common::{
-    ALICE, BOB, Client, PASSWORD, TestApp, TestResponse, device, fake_service, subscription,
+    ALICE, API_TOKEN, BOB, Client, PASSWORD, TestApp, TestResponse, captured_logs, device,
+    fake_service, subscription,
 };
 use crate::microsoft::{creer_nom, csrf_de, depart_de, membre_a, pilote, revenir};
 use crate::notes_direct::{note_in, open, recv, recv_type, send};
 use crate::rejoindre::{attendre, jeton_du};
+use crate::tableaux;
 
 const TRENTE_JOURS: i64 = 30 * 24 * 60;
 
@@ -38,7 +43,7 @@ async fn reste(app: &TestApp, session: &str) -> Option<i64> {
 }
 
 /// La fin de la session, dans `minutes` (négatif : passée).
-async fn finir_dans(app: &TestApp, c: &Client, minutes: i64) {
+pub(crate) async fn finir_dans(app: &TestApp, c: &Client, minutes: i64) {
     let fait = sqlx::query("UPDATE sessions SET expiry_date = ? WHERE id = ?")
         .bind(OffsetDateTime::now_utc() + Duration::minutes(minutes))
         .bind(id(c))
@@ -48,8 +53,8 @@ async fn finir_dans(app: &TestApp, c: &Client, minutes: i64) {
     assert_eq!(fait.rows_affected(), 1);
 }
 
-/// La page de connexion, la case ou non, puis une page (pour le jeton CSRF).
-async fn connecter(c: &mut Client, email: &str, partage: bool) -> TestResponse {
+/// La page de connexion, la case ou non.
+async fn envoyer(c: &mut Client, email: &str, partage: bool) -> TestResponse {
     let csrf = csrf_de(&c.get("/login").await);
     let mut form = vec![
         ("_csrf", csrf.as_str()),
@@ -61,6 +66,12 @@ async fn connecter(c: &mut Client, email: &str, partage: bool) -> TestResponse {
     }
     let reponse = c.post_without_csrf("/login", &form).await;
     assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    reponse
+}
+
+/// [`envoyer`], puis une page (pour le jeton CSRF).
+pub(crate) async fn connecter(c: &mut Client, email: &str, partage: bool) -> TestResponse {
+    let reponse = envoyer(c, email, partage).await;
     c.csrf = None;
     c.get("/plus").await;
     reponse
@@ -357,9 +368,8 @@ async fn microsoft_par_le_lien_de_l_ecole_et_a_la_creation() {
     verifier(&p.app, &c, &reponse, true).await;
 }
 
-/// Google entier, contre le faux émetteur : départ, échange, retour.
-#[tokio::test]
-async fn google_garde_le_choix_pendant_l_aller_retour() {
+/// Alice et Bob, Google branché sur le faux émetteur, et l'adresse de celui-ci.
+async fn avec_google() -> (TestApp, FauxEntra, String) {
     let faux = FauxEntra::demarrer().await;
     let mut app = TestApp::new().await;
     let google = GoogleOidc::new(
@@ -382,6 +392,13 @@ async fn google_garde_le_choix_pendant_l_aller_retour() {
     );
     app.state.google = Some(google);
     app.refaire_le_routeur();
+    (app, faux, emetteur)
+}
+
+/// Google entier : départ, échange, retour.
+#[tokio::test]
+async fn google_garde_le_choix_pendant_l_aller_retour() {
+    let (app, faux, emetteur) = avec_google().await;
     let retour = format!("{}/auth/google/callback", app.state.config.base_url);
 
     // Le bouton de la connexion (POST), l'adresse que rend l'invitation (GET).
@@ -397,11 +414,8 @@ async fn google_garde_le_choix_pendant_l_aller_retour() {
             (true, false) => c.get("/auth/google").await,
             (false, _) => c.post_without_csrf("/auth/google", &form).await,
         });
-        // Partagé : Google demande toujours quel compte ouvrir.
-        assert_eq!(
-            depart.param("prompt").as_deref(),
-            partage.then_some("select_account")
-        );
+        // Google demande toujours quel compte ouvrir.
+        assert_eq!(depart.param("prompt").as_deref(), Some("select_account"));
         let (state, nonce, challenge) = (
             depart.param("state").unwrap(),
             depart.param("nonce").unwrap(),
@@ -443,4 +457,188 @@ async fn nouveau_mot_de_passe_sur_un_ordinateur_partage() {
         .await;
     assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
     verifier(&app, &c, &reponse, true).await;
+}
+
+const COCHEE: &str = "aria-describedby=\"partage-aide\" checked";
+
+#[tokio::test]
+async fn la_case_revient_cochee_apres_se_reconnecter_ou_un_retour_rate() {
+    // « Se reconnecter » ferme la session ; la case suit, et reste décochable.
+    let app = TestApp::new().await;
+    for partage in [true, false] {
+        let mut c = app.client();
+        connecter(&mut c, ALICE, partage).await;
+        let r = c
+            .post("/settings/reconnexion", &[("page", "suppression")])
+            .await;
+        assert_eq!(r.location(), "/login", "{}", r.body);
+        assert_eq!(c.get("/login").await.body.contains(COCHEE), partage);
+        let reponse = envoyer(&mut c, ALICE, false).await;
+        verifier(&app, &c, &reponse, false).await;
+        // Le choix d'avant ne reste pas dans la session ouverte.
+        c.csrf = None;
+        c.get("/plus").await;
+        c.post("/logout", &[]).await;
+        assert!(!c.get("/login").await.body.contains(COCHEE));
+    }
+
+    // Google, puis Microsoft, reviennent sans code.
+    let (app, _faux, _) = avec_google().await;
+    let p = pilote().await;
+    for (app, fournisseur) in [(&app, "google"), (&p.app, "microsoft")] {
+        for partage in [true, false] {
+            let mut c = app.client();
+            let csrf = csrf_de(&c.get("/login").await);
+            let mut form = vec![("_csrf", csrf.as_str())];
+            if partage {
+                form.push(("partage", "on"));
+            }
+            let depart = c
+                .post_without_csrf(&format!("/auth/{fournisseur}"), &form)
+                .await;
+            let state = depart_de(&depart).param("state").unwrap();
+            let r = c
+                .get(&format!(
+                    "/auth/{fournisseur}/callback?error=server_error&state={state}"
+                ))
+                .await;
+            assert_eq!(r.location(), format!("/login?e={fournisseur}"));
+            let page = c.get(r.location()).await;
+            assert_eq!(page.body.contains(COCHEE), partage, "{fournisseur}");
+        }
+    }
+}
+
+/// Une page se prépare pendant que la session est effacée : elle le reste.
+#[tokio::test]
+async fn une_session_effacee_ne_revient_pas() {
+    let app = TestApp::new().await;
+    for (partage, email) in [(false, ALICE), (true, BOB)] {
+        // Pendant la requête : la première page note l'appareil, et ce
+        // déclencheur efface alors la session, déjà lue.
+        let mut c = app.client();
+        envoyer(&mut c, email, partage).await;
+        let session = id(&c);
+        assert!(reste(&app, &session).await.is_some());
+        sqlx::raw_sql(
+            "CREATE TRIGGER deconnexion AFTER INSERT ON user_sessions
+             BEGIN DELETE FROM sessions WHERE id = NEW.session_id; END",
+        )
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+        assert_eq!(c.get("/plus").await.status, StatusCode::OK);
+        assert_eq!(reste(&app, &session).await, None, "partage : {partage}");
+        assert_eq!(c.get("/plus").await.location(), "/login");
+        sqlx::raw_sql("DROP TRIGGER deconnexion")
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+
+        // Au dernier moment : la session est lue et changée, `/logout` passe,
+        // puis elle s'enregistre.
+        let mut c = app.client();
+        connecter(&mut c, email, partage).await;
+        let session = id(&c);
+        let magasin = Arc::new(dashu::db::Sessions::new(&app.state.db));
+        let page = Session::new(Some(session.parse().unwrap()), magasin, None);
+        page.insert("essai", 1).await.unwrap();
+        c.post("/logout", &[]).await;
+        page.save().await.unwrap();
+        assert_eq!(reste(&app, &session).await, None, "partage : {partage}");
+    }
+}
+
+#[tokio::test]
+async fn la_page_demandee_avant_la_connexion() {
+    let app = TestApp::new().await;
+    // (case cochée, page de fin d'une session partagée vue, arrivée)
+    for (partage, sortie, arrivee) in [
+        (false, false, "/notes/34"),
+        (true, false, "/"),
+        (false, true, "/"),
+    ] {
+        let mut c = app.client();
+        assert_eq!(c.get("/notes/34").await.location(), "/login");
+        if sortie {
+            c.get("/login?compte=sorti").await;
+        }
+        let reponse = envoyer(&mut c, BOB, partage).await;
+        assert_eq!(reponse.location(), arrivee, "{partage} {sortie}");
+    }
+}
+
+#[tokio::test]
+async fn le_navigateur_ne_garde_ni_photo_ni_cache() {
+    let app = TestApp::new().await;
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgb8(8, 8)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let (statut, _, _) = app
+        .api_bytes(
+            Method::PUT,
+            "/api/v1/settings/avatar",
+            Some(png),
+            Some(API_TOKEN),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::NO_CONTENT);
+    for partage in [true, false] {
+        let mut c = app.client();
+        connecter(&mut c, ALICE, partage).await;
+        let photo = c.get("/profile/avatar").await;
+        assert_eq!(photo.status, StatusCode::OK);
+        assert_eq!(photo.header("cache-control") == "no-store", partage);
+        // « Se déconnecter » vide le cache dans les deux cas.
+        let sortie = c.post("/logout", &[]).await;
+        assert_eq!(sortie.status, StatusCode::SEE_OTHER);
+        assert_eq!(sortie.header("clear-site-data"), "\"cache\"");
+    }
+}
+
+#[tokio::test]
+async fn le_depart_vers_google_exige_le_jeton_et_ne_garde_pas_la_saisie() {
+    let journaux = captured_logs();
+    let (app, _faux, _) = avec_google().await;
+    let mut c = app.client();
+    let csrf = csrf_de(&c.get("/login").await);
+    let refus = c
+        .post_without_csrf("/auth/google", &[("partage", "on")])
+        .await;
+    assert_eq!(refus.status, StatusCode::FORBIDDEN);
+
+    let (adresse, secret) = ("saisie-google@example.test", "saisie-google-9f2c71");
+    let depart = c
+        .post_without_csrf(
+            "/auth/google",
+            &[("_csrf", &csrf), ("email", adresse), ("password", secret)],
+        )
+        .await;
+    assert_eq!(depart.status, StatusCode::SEE_OTHER);
+    assert!(!depart.location().contains("saisie-google"));
+    let session: Vec<u8> = sqlx::query_scalar("SELECT data FROM sessions WHERE id = ?")
+        .bind(id(&c))
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let journaux = journaux.0.lock().unwrap().clone();
+    for texte in [session, journaux] {
+        assert!(!String::from_utf8_lossy(&texte).contains("saisie-google"));
+    }
+}
+
+#[tokio::test]
+async fn le_canal_d_un_tableau_finit_avec_la_session() {
+    let app = TestApp::new().await;
+    let mut alice = tableaux::ouvrir(&app, ALICE).await;
+    let espace = app.space_id(ALICE, "perso").await;
+    let tableau = tableaux::creer(&mut alice, espace, "Plan").await;
+    let addr = app.serve().await;
+    let mut c = app.client();
+    connecter(&mut c, ALICE, true).await;
+    let (mut ws, _) = tableaux::canal(addr, &c, tableau).await;
+    finir_dans(&app, &c, -1).await;
+    tableaux::envoyer(&mut ws, 1, vec![tableaux::objet("a", 1, 1)]).await;
+    tableaux::attendre_la_fin(&mut ws).await;
 }
