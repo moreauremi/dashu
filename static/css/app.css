@@ -13216,6 +13216,11 @@ ol.month-grid {
   margin-bottom: 24px;
 }
 
+/* Le bleu des liens passe sous 4,5:1 sur le fond d'avertissement. */
+.journal-bandeau a {
+  color: inherit;
+}
+
 .journal-bandeau p {
   margin: 0;
 }

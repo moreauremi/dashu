@@ -17,9 +17,9 @@
       {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
     </p>
     <details class="moment-sujet">
-      <summary class="btn">{% if let Some(s) = sujet %}{{ mot }} : {{ s }}{% else %}Pas de sujet{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</summary>
+      <summary class="btn">{% if let Some(s) = sujet %}{{ mot }} : {{ s }}{% else %}Pas de sujet{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</summary>
       <div class="card">
-        <p>{% if sujet.is_some() %}Ce n'est pas ça ? Corrige{% else %}Dis de quoi parle ce moment{% endif %} : Survol s'en souviendra pour tous les moments du même nom, et retrouvera la dernière fois.</p>
+        <p>{% if sujet.is_some() %}Ce n'est pas ça ? Corrige{% else %}Dis de quoi parle ce moment{% endif %} : Survol s'en souviendra pour tous les moments du même nom, et retrouvera la dernière fois.</p>
         <form method="post" action="/moment/sujet?{{ requete }}">
           <ul role="list">
             {% for (s, bon) in choix %}
@@ -58,11 +58,11 @@
       {% if let Some(d) = derniere %}
       <a class="moment-note" href="/notes/{{ d.id }}"><span><strong>{{ d.titre }}</strong><span>{% if d.extrait.is_empty() %}Rien d'écrit dans cette note.{% else %}{{ d.extrait }}{% endif %}</span></span>{{ crate::assets::icon("chevron-right")|safe }}</a>
       {% else if sujet.is_none() %}
-      <p class="moment-vide"><strong>Ce moment n'a pas de sujet.</strong> Sans lui, Survol ne peut pas retrouver la dernière fois : choisis-en un plus haut.</p>
+      <p class="moment-vide"><strong>Ce moment n'a pas de sujet.</strong> Sans lui, Survol ne peut pas retrouver la dernière fois : choisis-en un plus haut.</p>
       {% else if let Some(jour) = sans_note %}
       <p class="moment-vide"><strong>Pas de note la dernière fois.</strong> C'était le {{ jour }}. La note que tu prends ici sera rappelée la prochaine fois.</p>
       {% else %}
-      <p class="moment-vide"><strong>C'est la première fois.</strong> Rien à rappeler. La note que tu prends ici sera « la dernière fois » du prochain moment.</p>
+      <p class="moment-vide"><strong>C'est la première fois.</strong> Rien à rappeler. La note que tu prends ici sera « la dernière fois » du prochain moment.</p>
       {% endif %}
     </div>
   </section>
