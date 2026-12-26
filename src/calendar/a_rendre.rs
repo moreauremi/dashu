@@ -87,7 +87,8 @@ pub async fn entre(
         .collect())
 }
 
-/// La bande des jours affichés, `au_plus` tâches par jour ; `None` si aucun n'en a.
+/// La bande des jours affichés, `au_plus` tâches par jour ; `None` si aucun n'en
+/// a. Une tâche faite ne prend jamais la place d'une tâche à faire ; l'ordre reste celui des heures.
 pub fn bande(
     dates: &[NaiveDate],
     taches: Vec<Tache>,
@@ -109,11 +110,19 @@ pub fn bande(
         let Some(i) = dates.iter().position(|date| *date == tache.jour) else {
             continue;
         };
-        if jours[i].taches.len() < au_plus {
-            jours[i].taches.push(tache);
-        } else {
-            jours[i].reste += 1;
-        }
+        jours[i].taches.push(tache);
+    }
+    for jour in &mut jours {
+        let total = jour.taches.len();
+        let mut a_faire = au_plus;
+        let mut faites = au_plus.saturating_sub(jour.taches.iter().filter(|t| !t.faite).count());
+        jour.taches.retain(|t| {
+            let places = if t.faite { &mut faites } else { &mut a_faire };
+            let montree = *places > 0;
+            *places -= usize::from(montree);
+            montree
+        });
+        jour.reste = total - jour.taches.len();
     }
     jours
         .iter()
@@ -153,5 +162,19 @@ pub(crate) mod tests {
         let b = bande(&[jour(10)], cinq(), usize::MAX).unwrap();
         assert_eq!((b.jours[0].taches.len(), b.jours[0].reste), (5, 0));
         assert!(bande(&[jour(11)], cinq(), usize::MAX).is_none());
+
+        // Celles à faire d'abord, sans changer l'ordre ; les faites prennent les places libres.
+        let montrees = |faites: &[i64]| {
+            let mut taches = cinq();
+            for t in &mut taches {
+                t.faite = faites.contains(&t.id);
+            }
+            let b = bande(&[jour(10)], taches, PAR_JOUR).unwrap();
+            assert_eq!(b.jours[0].reste, 2);
+            b.jours[0].taches.iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        assert_eq!(montrees(&[1, 2]), [3, 4, 5]);
+        assert_eq!(montrees(&[1, 2, 4]), [1, 3, 5]);
+        assert_eq!(montrees(&[1, 2, 3, 4, 5]), [1, 2, 3]);
     }
 }

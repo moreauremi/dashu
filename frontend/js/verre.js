@@ -223,7 +223,7 @@ document.addEventListener("htmx:beforeSwap", (e) => (coche = !!e.detail.requestC
 
 /**
  * Agenda du téléphone : pas de vue Semaine (une ancienne adresse, ou la page par défaut, tombe sur le Jour) ;
- * le Jour se place sur l'heure qu'il est, le Mois sur le mois demandé.
+ * le Jour se place sur l'heure qu'il est, sauf s'il reste une tâche à faire (elles sont en haut) ; le Mois, sur le mois demandé.
  */
 function agenda() {
   const page = $(".cal-page");
@@ -237,7 +237,7 @@ function agenda() {
   }
   // Après htmx, qui remonte en haut de la page juste après cet appel, dans la même tâche. La marge est dans app.css.
   queueMicrotask(() => {
-    if (scrollY === 0 && !coche) $("[data-mois-courant], [data-nowline]:not([hidden])", page)?.scrollIntoView();
+    if (scrollY === 0 && !coche && !$(".cal-tache:not(.is-done)", page)) $("[data-mois-courant], [data-nowline]:not([hidden])", page)?.scrollIntoView();
   });
 }
 

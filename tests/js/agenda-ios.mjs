@@ -140,7 +140,8 @@ try {
   assert.ok((await caseTache.boundingBox()).y < (await p.locator(".cal-grid").boundingBox()).y, "la bande est au-dessus des heures");
   assert.ok(await p.locator(".cal-tache a").evaluate((e) => e.offsetHeight) >= 44, "tâche de 44 px au moins");
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "rien ne déborde");
-  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.waitForTimeout(400);
+  assert.equal(await p.evaluate(() => scrollY), 0, "une tâche reste à faire : le Jour s'ouvre en haut");
   await caseTache.click();
   await p.waitForSelector(".cal-tache.is-done");
   await p.waitForTimeout(400);
