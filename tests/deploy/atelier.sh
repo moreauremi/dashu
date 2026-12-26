@@ -3921,26 +3921,34 @@ EOF
   tous="$(sed -n '/^jobs:/,$p' .github/workflows/ci.yml | grep -oE '^  [a-z][a-z0-9-]*:$' | tr -d ' :')"
   for c in $tous; do
     case "$c" in changements | publier | demo) continue ;; esac
-    job_ci "$c" | grep -qxF "    needs: changements" || fail "ci.yml, job $c : attend changements"
+    if [ "$c" = memoire ]; then v="[changements, binaires]"; else v=changements; fi
+    job_ci "$c" | grep -qxF "    needs: $v" || fail "ci.yml, job $c : attend changements"
     for v in publier demo; do
       # demo (relancer dashu.dev) n'attend pas binaires, comme avant.
       case "$v$c" in demobinaires | demomemoire) continue ;; esac
       job_ci "$v" | grep -E '^    needs:' | grep -qE "[][, ]$c[],]" || fail "ci.yml, job $v : doit attendre $c (sinon un échec de $c ne bloque rien)"
     done
   done
-  for c in scripts demo-statique rust; do
-    job_ci "$c" | grep -qxF "    if: needs.changements.outputs.rust == 'true'" || fail "ci.yml, job $c : même condition que rust (rien à lancer pour un commit de *.md)"
+  for c in scripts:scripts demo-statique:demo rust:rust; do
+    job_ci "${c%:*}" | grep -qxF "    if: needs.changements.outputs.${c#*:} == 'true'" || fail "ci.yml, job ${c%:*} : sa condition vient du tri (.github/tri-ci.sh)"
   done
+  # Le clippy de tout le code à chaque envoi ; sans vecteurs, la nuit et dans le doute.
+  job_ci rust | grep -qxF '        run: cargo clippy --all-targets --all-features --locked -- -D warnings' &&
+    [ "$(job_ci rust | grep -B1 'cargo clippy --all-targets --no-default-features' | grep -cxF "        if: needs.changements.outputs.complet == 'true'")" = 1 ] ||
+    fail "ci.yml, job rust : clippy --all-features à chaque envoi, clippy sans vecteurs quand « complet »"
+  # La nuit : son propre groupe (jamais annuler un envoi), rien de publié (conditions de publier et demo : tri-ci.sh).
+  grep -qxF "  group: ci-\${{ github.event_name == 'schedule' && 'nuit' || github.ref }}" .github/workflows/ci.yml || fail "ci.yml : la nuit a son groupe de concurrence"
+  grep -qF "PUBLIER: \${{ github.event_name == 'push' && " .github/workflows/ci.yml || fail "ci.yml : aucune image envoyée hors d'un envoi"
   ! job_ci scripts | grep -qE 'cargo|rustup|target/' || fail "ci.yml, job scripts : du bash seulement, sans cargo (il tourne en même temps que rust)"
   ! job_ci rust | grep -qE 'tests/deploy/(sauvegarde-fichiers|cle-notes|comptes|chemins|memoire|atelier|valideur|valider)\.sh' || fail "ci.yml, job rust : les scripts de déploiement sont dans le job scripts"
-  for c in sauvegarde-fichiers cle-notes comptes chemins memoire atelier valideur valider; do
+  for c in sauvegarde-fichiers cle-notes comptes chemins memoire atelier valideur valider tri-ci; do
     job_ci scripts | grep -qE "bash tests/deploy/$c\.sh\$" || fail "ci.yml, job scripts : tests/deploy/$c.sh"
   done
   job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 3 ] ||
     fail "ci.yml, job demo-statique : cache du PC et cas d'abus, sur le PC seulement"
   job_ci demo-statique | grep -q 'cargo test --locked --features demo --test demo' || fail "ci.yml, job demo-statique : l'export de la démo"
   # L'image et le binaire de la mémoire : deux jobs, même matrice et mêmes conditions ; la mémoire n'écrit ni sur ghcr.io ni dans le dépôt.
-  [ "$(job_ci memoire | grep -E '^    (if|runs-on|needs):|^        include:' | sort)" = "$(job_ci binaires | grep -E '^    (if|runs-on|needs):|^        include:' | sort)" ] ||
+  [ "$(job_ci memoire | grep -E '^    (if|runs-on):|^        include:' | sort)" = "$(job_ci binaires | grep -E '^    (if|runs-on):|^        include:' | sort)" ] ||
     fail "ci.yml : memoire et binaires doivent avoir la même matrice, le même if et le même runs-on"
   job_ci memoire | grep -qxF '      contents: read' && ! job_ci memoire | grep -qE 'packages: write|contents: write|docker/login|secrets\.' || fail "ci.yml, job memoire : aucun droit d'écriture ni secret"
   job_ci memoire | grep -q 'target: binaire-memoire' && ! job_ci binaires | grep -q 'binaire-memoire\|dashu-memoire' || fail "ci.yml : le binaire de la mémoire se construit dans memoire, plus dans binaires"
@@ -3976,7 +3984,7 @@ EOF
   ranger_fx "empreinte mal formée" 1 refs/heads/v1 'echo "sha256:zz" > artefacts/empreinte-x86_64/x86_64'
   ranger_fx "aarch64 attendu pour un tag" 1 refs/tags/v1.2.3 ':'
   set -o pipefail
-  ok "ci.yml : scripts de déploiement et démo statique en jobs à part (mêmes conditions que rust, scripts sans cargo) ; publier et demo attendent chaque job ; binaires (image) et memoire (candle) en deux jobs, même matrice, memoire sans droit d'écriture ni cache"
+  ok "ci.yml : scripts de déploiement et démo statique en jobs à part (selon le tri, scripts sans cargo) ; publier et demo attendent chaque job ; binaires (image) et memoire (candle) en deux jobs, même matrice, memoire sans droit d'écriture ni cache"
   ok "ci.yml : cache Rust copié puis cas d'abus sur le PC seulement, avant cargo ; Swatinem chez GitHub seulement ; binaires, publier et changements n'y touchent jamais ; mêmes variables cargo que l'écrivain"
 
   # ---- Les copies de ci-pilote (joint, joint6, isolee) restent pareilles.
