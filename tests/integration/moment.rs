@@ -72,11 +72,11 @@ pub fn q(suite: &str, espace: i64, titre: &str, debut: i64) -> String {
     format!("/moment{suite}?espace={espace}&debut={debut}&empreinte={empreinte}")
 }
 
-/// La page du moment, les apostrophes rendues.
+/// La page du moment, les apostrophes et les espaces rendues.
 pub async fn page(client: &mut Client, espace: i64, titre: &str, debut: i64) -> String {
     let r = client.get(&q("", espace, titre, debut)).await;
     assert_eq!(r.status, StatusCode::OK, "{titre}");
-    r.body.replace("&#39;", "'")
+    r.body.replace("&#39;", "'").replace('\u{a0}', " ")
 }
 
 pub async fn prendre(client: &mut Client, espace: i64, titre: &str, debut: i64) -> i64 {
@@ -723,6 +723,7 @@ async fn deux_seances_le_meme_jour_gardent_chacune_leur_note() {
 #[tokio::test]
 async fn un_tres_gros_agenda_ne_bloque_pas_les_ecritures() {
     let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
     let espace = app.space_id(ALICE, "ecole").await;
     let s = source(&app, ALICE, espace).await;
     let gros: Vec<_> = (0..10_000)
