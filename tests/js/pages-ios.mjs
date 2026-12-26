@@ -84,7 +84,7 @@ try {
     ["/e/perso/1life/reglages", "Réglages", null],
     ["/aide", "Aide", "/"],
     ["/e/perso/files?dossier=temporaire", "Temporaire", null],
-    ["/journal", "Journal", "/plus"],
+    ["/journal", "Alternance", "/plus"],
     ["/journal/semaine", null, "/journal"],
     ["/notes/modeles", "Modèles de notes", "/files?type=notes"],
     ["/calendar/events/new", "Événement", "/calendar"],

@@ -7,12 +7,13 @@
   <legend>Outils affichés dans la barre latérale</legend>
   <div class="tool-switches">
     {% for (tool, shown) in tools.tools %}
-    {% if tool.maskable %}
+    {#- Convertir n'a de ligne à masquer que là où Fichiers est masqué. -#}
+    {% if tool.maskable && (tool.id != "tools" || !tools.is_shown("files")) %}
     <form method="post" action="/settings/spaces/{{ space_id }}/tools/{{ tool.id }}" hx-post="/settings/spaces/{{ space_id }}/tools/{{ tool.id }}" hx-trigger="change" hx-target="#space-tools-{{ space_id }}" hx-swap="outerHTML">
       <label class="switch-row">
         <input class="switch" type="checkbox" role="switch" name="shown" value="1"{% if shown %} checked{% endif %}>
         {{ crate::assets::icon(tool.icon)|safe }}
-        <span>{% if tool.id == "notes" %}Note rapide{% else %}{{ tool.name }}{% endif %}</span>
+        <span>{% if tool.id == "notes" %}Note rapide{% else if crate::registry::onglet_alternance(tool) %}Alternance : {{ tool.name }}{% else %}{{ tool.name }}{% endif %}</span>
       </label>
     </form>
     {% endif %}

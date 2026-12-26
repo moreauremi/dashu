@@ -53,10 +53,10 @@ impl Acces {
 impl Tool {
     /// Nom dans les listes de pages (barre latérale, Plus), où la place permet de dire de quoi il s'agit.
     pub fn nom_long(&self) -> &'static str {
-        if self.id == "tools" {
-            "Convertir un fichier"
-        } else {
-            self.name
+        match self.id {
+            "tools" => "Convertir un fichier",
+            _ if onglet_alternance(self) => "Alternance",
+            _ => self.name,
         }
     }
 }
@@ -229,7 +229,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         id: "journal",
         name: "Journal",
-        icon: "book",
+        icon: "work",
         route: "/journal",
         scoped: false,
         key: "",
@@ -251,7 +251,8 @@ pub const TOOLS: &[Tool] = &[
         scoped: false,
         key: "",
         command: "candidatures",
-        aliases: &["stages", "offres"],
+        // Le Journal passe devant (premier trouvé) ; seul, Candidatures répond.
+        aliases: &["alternance", "stages", "offres"],
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
@@ -310,6 +311,16 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
+/// Les deux onglets d'« Alternance » : un seul outil à l'écran (une ligne du
+/// menu, un interrupteur), deux entrées du registre. Identifiants, adresses,
+/// droits et réglages restent ceux de chacun : un onglet coupé reste coupé.
+pub const ALTERNANCE: [&str; 2] = ["journal", "candidatures"];
+
+/// Cet outil est un onglet d'Alternance (pour les gabarits aussi).
+pub fn onglet_alternance(tool: &Tool) -> bool {
+    ALTERNANCE.contains(&tool.id)
+}
+
 /// Message montré quand on ouvre l'adresse d'un outil masqué.
 pub const HIDDEN: &str = "Cet outil est masqué dans cet espace.";
 
@@ -365,14 +376,20 @@ impl Shown {
         self.cut.contains(&id)
     }
 
-    /// Outils affichés, dans l'ordre du registre.
+    /// Outils affichés, dans l'ordre du registre. Convertir s'ouvre depuis
+    /// Fichiers et n'a de ligne (donc d'interrupteur par espace) que là où
+    /// Fichiers est masqué : ailleurs, un ancien « masqué » ne compte plus.
     pub fn visible(&self) -> impl Iterator<Item = &'static Tool> + '_ {
-        self.tools.iter().filter(|(_, s)| *s).map(|(t, _)| *t)
+        let fichiers = self.tools.iter().any(|(t, s)| t.id == "files" && *s);
+        self.tools
+            .iter()
+            .filter(move |(t, s)| *s || (t.id == "tools" && fichiers))
+            .map(|(t, _)| *t)
     }
 
     /// L'outil est affiché. Faux pour un outil inconnu ou réservé à d'autres.
     pub fn is_shown(&self, id: &str) -> bool {
-        self.tools.iter().any(|(t, s)| t.id == id && *s)
+        self.visible().any(|t| t.id == id)
     }
 
     /// Fichiers est masqué ou coupé, mais Notes affiché : la page de Fichiers
@@ -740,18 +757,24 @@ pub fn contains(tools: &[&Tool], id: &str) -> bool {
     tools.iter().any(|t| t.id == id)
 }
 
-/// Les lignes du menu : Notes n'en a pas, sa liste est dans Fichiers. Elle la
-/// garde là où Fichiers est masqué ([`Shown::notes_seules`]).
+/// Les lignes du menu : Notes et Convertir n'en ont pas, ils sont dans
+/// Fichiers. Ils la gardent là où Fichiers est masqué
+/// ([`Shown::notes_seules`]). Le Journal et Candidatures n'en ont qu'une,
+/// « Alternance », celle du premier affiché.
 pub fn lignes<'a>(tools: &'a [&'static Tool]) -> impl Iterator<Item = &'static Tool> + 'a {
-    tools
-        .iter()
-        .copied()
-        .filter(|t| t.id != "notes" || !contains(tools, "files"))
+    tools.iter().copied().filter(|t| match t.id {
+        "notes" | "tools" => !contains(tools, "files"),
+        "candidatures" => !contains(tools, "journal"),
+        _ => true,
+    })
 }
 
-/// L'entrée de menu mise en avant (`Shell::nav`) est cet outil.
+/// L'entrée de menu mise en avant (`Shell::nav`) est cet outil, ou la ligne
+/// qui le porte (voir [`lignes`]).
 pub fn is_current(nav: &str, tool: &Tool) -> bool {
     nav == tool.id
+        || (nav == "tools" && tool.id == "files")
+        || (ALTERNANCE.contains(&nav) && onglet_alternance(tool))
 }
 
 /// Adresses dont la page prend l'espace en préfixe (voir `spaces::url`).
@@ -896,8 +919,56 @@ mod tests {
         let tous: Vec<_> = ["notes", "files"].iter().filter_map(|id| get(id)).collect();
         assert_eq!(ids(&tous), ["files"]);
         assert_eq!(ids(&tous[..1]), ["notes"]);
+        // Convertir : masqué, il s'ouvre quand même tant que Fichiers est là.
+        let masque =
+            |ids: &[&str]| -> Vec<_> { ids.iter().map(|i| (i.to_string(), false)).collect() };
+        assert!(Shown::from_rows(&masque(&["tools"]), &[]).is_shown("tools"));
+        assert!(!Shown::from_rows(&masque(&["tools", "files"]), &[]).is_shown("tools"));
+        let menu = |rows: &[(String, bool)], granted: &[&str]| {
+            let granted: Vec<String> = granted.iter().map(|g| g.to_string()).collect();
+            ids(&Shown::from_rows(rows, &granted)
+                .visible()
+                .collect::<Vec<_>>())
+        };
+        assert!(!menu(&[], &[]).contains(&"tools"));
+        assert!(menu(&masque(&["files"]), &[]).contains(&"tools"));
         assert_eq!(at("/files?q=x").map(|t| t.id), Some("files"));
         assert_eq!(tool_of_tab("new-note"), Some("notes"));
         assert_eq!(tool_of_tab("search"), None);
+    }
+
+    /// Une ligne « Alternance » pour le Journal, Candidatures ou les deux ; un
+    /// onglet coupé ou masqué n'est pas rouvert par l'autre.
+    #[test]
+    fn alternance_reunit_le_journal_et_candidatures() {
+        let vu = |allumes: &[&str], masques: &[&str]| {
+            let granted: Vec<String> = allumes.iter().map(|g| g.to_string()).collect();
+            let rows: Vec<_> = masques.iter().map(|m| (m.to_string(), false)).collect();
+            let shown = Shown::from_rows(&rows, &granted);
+            let visibles: Vec<_> = shown.visible().collect();
+            let menu: Vec<_> = lignes(&visibles)
+                .filter(|t| t.nom_long() == "Alternance")
+                .map(|t| t.route)
+                .collect();
+            (menu, ALTERNANCE.map(|id| shown.is_shown(id)))
+        };
+        assert_eq!(vu(&[], &[]), (vec![], [false, false]));
+        assert_eq!(vu(&["journal"], &[]), (vec!["/journal"], [true, false]));
+        assert_eq!(
+            vu(&["candidatures"], &[]),
+            (vec!["/candidatures"], [false, true])
+        );
+        assert_eq!(
+            vu(&["journal", "candidatures"], &[]),
+            (vec!["/journal"], [true, true])
+        );
+        assert_eq!(
+            vu(&["journal", "candidatures"], &["journal"]),
+            (vec!["/candidatures"], [false, true])
+        );
+        let journal = get("journal").unwrap();
+        assert!(is_current("candidatures", journal) && is_current("journal", journal));
+        assert!(is_current("tools", get("files").unwrap()));
+        assert!(!is_current("files", journal) && !is_current("journal", get("files").unwrap()));
     }
 }

@@ -37,14 +37,13 @@ async fn les_outils_de_plus_sont_ceux_de_la_barre_laterale() {
     assert_eq!(plus(&page.body), sidebar(&home.body));
     assert_eq!(
         plus(&page.body),
-        ["dashboard", "tasks", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "files", "calendar"]
     );
-    // Les adresses suivent l'espace ; l'onglet Outils vaut pour tous.
+    // Les adresses suivent l'espace.
     assert!(
         page.body
             .contains(r#"href="/e/ecole/files" data-tool="files""#)
     );
-    assert!(page.body.contains(r#"href="/tools" data-tool="tools""#));
     // « Accueil » remplace « Dashboard » dans l'interface.
     assert!(page.body.contains(">Accueil</span>"));
     assert!(!page.body.contains("Dashboard"));

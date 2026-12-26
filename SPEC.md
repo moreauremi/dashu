@@ -1845,6 +1845,7 @@ Prises le 25 novembre 2026, par défaut, pour avancer :
 - **Seule l'adresse de l'outil est gardée** (`/notes`, `/files`, `/calendar`, `/tools`) : une note ou un fichier ouvert par lien, par `/open` ou depuis Perso s'ouvre toujours. Pour 1Life, toutes ses adresses.
 - **Les widgets du dashboard ne suivent pas** le réglage : ils ont déjà leur propre disposition par espace.
 - **Les mots à l'écran** (24 décembre 2026) : un « outil » est ce qu'on allume (Réglages › Outils) et qu'on affiche dans un espace (Réglages › Espaces) ; « Convertir » est la page `/tools`, appelée « onglet Outils » ailleurs dans ce document ; « module » ne se dit plus que dans le code. Les adresses, les identifiants, l'API et les anciens mots de commande (`/go outils`, `/go tools`) ne changent pas.
+- **Alternance et Convertir** (décision de Rémi du 26 décembre 2026) : le Journal et Candidatures sont un seul outil à l'écran, « Alternance » (une ligne du menu, un interrupteur dans Réglages › Outils, deux onglets) ; dans le code, l'API et le connecteur, ce sont toujours deux entrées du registre (`registry::ALTERNANCE`), avec leurs adresses, leurs droits et leurs réglages : un onglet coupé ou masqué le reste. Convertir n'a plus de ligne dans le menu : l'action est sur chaque fichier, et Fichiers porte un lien vers `/tools` (convertir sans ranger, 24 heures). Là où Fichiers est masqué, Convertir garde sa ligne et son interrupteur ; ailleurs, un ancien « masqué » ne ferme plus son adresse. Aucune migration.
 - **L'onglet Outils garde son adresse sans espace** (`/tools`) : il est masqué selon l'espace actif (celui de l'onglet ou le dernier utilisé).
 - **Le réglage passe par l'API** (route, outil MCP, commande d'Hermès), comme la disposition du dashboard : « L'API couvre tout le site ». L'autorisation des outils réservés, elle, reste hors de l'API, comme l'administration du serveur.
 - **La PR 2 part de la branche de la PR 1** : elle a besoin du registre. Elle sera rebasée sur `v1` une fois la PR 1 fusionnée.
@@ -4115,9 +4116,8 @@ Chaque étape vise un vrai élément de la page (découpe dans le fond assombri)
 2. Les espaces (l'île) : comment en changer (clic ; sur téléphone, toucher la pastille de l'espace en haut à droite).
 3. Les notes.
 4. Les tâches et l'agenda.
-5. Les outils (conversions).
-6. Les réglages.
-7. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
+5. Les réglages.
+6. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
 
 La bulle porte le titre, une ou deux phrases, « Précédent », « Suivant » (« Terminer » à la fin), « Passer la visite » et le numéro (« 2 / 6 »). Texte en français, phrases courtes ; au toucher : « touche », pas « clique ».
 

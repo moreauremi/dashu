@@ -233,14 +233,23 @@ async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
         .collect())
 }
 
-/// Combien d'outils ce compte a allumés, sur combien qu'il voit.
+/// Combien d'outils ce compte a allumés, sur combien qu'il voit. Alternance en
+/// est un seul, allumé dès qu'un de ses onglets l'est.
 pub(crate) async fn compte(state: &AppState, user_id: i64) -> AppResult<(usize, usize)> {
     let lignes = lignes(state, user_id).await?;
-    let coupes = lignes
+    let allumes = lignes
         .iter()
-        .filter(|l| matches!(l.etat, EtatCompte::Coupe))
-        .count();
-    Ok((lignes.len() - coupes, lignes.len()))
+        .filter(|l| !registry::onglet_alternance(l.tool) && !matches!(l.etat, EtatCompte::Coupe))
+        .count()
+        + usize::from(alternance(&lignes));
+    Ok((allumes, lignes.len() + 1 - registry::ALTERNANCE.len()))
+}
+
+/// Alternance est allumé : au moins un de ses onglets l'est.
+pub fn alternance(lignes: &[Ligne]) -> bool {
+    lignes
+        .iter()
+        .any(|l| registry::onglet_alternance(l.tool) && !matches!(l.etat, EtatCompte::Coupe))
 }
 
 /// Un module payant que le compte n'a pas : nom, icône, le niveau qui l'ouvre.
@@ -335,7 +344,7 @@ pub struct ModuleForm {
 /// tout le compte. 404 pour tout ce qui n'a pas d'interrupteur : module
 /// inconnu, `Autorises` ou `Admin` (aucune requête ne les accorde, sauf la
 /// mémoire ouverte à tous, jamais à un compte d'organisation), accueil,
-/// module non installé.
+/// module non installé. `alternance` règle ses deux onglets d'un coup.
 pub async fn set(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -343,19 +352,27 @@ pub async fn set(
     headers: HeaderMap,
     axum::Form(form): axum::Form<ModuleForm>,
 ) -> AppResult<Response> {
-    let tool = registry::get(&id)
-        .filter(|t| t.maskable && installe(&state, t.id))
-        .filter(|t| {
-            t.acces == Acces::Tous
-                || (t.id == "memoire" && ouverte(&state) && ctx.user.organisation_id.is_none())
-        })
-        .ok_or(AppError::NotFound)?;
     let actif = form.actif.is_some();
-    if tool.acces == Acces::Tous {
-        registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
+    let nom = if id == "alternance" {
+        for tool in registry::ALTERNANCE.into_iter().filter_map(registry::get) {
+            registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
+        }
+        "Alternance"
     } else {
-        registry::set_grant(&state.db, ctx.user.id, tool, actif).await?;
-    }
+        let tool = registry::get(&id)
+            .filter(|t| t.maskable && installe(&state, t.id))
+            .filter(|t| {
+                t.acces == Acces::Tous
+                    || (t.id == "memoire" && ouverte(&state) && ctx.user.organisation_id.is_none())
+            })
+            .ok_or(AppError::NotFound)?;
+        if tool.acces == Acces::Tous {
+            registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
+        } else {
+            registry::set_grant(&state.db, ctx.user.id, tool, actif).await?;
+        }
+        tool.name
+    };
 
     if web::is_fragment_request(&headers) {
         let tools = registry::load(&state, ctx.user.id, ctx.active.id).await?;
@@ -376,6 +393,6 @@ pub async fn set(
         }));
     }
     let verbe = if actif { "activé" } else { "coupé" };
-    ctx.flash_ok(format!("{} {verbe}", tool.name)).await?;
+    ctx.flash_ok(format!("{nom} {verbe}")).await?;
     Ok(see_other("/settings/modules"))
 }
