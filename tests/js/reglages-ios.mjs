@@ -115,15 +115,20 @@ try {
   assert.equal(await parLigne(), 3, "trois thèmes par ligne");
   const atelier = await couleurs();
   await p.evaluate(() => document.addEventListener("htmx:afterSwap", () => (window.apresEchange = document.documentElement.dataset.palette)));
+  // La page échangée n'est branchée qu'à « afterSettle », 20 ms après : on n'y touche qu'ensuite.
+  await p.evaluate(() => ["afterSwap", "afterSettle"].forEach((quand, posee) => document.addEventListener(`htmx:${quand}`, () => (window.posee = !!posee))));
+  const posee = () => p.waitForFunction(() => window.posee);
   await p.tap("#palette-foret");
   await p.waitForFunction(() => document.documentElement.dataset.palette === "foret");
   assert.equal(await p.evaluate(() => window.apresEchange), "foret", "avant la première image");
   assert.deepEqual(await couleurs(), ["foret", "rgb(241, 241, 229)", "#f1f1e5"]);
   assert.equal(await p.locator("#palette-foret").getAttribute("aria-pressed"), "true");
+  await posee();
   await p.focus("#palette-atelier");
   await p.keyboard.press("Enter");
   await p.waitForFunction(() => !document.documentElement.dataset.palette);
   await p.waitForFunction(() => document.activeElement?.id === "palette-atelier");
+  await posee();
   assert.deepEqual(await couleurs(), atelier, "retour à Atelier");
   // Les mots de « Clair ou sombre » tiennent, même à la plus grande taille.
   await p.tap("#taille-large");
