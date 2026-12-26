@@ -1,0 +1,8 @@
+  {#- Téléphone : « Aujourd'hui » (src/dashboard/jour.rs) à la place des widgets, tant que le téléphone n'a pas sa
+      disposition ; sinon sa grille, qui remplace celle de l'ordinateur. dashboard.js pose ou retire `hidden` quand
+      on la règle. `intersect` : l'ordinateur, où ces blocs sont cachés, ne les demande pas. -#}
+  <div id="jour" class="jour"{% if !jour %} hidden{% endif %}>
+    <div id="jour-corps" hx-get="/widgets/aujourdhui" hx-trigger="intersect once" hx-swap="outerHTML">
+      <div class="skeleton" role="status" aria-label="Chargement de ta journée"></div>
+    </div>
+  </div>

@@ -65,6 +65,9 @@ struct DashboardPage {
     personnes: Option<crate::spaces::Personnes>,
     /// Bloc « Pour commencer » d'un compte neuf (voir [`depart`]).
     depart: Option<depart::Depart>,
+    /// Téléphone : un cours aujourd'hui, la journée passe avant « Pour commencer » (dans le
+    /// document, donc aussi pour un lecteur d'écran).
+    jour_d_abord: bool,
     /// Fenêtre de profil de la première connexion (voir [`crate::profil`]).
     profil: Option<crate::profil::Fenetre>,
 }
@@ -170,6 +173,11 @@ pub async fn rendre(
     }
     let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
     widgets.retain(|w| !hidden.contains(&w.kind.key));
+    let depart = depart::depart(&state.db, &ctx).await?;
+    let jour_seul = layout::du_telephone(&state.db, ctx.user.id, ctx.active.id)
+        .await?
+        .is_none();
+    let jour_d_abord = depart.is_some() && jour_seul && jour::a_un_cours(&state.db, &ctx).await?;
     let page = DashboardPage {
         salut: jour::salutation(&ctx.user.first_name, now),
         masked: masked_links(&ctx),
@@ -182,14 +190,13 @@ pub async fn rendre(
         } else {
             None
         },
-        jour: layout::du_telephone(&state.db, ctx.user.id, ctx.active.id)
-            .await?
-            .is_none(),
+        jour: jour_seul,
+        jour_d_abord,
         ecran: Ecran::Ordi,
         annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         invitations: crate::settings::received_invitations(&state.db, ctx.user.id).await?,
         personnes: crate::spaces::personnes(&state.db, &ctx).await?,
-        depart: depart::depart(&state.db, &ctx).await?,
+        depart,
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell,
     };

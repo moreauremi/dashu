@@ -649,3 +649,23 @@ async fn cocher_dans_le_rail_met_a_jour_la_section_et_le_nombre() {
         assert_eq!(r.body.contains("C'est tout pour aujourd'hui."), reste == 0);
     }
 }
+
+#[tokio::test]
+async fn un_cours_aujourd_hui_passe_avant_pour_commencer() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    // Dans le document : l'ordre de l'œil est aussi celui du lecteur d'écran.
+    let ordre = |page: &str| {
+        (
+            page.find(r#"id="jour""#).expect("le bloc de la journée"),
+            page.find("Pour commencer").expect("Pour commencer"),
+        )
+    };
+    // Compte vide : « Pour commencer » reste en premier.
+    let (jour, depart) = ordre(&alice.get("/e/ecole/").await.body);
+    assert!(depart < jour);
+    // Un cours aujourd'hui : la journée passe devant.
+    cours(&app, "ecole", "RESEAUX", -60, 3600).await;
+    let (jour, depart) = ordre(&alice.get("/e/ecole/").await.body);
+    assert!(jour < depart);
+}

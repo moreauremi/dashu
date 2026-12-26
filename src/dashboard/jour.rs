@@ -170,6 +170,20 @@ async fn evenements(
     .await?)
 }
 
+/// Un cours (ou un événement à une heure) aujourd'hui dans cet espace : de quoi
+/// montrer la journée avant « Pour commencer » sur le téléphone.
+pub(super) async fn a_un_cours(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
+    if ctx.tools.is_cut("calendar") {
+        return Ok(false);
+    }
+    let aujourdhui = time::paris_date(time::now());
+    let jour = (
+        time::day_start(aujourdhui),
+        time::day_start(aujourdhui + Days::new(1)),
+    );
+    Ok(!evenements(db, ctx, jour, false, 1).await?.is_empty())
+}
+
 /// La matière, sur une ligne et assez courte pour laisser la date dans le titre.
 fn matiere(titre: &str) -> String {
     let nom = ical::subject(titre)
