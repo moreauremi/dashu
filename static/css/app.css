@@ -179,6 +179,7 @@ pre,
   --violet: light-dark(#7e42d1, #c39cff);
   --rose: light-dark(#b1326b, #f092bf);
   --teal: light-dark(#1b6f74, #58bfc3);
+  --danger: light-dark(#b3261e, #ff978e);
   --glass-solid: light-dark(#ffffff, #2f4470);
   --fonce: dark;
 }
@@ -208,6 +209,8 @@ pre,
   --violet: light-dark(#8240c8, #cc9dff);
   --rose: light-dark(#b13464, #f394ba);
   --teal: light-dark(#206e76, #5dbfc7);
+  --danger: light-dark(#b3261e, #ff9c93);
+  --warn: light-dark(#855300, #e0a43a);
   --glass-solid: light-dark(#ffffff, #2b4e38);
   --fonce: dark;
 }
@@ -238,7 +241,7 @@ pre,
   --rose: light-dark(#b12f62, #f896be);
   --teal: light-dark(#176b74, #5dc3cc);
   --glass-solid: light-dark(#ffffff, #673954);
-  --danger: light-dark(#b3261e, #ff978d);
+  --danger: light-dark(#b3261e, #ff9e95);
   --warn: light-dark(#8a5600, #e2a844);
 }
 
@@ -268,7 +271,7 @@ pre,
   --rose: light-dark(#af235d, #feb5d1);
   --teal: light-dark(#046972, #6cd9e2);
   --glass-solid: light-dark(#ffffff, #704f41);
-  --danger: light-dark(#b3261e, #ffbab1);
+  --danger: light-dark(#b3261e, #ffbeb6);
   --warn: light-dark(#8a5600, #f9c269);
 }
 
@@ -298,7 +301,7 @@ pre,
   --rose: light-dark(#b32760, #ffc5da);
   --teal: light-dark(#0c6c75, #77e3ec);
   --glass-solid: light-dark(#ffffff, #2c656b);
-  --danger: light-dark(#b3261e, #ffbfb7);
+  --danger: light-dark(#b3261e, #ffccc5);
   --warn: light-dark(#8a5600, #ffc465);
 }
 

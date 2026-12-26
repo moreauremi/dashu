@@ -183,7 +183,11 @@ mod tests {
             let couleur = couleur.unwrap_or_else(|| jetons("atelier", mode)[alerte]);
             // Et sur sa pastille (« en retard » dans Tâches) : 12 % d'elle-même sur la carte.
             let pastille = melange(couleur, 0.12, c("surface"));
-            let sous_alerte = [&fonds[..], &[pastille]].concat();
+            let mut sous_alerte = [&fonds[..], &[pastille]].concat();
+            if alerte == "danger" {
+                // « Supprimer », dans la feuille « … » du téléphone.
+                sous_alerte.extend([c("glass-solid")]);
+            }
             liste.extend([(alerte, couleur, sous_alerte, 4.5)]);
         }
         // Atelier : l'espace teinte sa propre carte, et le bouton est l'encre.
