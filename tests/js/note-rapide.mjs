@@ -132,7 +132,7 @@ try {
   await p.click("[data-retour]");
   await p.waitForSelector(".toast:has-text('Note gardée dans Perso.')");
   await photo(p, "gardee");
-  await p.click(".toast button:has-text('Ranger ailleurs')");
+  await p.click(".toast button:has-text('Déplacer vers…')");
   await p.waitForSelector("#picker .dest:has-text('Réseaux')");
   await p.keyboard.press("Escape");
   assert.equal((await note(id)).body_md.trim(), "Idée");

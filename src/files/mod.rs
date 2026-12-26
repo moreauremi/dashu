@@ -2768,15 +2768,9 @@ pub async fn view(
     // Pas de bloc « Partager » pour un fichier de Temporaire, ni pour un fichier
     // venu du téléchargeur de liens. En lecture seule pour ce compte, seulement
     // s'il lui reste un lien à couper.
-    let share_html = if row.expires_at.is_none() && !row.from_link {
-        let partage = share::ShareFragment::load(&state.db, ctx.user.id, id).await?;
-        if partage.ferme && partage.links.is_empty() {
-            String::new()
-        } else {
-            partage.render().context("bloc de partage")?
-        }
-    } else {
-        String::new()
+    let share_html = match share::ShareFragment::pour(&state.db, ctx.user.id, id, &row).await? {
+        Some(partage) => partage.render().context("bloc de partage")?,
+        None => String::new(),
     };
     let page = ViewPage {
         verrou,

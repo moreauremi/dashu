@@ -276,3 +276,41 @@ async fn la_page_publique_est_limitee_en_requetes() {
     assert_eq!(app.client().get(&path).await.status, StatusCode::NOT_FOUND);
     assert_eq!(stranger.get("/login").await.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn le_menu_d_une_ligne_ouvre_le_bloc_de_l_apercu_avec_les_memes_droits() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.upload("photo.png", b"png").await;
+    alice.upload("cours.pdf", b"%PDF-1.4 contenu").await;
+    let pdf = file_id(&app, "cours.pdf").await;
+    let photo = file_id(&app, "photo.png").await;
+
+    // Le même bloc que l'aperçu, avec la phrase sur le lieu d'une photo seulement.
+    let bloc = alice.get(&format!("/files/{pdf}/share")).await;
+    assert_eq!(bloc.status, StatusCode::OK);
+    assert!(bloc.body.contains("Créer un lien valable") && !bloc.body.contains("share-note"));
+    let (_, lien) = share(&app, &mut alice, pdf, "1h").await;
+    let bloc = alice.get(&format!("/files/{pdf}/share")).await.body;
+    assert!(bloc.contains(&format!("/files/{pdf}/share/{lien}/revoke")));
+    assert!(
+        alice
+            .get(&format!("/files/{photo}/share"))
+            .await
+            .body
+            .contains("share-note")
+    );
+
+    // Pas pour un autre compte, ni pour un fichier de Temporaire.
+    let mut bob = app.logged_in(BOB).await;
+    assert_eq!(
+        bob.get(&format!("/files/{pdf}/share")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    alice.upload_to_tools("scan.pdf", b"%PDF scan").await;
+    let scan = file_id(&app, "scan.pdf").await;
+    assert_eq!(
+        alice.get(&format!("/files/{scan}/share")).await.status,
+        StatusCode::NOT_FOUND
+    );
+}

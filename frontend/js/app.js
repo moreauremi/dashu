@@ -2238,7 +2238,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       bouton = document.createElement("button");
       bouton.type = "button";
       bouton.className = "toast-lien";
-      bouton.textContent = "Ranger ailleurs";
+      bouton.textContent = "Déplacer vers…";
       bouton.dataset.picker = "";
       bouton.setAttribute("popovertarget", "picker");
       bouton.setAttribute("hx-get", `/destinations?note=${adresse.split("/").pop()}&next=${encodeURIComponent(currentPage())}`);

@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use askama::Template;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
@@ -105,6 +105,51 @@ impl ShareFragment {
             durations: DURATIONS,
         })
     }
+}
+
+impl ShareFragment {
+    /// Le bloc que l'aperçu propose pour ce fichier ; `None` : pas de bloc. Rien pour un
+    /// fichier de Temporaire ni venu du téléchargeur de liens ; en lecture seule pour ce
+    /// compte, seulement s'il lui reste un lien à couper.
+    pub(crate) async fn pour(
+        db: &SqlitePool,
+        user: i64,
+        id: i64,
+        fichier: &super::acces::Fichier,
+    ) -> AppResult<Option<Self>> {
+        if fichier.expires_at.is_some() || fichier.from_link {
+            return Ok(None);
+        }
+        let partage = Self::load(db, user, id).await?;
+        Ok((!partage.ferme || !partage.links.is_empty()).then_some(partage))
+    }
+}
+
+/// `GET /files/{id}/share` : le bloc de l'aperçu, pour la fenêtre « Partager… » du menu
+/// « … » d'une ligne de la liste. Les mêmes droits que l'aperçu ; ce que la liste ne sait
+/// pas (fichier venu du téléchargeur de liens) est dit dans la fenêtre.
+pub async fn bloc(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let fichier = super::acces::voir(&state.db, ctx.user.id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if fichier.from_link && fichier.expires_at.is_none() {
+        return Ok(
+            Html(format!(r#"<p class="muted" role="status">{FROM_LINK}</p>"#)).into_response(),
+        );
+    }
+    let partage = ShareFragment::pour(&state.db, ctx.user.id, id, &fichier)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let note = match super::share_note(&fichier.mime) {
+        Some(note) if !partage.ferme => format!(r#"<p class="share-note">{note}</p>"#),
+        _ => String::new(),
+    };
+    let bloc = partage.render().map_err(|e| AppError::Internal(e.into()))?;
+    Ok(Html(note + &bloc).into_response())
 }
 
 /// Empreinte d'un jeton, telle qu'elle est en base.

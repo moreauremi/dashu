@@ -5,7 +5,7 @@
   <form method="post" data-act="copier" hidden>
     <button type="submit">{{ crate::assets::icon("files")|safe }}Copier dans mes fichiers</button>
   </form>
-  <button type="button" popovertarget="picker" data-picker data-note-move="{{ picker_url }}">{{ crate::assets::icon("move")|safe }}Ranger ailleurs</button>
+  <button type="button" popovertarget="picker" data-picker data-note-move="{{ picker_url }}">{{ crate::assets::icon("move")|safe }}Déplacer vers…</button>
   <form method="post" data-act="pin">
     <input type="hidden" name="next" value="{{ here }}">
     <button type="submit">{{ crate::assets::icon("pin")|safe }}Épingler</button>

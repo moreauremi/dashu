@@ -70,7 +70,8 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     for (icon, label) in [
         ("download", "Télécharger"),
         ("pencil", "Renommer"),
-        ("move", "Ranger ailleurs"),
+        ("move", "Déplacer vers…"),
+        ("link", "Partager…"),
         ("convert", "Convertir…"),
         ("trash", "Supprimer"),
     ] {
@@ -79,6 +80,7 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     assert!(menu.contains(&format!("href=\"/files/{file}/download\"")));
     assert!(menu.contains(&format!("popovertarget=\"pm-rename-file-{file}\"")));
     assert!(menu.contains(&format!("hx-get=\"/destinations?fichier={file}")));
+    assert!(menu.contains(&format!("hx-get=\"/files/{file}/share\"")));
     assert!(menu.contains(&format!("popovertarget=\"pm-convert-{file}\"")));
     assert!(menu.contains(&format!("action=\"/files/{file}/delete\"")));
     assert!(menu.contains("class=\"pop-danger\""));
@@ -117,7 +119,7 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     only_more_button(line, "pm-actions-note");
     assert!(line.contains(&format!("data-note=\"{note}\"")));
     let menu = between(&page, "id=\"pm-actions-note\"", "</div>\n").unwrap();
-    assert!(menu.contains(&choice("move", "Ranger ailleurs")));
+    assert!(menu.contains(&choice("move", "Déplacer vers…")));
     assert!(menu.contains("data-note-move=\"/destinations?next="));
 
     // Dans Temporaire, le fichier se garde dans un dossier.
@@ -127,4 +129,5 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     let line = row(&page, "scan.pdf");
     only_more_button(line, &format!("pm-actions-file-{scan}"));
     assert!(line.contains(&choice("move", "Garder dans un dossier")));
+    assert!(!line.contains("Partager…"));
 }

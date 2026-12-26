@@ -44,7 +44,11 @@
       <button type="button" popovertarget="pm-rename-file-{{ item.id }}">{{ crate::assets::icon("pencil")|safe }}Renommer</button>
       {#- Fenêtre « Ranger » (layout.html) : tous les espaces et leurs
           dossiers ; dans Temporaire, garder le fichier. -#}
-      <button type="button" popovertarget="picker" hx-get="{{ item.picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}{% if item.expires.is_some() %}Garder dans un dossier{% else %}Ranger ailleurs{% endif %}</button>
+      <button type="button" popovertarget="picker" hx-get="{{ item.picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}{% if item.expires.is_some() %}Garder dans un dossier{% else %}Déplacer vers…{% endif %}</button>
+      {% if item.expires.is_none() %}
+      {#- Le bloc de l'aperçu (files/_share.html), dans la fenêtre commune « #picker ». -#}
+      <button type="button" popovertarget="picker" hx-get="/files/{{ item.id }}/share" hx-target="#picker-body" hx-swap="innerHTML">{{ crate::assets::icon("link")|safe }}Partager…</button>
+      {% endif %}
       {% endif %}
       {% if !item.conversions.is_empty() %}
       <button type="button" popovertarget="pm-convert-{{ item.id }}" title="Crée une copie, l'original est gardé">{{ crate::assets::icon("convert")|safe }}Convertir…</button>
