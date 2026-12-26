@@ -10131,7 +10131,7 @@ ol.setup-hint {
 }
 
 .ios-out {
-  margin-top: 35px;
+  margin-top: 12px;
 }
 
 .ios-row:focus-visible {
@@ -10367,6 +10367,11 @@ ol.setup-hint {
   /* Avec la pastille d'espace à droite, le titre garde la place de ne pas passer dessous. */
   .mnav:not([data-rond]):has(.pastille) .mnav-t {
     max-width: 72px;
+  }
+
+  /* Fichiers : la pastille garde son nom, le titre un peu plus de place que ci-dessus. */
+  .mnav[data-nom]:has(.pastille) .mnav-t {
+    max-width: 90px;
   }
 
   .mnav-t h1,

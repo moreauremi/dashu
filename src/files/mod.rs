@@ -1205,10 +1205,7 @@ async fn root_rows(
     rows.push(FolderRow {
         id: None,
         // La durée est celle du code (`tools::TOOLS_KEEP_SECONDS`).
-        name: format!(
-            "Temporaire · effacé après {} h",
-            crate::tools::TOOLS_KEEP_SECONDS / 3600
-        ),
+        name: format!("Temporaire · {} h", crate::tools::TOOLS_KEEP_SECONDS / 3600),
         href: "/files?dossier=temporaire".into(),
         summary: if waiting == 0 {
             "Vide · les fichiers déposés dans Convertir, pas encore rangés".into()
