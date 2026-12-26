@@ -8,7 +8,7 @@
         <span class="chg-mots">
           <strong>{{ c.titre }}</strong>
           <span>{% if c.nom.is_empty() %}Regarde tes prochaines dates dans l'Agenda{% else %}{{ c.nom }}, {{ c.quand }}{% endif %}</span>
-          <span>Lu dans « {{ c.agenda }} » {{ c.lu_a }}</span>
+          <span>Lu dans « {{ c.agenda }} » {{ c.lu_a }}</span>
         </span>
         {{ crate::assets::icon("chevron-right")|safe }}
       </summary>
@@ -18,7 +18,7 @@
         <div><dt>Maintenant</dt><dd><b>{{ c.maintenant }}</b><span>lu {{ c.lu_a }}</span></dd></div>
       </dl>
       {% endif %}
-      <p>Survol recopie cet agenda, il ne décide rien. Un doute ? Demande à la personne qui le tient.</p>
+      <p>Survol recopie cet agenda, il ne décide rien. Un doute ? Demande à la personne qui le tient.</p>
       <div class="chg-actes">
         <form method="post" action="/calendar/refresh">
           <input type="hidden" name="next" value="/">

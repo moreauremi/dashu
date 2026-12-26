@@ -1394,3 +1394,10 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Alternance réunit Journal et Candidatures (une ligne, un interrupteur, deux onglets) ; Convertir est dans Fichiers. Identifiants, API et réglages inchangés, sans migration. Tests `src/registry.rs`, `tests/integration/modules_compte.rs`, `outils_par_espace.rs`.
 - [x] Accessibilité : axe-core 4.10.2, 30 écrans en clair et en sombre à 1280 et 390 px, six thèmes sur trois écrans, 0 violation WCAG 2.1 AA ; N, G, J et / ignorés sous une fenêtre ou un menu ouvert. Test `tests/js/accessibilite.mjs`.
 - [ ] Vrai lecteur d'écran, et focus du titre d'une note, à reprendre.
+
+## Agenda d'un groupe, « Ce qui a changé » (26 décembre 2026)
+
+- [x] Agenda d'un groupe par lien : une personne colle le lien iCal dans la page Membres, vérifie les dates, puis partage ; tous les membres les ont. La note et les tâches de chacun restent chez lui. Cinq agendas par groupe et 5 000 dates par agenda au plus, vérifiés au partage. Migration `0088`. Tests `tests/integration/agenda_groupe.rs`.
+- [x] Un groupe supprimé, ou le compte de son propriétaire supprimé : chacun reprend ses agendas et ses événements dans son Perso.
+- [x] Un agenda reçu incomplet (sans fin de calendrier) est refusé et l'ancienne lecture reste. L'Accueil dit quand l'agenda a été mis à jour.
+- [ ] « Ce qui a changé » : écrit et essayé, **éteint** (`AFFICHER_CHANGEMENTS`, `src/calendar/changements.rs`) : rien n'est comparé ni affiché. À essayer d'abord sur un vrai agenda d'école. Migration `0089`. Tests `tests/integration/changements.rs`.
