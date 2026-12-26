@@ -72,11 +72,11 @@ fn q(suite: &str, espace: i64, titre: &str, debut: i64) -> String {
     format!("/moment{suite}?espace={espace}&debut={debut}&empreinte={empreinte}")
 }
 
-/// La page du moment, les apostrophes rendues.
+/// La page du moment, les apostrophes et les espaces rendues.
 async fn page(client: &mut Client, espace: i64, titre: &str, debut: i64) -> String {
     let r = client.get(&q("", espace, titre, debut)).await;
     assert_eq!(r.status, StatusCode::OK, "{titre}");
-    r.body.replace("&#39;", "'")
+    r.body.replace("&#39;", "'").replace('\u{a0}', " ")
 }
 
 async fn prendre(client: &mut Client, espace: i64, titre: &str, debut: i64) -> i64 {
