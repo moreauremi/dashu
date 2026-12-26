@@ -10,8 +10,8 @@ use dashu::auth::google::GoogleOidc;
 use dashu::config::{GoogleConfig, GoogleEndpoints};
 use openidconnect::IssuerUrl;
 use openidconnect::core::CoreProviderMetadata;
-use tower_sessions::Session;
 use tower_sessions::cookie::time::{Duration, OffsetDateTime};
+use tower_sessions::{ExpiredDeletion, Session, SessionStore};
 
 use crate::common::entra::{CLIENT_ID, CLIENT_SECRET, FauxEntra, Jeton};
 use crate::common::smtp::FauxSmtp;
@@ -225,6 +225,7 @@ async fn les_notifications_ne_restent_pas_sur_un_ordinateur_partage() {
     let appareil = device();
     let demande = subscription(&format!("{service}/a"), &appareil);
     let chemin = "/settings/notifications/abonnement";
+    const DUREE: &str = "pendant 30 jours, cet appareil est déconnecté";
 
     // Le même navigateur, abonné par une session ordinaire puis repris en
     // partagé sans déconnexion : l'abonnement part avec l'ancienne session.
@@ -232,6 +233,7 @@ async fn les_notifications_ne_restent_pas_sur_un_ordinateur_partage() {
     let reponse = c.post_json(chemin, &demande).await;
     assert_eq!(reponse.status, StatusCode::NO_CONTENT, "{}", reponse.body);
     assert_eq!(abonnes().await, 1);
+    assert!(c.get("/settings/notifications").await.body.contains(DUREE));
     let csrf = c.csrf.clone().unwrap();
     let reponse = c
         .post_without_csrf(
@@ -252,6 +254,7 @@ async fn les_notifications_ne_restent_pas_sur_un_ordinateur_partage() {
     let refus = c.post_json(chemin, &demande).await;
     assert_eq!(refus.status, StatusCode::BAD_REQUEST);
     assert_eq!(abonnes().await, 0);
+    assert!(!c.get("/settings/notifications").await.body.contains(DUREE));
 }
 
 #[tokio::test]
@@ -512,12 +515,12 @@ async fn la_case_revient_cochee_apres_se_reconnecter_ou_un_retour_rate() {
 /// Une page se prépare pendant que la session est effacée : elle le reste.
 #[tokio::test]
 async fn une_session_effacee_ne_revient_pas() {
-    let app = TestApp::new().await;
-    for (partage, email) in [(false, ALICE), (true, BOB)] {
+    for partage in [false, true] {
+        let app = TestApp::new().await;
         // Pendant la requête : la première page note l'appareil, et ce
         // déclencheur efface alors la session, déjà lue.
         let mut c = app.client();
-        envoyer(&mut c, email, partage).await;
+        envoyer(&mut c, ALICE, partage).await;
         let session = id(&c);
         assert!(reste(&app, &session).await.is_some());
         sqlx::raw_sql(
@@ -535,18 +538,83 @@ async fn une_session_effacee_ne_revient_pas() {
             .await
             .unwrap();
 
-        // Au dernier moment : la session est lue et changée, `/logout` passe,
+        // Au dernier moment : la session est lue et changée, elle est effacée,
         // puis elle s'enregistre.
-        let mut c = app.client();
-        connecter(&mut c, email, partage).await;
-        let session = id(&c);
-        let magasin = Arc::new(dashu::db::Sessions::new(&app.state.db));
-        let page = Session::new(Some(session.parse().unwrap()), magasin, None);
-        page.insert("essai", 1).await.unwrap();
-        c.post("/logout", &[]).await;
-        page.save().await.unwrap();
-        assert_eq!(reste(&app, &session).await, None, "partage : {partage}");
+        for fin in ["déconnexion", "les autres appareils", "inactivité"] {
+            let app = TestApp::new().await;
+            let mut c = app.client();
+            connecter(&mut c, ALICE, partage).await;
+            let (session, cookie) = (id(&c), c.session_cookie().unwrap().clone());
+            let magasin = Arc::new(dashu::db::Sessions::new(&app.state.db));
+            let page = Session::new(Some(session.parse().unwrap()), magasin, None);
+            page.insert("essai", 1).await.unwrap();
+            match fin {
+                "déconnexion" => {
+                    c.post("/logout", &[]).await;
+                }
+                "les autres appareils" => {
+                    let mut autre = app.logged_in(ALICE).await;
+                    let r = autre.post("/settings/sessions/revoke-others", &[]).await;
+                    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+                }
+                _ => {
+                    // Échue, puis le ménage de chaque heure.
+                    finir_dans(&app, &c, -1).await;
+                    dashu::db::session_store(&app.state.db)
+                        .delete_expired()
+                        .await
+                        .unwrap();
+                }
+            }
+            page.save().await.unwrap();
+            assert_eq!(reste(&app, &session).await, None, "{fin}, {partage}");
+            c.set_session_cookie(&cookie);
+            assert_eq!(
+                c.get("/plus").await.location(),
+                "/login",
+                "{fin}, {partage}"
+            );
+        }
     }
+}
+
+/// Une session échue mais pas encore effacée ne se rouvre pas.
+#[tokio::test]
+async fn une_session_echue_ne_se_prolonge_pas() {
+    for partage in [false, true] {
+        let app = TestApp::new().await;
+        let mut c = app.client();
+        connecter(&mut c, ALICE, partage).await;
+        finir_dans(&app, &c, -1).await;
+        let session = id(&c);
+        assert_eq!(c.get("/plus").await.location(), "/login");
+        assert_eq!(reste(&app, &session).await, Some(-1), "{partage}");
+    }
+}
+
+/// Une session écrite par le magasin de la bibliothèque, celui d'avant
+/// `db::Sessions` : elle reste ouverte, garde son identifiant et ses 30 jours,
+/// et ce magasin la relit ensuite.
+#[tokio::test]
+async fn une_session_deja_ouverte_reste_ouverte_apres_la_mise_a_jour() {
+    let app = TestApp::new().await;
+    let mut c = app.client();
+    connecter(&mut c, ALICE, false).await;
+    let session = id(&c);
+    let cle = session.parse().unwrap();
+    let ancien = dashu::db::session_store(&app.state.db);
+    let mut fiche = ancien.load(&cle).await.unwrap().unwrap();
+    fiche.expiry_date = OffsetDateTime::now_utc() + Duration::days(12);
+    ancien.save(&fiche).await.unwrap();
+    assert_eq!(reste(&app, &session).await, Some(12 * 24 * 60));
+
+    let page = c.get("/plus").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains("data-partage"));
+    assert_eq!(id(&c), session);
+    assert_eq!(reste(&app, &session).await, Some(TRENTE_JOURS));
+    let relue = ancien.load(&cle).await.unwrap().unwrap();
+    assert_eq!(relue.data, fiche.data);
 }
 
 #[tokio::test]

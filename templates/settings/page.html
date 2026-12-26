@@ -664,7 +664,7 @@
         <button class="btn" type="button" data-push-disable hidden>Désactiver sur cet appareil</button>
       </div>
       <p class="hint">Sur iPhone : seulement dans l'app installée sur l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), iOS 16.4 ou plus. Le système demande la permission une fois ; elle se retire ensuite dans ses réglages.</p>
-      <p class="hint">Sans ouvrir {{ crate::assets::APP_NAME }} pendant {{ crate::auth::session::LOGGED_IN_DAYS }} jours, cet appareil est déconnecté et ses rappels s'arrêtent.</p>
+      {% if !shell.partage %}<p class="hint">Sans ouvrir {{ crate::assets::APP_NAME }} pendant {{ crate::auth::session::LOGGED_IN_DAYS }} jours, cet appareil est déconnecté et ses rappels s'arrêtent.</p>{% endif %}
     </div>
   </section>
 
