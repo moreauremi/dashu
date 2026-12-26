@@ -1385,3 +1385,12 @@ Suite de l'avis d'ergonomie du 26 décembre. Sans migration.
 - [x] Réunir une classe : un vrai nom avant la première invitation, « École · @nom » pour un espace rejoint, invitation par liste de 60 au plus, chaque personne comptée. Tests `tests/integration/espaces_classe.rs`.
 - [x] Accueil et Fichiers : la journée avant « Pour commencer » quand il y a un cours, « Partager… » et « Déplacer vers… » dans le menu d'un fichier, « Dernières notes », grille d'un espace neuf sans « Note rapide » (les autres ne changent pas), page ouverte marquée par un fond, « Pas encore d'emploi du temps ». Tests `accueil_jour.rs`, `partage.rs`, `dashboard.rs`.
 - [x] Une très longue note reste vive à la frappe (80 pages : environ 160 ms, puis 36 ms). Test `tests/js/editeur-vitesse.mjs`.
+
+## Un moment et son fil, Alternance (26 décembre 2026)
+
+Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
+
+- [x] Un moment et son fil : page de tout événement de l'Agenda, dernière fois, choses à faire pour la prochaine, note préparée qui suit la séance, sujet corrigé et retenu. Migration `0087_moments.sql`. Tests `tests/integration/moment.rs`.
+- [x] Alternance réunit Journal et Candidatures (une ligne, un interrupteur, deux onglets) ; Convertir est dans Fichiers. Identifiants, API et réglages inchangés, sans migration. Tests `src/registry.rs`, `tests/integration/modules_compte.rs`, `outils_par_espace.rs`.
+- [x] Accessibilité : axe-core 4.10.2, 30 écrans en clair et en sombre à 1280 et 390 px, six thèmes sur trois écrans, 0 violation WCAG 2.1 AA ; N, G, J et / ignorés sous une fenêtre ou un menu ouvert. Test `tests/js/accessibilite.mjs`.
+- [ ] Vrai lecteur d'écran, et focus du titre d'une note, à reprendre.
