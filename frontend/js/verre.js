@@ -217,6 +217,10 @@ export function initVerre() {
   setTimeout(() => (initial = false), 120);
 }
 
+// Une tâche cochée dans la bande « À rendre » : la page revient où elle était, pas à l'heure qu'il est.
+let coche = false;
+document.addEventListener("htmx:beforeSwap", (e) => (coche = !!e.detail.requestConfig?.elt?.closest(".cal-rendre form")));
+
 /**
  * Agenda du téléphone : pas de vue Semaine (une ancienne adresse, ou la page par défaut, tombe sur le Jour) ;
  * le Jour se place sur l'heure qu'il est, le Mois sur le mois demandé.
@@ -233,7 +237,7 @@ function agenda() {
   }
   // Après htmx, qui remonte en haut de la page juste après cet appel, dans la même tâche. La marge est dans app.css.
   queueMicrotask(() => {
-    if (scrollY === 0) $("[data-mois-courant], [data-nowline]:not([hidden])", page)?.scrollIntoView();
+    if (scrollY === 0 && !coche) $("[data-mois-courant], [data-nowline]:not([hidden])", page)?.scrollIntoView();
   });
 }
 

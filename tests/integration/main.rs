@@ -123,6 +123,7 @@ mod suppression_compte;
 mod tabbar;
 mod tableaux;
 mod taches;
+mod taches_agenda;
 mod telechargeur;
 mod tools;
 mod validation;

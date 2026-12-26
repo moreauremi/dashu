@@ -321,9 +321,10 @@ struct MonthDay {
     number: u32,
     /// Ouvre l'Agenda à ce jour.
     href: String,
-    /// Lu par un lecteur d'écran : « mardi 17 novembre, 2 événements ».
+    /// Lu par un lecteur d'écran : « mardi 17 novembre, 2 événements et 1 tâche ».
     label: String,
-    count: usize,
+    /// « 2 événements et 1 tâche »
+    prevu: String,
     /// Points affichés (3 au plus) ; le nombre exact est dans `label`.
     dots: usize,
     today: bool,
@@ -337,22 +338,24 @@ struct MonthWidget {
     /// Cases vides avant le 1er (semaine du lundi).
     lead: Vec<()>,
     days: Vec<MonthDay>,
-    /// 1 × 1 (et 1 rangée) : le jour et son nombre d'événements seulement.
+    /// 1 × 1 (et 1 rangée) : le jour et ce qui y est prévu seulement.
     compact: bool,
     today: Option<usize>,
 }
 
-fn count_label(count: usize) -> String {
-    match count {
-        0 => "aucun événement".to_string(),
-        1 => "1 événement".to_string(),
-        n => format!("{n} événements"),
+fn count_label(evenements: usize, taches: usize) -> String {
+    let compte = |n: usize, nom: &str| format!("{n} {nom}{}", if n > 1 { "s" } else { "" });
+    match (evenements, taches) {
+        (0, 0) => "aucun événement".to_string(),
+        (e, 0) => compte(e, "événement"),
+        (0, t) => compte(t, "tâche"),
+        (e, t) => format!("{} et {}", compte(e, "événement"), compte(t, "tâche")),
     }
 }
 
 /// `GET /widgets/month?w=2&h=2` : le mois en cours de l'espace actif, ou de
-/// tous les espaces depuis Perso (mêmes événements que le calendrier). Chaque
-/// jour renvoie à l'Agenda ; aujourd'hui est marqué par la forme, pas
+/// tous les espaces depuis Perso (mêmes événements que le calendrier), avec les
+/// tâches datées pas encore faites. Chaque jour renvoie à l'Agenda ; aujourd'hui est marqué par la forme, pas
 /// seulement par la couleur.
 pub async fn month_widget(
     ctx: Ctx,
@@ -388,10 +391,16 @@ pub async fn month_widget(
         }
     }
 
+    let mut taches = vec![0usize; counts.len()];
+    for t in calendar::a_rendre::entre(&state.db, &ctx, first, last).await? {
+        taches[t.jour.day0() as usize] += usize::from(!t.faite);
+    }
+
     let days = (first.day()..=last.day())
         .map(|n| {
             let date = first.with_day(n).expect("jour du mois");
-            let count = counts[(n - 1) as usize];
+            let i = (n - 1) as usize;
+            let prevu = count_label(counts[i], taches[i]);
             MonthDay {
                 number: n,
                 href: format!("/calendar?view=day&date={}", date.format("%Y-%m-%d")),
@@ -399,10 +408,10 @@ pub async fn month_widget(
                     "{}{}, {}",
                     time::weekday_day_month(date),
                     if date == today { " (aujourd'hui)" } else { "" },
-                    count_label(count)
+                    prevu
                 ),
-                count,
-                dots: count.min(3),
+                prevu,
+                dots: (counts[i] + taches[i]).min(3),
                 today: date == today,
             }
         })

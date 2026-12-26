@@ -8317,6 +8317,136 @@ a.cal-allday.is-own:hover {
 }
 }
 
+/* Tâches à rendre (calendar/_a_rendre.html) : une bande entre les dates et les heures. */
+.cal-rendre {
+  border-bottom: 1px solid var(--border);
+}
+
+/* Une coche recharge la page : sans ceci, le navigateur suit l'ancien contenu et saute tout en bas. */
+html:has(.cal-rendre) {
+  overflow-anchor: none;
+}
+
+.cal-rendre .cal-corner {
+  padding: 10px 4px 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.cal-rendre-j {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 4px;
+  border-left: 1px solid var(--border);
+}
+
+.cal-rendre-j ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Fond et barre de la couleur de l'espace (data-accent). */
+.cal-tache {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+
+.cal-tache form {
+  flex: none;
+  margin-top: 1px;
+}
+
+.cal-tache a {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.cal-tache.is-done a {
+  color: var(--text-2);
+}
+
+.cal-tache-t {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Le Jour a la place : le titre entier. */
+.cal-d1 .cal-tache-t {
+  display: block;
+}
+
+.cal-tache-t b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-tache-e {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.cal-rendre-plus {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+@media (hover: hover) {
+.cal-tache a:hover .task-text,
+.cal-rendre-plus:hover {
+  color: var(--accent-text);
+}
+}
+
+@media (pointer: coarse) {
+  .cal-tache {
+    align-items: center;
+    gap: 12px;
+    padding: 0 6px 0 8px;
+  }
+
+  .cal-tache form {
+    margin-top: 0;
+  }
+
+  .cal-tache a {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .cal-rendre-plus {
+    min-height: 44px;
+  }
+}
+
 /* Grille horaire : les rangées viennent des classes .tgh… générées par build.rs. */
 .tg {
   display: grid;
@@ -16063,6 +16193,25 @@ html {
     background: var(--ev-bg);
     color: var(--ev-fg);
     font: 600 13px/18px var(--font-sys);
+  }
+
+  .cal-page .cal-rendre {
+    border-bottom: 0;
+  }
+
+  .cal-page .cal-rendre .cal-corner {
+    padding: 18px 4px 0 0;
+    font: 400 12px/16px var(--font-sys);
+  }
+
+  .cal-page .cal-rendre-j {
+    padding: 4px 0;
+    border-left: 0;
+  }
+
+  .cal-page .cal-tache a {
+    padding-block: 4px;
+    font: 400 15px/20px var(--font-sys);
   }
 
   .cal-page .cal-col {

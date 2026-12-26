@@ -74,6 +74,8 @@ pub struct Grid {
     /// laissés hors de la grille, et la page du samedi pour les voir.
     pub weekend_hidden: usize,
     pub weekend_href: String,
+    /// Page Agenda seulement : la bande des tâches à rendre, au-dessus des heures.
+    pub a_rendre: Option<super::a_rendre::Bande>,
 }
 
 pub struct HourMark {
@@ -324,6 +326,7 @@ fn layout(
         is_empty,
         weekend_hidden: 0,
         weekend_href: String::new(),
+        a_rendre: None,
     }
 }
 

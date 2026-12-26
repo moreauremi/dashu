@@ -73,7 +73,7 @@
     <h2 class="mois-t">{{ m.label }}</h2>
     <div class="mois-g">
       {%- for d in m.days %}
-      <a class="md{% if d.is_today %} is-today{% endif %}{% if d.is_weekend %} is-we{% endif %}{% if d.first_col > 0 %} mc{{ d.first_col }}{% endif %}" href="/calendar?view=day&amp;date={{ d.iso }}" aria-label="{{ d.label }}{% if !d.bars.is_empty() %} · événements prévus{% endif %}"{% if d.is_today %} aria-current="date"{% endif %}><span class="mdn">{{ d.day }}</span><span class="mbars" aria-hidden="true">{% for b in d.bars %}<i class="mb ev-c{{ b.color }}"{% if !b.space.is_empty() %} data-space="{{ b.space }}"{% endif %}></i>{% endfor %}</span></a>
+      <a class="md{% if d.is_today %} is-today{% endif %}{% if d.is_weekend %} is-we{% endif %}{% if d.first_col > 0 %} mc{{ d.first_col }}{% endif %}" href="/calendar?view=day&amp;date={{ d.iso }}" aria-label="{{ d.label }}{% if !d.prevu.is_empty() %} · {{ d.prevu }}{% endif %}"{% if d.is_today %} aria-current="date"{% endif %}><span class="mdn">{{ d.day }}</span><span class="mbars" aria-hidden="true">{% for b in d.bars %}<i class="mb ev-c{{ b.color }}"{% if !b.space.is_empty() %} data-space="{{ b.space }}"{% endif %}></i>{% endfor %}</span></a>
       {%- endfor %}
     </div>
   </section>

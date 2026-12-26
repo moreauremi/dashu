@@ -5,7 +5,7 @@
   <a class="month-today" href="{{ day.href }}" aria-label="{{ day.label }}">
     <span class="month-num">{{ day.number }}</span>
     <span class="month-sub">{{ title }}</span>
-    <span class="month-count">{% if day.count == 0 %}Rien de prévu{% else if day.count == 1 %}1 événement{% else %}{{ day.count }} événements{% endif %}</span>
+    <span class="month-count">{% if day.dots == 0 %}Rien de prévu{% else %}{{ day.prevu }}{% endif %}</span>
   </a>
   {% endif %}
   {% else %}

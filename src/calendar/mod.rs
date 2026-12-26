@@ -1,5 +1,6 @@
 //! Emploi du temps : vues jour et semaine des événements importés par iCal.
 
+pub mod a_rendre;
 pub mod ajout;
 pub mod changements;
 pub mod courbe;
@@ -77,7 +78,7 @@ struct CalendarPage {
     /// URL de la page courante, pour y revenir après « Rafraîchir ».
     self_href: String,
     has_sources: bool,
-    /// Un agenda iCal ou au moins un événement de dashu dans l'espace.
+    /// Un agenda iCal ou au moins un événement de dashu dans l'espace, ou une tâche datée dans la période.
     has_items: bool,
     /// « Nouvel événement », sur le jour affiché.
     new_href: String,
@@ -86,7 +87,8 @@ struct CalendarPage {
     issues: Vec<SourceIssue>,
 }
 
-/// Barre fine sous un jour du Mois : un événement, dans la couleur de son espace (Perso : de son agenda).
+/// Barre fine sous un jour du Mois : un événement, dans la couleur de son espace (Perso : de son
+/// agenda), ou une tâche à rendre, après eux.
 pub struct MonthBar {
     pub color: u8,
     pub space: String,
@@ -101,6 +103,8 @@ pub struct MonthDay {
     /// Colonne (1 = lundi) du premier jour du mois, 0 pour les autres : place le jour dans la grille.
     pub first_col: u32,
     pub bars: Vec<MonthBar>,
+    /// Ce que disent les barres : « événements prévus », « tâches à rendre », ou rien.
+    pub prevu: &'static str,
 }
 
 pub struct MonthBlock {
@@ -126,9 +130,11 @@ fn month_start(date: NaiveDate, delta: i32) -> NaiveDate {
 }
 
 /// Les mois du Mois du téléphone, du premier au dernier : chaque jour avec ses barres (un événement, une
-/// barre, pour chaque jour qu'il touche ; journée entière et événements sur plusieurs jours compris).
+/// barre, pour chaque jour qu'il touche ; journée entière et événements sur plusieurs jours compris),
+/// puis celles de ses tâches pas encore faites.
 pub(crate) fn month_blocks(
     events: &[EventRow],
+    taches: &[a_rendre::Tache],
     around: NaiveDate,
     today: NaiveDate,
 ) -> Vec<MonthBlock> {
@@ -143,7 +149,7 @@ pub(crate) fn month_blocks(
                         time::day_start(day),
                         time::day_start(day + Duration::days(1)),
                     );
-                    let bars = events
+                    let mut bars: Vec<MonthBar> = events
                         .iter()
                         .filter(|e| e.ends_at > from && e.starts_at < to)
                         .take(MONTH_BARS)
@@ -152,6 +158,22 @@ pub(crate) fn month_blocks(
                             space: e.tag_color.clone(),
                         })
                         .collect();
+                    let mut marques = taches
+                        .iter()
+                        .filter(|t| t.jour == day && !t.faite)
+                        .map(|t| MonthBar {
+                            color: 0,
+                            space: t.couleur.clone(),
+                        })
+                        .peekable();
+                    let prevu = match (bars.is_empty(), marques.peek().is_none()) {
+                        (true, true) => "",
+                        (false, true) => "événements prévus",
+                        (true, false) => "tâches à rendre",
+                        (false, false) => "événements prévus et tâches à rendre",
+                    };
+                    let place = MONTH_BARS - bars.len();
+                    bars.extend(marques.take(place));
                     MonthDay {
                         iso: day.format("%Y-%m-%d").to_string(),
                         day: day.day(),
@@ -164,6 +186,7 @@ pub(crate) fn month_blocks(
                             0
                         },
                         bars,
+                        prevu,
                     }
                 })
                 .collect();
@@ -201,9 +224,11 @@ impl Prefs {
 /// Les jours d'une semaine à afficher, selon le réglage : le week-end
 /// toujours (`7`), jamais (`5`), ou s'il s'y passe quelque chose (`auto`).
 /// Rend aussi le nombre d'événements du week-end laissés hors de la grille.
+/// `taches` : les tâches datées de ce week-end, qui comptent comme eux.
 pub(crate) fn week_days(
     monday: NaiveDate,
     events: &[EventRow],
+    taches: usize,
     week: &str,
 ) -> (Vec<NaiveDate>, usize) {
     let saturday = time::day_start(monday + Duration::days(5));
@@ -211,7 +236,8 @@ pub(crate) fn week_days(
     let on_weekend = events
         .iter()
         .filter(|e| e.ends_at > saturday && e.starts_at < next_monday)
-        .count();
+        .count()
+        + taches;
     let (count, hidden) = match week {
         "7" => (7, 0),
         "5" => (5, on_weekend),
@@ -291,15 +317,19 @@ pub async fn page(
         (date, date)
     };
     let events = events_between(&state.db, user, space, overview, first, last).await?;
+    let taches = a_rendre::entre(&state.db, &ctx, first, last).await?;
+    let has_taches = !taches.is_empty();
 
     let prefs = Prefs::of(&ctx.user);
     let (dates, hidden) = if is_week {
-        week_days(monday, &events, &prefs.week)
+        let samedi = monday + Duration::days(5);
+        let ce_week_end = taches.iter().filter(|t| t.jour >= samedi).count();
+        week_days(monday, &events, ce_week_end, &prefs.week)
     } else {
         (vec![date], 0)
     };
     // Le Mois n'a pas de grille horaire : un jour vide suffit à la page.
-    let grid = if is_month {
+    let mut grid = if is_month {
         grid_for(&dates, &[], now, &prefs, 0)
     } else if is_week {
         grid_for(&dates, &events, now, &prefs, hidden)
@@ -345,10 +375,25 @@ pub async fn page(
         Some(courbe::semaine(&state.db, &ctx, date, now, !is_week).await?)
     };
     let months = if is_month {
-        month_blocks(&events, date, today)
+        month_blocks(&events, &taches, date, today)
     } else {
         Vec::new()
     };
+    if !is_month {
+        let au_plus = if is_week {
+            a_rendre::PAR_JOUR
+        } else {
+            usize::MAX
+        };
+        grid.a_rendre = a_rendre::bande(
+            &dates,
+            taches,
+            au_plus,
+            href(view_name, date),
+            ctx.csrf.clone(),
+        );
+        grid.is_empty &= grid.a_rendre.is_none();
+    }
     // Mois : le premier mois affiché (bouton « précédents ») et celui d'après le dernier.
     let earlier = month_start(date, -(MONTHS_BEFORE + MONTHS_AFTER));
     let later = month_start(date, MONTHS_AFTER + MONTHS_BEFORE);
@@ -398,7 +443,7 @@ pub async fn page(
         (true, false) => format!("Vue d'ensemble de tous les espaces · {sync_label}"),
         (false, _) => sync_label,
     };
-    let has_items = has_events || !sources.is_empty();
+    let has_items = has_events || !sources.is_empty() || has_taches;
     let semaine = courbe
         .as_ref()
         .filter(|_| is_week && has_items)
@@ -540,7 +585,7 @@ pub async fn widget_grid(
                 .collect(),
             0,
         ),
-        _ => week_days(monday, &events, &prefs.week),
+        _ => week_days(monday, &events, 0, &prefs.week),
     };
     let has_sources = sqlx::query_scalar!(
         // Un agenda iCal ou un événement de dashu : il y a quelque chose à montrer.
@@ -637,7 +682,7 @@ mod tests {
 
     #[test]
     fn le_mois_montre_huit_mois_dont_celui_du_jour() {
-        let blocks = month_blocks(&[], day(2026, 12, 21), day(2026, 12, 21));
+        let blocks = month_blocks(&[], &[], day(2026, 12, 21), day(2026, 12, 21));
         let labels: Vec<_> = blocks.iter().map(|b| b.label.as_str()).collect();
         assert_eq!(labels.first(), Some(&"Novembre 2026"));
         assert_eq!(labels.last(), Some(&"Juin 2027"));
@@ -663,7 +708,7 @@ mod tests {
             event("Séminaire", day(2026, 12, 22), day(2026, 12, 24), true),
             event("Cours", day(2026, 12, 22), day(2026, 12, 22), false),
         ];
-        let blocks = month_blocks(&events, day(2026, 12, 21), day(2026, 12, 21));
+        let blocks = month_blocks(&events, &[], day(2026, 12, 21), day(2026, 12, 21));
         let december = blocks.iter().find(|b| b.current).unwrap();
         let bars = |d: usize| december.days[d - 1].bars.len();
         assert_eq!((bars(21), bars(22), bars(23), bars(24)), (0, 2, 1, 0));
@@ -671,10 +716,37 @@ mod tests {
     }
 
     #[test]
+    fn une_tache_a_rendre_marque_son_jour() {
+        use a_rendre::tests::tache;
+        let events = [event("Cours", day(2026, 12, 22), day(2026, 12, 22), false)];
+        let mut taches: Vec<_> = (0..6).map(|id| tache(id, day(2026, 12, 22))).collect();
+        taches.push(tache(6, day(2026, 12, 23)));
+        taches.push(a_rendre::Tache {
+            faite: true,
+            ..tache(7, day(2026, 12, 24))
+        });
+        let blocks = month_blocks(&events, &taches, day(2026, 12, 21), day(2026, 12, 21));
+        let december = blocks.iter().find(|b| b.current).unwrap();
+        let jour = |d: usize| {
+            let jour = &december.days[d - 1];
+            (jour.bars.len(), jour.prevu)
+        };
+        assert_eq!(
+            jour(22),
+            (MONTH_BARS, "événements prévus et tâches à rendre")
+        );
+        // L'événement d'abord.
+        assert_eq!(december.days[21].bars[0].space, "teal");
+        assert_eq!(jour(23), (1, "tâches à rendre"));
+        // Faite, elle ne le marque plus.
+        assert_eq!(jour(24), (0, ""));
+    }
+
+    #[test]
     fn le_changement_d_heure_ne_decale_pas_les_jours() {
         // Dimanche 29 mars 2026, 23 heures : une journée entière ne touche ni le 28 ni le 30.
         let events = [event("Férié", day(2026, 3, 29), day(2026, 3, 30), true)];
-        let blocks = month_blocks(&events, day(2026, 3, 1), day(2026, 3, 1));
+        let blocks = month_blocks(&events, &[], day(2026, 3, 1), day(2026, 3, 1));
         let march = blocks.iter().find(|b| b.current).unwrap();
         let bars = |d: usize| march.days[d - 1].bars.len();
         assert_eq!((bars(28), bars(29), bars(30)), (0, 1, 0));
@@ -692,7 +764,7 @@ mod tests {
                 )
             })
             .collect();
-        let blocks = month_blocks(&events, day(2026, 12, 21), day(2026, 12, 21));
+        let blocks = month_blocks(&events, &[], day(2026, 12, 21), day(2026, 12, 21));
         let december = blocks.iter().find(|b| b.current).unwrap();
         assert_eq!(december.days[20].bars.len(), MONTH_BARS);
     }

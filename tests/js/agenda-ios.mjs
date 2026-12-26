@@ -131,6 +131,21 @@ try {
   assert.match(await p.locator(".bar-cal .gbtn-big").getAttribute("href"), /\/calendar\/events\/new/);
   const cibles = await p.locator(".bar-cal a, .mnav a, .cal-strip a").evaluateAll((l) => l.filter((e) => e.offsetParent).map((e) => Math.min(e.offsetWidth, e.offsetHeight)).filter((x) => x < 44));
   assert.deepEqual(cibles, [], "cibles de 44 px au moins");
+
+  // ---- « À rendre » : une tâche du jour, au-dessus des heures ; cochée en haut de la page, on y reste (pas de saut à l'heure qu'il est)
+  await s.api("POST", "/tasks", { title: "Rendre le TP de réseau", space: "perso", due_date: aujourdhui });
+  await p.goto(`${s.base}/calendar?view=day&date=${aujourdhui}`);
+  await p.addStyleTag({ content: calme });
+  const caseTache = p.getByRole("checkbox", { name: "Fait : Rendre le TP de réseau" });
+  assert.ok((await caseTache.boundingBox()).y < (await p.locator(".cal-grid").boundingBox()).y, "la bande est au-dessus des heures");
+  assert.ok(await p.locator(".cal-tache a").evaluate((e) => e.offsetHeight) >= 44, "tâche de 44 px au moins");
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "rien ne déborde");
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await caseTache.click();
+  await p.waitForSelector(".cal-tache.is-done");
+  await p.waitForTimeout(400);
+  assert.equal(await p.evaluate(() => scrollY), 0, "la page ne bouge pas");
+  assert.equal(await caseTache.getAttribute("aria-checked"), "true");
   await tel.close();
 
   // ---- Bureau : la semaine, rien du téléphone
