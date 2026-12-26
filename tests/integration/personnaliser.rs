@@ -36,7 +36,7 @@ async fn la_page_dit_automatique_et_a_qui_sont_ces_choix() {
     let corps = page(&mut perso).await;
     assert!(corps.contains("Automatique</button>") && !corps.contains("Système"));
     assert!(corps.contains("Ces choix sont à toi.") && !corps.contains("Ton école"));
-    assert!(corps.contains("4 blocs dans Perso · bouton « Modifier », en haut de l'Accueil"));
+    assert!(corps.contains("3 blocs dans Perso · bouton « Modifier », en haut de l'Accueil"));
     assert!(corps.contains("Accueil, Fichiers, Agenda, Tâches"));
     assert!(corps.contains("Largeur normale, sans empattement, correcteur allumé"));
     assert!(corps.contains("Sur le dernier espace utilisé"));

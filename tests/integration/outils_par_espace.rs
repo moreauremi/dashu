@@ -340,7 +340,7 @@ async fn chaque_outil_du_registre_apparait_partout() {
         assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
         assert!(
             page.body
-                .contains(&format!(">{}</span></a></li>", tool.name)),
+                .contains(&format!(">{}</span></a></li>", tool.nom_long())),
             "nom : {}",
             tool.id
         );
