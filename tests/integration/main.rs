@@ -28,6 +28,7 @@ mod atelier;
 mod auth;
 mod calendar;
 mod candidatures;
+mod changements;
 mod commandes;
 mod conversions;
 mod corbeille;

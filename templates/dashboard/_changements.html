@@ -1,0 +1,19 @@
+{#- « Ce qui a changé » (src/calendar/changements.rs, `Section`) : ce qu'une relecture a changé dans les dates
+    d'aujourd'hui aux sept jours suivants. La même section sur l'Accueil du téléphone et dans le rail ; aussi la
+    réponse de « J'ai vu ». Survol recopie l'agenda : il dit d'où ça vient et quand il l'a lu, jamais « cours annulé ». -#}
+<section id="{% if rail %}rail-changements{% else %}changements{% endif %}" class="{% if rail %}rail-sec{% else %}dw{% endif %}" aria-labelledby="{% if rail %}rail-changements-t{% else %}changements-t{% endif %}">
+  {% if rail %}
+  <header class="rail-titre"><h3 id="rail-changements-t">Ce qui a changé</h3></header>
+  {% else %}
+  <header class="card-head"><h2 id="changements-t">Ce qui a changé</h2></header>
+  {% endif %}
+  {% let liste = lignes.get(..3).unwrap_or(lignes.as_slice()) %}
+  {% include "dashboard/_changements_lignes.html" %}
+  {% if lignes.len() > 3 %}
+  <details class="rail-plis rail-finis">
+    <summary>{{ crate::assets::icon("chevron-right")|safe }}{% if lignes.len() == 4 %}Et 1 autre{% else %}Et {{ lignes.len() - 3 }} autres{% endif %}</summary>
+    {% let liste = lignes.get(3..).unwrap_or_default() %}
+    {% include "dashboard/_changements_lignes.html" %}
+  </details>
+  {% endif %}
+</section>

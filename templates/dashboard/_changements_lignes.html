@@ -1,0 +1,27 @@
+{#- Des changements (`liste`), chacun déplié sur place : avant, maintenant, d'où ça vient. -#}
+<ul class="{% if rail %}rail-liste{% else %}widget-body{% endif %}" role="list">
+  {% for c in liste %}
+  <li class="{% if rail %}rail-ligne{% else %}jour-ligne{% endif %}">
+    <details class="rail-plis {% if rail %}rail-nom{% else %}jour-nom{% endif %}">
+      <summary>
+        <strong>{{ crate::assets::icon("alert")|safe }} {{ c.titre }}</strong>
+        <span class="rail-detail">{{ c.nom }}, {{ c.quand }}</span>
+        <span class="rail-detail">Lu dans « {{ c.agenda }} » {{ c.lu_a }}</span>
+      </summary>
+      <dl class="rail-detail">
+        <dt>Avant</dt><dd><b>{{ c.avant }}</b>, lu {{ c.lu_avant }}</dd>
+        <dt>Maintenant</dt><dd><b>{{ c.maintenant }}</b>, lu {{ c.lu_a }}</dd>
+      </dl>
+      <p class="rail-mot">Survol recopie cet agenda, il ne décide rien. Un doute ? Demande à la personne qui le tient.</p>
+      <div class="{% if rail %}rail-actes{% else %}jour-actions{% endif %}">
+        <form method="post" action="/calendar/refresh">
+          <input type="hidden" name="next" value="/">
+          <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Relire l'agenda</span></button>
+        </form>
+        <button class="btn btn-primary" type="button" aria-label="J'ai vu : {{ c.titre }}, {{ c.nom }}"
+                hx-post="/widgets/changements/{{ c.id }}/vu{% if rail %}?rail=true{% endif %}" hx-target="closest section" hx-swap="outerHTML">J'ai vu</button>
+      </div>
+    </details>
+  </li>
+  {% endfor %}
+</ul>

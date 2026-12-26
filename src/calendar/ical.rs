@@ -36,7 +36,7 @@ const MAX_PERIODES: usize = 200_000;
 const MAX_OCTETS: usize = 2 * 1024 * 1024;
 const MAX_EXCLUSIONS: usize = 20_000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct ParsedEvent {
     /// L'UID du flux ; suivi de `#` et de l'instant prévu à l'origine pour une
     /// occurrence après la première : le même à chaque synchro.
@@ -49,6 +49,19 @@ pub struct ParsedEvent {
     pub all_day: bool,
 }
 
+/// Un flux lu, avec ce qui permet de le comparer à la lecture d'avant
+/// ([`super::changements`]).
+#[derive(Debug)]
+pub struct Flux {
+    pub events: Vec<ParsedEvent>,
+    /// Les dates que le flux dit annulées (`STATUS:CANCELLED`) ; l'`uid` porte
+    /// l'instant prévu quand une seule occurrence l'est (`RECURRENCE-ID`).
+    pub annules: Vec<ParsedEvent>,
+    /// Faux : des dates du flux n'ont pas pu être lues, ou des répétitions sont
+    /// coupées. Une date qui manque peut alors y être encore.
+    pub complet: bool,
+}
+
 /// Analyse le texte d'un fichier .ics.
 pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
     parse_at(text, time::now())
@@ -56,8 +69,23 @@ pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
 
 /// Comme [`parse`], les répétitions étant développées autour de `now`.
 fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
+    analyser(text, now).map(|flux| flux.events)
+}
+
+/// Analyse un flux en entier : ses dates, et celles qu'il dit annulées.
+pub fn analyser(text: &str, now: i64) -> Result<Flux, String> {
     if !text.contains("BEGIN:VCALENDAR") {
         return Err("ce lien n'est pas un calendrier iCal (BEGIN:VCALENDAR absent)".into());
+    }
+    // Un flux coupé en route ferait disparaître des cours. Il peut contenir
+    // plusieurs calendriers : chacun doit être fermé.
+    let lignes = |attendue: &str| {
+        text.lines()
+            .filter(|l| l.trim_start_matches('\u{feff}').trim() == attendue)
+            .count()
+    };
+    if lignes("END:VCALENDAR") < lignes("BEGIN:VCALENDAR").max(1) {
+        return Err("le calendrier est arrivé incomplet (END:VCALENDAR absent)".into());
     }
     let calendar: Calendar = text
         .parse()
@@ -77,21 +105,22 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
         }
     }
 
-    let mut events = Vec::new();
+    let (mut events, mut annules) = (Vec::new(), Vec::new());
     let (mut periodes, mut octets) = (MAX_PERIODES, MAX_OCTETS);
     let (mut a_exclure, mut a_ajouter) = (MAX_EXCLUSIONS, MAX_EXCLUSIONS);
     // Règles et dates ajoutées qui ne sont pas comprises, et répétitions coupées
     // par `MAX_OCTETS`.
     let (mut incomprises, mut coupees) = (0_usize, 0_usize);
+    // Événements sans début lisible, ou qui finissent avant de commencer.
+    let mut illisibles = 0_usize;
     for component in &calendar.components {
         let CalendarComponent::Event(event) = component else {
             continue;
         };
         // Un cours annulé reste dans le flux avec le statut CANCELLED.
-        if event.get_status() == Some(EventStatus::Cancelled) {
-            continue;
-        }
+        let annule = event.get_status() == Some(EventStatus::Cancelled);
         let Some(start) = event.get_start() else {
+            illisibles += usize::from(!annule);
             continue;
         };
 
@@ -110,6 +139,7 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
             None => starts_at + 3600,
         };
         if ends_at <= starts_at {
+            illisibles += usize::from(!annule);
             continue;
         }
 
@@ -132,10 +162,19 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
             all_day,
         };
         if let Some(prevue) = event.get_recurrence_id() {
-            events.push(ParsedEvent {
+            let occurrence = ParsedEvent {
                 uid: format!("{uid}#{}", to_instant(&prevue).0),
                 ..premiere
-            });
+            };
+            if annule {
+                annules.push(occurrence);
+            } else {
+                events.push(occurrence);
+            }
+            continue;
+        }
+        if annule {
+            annules.push(premiere);
             continue;
         }
 
@@ -220,7 +259,11 @@ fn parse_at(text: &str, now: i64) -> Result<Vec<ParsedEvent>, String> {
         );
     }
     events.sort_by_key(|e| (e.starts_at, e.ends_at));
-    Ok(events)
+    Ok(Flux {
+        events,
+        annules,
+        complet: incomprises + coupees + illisibles == 0 && !calcul_arrete,
+    })
 }
 
 /// Une date iCal : son heure locale, son fuseau, et vrai pour une date sans
@@ -462,6 +505,52 @@ END:VCALENDAR\r\n",
         assert_eq!(events[2].ends_at, time::day_start(day(29)));
         assert_eq!(events[3].starts_at, time::day_start(day(29)));
         assert_eq!(events[3].ends_at, time::day_start(day(30)));
+    }
+
+    #[test]
+    fn flux_coupe_refuse_et_dates_annulees_rendues() {
+        let entier = cours(
+            "20270104",
+            "RRULE:FREQ=WEEKLY;COUNT=3",
+            "BEGIN:VEVENT\nUID:c\nSUMMARY:Maths\nSTATUS:CANCELLED\n\
+             RECURRENCE-ID;TZID=Europe/Paris:20270111T083000\n\
+             DTSTART;TZID=Europe/Paris:20270111T083000\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:seul\nSUMMARY:Anglais\nSTATUS:CANCELLED\n\
+             DTSTART:20270105T090000Z\nEND:VEVENT\n",
+        );
+        let now = utc(2027, 1, 1, 0, 0);
+        let lu = analyser(&entier, now).unwrap();
+        assert_eq!(lu.events.len(), 2);
+        assert!(lu.complet);
+        let annules: Vec<&str> = lu.annules.iter().map(|e| e.uid.as_str()).collect();
+        let prevue = format!("c#{}", utc(2027, 1, 11, 7, 30));
+        assert_eq!(annules, [prevue.as_str(), "seul"]);
+
+        // Coupé n'importe où : refusé, jamais lu à moitié.
+        for fin in (1..entier.len() - 2).filter(|&n| entier.is_char_boundary(n)) {
+            assert!(analyser(&entier[..fin], now).is_err(), "coupé à {fin}");
+        }
+        // Deux calendriers à la suite, le second coupé.
+        assert!(analyser(&format!("{entier}{}", &entier[..80]), now).is_err());
+        assert!(analyser(&format!("{entier}{entier}"), now).is_ok());
+
+        // Une règle non comprise, ou une date illisible : le flux n'est pas complet.
+        for lignes in ["RRULE:FREQ=SECONDLY", "RRULE:FREQ=WEEKLY;BYHOUR=9"] {
+            assert!(
+                !analyser(&cours("20270104", lignes, ""), now)
+                    .unwrap()
+                    .complet
+            );
+        }
+        let sans_debut = "BEGIN:VEVENT\nUID:x\nSUMMARY:?\nEND:VEVENT\n";
+        assert!(
+            !analyser(
+                &cours("20270104", "RRULE:FREQ=DAILY;COUNT=2", sans_debut),
+                now
+            )
+            .unwrap()
+            .complet
+        );
     }
 
     /// Un flux d'essai : l'événement « c » de 8 h 30 à 10 h, heure de Paris,

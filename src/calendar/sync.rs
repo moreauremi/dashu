@@ -12,7 +12,8 @@ use std::time::Duration;
 use sqlx::SqlitePool;
 use url::{Host, Url};
 
-use super::ical::{self, ParsedEvent};
+use super::changements;
+use super::ical::{self, Flux, ParsedEvent};
 use crate::AppState;
 use crate::time;
 
@@ -126,9 +127,9 @@ async fn sync_all(state: &AppState) {
 }
 
 /// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
-pub async fn lire(url: &str) -> Result<Vec<ParsedEvent>, Echec> {
+pub async fn lire(url: &str) -> Result<Flux, Echec> {
     let text = fetch(&ICAL_HTTP, url).await?;
-    ical::parse(&text).map_err(Echec::PasUnCalendrier)
+    ical::analyser(&text, time::now()).map_err(Echec::PasUnCalendrier)
 }
 
 /// Synchronise une source. En cas d'échec, le cache existant est conservé et
@@ -136,9 +137,9 @@ pub async fn lire(url: &str) -> Result<Vec<ParsedEvent>, Echec> {
 pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<usize, String> {
     let now = time::now();
     match lire(url).await {
-        Ok(events) => {
-            let count = events.len();
-            store(&state.db, source_id, &events, now)
+        Ok(flux) => {
+            let count = flux.events.len();
+            ranger(&state.db, source_id, &flux, now)
                 .await
                 .map_err(|error| {
                     tracing::error!(%error, "enregistrement des événements impossible");
@@ -163,15 +164,41 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
     }
 }
 
-/// Remplace tous les événements d'une source, dans une transaction : un
-/// lecteur voit soit l'ancienne version complète, soit la nouvelle.
+/// [`ranger`], pour des dates qui ne viennent pas d'un flux (démo, essais).
 pub async fn store(
     db: &SqlitePool,
     source_id: i64,
     events: &[ParsedEvent],
     now: i64,
 ) -> sqlx::Result<()> {
+    let flux = Flux {
+        events: events.to_vec(),
+        annules: Vec::new(),
+        complet: true,
+    };
+    ranger(db, source_id, &flux, now).await
+}
+
+/// Remplace tous les événements d'une source, et note ce qui a changé, dans une
+/// transaction : un lecteur voit soit l'ancienne version complète, soit la nouvelle.
+pub async fn ranger(db: &SqlitePool, source_id: i64, flux: &Flux, now: i64) -> sqlx::Result<()> {
+    let events = &flux.events;
     let mut tx = db.begin().await?;
+    // Une écriture d'abord : elle prend le verrou, deux relectures en même temps
+    // passent l'une après l'autre. Aucune ligne : l'agenda a été retiré, ou une
+    // lecture commencée après celle-ci est déjà rangée.
+    let prise = sqlx::query(
+        "UPDATE calendar_sources SET last_attempt_at = ?1
+          WHERE id = ?2 AND (last_fetched_at IS NULL OR last_fetched_at <= ?1)",
+    )
+    .bind(now)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await?;
+    if prise.rows_affected() == 0 {
+        return Ok(());
+    }
+    changements::noter(&mut tx, source_id, flux, now).await?;
     sqlx::query!("DELETE FROM calendar_events WHERE source_id = ?", source_id)
         .execute(&mut *tx)
         .await?;

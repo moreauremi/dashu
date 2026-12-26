@@ -268,8 +268,8 @@ pub async fn ajouter(
     if let Err(attente) = ratelimit::passer(&state.debit_flux, &user) {
         return Ok(Err(Refus::TropDEssais(attente)));
     }
-    let cours = match sync::lire(url).await {
-        Ok(cours) => cours,
+    let flux = match sync::lire(url).await {
+        Ok(flux) => flux,
         Err(echec) => return Ok(Err(Refus::Illisible(echec))),
     };
     let now = time::now();
@@ -293,8 +293,8 @@ pub async fn ajouter(
         return Ok(Err(refus.map_or(Refus::Complet, Refus::Deja)));
     }
     let id = ajout.last_insert_rowid();
-    sync::store(&state.db, id, &cours, now).await?;
-    tracing::info!(events = cours.len(), "agenda iCal ajouté");
+    sync::ranger(&state.db, id, &flux, now).await?;
+    tracing::info!(events = flux.events.len(), "agenda iCal ajouté");
     Ok(Ok(id))
 }
 
