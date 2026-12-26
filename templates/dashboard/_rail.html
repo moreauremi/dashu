@@ -55,7 +55,7 @@
         <a class="btn" href="{{ l.moment }}" aria-label="Ouvrir : {{ l.nom }}">Ouvrir</a>
         {% if notes && !m.ici && !m.seances.is_empty() %}
         <details class="rail-plis">
-          <summary class="rail-lien">{% if l.cours %}Séances d'avant{% else %}Notes du même nom{% endif %} ({{ m.seances.len() }})</summary>
+          <summary class="rail-lien">{% if l.cours %}Séances d'avant{% else %}Les fois d'avant{% endif %} ({{ m.seances.len() }})</summary>
           {% let liste = m.seances.as_slice() %}
           {% include "dashboard/_rail_seances.html" %}
         </details>
