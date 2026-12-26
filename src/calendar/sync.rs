@@ -279,7 +279,9 @@ pub async fn ranger(
 ) -> sqlx::Result<()> {
     let events = &flux.events;
     let avant = match comparaison {
-        Comparaison::Compter => changements::lecture_d_avant(db, source_id).await,
+        Comparaison::Compter if events.len() <= changements::MAX_DATES => {
+            changements::lecture_d_avant(db, source_id).await
+        }
         _ => None,
     };
     let mut tx = db.begin().await?;

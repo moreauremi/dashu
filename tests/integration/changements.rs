@@ -9,7 +9,8 @@ use crate::common::{ALICE, BOB, TestApp};
 use axum::http::StatusCode;
 use chrono::Duration;
 use dashu::calendar::changements::{
-    AFFICHER_CHANGEMENTS, Changement, Comparaison, Ligne, a_montrer, lecture_d_avant, menage, vu,
+    AFFICHER_CHANGEMENTS, Changement, Comparaison, Ligne, MAX_DATES, a_montrer, lecture_d_avant,
+    menage, vu,
 };
 use dashu::calendar::ical::{Flux, ParsedEvent};
 use dashu::calendar::sync;
@@ -440,6 +441,17 @@ impl Write for Journal {
 }
 
 impl Journal {
+    /// Le journal de cet essai, tant que la garde vit.
+    fn ouvrir() -> (Self, tracing::subscriber::DefaultGuard) {
+        let journal = Self::default();
+        let sortie = journal.clone();
+        let abonne = tracing_subscriber::fmt()
+            .json()
+            .with_writer(move || sortie.clone())
+            .finish();
+        (journal, tracing::subscriber::set_default(abonne))
+    }
+
     fn texte(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
@@ -475,27 +487,24 @@ async fn compter_ne_garde_que_des_nombres() {
     apres[6].ends_at += 24 * H;
     let annule = apres.remove(5);
     apres.remove(4);
+    let mut trouee = apres.clone();
+    trouee.drain(2..7);
     let (avant, apres) = (flux(&cours, &[]), flux(&apres, &[annule]));
 
-    let journal = Journal::default();
-    let sortie = journal.clone();
-    let _garde = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .json()
-            .with_writer(move || sortie.clone())
-            .finish(),
-    );
+    let (journal, _garde) = Journal::ouvrir();
     let compter = Comparaison::Compter;
     e.ranger_selon(source, &avant, 0, compter).await;
     assert!(journal.comparaisons().is_empty(), "première lecture");
     e.ranger_selon(source, &apres, H, compter).await;
     e.ranger_selon(source, &apres, 2 * H, compter).await;
+    e.ranger_selon(source, &flux(&trouee, &[]), 3 * H, compter)
+        .await;
     // Éteinte : la même lecture n'écrit rien.
-    e.ranger_selon(source, &avant, 3 * H, Comparaison::Eteinte)
+    e.ranger_selon(source, &avant, 4 * H, Comparaison::Eteinte)
         .await;
 
     let mut lignes = journal.comparaisons();
-    assert_eq!(lignes.len(), 2, "{}", journal.texte());
+    assert_eq!(lignes.len(), 3, "{}", journal.texte());
     for ligne in &mut lignes {
         let mut cles: Vec<_> = ligne.as_object().unwrap().keys().cloned().collect();
         cles.sort_unstable();
@@ -504,15 +513,17 @@ async fn compter_ne_garde_que_des_nombres() {
         assert!(champs.remove("duree_ms").unwrap().is_u64());
     }
     // Tous les champs, et eux seuls.
-    let attendu = |dates, bouges| {
+    let attendu = |dates, bouges, massif| {
         serde_json::json!({
             "message": "agenda comparé", "dates": dates, "jours": bouges, "heures": bouges,
             "lieux": bouges, "titres": bouges, "annulees": bouges, "disparues": bouges,
-            "confirmees": 0,
+            "massif": massif,
         })
     };
-    assert_eq!(lignes[0]["fields"], attendu(10, 1));
-    assert_eq!(lignes[1]["fields"], attendu(10, 0));
+    assert_eq!(lignes[0]["fields"], attendu(10, 1, false));
+    assert_eq!(lignes[1]["fields"], attendu(10, 0, false));
+    // La moitié des dates manque : rien n'est compté, et cela se voit.
+    assert_eq!(lignes[2]["fields"], attendu(5, 0, true));
     for secret in [
         "MATIERE",
         "PROF",
@@ -526,6 +537,41 @@ async fn compter_ne_garde_que_des_nombres() {
         assert!(!journal.texte().contains(secret), "{secret}");
     }
     assert_eq!(e.notes().await, 0);
+}
+
+/// Trop de dates, dans la nouvelle lecture puis dans l'ancienne : l'agenda se met
+/// à jour, et le journal ne dit pas « comparé ».
+#[tokio::test]
+async fn trop_de_dates_ne_se_comparent_pas() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "École").await;
+    let cours = e.cours();
+    let flux = |events: Vec<ParsedEvent>| Flux {
+        events,
+        annules: Vec::new(),
+        complet: true,
+    };
+    let trop = (0..=MAX_DATES).map(|n| ParsedEvent {
+        uid: format!("t{n}"),
+        ..cours[0].clone()
+    });
+    let (petit, trop) = (flux(cours.clone()), flux(trop.collect()));
+    let (journal, _garde) = Journal::ouvrir();
+    for (heure, lu, comparees) in [
+        (0, &petit, 0),
+        (1, &trop, 0),
+        (2, &petit, 0),
+        (3, &petit, 1),
+    ] {
+        e.ranger_selon(source, lu, heure * H, Comparaison::Compter)
+            .await;
+        let rangees: i64 = sqlx::query_scalar("SELECT count(*) FROM calendar_events")
+            .fetch_one(&e.app.state.db)
+            .await
+            .unwrap();
+        assert_eq!(rangees, lu.events.len() as i64, "lecture {heure}");
+        assert_eq!(journal.comparaisons().len(), comparees, "lecture {heure}");
+    }
 }
 
 /// La comparaison échoue (ancienne lecture illisible) : l'agenda se met à jour

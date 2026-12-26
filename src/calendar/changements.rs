@@ -63,7 +63,7 @@ const CONFIRMATION: i64 = 30 * 60;
 const PAUSE: i64 = 30 * 60;
 /// Au-delà, un flux n'est pas comparé : la comparaison (sans coût au carré)
 /// tourne pendant que la base est verrouillée en écriture.
-const MAX_DATES: usize = 10_000;
+pub const MAX_DATES: usize = 10_000;
 /// Au plus, pour chaque étape de la comparaison qui ne fait que compter : au-delà,
 /// on s'en passe.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -271,15 +271,17 @@ fn retirer<T>(liste: &mut Vec<T>, rangs: &HashSet<usize>) {
 /// `parties` : celles qui en sont sorties et qu'on suit encore (voir [`noter`]).
 /// Rend le rang de chaque date dans `avant` puis `parties`, et son sort ; une
 /// date absente du résultat est passée, ou la lecture ne permet pas d'en juger.
+/// Vrai avec elles : trop de dates manquent d'un coup, leur disparition est tue.
+/// `None` : trop de dates, rien n'est comparé.
 pub fn comparer<'a>(
     avant: &[ParsedEvent],
     parties: &[ParsedEvent],
     flux: &'a Flux,
     now: i64,
-) -> Vec<(usize, Sort<'a>)> {
+) -> Option<(Vec<(usize, Sort<'a>)>, bool)> {
     let lues = &flux.events;
     if avant.len() + parties.len() > MAX_DATES || lues.len() > MAX_DATES {
-        return Vec::new();
+        return None;
     }
     let (barrees, apres): (Vec<&ParsedEvent>, Vec<&ParsedEvent>) =
         lues.iter().partition(|e| barre(e).is_some());
@@ -457,11 +459,12 @@ pub fn comparer<'a>(
     // plutôt le flux qui est mal arrivé.
     let a_venir = avant.iter().filter(|e| e.ends_at > now).count();
     let d_un_coup = disparues.iter().filter(|&&n| n < avant.len()).count();
-    if d_un_coup <= (a_venir / 3).max(1) {
+    let massif = d_un_coup > (a_venir / 3).max(1);
+    if !massif {
         sorts.extend(disparues.into_iter().map(|n| (n, Sort::Disparue)));
     }
     sorts.sort_unstable_by_key(|(n, _)| *n);
-    sorts
+    Some((sorts, massif))
 }
 
 // --------------------------------------------------------------- Le rangement
@@ -489,8 +492,8 @@ pub struct Bilan {
     pub annulees: usize,
     /// Manquent pour la première fois : pas encore annoncées.
     pub disparues: usize,
-    /// Manquent encore : annoncées. Toujours 0 sans rien garder ([`compter`]).
-    pub confirmees: usize,
+    /// Trop de dates manquent d'un coup : `disparues` ne les compte pas.
+    pub massif: bool,
     /// Comparer ; avec [`noter`], lire et écrire en base aussi.
     pub duree_ms: u64,
 }
@@ -505,7 +508,7 @@ impl Bilan {
             titres = self.titres,
             annulees = self.annulees,
             disparues = self.disparues,
-            confirmees = self.confirmees,
+            massif = self.massif,
             duree_ms = self.duree_ms,
             "agenda comparé"
         );
@@ -514,7 +517,8 @@ impl Bilan {
     fn compter(&mut self, etat: &str, x: &ParsedEvent, apres: Option<&ParsedEvent>) {
         match (etat, apres) {
             ("annule", _) => self.annulees += 1,
-            ("absent", _) => self.confirmees += 1,
+            // Déjà comptée dans `disparues`, à une lecture d'avant.
+            ("absent", _) => {}
             (_, None) => self.disparues += 1,
             (_, Some(y)) => {
                 let (a, b) = (identite(x), identite(y));
@@ -538,7 +542,8 @@ pub async fn menage(db: &SqlitePool, now: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// La dernière lecture rangée : son instant et ses dates. `None` : aucune encore.
+/// La dernière lecture rangée : son instant et ses dates, une de plus que
+/// [`MAX_DATES`] au plus (elle ne sera pas comparée). `None` : aucune encore.
 async fn derniere_lecture(
     db: &mut SqliteConnection,
     source: i64,
@@ -553,23 +558,27 @@ async fn derniere_lecture(
     };
     let avant: Vec<ParsedEvent> = sqlx::query_as(
         "SELECT uid, title, location, starts_at, ends_at, all_day
-           FROM calendar_events WHERE source_id = ? ORDER BY starts_at, ends_at, id",
+           FROM calendar_events WHERE source_id = ? ORDER BY starts_at, ends_at, id LIMIT ?",
     )
     .bind(source)
+    .bind(MAX_DATES as i64 + 1)
     .fetch_all(&mut *db)
     .await?;
     Ok(Some((derniere, avant)))
 }
 
 /// La lecture d'avant, à prendre avant de ranger la nouvelle, pour [`compter`].
-/// `None` : première lecture, erreur ou base trop lente ; l'agenda se range sans.
+/// `None` : première lecture, trop de dates, erreur ou base trop lente ; l'agenda
+/// se range sans.
 pub async fn lecture_d_avant(db: &SqlitePool, source: i64) -> Option<Vec<ParsedEvent>> {
     let lecture = async {
         let mut db = db.acquire().await?;
         derniere_lecture(&mut db, source).await
     };
     match tokio::time::timeout(PATIENCE, lecture).await {
-        Ok(Ok(derniere)) => derniere.map(|(_, avant)| avant),
+        Ok(Ok(derniere)) => derniere
+            .map(|(_, avant)| avant)
+            .filter(|avant| avant.len() <= MAX_DATES),
         Ok(Err(error)) => {
             tracing::warn!(%error, "lecture d'avant d'un agenda impossible");
             None
@@ -587,8 +596,10 @@ pub async fn lecture_d_avant(db: &SqlitePool, source: i64) -> Option<Vec<ParsedE
 pub async fn compter(avant: Vec<ParsedEvent>, flux: Flux, now: i64) -> Option<Bilan> {
     let calcul = tokio::task::spawn_blocking(move || nombres(&avant, &flux, now));
     match tokio::time::timeout(PATIENCE, calcul).await {
-        Ok(Ok(bilan)) => Some(bilan),
-        // Sans le texte de l'erreur : une panique pourrait citer un titre.
+        Ok(Ok(bilan)) => bilan,
+        // Sans le texte de l'erreur, mais Rust écrit quand même celui d'une
+        // panique dans le journal, et il peut citer un titre : ne jamais découper
+        // un titre par rang (`&titre[..n]`) dans la comparaison.
         _ => {
             tracing::warn!("comparaison d'un agenda abandonnée");
             None
@@ -598,13 +609,15 @@ pub async fn compter(avant: Vec<ParsedEvent>, flux: Flux, now: i64) -> Option<Bi
 
 /// Une date qui manque compte à la première lecture seulement : rien n'est gardé
 /// pour la confirmer.
-fn nombres(avant: &[ParsedEvent], flux: &Flux, now: i64) -> Bilan {
+fn nombres(avant: &[ParsedEvent], flux: &Flux, now: i64) -> Option<Bilan> {
     let debut = Instant::now();
+    let (sorts, massif) = comparer(avant, &[], flux, now)?;
     let mut bilan = Bilan {
         dates: flux.events.len(),
+        massif,
         ..Bilan::default()
     };
-    for (n, sort) in comparer(avant, &[], flux, now) {
+    for (n, sort) in sorts {
         let (etat, apres) = match sort {
             Sort::Retrouvee => continue,
             Sort::Changee(apres) => ("change", Some(apres)),
@@ -614,12 +627,12 @@ fn nombres(avant: &[ParsedEvent], flux: &Flux, now: i64) -> Bilan {
         bilan.compter(etat, &avant[n], apres);
     }
     bilan.duree_ms = debut.elapsed().as_millis() as u64;
-    bilan
+    Some(bilan)
 }
 
 /// Compare le flux au cache de la source, et note ce qui a changé. À appeler
-/// avant de remplacer le cache, dans la même transaction. `None` : rien à
-/// comparer, c'est la première lecture.
+/// avant de remplacer le cache, dans la même transaction. `None` : rien n'est
+/// comparé, c'est la première lecture ou il y a trop de dates.
 pub async fn noter(
     db: &mut SqliteConnection,
     source: i64,
@@ -646,14 +659,17 @@ pub async fn noter(
     .fetch_all(&mut *db)
     .await?;
 
+    let Some((sorts, massif)) = comparer(&avant, &parties, flux, now) else {
+        return Ok(None);
+    };
     let mut bilan = Bilan {
         dates: flux.events.len(),
+        massif,
         ..Bilan::default()
     };
     // Les dates sont dans l'ordre : au-delà du plafond, les plus lointaines
     // passent, et l'écriture reste bornée.
     let mut notees = 0;
-    let sorts = comparer(&avant, &parties, flux, now);
     let a_venir = avant.iter().filter(|e| e.ends_at > now).count();
     let bougees = sorts
         .iter()
@@ -1225,6 +1241,8 @@ mod tests {
             format!("{} {debut} {}", e.title, e.location)
         };
         comparer(avant, &[], flux, now)
+            .unwrap_or_default()
+            .0
             .into_iter()
             .filter_map(|(n, sort)| match sort {
                 Sort::Retrouvee => None,
@@ -1642,6 +1660,8 @@ mod tests {
         let sort = |apres: Vec<ParsedEvent>| {
             let lu = flux(apres, vec![]);
             comparer(&sans(&[5]), &partie, &lu, NOW)
+                .unwrap()
+                .0
                 .into_iter()
                 .find(|(n, _)| *n == base.len() - 1)
                 .map(|(_, sort)| match sort {
