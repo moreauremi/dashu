@@ -3090,7 +3090,8 @@ async fn usage_principal_depot_historique_portees_et_sommes() {
 #[tokio::test]
 async fn usage_principal_refuse_tout_ce_qui_est_invalide_sans_rien_ecrire() {
     let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into()])).await;
-    let debut = dashu::time::now() - 3600;
+    // Hier à midi à Paris : début et fin tombent toujours le même jour UTC.
+    let debut = minuit_paris(dashu::time::now() - 86_400) + 12 * 3600;
     let depot = |champ: &str, v: Value| {
         let mut d = depot_usage(debut, "s1", 2);
         d[champ] = v;
