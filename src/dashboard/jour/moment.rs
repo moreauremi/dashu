@@ -100,7 +100,7 @@ async fn trouver(db: &SqlitePool, ctx: &Ctx, c: &Cible) -> AppResult<Evenement> 
 /// Le nom d'un événement, sans ses détails : « CEJM - MARTIN P. - A03 » donne
 /// « CEJM ». Hors d'une école, un seul tiret est écrit à la main : « Point -
 /// Maison Brun » reste entier, ce n'est pas « Point - Atelier Mésange ».
-pub(super) fn nom(titre: &str, ecole: bool) -> String {
+pub(crate) fn nom(titre: &str, ecole: bool) -> String {
     if ecole || titre.matches(" - ").count() > 1 {
         super::matiere(titre)
     } else {

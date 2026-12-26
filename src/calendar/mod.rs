@@ -575,8 +575,9 @@ pub async fn refresh(
     let overview = is_overview(&ctx.active);
     let sources = sync::a_relire(&state.db, ctx.user.id, Some(ctx.active.id), overview).await?;
 
-    let next = local_path(form.next.as_deref());
-    let retour = see_other(if next.starts_with("/calendar") {
+    // De l'Accueil (« Relire l'agenda ») on y revient ; sinon, à l'Agenda.
+    let next = local_path(form.next.as_deref().or(Some("/calendar")));
+    let retour = see_other(if next == "/" || next.starts_with("/calendar") {
         next
     } else {
         "/calendar"

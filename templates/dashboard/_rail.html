@@ -8,6 +8,8 @@
   <div id="rail-panneau" class="rail-panneau" tabindex="-1">
     <header class="rail-tete"><h2>Aujourd'hui</h2><span>{{ date }}</span><kbd aria-hidden="true">J</kbd></header>
 
+    {% if let Some(s) = changements %}{{ s|safe }}{% endif %}
+
     {% if let Some(m) = maintenant %}
     {% let l = m.tete.ligne %}
     {% if m.compact %}
@@ -96,6 +98,8 @@
       {% include "dashboard/_rail_lignes.html" %}
     </details>
     {% endif %}
+
+    {% if !maj.is_empty() %}<p class="rail-pied rail-maj">{{ maj }}</p>{% endif %}
 
     {% if let Some((titre, autres, prochain)) = cours %}
     {% if !autres.is_empty() %}

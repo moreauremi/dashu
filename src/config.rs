@@ -80,6 +80,9 @@ pub struct Config {
     /// l'administrateur et les mots interdits. Éteint sans
     /// `SIGNALEMENT_ACTIF=1` : ces règles s'annoncent d'abord dans les CGU.
     pub signalement: bool,
+    /// « Ce qui a changé » dans un agenda reçu par lien : toujours
+    /// `calendar::changements::AFFICHER_CHANGEMENTS`, sauf dans les essais.
+    pub changements: bool,
     /// La porte de l'app iPhone (`crate::appli`). `APP_IOS=off` la coupe : 503,
     /// sans déconnecter personne.
     pub app_ios: bool,
@@ -995,6 +998,7 @@ impl Config {
             stripe: StripeConfig::from_env(env)?,
             messagerie: messagerie(env),
             messagerie_pour_tous: messagerie_pour_tous(env),
+            changements: crate::calendar::changements::AFFICHER_CHANGEMENTS,
             signalement: env
                 .get("SIGNALEMENT_ACTIF")
                 .is_some_and(|v| v.trim() == "1"),

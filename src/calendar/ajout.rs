@@ -318,7 +318,7 @@ pub async fn ajouter(
         return Ok(Err(refus.map_or(Refus::Complet, Refus::Deja)));
     }
     let id = ajout.last_insert_rowid();
-    sync::ranger(&state.db, id, &flux, now).await?;
+    sync::ranger(&state.db, id, &flux, now, state.config.changements).await?;
     tracing::info!(events = flux.events.len(), "agenda iCal ajouté");
     Ok(Ok(id))
 }

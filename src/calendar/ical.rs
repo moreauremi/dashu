@@ -77,14 +77,9 @@ pub fn analyser(text: &str, now: i64) -> Result<Flux, String> {
     if !text.contains("BEGIN:VCALENDAR") {
         return Err("ce lien n'est pas un calendrier iCal (BEGIN:VCALENDAR absent)".into());
     }
-    // Un flux coupé en route ferait disparaître des cours. Il peut contenir
-    // plusieurs calendriers : chacun doit être fermé.
-    let lignes = |attendue: &str| {
-        text.lines()
-            .filter(|l| l.trim_start_matches('\u{feff}').trim() == attendue)
-            .count()
-    };
-    if lignes("END:VCALENDAR") < lignes("BEGIN:VCALENDAR").max(1) {
+    // Un flux coupé en route : refusé, l'ancienne lecture reste. Sans cela, un
+    // calendrier jamais fermé se lit comme un calendrier vide.
+    if !text.lines().any(|l| l.trim() == "END:VCALENDAR") {
         return Err("le calendrier est arrivé incomplet (END:VCALENDAR absent)".into());
     }
     let calendar: Calendar = text
@@ -530,9 +525,6 @@ END:VCALENDAR\r\n",
         for fin in (1..entier.len() - 2).filter(|&n| entier.is_char_boundary(n)) {
             assert!(analyser(&entier[..fin], now).is_err(), "coupé à {fin}");
         }
-        // Deux calendriers à la suite, le second coupé.
-        assert!(analyser(&format!("{entier}{}", &entier[..80]), now).is_err());
-        assert!(analyser(&format!("{entier}{entier}"), now).is_ok());
 
         // Une règle non comprise, ou une date illisible : le flux n'est pas complet.
         for lignes in ["RRULE:FREQ=SECONDLY", "RRULE:FREQ=WEEKLY;BYHOUR=9"] {

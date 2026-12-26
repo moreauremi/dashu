@@ -12,7 +12,7 @@ use std::time::Duration;
 use sqlx::SqlitePool;
 use url::{Host, Url};
 
-use super::changements;
+use super::changements::{self, AFFICHER_CHANGEMENTS};
 use super::ical::{self, Flux, ParsedEvent};
 use crate::AppState;
 use crate::time;
@@ -192,7 +192,7 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
     match lire(url).await {
         Ok(flux) => {
             let count = flux.events.len();
-            ranger(&state.db, source_id, &flux, now)
+            ranger(&state.db, source_id, &flux, now, state.config.changements)
                 .await
                 .map_err(|error| {
                     tracing::error!(%error, "enregistrement des événements impossible");
@@ -229,29 +229,39 @@ pub async fn store(
         annules: Vec::new(),
         complet: true,
     };
-    ranger(db, source_id, &flux, now).await
+    ranger(db, source_id, &flux, now, AFFICHER_CHANGEMENTS).await
 }
 
-/// Remplace tous les événements d'une source, et note ce qui a changé, dans une
-/// transaction : un lecteur voit soit l'ancienne version complète, soit la nouvelle.
-pub async fn ranger(db: &SqlitePool, source_id: i64, flux: &Flux, now: i64) -> sqlx::Result<()> {
+/// Remplace tous les événements d'une source, dans une transaction : un
+/// lecteur voit soit l'ancienne version complète, soit la nouvelle. Avec
+/// `comparer`, note aussi ce qui a changé depuis la dernière lecture.
+pub async fn ranger(
+    db: &SqlitePool,
+    source_id: i64,
+    flux: &Flux,
+    now: i64,
+    comparer: bool,
+) -> sqlx::Result<()> {
     let events = &flux.events;
     let mut tx = db.begin().await?;
-    // Une écriture d'abord : elle prend le verrou, deux relectures en même temps
-    // passent l'une après l'autre. Aucune ligne : l'agenda a été retiré, ou une
-    // lecture commencée après celle-ci est déjà rangée.
-    let prise = sqlx::query(
-        "UPDATE calendar_sources SET last_attempt_at = ?1
-          WHERE id = ?2 AND (last_fetched_at IS NULL OR last_fetched_at <= ?1)",
-    )
-    .bind(now)
-    .bind(source_id)
-    .execute(&mut *tx)
-    .await?;
-    if prise.rows_affected() == 0 {
-        return Ok(());
+    let mut bilan = None;
+    if comparer {
+        // Une écriture d'abord : elle prend le verrou, deux relectures en même
+        // temps passent l'une après l'autre. Aucune ligne : l'agenda a été retiré,
+        // ou une lecture commencée après celle-ci est déjà rangée.
+        let prise = sqlx::query(
+            "UPDATE calendar_sources SET last_attempt_at = ?1
+              WHERE id = ?2 AND (last_fetched_at IS NULL OR last_fetched_at <= ?1)",
+        )
+        .bind(now)
+        .bind(source_id)
+        .execute(&mut *tx)
+        .await?;
+        if prise.rows_affected() == 0 {
+            return Ok(());
+        }
+        bilan = changements::noter(&mut tx, source_id, flux, now).await?;
     }
-    changements::noter(&mut tx, source_id, flux, now).await?;
     sqlx::query!("DELETE FROM calendar_events WHERE source_id = ?", source_id)
         .execute(&mut *tx)
         .await?;
@@ -279,7 +289,11 @@ pub async fn ranger(db: &SqlitePool, source_id: i64, flux: &Flux, now: i64) -> s
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    if let Some(bilan) = bilan {
+        bilan.journal();
+    }
+    Ok(())
 }
 
 /// Où mène une redirection : l'adresse du `Location`, résolue contre l'URL

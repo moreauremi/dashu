@@ -11,21 +11,34 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use askama::Template;
+use axum::extract::{Path, Query, State};
+use axum::response::{Html, IntoResponse, Response};
 use chrono::{Days, NaiveDate};
+use serde::Deserialize;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::ical::{self, Flux, ParsedEvent};
+use crate::AppState;
+use crate::auth::session::Ctx;
+use crate::dashboard::jour::moment::nom;
 use crate::time;
+use crate::web::{self, AppError, AppResult};
+
+/// raccourci : comparer deux lectures, le noter et le montrer. Éteint tant
+/// qu'aucun vrai flux d'école n'a été essayé (une fausse annulation ferait rater
+/// un cours) : rien n'est comparé, noté ni affiché. À allumer sur décision de
+/// Rémi. Les essais l'allument par `Config::changements`, qui en vient.
+pub const AFFICHER_CHANGEMENTS: bool = false;
 
 /// Entre la lecture où une date manque et celle qui le confirme, au moins.
 const CONFIRMATION: i64 = 30 * 60;
 /// Entre deux morceaux d'un même cours, au plus : la pause.
 const PAUSE: i64 = 30 * 60;
-/// raccourci : au-delà, un flux n'est pas comparé (la recherche des cours coupés
-/// en morceaux est quadratique) ; à revoir si un vrai agenda le dépasse.
-const MAX_DATES: usize = 5_000;
-/// Changements gardés par agenda, les plus proches d'abord.
-const MAX_GARDES: i64 = 500;
+/// Au-delà, un flux n'est pas comparé : la comparaison (sans coût au carré)
+/// tourne pendant que la base est verrouillée en écriture.
+const MAX_DATES: usize = 10_000;
+/// Changements notés par lecture, et gardés par agenda, les plus proches d'abord.
+const MAX_GARDES: usize = 500;
 /// Jours montrés après aujourd'hui.
 const JOURS_MONTRES: u64 = 7;
 
@@ -80,34 +93,65 @@ fn origine(e: &ParsedEvent) -> (&str, i64) {
         .unwrap_or((e.uid.as_str(), e.starts_at))
 }
 
-/// Les heures d'un sujet, jour par jour, dans l'ordre.
-type Plages = HashMap<(String, NaiveDate), Vec<(i64, i64)>>;
-
-fn plages(dates: &[ParsedEvent]) -> Plages {
-    let mut plages = Plages::new();
-    for e in dates.iter().filter(|e| !e.all_day) {
-        let cle = (sujet(e), jour(e));
-        plages
-            .entry(cle)
-            .or_default()
-            .push((e.starts_at, e.ends_at));
-    }
-    for heures in plages.values_mut() {
-        heures.sort_unstable();
-    }
-    plages
+/// Un morceau d'un sujet, un jour donné ; les morceaux sont rangés par début.
+struct Plage {
+    debut: i64,
+    /// La fin la plus tardive jusqu'à ce morceau compris.
+    fin: i64,
+    /// Où s'arrête la suite de morceaux que seules des pauses séparent.
+    bout: i64,
 }
 
-/// Ces heures du même sujet couvrent-elles toute la date, pauses comprises ?
-fn couverte(plages: &Plages, e: &ParsedEvent) -> bool {
-    let mut jusqu_a = e.starts_at;
-    for &(debut, fin) in plages.get(&(sujet(e), jour(e))).into_iter().flatten() {
-        let pause = if jusqu_a == e.starts_at { 0 } else { PAUSE };
-        if debut <= jusqu_a + pause {
-            jusqu_a = jusqu_a.max(fin);
+struct Plages(HashMap<(String, NaiveDate), Vec<Plage>>);
+
+impl Plages {
+    fn de(dates: &[ParsedEvent]) -> Self {
+        let mut jours: HashMap<_, Vec<(i64, i64)>> = HashMap::new();
+        for e in dates.iter().filter(|e| !e.all_day) {
+            let heures = jours.entry((sujet(e), jour(e))).or_default();
+            heures.push((e.starts_at, e.ends_at));
         }
+        let plages = |mut heures: Vec<(i64, i64)>| {
+            heures.sort_unstable();
+            let mut fin = i64::MIN;
+            let mut plages: Vec<Plage> = heures
+                .into_iter()
+                .map(|(debut, f)| {
+                    fin = fin.max(f);
+                    Plage {
+                        debut,
+                        fin,
+                        bout: fin,
+                    }
+                })
+                .collect();
+            for n in (1..plages.len()).rev() {
+                if plages[n].debut <= plages[n - 1].fin + PAUSE {
+                    plages[n - 1].bout = plages[n].bout;
+                }
+            }
+            plages
+        };
+        Self(jours.into_iter().map(|(cle, h)| (cle, plages(h))).collect())
     }
-    jusqu_a >= e.ends_at
+
+    /// Le dernier morceau du même sujet, ce jour-là, commencé à `limite` ou avant.
+    fn jusqu_a(&self, e: &ParsedEvent, limite: i64) -> Option<&Plage> {
+        let plages = self.0.get(&(sujet(e), jour(e)))?;
+        plages[..plages.partition_point(|p| p.debut <= limite)].last()
+    }
+
+    /// Le même sujet a lieu pendant cette date, au moins en partie.
+    fn touche(&self, e: &ParsedEvent) -> bool {
+        self.jusqu_a(e, e.ends_at - 1)
+            .is_some_and(|p| p.fin > e.starts_at)
+    }
+
+    /// Le même sujet occupe toute cette date, pauses comprises.
+    fn couvre(&self, e: &ParsedEvent) -> bool {
+        self.jusqu_a(e, e.starts_at)
+            .is_some_and(|p| p.fin > e.starts_at && p.bout >= e.ends_at)
+    }
 }
 
 /// Un cours coupé en deux par une pause, ou ses morceaux réunis : l'heure n'a
@@ -115,8 +159,8 @@ fn couverte(plages: &Plages, e: &ParsedEvent) -> bool {
 fn meme_cours_decoupe(avant: &Plages, apres: &Plages, x: &ParsedEvent, y: &ParsedEvent) -> bool {
     normaliser(&x.title) == normaliser(&y.title)
         && normaliser(&x.location) == normaliser(&y.location)
-        && couverte(apres, x)
-        && couverte(avant, y)
+        && apres.couvre(x)
+        && avant.couvre(y)
 }
 
 /// Ce qui n'a pas encore trouvé son double, des deux côtés.
@@ -301,7 +345,7 @@ pub fn comparer<'a>(
         );
     }
 
-    let (heures_avant, heures_apres) = (plages(avant), plages(apres));
+    let (heures_avant, heures_apres) = (Plages::de(avant), Plages::de(apres));
     for (n, x, y) in restes.paires {
         let sort = if meme_cours_decoupe(&heures_avant, &heures_apres, x, y) {
             Sort::Retrouvee
@@ -316,23 +360,23 @@ pub fn comparer<'a>(
     // La période couverte par le flux. Une date avant sa première ou après sa
     // dernière est peut-être seulement hors de ce qu'il exporte ; une journée
     // entière isolée (des vacances) ne prouve rien pour un cours.
-    let couvre = |e: &ParsedEvent| {
+    let bornes = |journees: bool| {
         let debuts = || {
             apres
                 .iter()
-                .filter(|a| e.all_day || !a.all_day)
-                .map(|a| a.starts_at)
+                .filter(|e| journees || !e.all_day)
+                .map(|e| e.starts_at)
         };
-        debuts().min().is_some_and(|d| d <= e.starts_at)
-            && debuts().max().is_some_and(|d| d >= e.starts_at)
+        Some(debuts().min()?..=debuts().max()?)
+    };
+    let (toutes, a_heure_fixe) = (bornes(true), bornes(false));
+    let couvre = |e: &ParsedEvent| {
+        let bornes = if e.all_day { &toutes } else { &a_heure_fixe };
+        bornes.as_ref().is_some_and(|b| b.contains(&e.starts_at))
     };
     let mut disparues = Vec::new();
     for (n, x) in restes.avant {
-        let place = (sujet(x), jour(x));
-        let a_la_meme_heure = heures_apres
-            .get(&place)
-            .is_some_and(|h| h.iter().any(|&(d, f)| d < x.ends_at && f > x.starts_at));
-        if nouvelles.contains(&place) || a_la_meme_heure {
+        if nouvelles.contains(&(sujet(x), jour(x))) || heures_apres.touche(x) {
             // Plusieurs candidates le même jour : laquelle est-ce ? Ou le sujet a
             // toujours lieu à cette heure (un remplaçant, un autre groupe) : même
             // si le flux annule celle-ci, « Annulé » ferait rater l'autre.
@@ -369,14 +413,64 @@ struct Partie {
     lu_a: i64,
 }
 
+/// Ce qu'une lecture a changé, en nombres : la ligne du journal. Jamais un titre,
+/// un lieu, un compte ni une adresse.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Bilan {
+    pub dates: usize,
+    /// Un changement peut compter dans plusieurs des quatre suivants.
+    pub jours: usize,
+    pub heures: usize,
+    pub lieux: usize,
+    pub titres: usize,
+    pub annulees: usize,
+    /// Manquent pour la première fois : pas encore annoncées.
+    pub disparues: usize,
+    /// Manquent encore : annoncées.
+    pub confirmees: usize,
+}
+
+impl Bilan {
+    pub fn journal(&self) {
+        tracing::info!(
+            dates = self.dates,
+            jours = self.jours,
+            heures = self.heures,
+            lieux = self.lieux,
+            titres = self.titres,
+            annulees = self.annulees,
+            disparues = self.disparues,
+            confirmees = self.confirmees,
+            "agenda comparé"
+        );
+    }
+
+    fn compter(&mut self, etat: &str, x: &ParsedEvent, apres: Option<&ParsedEvent>) {
+        match (etat, apres) {
+            ("annule", _) => self.annulees += 1,
+            ("absent", _) => self.confirmees += 1,
+            (_, None) => self.disparues += 1,
+            (_, Some(y)) => {
+                let (a, b) = (identite(x), identite(y));
+                let meme_jour = jour(x) == jour(y);
+                self.jours += usize::from(!meme_jour);
+                self.heures += usize::from(meme_jour && (a.2, a.3) != (b.2, b.3));
+                self.lieux += usize::from(a.1 != b.1);
+                self.titres += usize::from(a.0 != b.0);
+            }
+        }
+    }
+}
+
 /// Compare le flux au cache de la source, et note ce qui a changé. À appeler
-/// avant de remplacer le cache, dans la même transaction.
+/// avant de remplacer le cache, dans la même transaction. `None` : rien à
+/// comparer, c'est la première lecture.
 pub async fn noter(
     db: &mut SqliteConnection,
     source: i64,
     flux: &Flux,
     now: i64,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Option<Bilan>> {
     // Le ménage, pour tous les agendas : ceux qui ne répondent plus aussi.
     sqlx::query("DELETE FROM calendar_changes WHERE max(avant_ends_at, COALESCE(ends_at, 0)) <= ?")
         .bind(now)
@@ -389,7 +483,7 @@ pub async fn noter(
             .await?;
     // Première lecture : rien à comparer.
     let Some(derniere) = derniere else {
-        return Ok(());
+        return Ok(None);
     };
     let avant: Vec<ParsedEvent> = sqlx::query_as(
         "SELECT uid, title, location, starts_at, ends_at, all_day
@@ -414,6 +508,13 @@ pub async fn noter(
     .fetch_all(&mut *db)
     .await?;
 
+    let mut bilan = Bilan {
+        dates: flux.events.len(),
+        ..Bilan::default()
+    };
+    // Les dates sont dans l'ordre : au-delà du plafond, les plus lointaines
+    // passent, et l'écriture reste bornée.
+    let mut notees = 0;
     for (n, sort) in comparer(&avant, &parties, flux, now) {
         let suivie = n.checked_sub(avant.len()).map(|n| &suivies[n]);
         let date = avant.get(n).unwrap_or_else(|| &parties[n - avant.len()]);
@@ -435,6 +536,13 @@ pub async fn noter(
             }
             (Sort::Disparue, Some(_)) => ("absent", None),
         };
+        bilan.compter(etat, date, apres);
+        if suivie.is_none() {
+            notees += 1;
+            if notees > MAX_GARDES {
+                continue;
+            }
+        }
         if let Some(suivie) = suivie {
             effacer(db, suivie.id).await?;
         }
@@ -482,10 +590,10 @@ pub async fn noter(
              SELECT id FROM calendar_changes WHERE source_id = ?1 ORDER BY avant_starts_at, id LIMIT ?2)",
     )
     .bind(source)
-    .bind(MAX_GARDES)
+    .bind(MAX_GARDES as i64)
     .execute(&mut *db)
     .await?;
-    Ok(())
+    Ok(Some(bilan))
 }
 
 async fn effacer(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
@@ -497,15 +605,6 @@ async fn effacer(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
 }
 
 // ---------------------------------------------------------------- La lecture
-
-/// Les agendas que chaque compte voit : le seul endroit qui le dit ici. Avec
-/// l'agenda d'un groupe (migration 0088), devient :
-/// `SELECT user_id, source_id, space_id, name FROM agendas_vus`.
-macro_rules! agendas {
-    () => {
-        "(SELECT user_id, id AS source_id, space_id, name FROM calendar_sources)"
-    };
-}
 
 /// Un changement, tel qu'il est noté.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -529,6 +628,10 @@ pub struct Changement {
     pub agenda: String,
     /// Dans un espace d'école.
     pub ecole: bool,
+    /// Dans l'espace ouvert, ou un espace en service depuis la vue d'ensemble.
+    ici: bool,
+    /// Déjà vu par ce compte.
+    vu: bool,
 }
 
 /// Les changements à montrer à ce compte : dates d'aujourd'hui aux sept jours
@@ -542,33 +645,24 @@ pub async fn a_montrer(
     now: i64,
 ) -> sqlx::Result<Vec<Changement>> {
     let fin = time::day_start(time::paris_date(now) + Days::new(JOURS_MONTRES + 1));
-    // Le même agenda chez soi et dans un groupe : un seul « J'ai vu » suffit. Un
-    // changement dont l'heure n'est plus dans l'agenda n'est plus vrai.
-    let mut changements: Vec<Changement> = sqlx::query_as(concat!(
+    // Un changement dont l'heure n'est plus dans l'agenda n'est plus vrai.
+    let mut changements: Vec<Changement> = sqlx::query_as(
         "SELECT c.id, c.etat, c.avant_title, c.avant_location, c.avant_starts_at, c.avant_ends_at,
                 c.avant_all_day, c.title, c.location, c.starts_at, c.ends_at, c.all_day,
-                c.lu_avant, c.lu_a, a.name AS agenda, s.icon = 'school' AS ecole
-           FROM calendar_changes c
-           JOIN ",
-        agendas!(),
-        " a ON a.source_id = c.source_id
+                c.lu_avant, c.lu_a, a.name AS agenda, s.icon = 'school' AS ecole,
+                (?3 AND a.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR a.space_id = ?2) AS ici,
+                EXISTS (SELECT 1 FROM calendar_changes_vus v WHERE v.change_id = c.id AND v.user_id = ?1) AS vu
+           FROM agendas_vus a
+           JOIN calendar_changes c ON c.source_id = a.source_id
            JOIN spaces s ON s.id = a.space_id
           WHERE a.user_id = ?1
-            AND (?3 AND a.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR a.space_id = ?2)
             AND c.etat <> 'a_confirmer'
             AND (c.avant_ends_at > ?4 AND c.avant_starts_at < ?5 OR c.ends_at > ?4 AND c.starts_at < ?5)
             AND (c.etat <> 'change' OR EXISTS (
                     SELECT 1 FROM calendar_events e
                      WHERE e.source_id = c.source_id AND e.starts_at = c.starts_at AND e.ends_at = c.ends_at))
-            AND NOT EXISTS (
-                    SELECT 1 FROM calendar_changes_vus v JOIN calendar_changes d ON d.id = v.change_id
-                     WHERE v.user_id = ?1 AND d.etat = c.etat
-                       AND d.avant_title = c.avant_title AND d.avant_location = c.avant_location
-                       AND d.avant_starts_at = c.avant_starts_at AND d.avant_ends_at = c.avant_ends_at
-                       AND d.title IS c.title AND d.location IS c.location
-                       AND d.starts_at IS c.starts_at AND d.ends_at IS c.ends_at)
-          ORDER BY min(c.avant_starts_at, COALESCE(c.starts_at, c.avant_starts_at)), c.id"
-    ))
+          ORDER BY min(c.avant_starts_at, COALESCE(c.starts_at, c.avant_starts_at)), c.id",
+    )
     .bind(user)
     .bind(space)
     .bind(overview)
@@ -576,18 +670,21 @@ pub async fn a_montrer(
     .bind(fin)
     .fetch_all(db)
     .await?;
-    let mut deja = HashSet::new();
-    changements.retain(|c| {
-        deja.insert((
-            c.etat.clone(),
-            c.avant_title.clone(),
-            c.avant_location.clone(),
+    // Le même agenda chez soi et dans un groupe : dit une fois, vu une fois.
+    let contenu = |c: &Changement| {
+        (
+            (
+                c.etat.clone(),
+                c.avant_title.clone(),
+                c.avant_location.clone(),
+            ),
             (c.avant_starts_at, c.avant_ends_at),
-            c.title.clone(),
-            c.location.clone(),
+            (c.title.clone(), c.location.clone()),
             (c.starts_at, c.ends_at),
-        ))
-    });
+        )
+    };
+    let mut deja: HashSet<_> = changements.iter().filter(|c| c.vu).map(contenu).collect();
+    changements.retain(|c| c.ici && deja.insert(contenu(c)));
     Ok(changements)
 }
 
@@ -595,21 +692,59 @@ pub async fn a_montrer(
 /// (ou plus), à traiter comme une adresse qui n'existe pas.
 pub async fn vu(db: &SqlitePool, user: i64, changement: i64) -> sqlx::Result<bool> {
     // `DO UPDATE` sans effet : un second appui compte aussi une ligne.
-    let ligne = sqlx::query(concat!(
+    let ligne = sqlx::query(
         "INSERT INTO calendar_changes_vus (change_id, user_id)
          SELECT c.id, a.user_id FROM calendar_changes c
-           JOIN ",
-        agendas!(),
-        " a ON a.source_id = c.source_id
+           JOIN agendas_vus a ON a.source_id = c.source_id
           WHERE c.id = ?1 AND a.user_id = ?2 AND c.etat <> 'a_confirmer'
           LIMIT 1
-         ON CONFLICT DO UPDATE SET user_id = excluded.user_id"
-    ))
+         ON CONFLICT DO UPDATE SET user_id = excluded.user_id",
+    )
     .bind(changement)
     .bind(user)
     .execute(db)
     .await?;
     Ok(ligne.rows_affected() > 0)
+}
+
+/// La section à afficher ; `None` : rien à dire, Agenda coupé, ou mode muet.
+pub async fn section(
+    state: &AppState,
+    ctx: &Ctx,
+    now: i64,
+    rail: bool,
+) -> sqlx::Result<Option<Section>> {
+    if !state.config.changements || ctx.tools.is_cut("calendar") {
+        return Ok(None);
+    }
+    let overview = super::is_overview(&ctx.active);
+    let changements = a_montrer(&state.db, ctx.user.id, ctx.active.id, overview, now).await?;
+    let lignes: Vec<Ligne> = changements.iter().map(|c| Ligne::de(c, now)).collect();
+    Ok((!lignes.is_empty()).then_some(Section { lignes, rail }))
+}
+
+#[derive(Deserialize)]
+pub struct VuQuery {
+    /// Depuis le rail de l'ordinateur.
+    #[serde(default)]
+    rail: bool,
+}
+
+/// `POST /widgets/changements/{id}/vu` : rend la section qui reste, vide s'il
+/// n'y a plus rien.
+pub async fn marquer_vu(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<VuQuery>,
+) -> AppResult<Response> {
+    if !state.config.changements || !vu(&state.db, ctx.user.id, id).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok(match section(&state, &ctx, time::now(), q.rail).await? {
+        Some(section) => web::html(section),
+        None => Html("").into_response(),
+    })
 }
 
 // ---------------------------------------------------------------- Les phrases
@@ -690,16 +825,6 @@ fn lu(ts: i64, now: i64) -> String {
         format!("à {}", time::hm(ts))
     } else {
         quand(jour, Some(ts), now)
-    }
-}
-
-/// Le nom d'une date sans ses détails ; hors d'une école, un seul tiret est écrit
-/// à la main : « Point - Maison Brun » reste entier.
-fn nom(titre: &str, ecole: bool) -> &str {
-    if ecole || titre.matches(" - ").count() > 1 {
-        ical::subject(titre)
-    } else {
-        titre
     }
 }
 
@@ -801,7 +926,7 @@ impl Ligne {
         Self {
             id: c.id,
             titre,
-            nom: nom(date.titre, c.ecole).to_string(),
+            nom: nom(date.titre, c.ecole),
             quand: quand(date.jour(), (!date.journee).then_some(date.debut), now),
             agenda: c.agenda.clone(),
             avant: avant.entiere(renomme),
@@ -1231,6 +1356,28 @@ mod tests {
         assert_eq!(dits(&avant.events, &apres, NOW), ["absent Maths 05 08:30 "]);
     }
 
+    /// Dix mille dates au même instant, `uid` refaits : la base est verrouillée
+    /// pendant ce temps. La durée n'est pas jugée ici (machines trop inégales),
+    /// mais un coût au carré ferait durer cet essai des minutes.
+    #[test]
+    fn dix_mille_dates_au_meme_instant() {
+        let dates = |lieu: &str, titre: &str| -> Vec<ParsedEvent> {
+            (0..MAX_DATES)
+                .map(|n| date(&format!("{lieu}{n}"), &format!("{titre}{n}"), lieu, NOW + J))
+                .collect()
+        };
+        // Autant de cours différents, puis un seul sujet.
+        for (avant, apres, attendu) in [
+            (dates("A", "T"), dates("B", "T"), (MAX_DATES, 0, 0)),
+            (dates("A", "T"), dates("B", "U"), RIEN),
+            (dates("A", "M - "), dates("B", "M - "), RIEN),
+        ] {
+            assert_eq!(compte(&avant, &flux(apres, vec![])), attendu);
+        }
+        let trop = [base(), dates("A", "T")].concat();
+        assert_eq!(compte(&trop, &flux(uid_neufs(sans(&[5])), vec![])), RIEN);
+    }
+
     #[test]
     fn retour_a_l_ordre_d_une_date_partie() {
         let base = base();
@@ -1272,6 +1419,8 @@ mod tests {
             lu_a: NOW + 13 * H,
             agenda: "Agenda de l'école".into(),
             ecole: true,
+            ici: true,
+            vu: false,
         }
     }
 
@@ -1320,7 +1469,6 @@ mod tests {
         let absent = Ligne::de(&changement("absent", None), now);
         assert_eq!(absent.titre, "N'est plus dans l'agenda");
         assert!(!absent.maintenant.contains("annul"));
-        assert_eq!(nom("Point - Maison Brun", false), "Point - Maison Brun");
     }
 
     #[test]

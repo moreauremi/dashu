@@ -15,7 +15,9 @@ use sqlx::SqlitePool;
 
 use super::moment::{self, Note};
 use super::{Evenement, Journee, Ligne, TacheDatee, Tete};
+use crate::AppState;
 use crate::auth::session::Ctx;
+use crate::calendar::changements;
 use crate::dashboard::depart;
 use crate::spaces::SpaceTag;
 use crate::time;
@@ -29,8 +31,10 @@ const TACHES_SEMAINE: usize = 8;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Page {
-    /// Aussi Notes, Fichiers, un moment et une note sans moment : le rail complet.
+    /// Le rail complet, avec ce qui a changé et la fraîcheur de l'agenda.
     Accueil,
+    /// Notes, Fichiers, un moment : le rail complet.
+    Autre,
     Note,
     Agenda,
     Taches,
@@ -40,6 +44,7 @@ impl Page {
     fn adresse(self, note: Option<i64>) -> String {
         let nom = match self {
             Self::Accueil => "accueil",
+            Self::Autre => "autre",
             Self::Note => "note",
             Self::Agenda => "agenda",
             Self::Taches => "taches",
@@ -77,13 +82,13 @@ pub fn cadre(chemin: &str, tools: &crate::registry::Shown, choix: Option<bool>) 
 fn page_de(chemin: &str) -> Option<(Page, Option<i64>)> {
     let numero = |debut: &str| chemin.strip_prefix(debut)?.parse::<i64>().ok();
     match chemin {
-        "/" | "/files" => Some((Page::Accueil, None)),
+        "/" => Some((Page::Accueil, None)),
+        "/files" | "/moment" => Some((Page::Autre, None)),
         "/calendar" => Some((Page::Agenda, None)),
-        "/moment" => Some((Page::Accueil, None)),
         "/tasks" => Some((Page::Taches, None)),
         _ => numero("/notes/")
             .map(|id| (Page::Note, Some(id)))
-            .or_else(|| numero("/files/").map(|_| (Page::Accueil, None)))
+            .or_else(|| numero("/files/").map(|_| (Page::Autre, None)))
             .or_else(|| numero("/tasks/").map(|_| (Page::Taches, None))),
     }
 }
@@ -275,6 +280,10 @@ struct Rail {
     date: String,
     /// « Aujourd'hui : Bloc 2, en cours jusqu'à 18:30. »
     dit: String,
+    /// Sur l'Accueil seulement.
+    changements: Option<changements::Section>,
+    /// « Agenda mis à jour il y a 12 min », sur l'Accueil seulement.
+    maj: String,
     maintenant: Option<Maintenant>,
     /// Sans cours en tête : l'invitation, ou « Rien d'autre à venir ».
     vide: bool,
@@ -322,11 +331,12 @@ fn finis(lignes: &[Ligne], aujourdhui: bool) -> String {
 
 /// `GET /widgets/aujourdhui?page=…&note=…` : le contenu du rail.
 pub(super) async fn fragment(
-    db: &SqlitePool,
+    state: &AppState,
     ctx: &Ctx,
     page: Page,
     note: Option<i64>,
 ) -> AppResult<Response> {
+    let db = &state.db;
     let note = note.filter(|_| page == Page::Note);
     let j = Journee::lire(db, ctx, note.is_some()).await?;
     let ouverte = match note {
@@ -419,7 +429,17 @@ pub(super) async fn fragment(
         };
         Some(a_rendre(db, ctx, portee, false).await?)
     };
+    let (changements, maj) = if page == Page::Accueil {
+        (
+            changements::section(state, ctx, j.now, true).await?,
+            super::fraicheur(db, ctx, j.now).await?,
+        )
+    } else {
+        (None, String::new())
+    };
     Ok(web::html(Rail {
+        changements,
+        maj,
         src: page.adresse(note),
         recharge: recharge(en_tete, &j),
         date: time::date_short(j.aujourdhui),
@@ -850,7 +870,7 @@ mod tests {
     fn chaque_page_a_son_rail_ou_aucun() {
         assert_eq!(page_de("/"), Some((Page::Accueil, None)));
         assert_eq!(page_de("/notes/12"), Some((Page::Note, Some(12))));
-        assert_eq!(page_de("/files/3"), Some((Page::Accueil, None)));
+        assert_eq!(page_de("/files/3"), Some((Page::Autre, None)));
         assert_eq!(page_de("/calendar"), Some((Page::Agenda, None)));
         for sans in [
             "/settings",

@@ -18487,6 +18487,136 @@ li > .msg-boutons {
   flex-basis: 100%;
 }
 
+/* « Ce qui a changé » : au téléphone et dans le rail de l'Accueil. */
+.chg-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chg-liste > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.chg > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.chg > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chg > summary > .i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.chg > summary > .i:first-child {
+  color: var(--warn);
+}
+
+.chg[open] > summary > .i:last-child {
+  rotate: 90deg;
+}
+
+.chg-mots {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chg-mots > * {
+  display: block;
+}
+
+.chg-mots strong {
+  font-weight: 600;
+}
+
+.chg-mots span,
+.chg > p,
+.chg dt,
+.chg dd span {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.chg dl {
+  display: grid;
+  gap: 6px;
+  margin: 4px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.chg dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.chg dd b {
+  font-weight: 600;
+}
+
+.chg dd span {
+  display: block;
+}
+
+.chg > p {
+  margin: 10px 12px 0;
+}
+
+.chg-actes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.chg-actes .btn {
+  min-height: 44px;
+}
+
+.rail .chg > summary {
+  padding-inline: 0;
+}
+
+.rail .chg :is(dl, p) {
+  margin-inline: 0;
+}
+
+.rail .chg-actes {
+  padding-inline: 0;
+}
+
+.chgs > .rail-finis > summary {
+  min-height: 44px;
+}
+
+.dw.chgs > .rail-finis {
+  padding: 0 12px;
+}
+
+.rail-sec.chgs {
+  padding-top: 0;
+  padding-bottom: 12px;
+}
+
+.jour-maj,
+.rail-maj {
+  padding: 4px 8px 0;
+}
+
 /* « Maintenant » en une ligne, quand la page parle d'un autre cours. */
 .rail-min {
   display: flex;

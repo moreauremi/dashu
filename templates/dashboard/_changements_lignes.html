@@ -1,19 +1,23 @@
 {#- Des changements (`liste`), chacun déplié sur place : avant, maintenant, d'où ça vient. -#}
-<ul class="{% if rail %}rail-liste{% else %}widget-body{% endif %}" role="list">
+<ul class="chg-liste{% if !rail %} widget-body{% endif %}" role="list">
   {% for c in liste %}
-  <li class="{% if rail %}rail-ligne{% else %}jour-ligne{% endif %}">
-    <details class="rail-plis {% if rail %}rail-nom{% else %}jour-nom{% endif %}">
+  <li>
+    <details class="chg">
       <summary>
-        <strong>{{ crate::assets::icon("alert")|safe }} {{ c.titre }}</strong>
-        <span class="rail-detail">{{ c.nom }}, {{ c.quand }}</span>
-        <span class="rail-detail">Lu dans « {{ c.agenda }} » {{ c.lu_a }}</span>
+        {{ crate::assets::icon("alert")|safe }}
+        <span class="chg-mots">
+          <strong>{{ c.titre }}</strong>
+          <span>{{ c.nom }}, {{ c.quand }}</span>
+          <span>Lu dans « {{ c.agenda }} » {{ c.lu_a }}</span>
+        </span>
+        {{ crate::assets::icon("chevron-right")|safe }}
       </summary>
-      <dl class="rail-detail">
-        <dt>Avant</dt><dd><b>{{ c.avant }}</b>, lu {{ c.lu_avant }}</dd>
-        <dt>Maintenant</dt><dd><b>{{ c.maintenant }}</b>, lu {{ c.lu_a }}</dd>
+      <dl>
+        <div><dt>Avant</dt><dd><b>{{ c.avant }}</b><span>lu {{ c.lu_avant }}</span></dd></div>
+        <div><dt>Maintenant</dt><dd><b>{{ c.maintenant }}</b><span>lu {{ c.lu_a }}</span></dd></div>
       </dl>
-      <p class="rail-mot">Survol recopie cet agenda, il ne décide rien. Un doute ? Demande à la personne qui le tient.</p>
-      <div class="{% if rail %}rail-actes{% else %}jour-actions{% endif %}">
+      <p>Survol recopie cet agenda, il ne décide rien. Un doute ? Demande à la personne qui le tient.</p>
+      <div class="chg-actes">
         <form method="post" action="/calendar/refresh">
           <input type="hidden" name="next" value="/">
           <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Relire l'agenda</span></button>

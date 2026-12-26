@@ -453,6 +453,10 @@ pub fn build_router(state: AppState) -> Router {
             "/widgets/aujourdhui/note",
             post(dashboard::jour::moment::ouvrir_note),
         )
+        .route(
+            "/widgets/changements/{id}/vu",
+            post(calendar::changements::marquer_vu),
+        )
         .route("/widgets/courses", get(dashboard::courses))
         .route("/widgets/tasks", get(dashboard::tasks))
         .route("/widgets/tasks-overview", get(dashboard::tasks_overview))

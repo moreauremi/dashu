@@ -2,9 +2,12 @@
 //! ce qui est montré, à qui, et « J'ai vu ». La comparaison elle-même a ses
 //! essais dans `src/calendar/changements.rs`.
 
+use std::sync::Arc;
+
 use crate::common::{ALICE, BOB, TestApp};
+use axum::http::StatusCode;
 use chrono::Duration;
-use dashu::calendar::changements::{Changement, a_montrer, vu};
+use dashu::calendar::changements::{AFFICHER_CHANGEMENTS, Changement, a_montrer, vu};
 use dashu::calendar::ical::{Flux, ParsedEvent};
 use dashu::calendar::sync;
 use dashu::time;
@@ -19,8 +22,11 @@ struct Essai {
 
 impl Essai {
     async fn new() -> Self {
+        let mut app = TestApp::new().await;
+        Arc::make_mut(&mut app.state.config).changements = true;
+        app.refaire_le_routeur();
         Self {
-            app: TestApp::new().await,
+            app,
             now: time::now(),
         }
     }
@@ -59,7 +65,23 @@ impl Essai {
 
     /// Une lecture, `apres` secondes après le début de l'essai.
     async fn lire(&self, source: i64, events: &[ParsedEvent], apres: i64) {
-        sync::store(&self.app.state.db, source, events, self.now + apres)
+        self.ranger(source, events, &[], apres).await;
+    }
+
+    async fn ranger(
+        &self,
+        source: i64,
+        events: &[ParsedEvent],
+        annules: &[ParsedEvent],
+        apres: i64,
+    ) {
+        let flux = Flux {
+            events: events.to_vec(),
+            annules: annules.to_vec(),
+            complet: true,
+        };
+        let (db, comparer) = (&self.app.state.db, self.app.state.config.changements);
+        sync::ranger(db, source, &flux, self.now + apres, comparer)
             .await
             .unwrap();
     }
@@ -175,18 +197,12 @@ async fn annule_seulement_si_le_flux_le_dit() {
     let mut cours = e.cours();
     e.lire(source, &cours, 0).await;
     let annule = cours.remove(1);
-    let flux = |events: &[ParsedEvent], annules: &[ParsedEvent]| Flux {
-        events: events.to_vec(),
-        annules: annules.to_vec(),
-        complet: true,
-    };
-    let db = &e.app.state.db;
-    let lu = flux(&cours, std::slice::from_ref(&annule));
-    sync::ranger(db, source, &lu, e.now + H).await.unwrap();
+    let annules = std::slice::from_ref(&annule);
+    e.ranger(source, &cours, annules, H).await;
     assert_eq!(e.dits(H).await, ["annule A03 -"]);
     // Relu, puis retirée du flux pour de bon : la même ligne.
     let id = e.montres(ALICE, "perso", H).await[0].id;
-    sync::ranger(db, source, &lu, e.now + 2 * H).await.unwrap();
+    e.ranger(source, &cours, annules, 2 * H).await;
     for heure in 3..6 {
         e.lire(source, &cours, heure * H).await;
     }
@@ -279,4 +295,140 @@ async fn une_lecture_plus_ancienne_n_ecrase_pas_la_derniere() {
         .await
         .unwrap();
     assert_eq!(lieu, "B12");
+}
+
+#[tokio::test]
+async fn sur_l_accueil_seulement_et_j_ai_vu() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "Agenda <b>").await;
+    let mut cours = e.cours();
+    e.lire(source, &cours, -H).await;
+    cours[1].location = "B12".into();
+    cours[2].location = "B13".into();
+    e.lire(source, &cours, 0).await;
+    let mut alice = e.app.logged_in(ALICE).await;
+    const TELEPHONE: &str = "/widgets/aujourdhui";
+    const RAIL: &str = "/widgets/aujourdhui?page=accueil";
+    for page in [TELEPHONE, RAIL] {
+        let body = alice.get_fragment(page).await.body;
+        assert!(body.contains("Ce qui a changé"), "{body}");
+        assert!(body.contains("Lieu changé : A03 → B12"), "{body}");
+        assert!(body.contains("MATIERE2, "), "{body}");
+        assert!(!body.contains("Agenda <b>"), "le nom est échappé");
+    }
+    // Les autres pages ont le rail, sans cette section.
+    for page in ["autre", "agenda", "taches"] {
+        let page = format!("/widgets/aujourdhui?page={page}");
+        let body = alice.get_fragment(&page).await.body;
+        assert!(!body.contains("Ce qui a changé") && !body.contains("Agenda mis à jour"));
+    }
+
+    let ids: Vec<i64> = e
+        .montres(ALICE, "perso", 0)
+        .await
+        .iter()
+        .map(|c| c.id)
+        .collect();
+    let adresse = |id: i64| format!("/widgets/changements/{id}/vu");
+    // Bob ne voit pas cet agenda.
+    let mut bob = e.app.logged_in(BOB).await;
+    let refus = bob.post(&adresse(ids[0]), &[]).await;
+    assert_eq!(refus.status, StatusCode::NOT_FOUND);
+    let reste = alice.post(&adresse(ids[0]), &[]).await;
+    assert_eq!(reste.status, StatusCode::OK);
+    assert!(reste.body.contains("id=\"changements\""));
+    assert!(!reste.body.contains("B12") && reste.body.contains("B13"));
+    let reste = alice
+        .post(&format!("{}?rail=true", adresse(ids[1])), &[])
+        .await;
+    assert_eq!((reste.status, reste.body.as_str()), (StatusCode::OK, ""));
+    let body = alice.get_fragment(TELEPHONE).await.body;
+    assert!(!body.contains("Ce qui a changé"));
+
+    // « Relire l'agenda » revient sur l'Accueil ; sans retour demandé, à l'Agenda.
+    let retour = bob.post("/calendar/refresh", &[("next", "/")]).await;
+    assert_eq!(retour.location(), "/");
+    let retour = bob.post("/calendar/refresh", &[]).await;
+    assert_eq!(retour.location(), "/calendar");
+}
+
+/// Le mode de la production : rien n'est comparé, noté ni affiché, même s'il y
+/// a déjà des changements en base ; la fraîcheur de l'agenda, elle, se voit.
+#[tokio::test]
+async fn muet_par_defaut() {
+    let mut e = Essai::new().await;
+    let source = e.agenda("ecole", "École").await;
+    let mut cours = e.cours();
+    e.lire(source, &cours, -2 * H).await;
+    cours[1].location = "B12".into();
+    e.lire(source, &cours, -H).await;
+    let id = e.montres(ALICE, "perso", 0).await[0].id;
+
+    // Comme au démarrage du serveur.
+    Arc::make_mut(&mut e.app.state.config).changements = AFFICHER_CHANGEMENTS;
+    e.app.refaire_le_routeur();
+    let (avant, muet) = (e.notes().await, !AFFICHER_CHANGEMENTS);
+    cours[2].location = "B13".into();
+    e.lire(source, &cours, 0).await;
+    assert_eq!(e.notes().await == avant, muet);
+    let mut alice = e.app.logged_in(ALICE).await;
+    for page in ["/widgets/aujourdhui", "/widgets/aujourdhui?page=accueil"] {
+        let body = alice.get_fragment(page).await.body;
+        assert_eq!(!body.contains("Ce qui a changé"), muet);
+        assert!(body.contains("Agenda mis à jour "), "{body}");
+        assert!(!body.contains("dernière lecture ratée"));
+    }
+    let vu = alice
+        .post(&format!("/widgets/changements/{id}/vu"), &[])
+        .await;
+    assert_eq!(vu.status == StatusCode::NOT_FOUND, muet);
+
+    // Une lecture en échec se dit ; sans agenda reçu par lien, rien.
+    sqlx::query("UPDATE calendar_sources SET last_error = 'panne'")
+        .execute(&e.app.state.db)
+        .await
+        .unwrap();
+    let body = alice.get_fragment("/widgets/aujourdhui").await.body;
+    assert!(body.contains("dernière lecture ratée"), "{body}");
+    let mut bob = e.app.logged_in(BOB).await;
+    let body = bob.get_fragment("/widgets/aujourdhui").await.body;
+    assert!(!body.contains("Agenda mis à jour"));
+}
+
+#[tokio::test]
+async fn dans_un_groupe_chacun_son_j_ai_vu() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "Agenda du groupe").await;
+    let (db, alice, bob) = (
+        &e.app.state.db,
+        e.app.user_id(ALICE).await,
+        e.app.user_id(BOB).await,
+    );
+    let mut cours = e.cours();
+    e.lire(source, &cours, 0).await;
+    cours[1].location = "B12".into();
+    e.lire(source, &cours, H).await;
+    e.app.share_space(ALICE, "ecole", BOB).await;
+    // Rangé dans un espace partagé sans être partagé : il reste à Alice.
+    assert!(e.montres(BOB, "perso", H).await.is_empty());
+    sqlx::query("UPDATE calendar_sources SET partagee = 1")
+        .execute(db)
+        .await
+        .unwrap();
+    let id = e.montres(ALICE, "perso", H).await[0].id;
+    assert_eq!(e.montres(BOB, "perso", H).await[0].id, id);
+
+    assert!(vu(db, alice, id).await.unwrap());
+    assert!(e.montres(ALICE, "perso", H).await.is_empty());
+    assert_eq!(e.montres(BOB, "perso", H).await.len(), 1, "pas vu par Bob");
+    assert!(vu(db, bob, id).await.unwrap());
+    assert!(e.montres(BOB, "perso", H).await.is_empty());
+
+    // Parti du groupe : plus rien à voir, ni à marquer.
+    sqlx::query("DELETE FROM space_members WHERE user_id = ?")
+        .bind(bob)
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(!vu(db, bob, id).await.unwrap());
 }

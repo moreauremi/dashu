@@ -22,7 +22,7 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::calendar::courbe::{self, Courbe};
-use crate::calendar::{self, ical};
+use crate::calendar::{self, changements, ical};
 use crate::spaces::SpaceTag;
 use crate::time;
 use crate::web::{self, AppResult};
@@ -163,6 +163,9 @@ struct Aujourdhui {
     resume: String,
     /// `None` : l'Agenda n'est pas affiché ici, ou rien à dessiner sans agenda.
     courbe: Option<Courbe>,
+    changements: Option<changements::Section>,
+    /// « Agenda mis à jour il y a 12 min » ; vide sans agenda reçu par lien.
+    maj: String,
     tete: Option<Tete>,
     lignes: Vec<Ligne>,
     /// Le module Agenda est allumé, et affiché dans cet espace.
@@ -390,7 +393,7 @@ pub async fn page(
 ) -> AppResult<Response> {
     let db = &state.db;
     if let Some(page) = q.page {
-        return rail::fragment(db, &ctx, page, q.note).await;
+        return rail::fragment(&state, &ctx, page, q.note).await;
     }
     let agenda = !ctx.tools.is_cut("calendar");
     let journee = Journee::lire(db, &ctx, false).await?;
@@ -423,6 +426,8 @@ pub async fn page(
     };
     let deja_propose = agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
     Ok(web::html(Aujourdhui {
+        changements: changements::section(&state, &ctx, now, false).await?,
+        maj: fraicheur(db, &ctx, now).await?,
         deja_propose,
         salut: salutation(&ctx.user.first_name, now),
         resume: if sources {
@@ -443,6 +448,37 @@ pub async fn page(
             Some(a_rendre(db, &ctx).await?)
         },
     }))
+}
+
+/// « Agenda mis à jour il y a 12 min » : la plus ancienne lecture réussie des
+/// agendas reçus par lien de cet espace. Vide s'il n'y en a pas.
+async fn fraicheur(db: &SqlitePool, ctx: &Ctx, now: i64) -> AppResult<String> {
+    // La démo est une page écrite d'avance : sa dernière lecture ne dit rien.
+    if crate::DEMO || ctx.tools.is_cut("calendar") {
+        return Ok(String::new());
+    }
+    let (lu, echec): (Option<i64>, bool) = sqlx::query_as(
+        r#"SELECT min(last_fetched_at), COALESCE(max(last_error IS NOT NULL), 0) FROM agendas_vus
+           WHERE user_id = ?1
+             AND (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
+    )
+    .bind(ctx.user.id)
+    .bind(ctx.active.id)
+    .bind(calendar::is_overview(&ctx.active))
+    .fetch_one(db)
+    .await?;
+    Ok(match lu {
+        Some(lu) => format!(
+            "Agenda mis à jour {}{}",
+            time::ago(lu, now),
+            if echec {
+                " · dernière lecture ratée"
+            } else {
+                ""
+            }
+        ),
+        None => String::new(),
+    })
 }
 
 /// Un agenda iCal ou un événement, même passé : l'espace a un emploi du temps.

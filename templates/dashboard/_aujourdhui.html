@@ -4,6 +4,8 @@
   {% if !salut.is_empty() || !resume.is_empty() %}<p class="jour-resume">{% if !salut.is_empty() %}<b>{{ salut }}</b> {% endif %}{{ resume }}{% if !salut.is_empty() && !resume.is_empty() %}.{% endif %}</p>{% endif %}
   {% if let Some(c) = courbe %}<section class="courbe" aria-label="Ta semaine">{% include "_courbe.html" %}</section>{% endif %}
 
+  {% if let Some(s) = changements %}{{ s|safe }}{% endif %}
+
   {% if let Some(t) = tete %}
   <section class="jour-tete{% if t.ligne.en_cours %} is-now{% endif %}" aria-labelledby="jour-tete-t">
     <p class="jour-quand">{% if t.ligne.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}<span class="cap-first">{{ t.quand }}</span></p>
@@ -76,6 +78,8 @@
     </ul>
   </section>
   {% endif %}
+
+  {% if !maj.is_empty() %}<p class="hint jour-maj">{{ maj }}</p>{% endif %}
 
   {% if let Some(r) = a_rendre %}{{ r|safe }}{% endif %}
 </div>
