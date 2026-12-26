@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::time::{Duration, Instant};
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
@@ -24,11 +25,37 @@ use crate::dashboard::jour::moment::nom;
 use crate::time;
 use crate::web::{self, AppError, AppResult};
 
-/// raccourci : comparer deux lectures, le noter et le montrer. Éteint tant
-/// qu'aucun vrai flux d'école n'a été essayé (une fausse annulation ferait rater
-/// un cours) : rien n'est comparé, noté ni affiché. À allumer sur décision de
-/// Rémi. Les essais l'allument par `Config::changements`, qui en vient.
+/// raccourci : noter ce qui a changé et le montrer. Éteint tant qu'aucun vrai
+/// flux d'école n'a été essayé (une fausse annulation ferait rater un cours). À
+/// allumer sur décision de Rémi ; compare aussi, quoi que dise
+/// [`COMPARER_AGENDAS`]. Les essais l'allument par `Config::changements`, qui en
+/// vient.
 pub const AFFICHER_CHANGEMENTS: bool = false;
+/// Comparer sans rien montrer ni garder : des nombres dans le journal
+/// ([`compter`]). Allumé sur décision de Rémi, le 26 décembre 2026.
+pub const COMPARER_AGENDAS: bool = true;
+
+/// Ce qu'une lecture fait de la comparaison avec la précédente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comparaison {
+    Eteinte,
+    /// Des nombres dans le journal, rien en base ([`compter`]).
+    Compter,
+    /// Les changements, en base, pour les montrer ([`noter`]).
+    Noter,
+}
+
+impl Comparaison {
+    pub fn de(afficher: bool) -> Self {
+        if afficher {
+            Self::Noter
+        } else if COMPARER_AGENDAS {
+            Self::Compter
+        } else {
+            Self::Eteinte
+        }
+    }
+}
 
 /// Entre la lecture où une date manque et celle qui le confirme, au moins.
 const CONFIRMATION: i64 = 30 * 60;
@@ -37,6 +64,9 @@ const PAUSE: i64 = 30 * 60;
 /// Au-delà, un flux n'est pas comparé : la comparaison (sans coût au carré)
 /// tourne pendant que la base est verrouillée en écriture.
 const MAX_DATES: usize = 10_000;
+/// Au plus, pour chaque étape de la comparaison qui ne fait que compter : au-delà,
+/// on s'en passe.
+const PATIENCE: Duration = Duration::from_secs(2);
 /// Changements notés par lecture, et gardés par agenda, les plus proches d'abord.
 const MAX_GARDES: usize = 500;
 /// Au-delà, et si c'est plus d'un tiers des dates à venir, un seul changement
@@ -325,6 +355,14 @@ pub fn comparer<'a>(
         |x: &ParsedEvent, y: &ParsedEvent| !x.uid.is_empty() && origine(x).0 == origine(y).0;
     let meme_titre =
         |x: &ParsedEvent, y: &ParsedEvent| normaliser(&x.title) == normaliser(&y.title);
+    // Un cours annulé rétabli, même si un remplaçant occupait son heure.
+    restes.apparier(
+        |e| {
+            let titre = barre(e).unwrap_or(&e.title);
+            Some((normaliser(titre), e.starts_at.div_euclid(60)))
+        },
+        |x, _| barre(x).is_some(),
+    );
     // Même sujet, même début : ce que la personne lit à cette heure-là.
     restes.apparier(
         |e| Some((sujet(e), e.starts_at.div_euclid(60))),
@@ -451,8 +489,10 @@ pub struct Bilan {
     pub annulees: usize,
     /// Manquent pour la première fois : pas encore annoncées.
     pub disparues: usize,
-    /// Manquent encore : annoncées.
+    /// Manquent encore : annoncées. Toujours 0 sans rien garder ([`compter`]).
     pub confirmees: usize,
+    /// Comparer ; avec [`noter`], lire et écrire en base aussi.
+    pub duree_ms: u64,
 }
 
 impl Bilan {
@@ -466,6 +506,7 @@ impl Bilan {
             annulees = self.annulees,
             disparues = self.disparues,
             confirmees = self.confirmees,
+            duree_ms = self.duree_ms,
             "agenda comparé"
         );
     }
@@ -497,21 +538,16 @@ pub async fn menage(db: &SqlitePool, now: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Compare le flux au cache de la source, et note ce qui a changé. À appeler
-/// avant de remplacer le cache, dans la même transaction. `None` : rien à
-/// comparer, c'est la première lecture.
-pub async fn noter(
+/// La dernière lecture rangée : son instant et ses dates. `None` : aucune encore.
+async fn derniere_lecture(
     db: &mut SqliteConnection,
     source: i64,
-    flux: &Flux,
-    now: i64,
-) -> sqlx::Result<Option<Bilan>> {
+) -> sqlx::Result<Option<(i64, Vec<ParsedEvent>)>> {
     let derniere: Option<i64> =
         sqlx::query_scalar("SELECT last_fetched_at FROM calendar_sources WHERE id = ?")
             .bind(source)
             .fetch_one(&mut *db)
             .await?;
-    // Première lecture : rien à comparer.
     let Some(derniere) = derniere else {
         return Ok(None);
     };
@@ -522,6 +558,78 @@ pub async fn noter(
     .bind(source)
     .fetch_all(&mut *db)
     .await?;
+    Ok(Some((derniere, avant)))
+}
+
+/// La lecture d'avant, à prendre avant de ranger la nouvelle, pour [`compter`].
+/// `None` : première lecture, erreur ou base trop lente ; l'agenda se range sans.
+pub async fn lecture_d_avant(db: &SqlitePool, source: i64) -> Option<Vec<ParsedEvent>> {
+    let lecture = async {
+        let mut db = db.acquire().await?;
+        derniere_lecture(&mut db, source).await
+    };
+    match tokio::time::timeout(PATIENCE, lecture).await {
+        Ok(Ok(derniere)) => derniere.map(|(_, avant)| avant),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "lecture d'avant d'un agenda impossible");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("lecture d'avant d'un agenda trop lente");
+            None
+        }
+    }
+}
+
+/// Compare deux lectures et n'en rend que des nombres : rien n'est écrit. À
+/// appeler une fois la nouvelle rangée, sans verrou : sur un autre fil, une
+/// panique ou une lenteur ne coûte que ces nombres.
+pub async fn compter(avant: Vec<ParsedEvent>, flux: Flux, now: i64) -> Option<Bilan> {
+    let calcul = tokio::task::spawn_blocking(move || nombres(&avant, &flux, now));
+    match tokio::time::timeout(PATIENCE, calcul).await {
+        Ok(Ok(bilan)) => Some(bilan),
+        // Sans le texte de l'erreur : une panique pourrait citer un titre.
+        _ => {
+            tracing::warn!("comparaison d'un agenda abandonnée");
+            None
+        }
+    }
+}
+
+/// Une date qui manque compte à la première lecture seulement : rien n'est gardé
+/// pour la confirmer.
+fn nombres(avant: &[ParsedEvent], flux: &Flux, now: i64) -> Bilan {
+    let debut = Instant::now();
+    let mut bilan = Bilan {
+        dates: flux.events.len(),
+        ..Bilan::default()
+    };
+    for (n, sort) in comparer(avant, &[], flux, now) {
+        let (etat, apres) = match sort {
+            Sort::Retrouvee => continue,
+            Sort::Changee(apres) => ("change", Some(apres)),
+            Sort::Annulee => ("annule", None),
+            Sort::Disparue => ("a_confirmer", None),
+        };
+        bilan.compter(etat, &avant[n], apres);
+    }
+    bilan.duree_ms = debut.elapsed().as_millis() as u64;
+    bilan
+}
+
+/// Compare le flux au cache de la source, et note ce qui a changé. À appeler
+/// avant de remplacer le cache, dans la même transaction. `None` : rien à
+/// comparer, c'est la première lecture.
+pub async fn noter(
+    db: &mut SqliteConnection,
+    source: i64,
+    flux: &Flux,
+    now: i64,
+) -> sqlx::Result<Option<Bilan>> {
+    let debut = Instant::now();
+    let Some((derniere, avant)) = derniere_lecture(db, source).await? else {
+        return Ok(None);
+    };
     let suivies: Vec<Partie> = sqlx::query_as(
         "SELECT id, etat, lu_avant, lu_a
            FROM calendar_changes WHERE source_id = ? AND title IS NULL ORDER BY id",
@@ -653,6 +761,7 @@ pub async fn noter(
     .bind(MAX_GARDES as i64)
     .execute(&mut *db)
     .await?;
+    bilan.duree_ms = debut.elapsed().as_millis() as u64;
     Ok(Some(bilan))
 }
 
@@ -1469,11 +1578,12 @@ mod tests {
                 "change SVT - ROCHE E. 08 08:00 S22 → SVT - ROCHE E. 08 11:00 S22",
             ]
         );
-        // Le cours annulé a lieu, finalement ; le remplacement, non.
+        // Les cours annulés ont lieu, finalement ; le remplacement de l'un, non.
         assert_eq!(
-            dits(&apres.events, &avant, NOW)[..2],
+            dits(&apres.events, &avant, NOW)[..3],
             [
                 "change Cours annulé : MATHS - DUVAL A. 05 09:00 S12 → MATHS - DUVAL A. 05 09:00 S12",
+                "change Cours annulé : HISTOIRE - MARTEL B. 05 14:00 S14 → HISTOIRE - MARTEL B. 05 14:00 S14",
                 "absent ANGLAIS - PERRIN C. 05 14:00 S07",
             ]
         );

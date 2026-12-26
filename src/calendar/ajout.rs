@@ -16,6 +16,7 @@ use governor::DefaultKeyedRateLimiter;
 use serde::Deserialize;
 use url::Url;
 
+use super::changements::Comparaison;
 use super::events::calendar_url;
 use super::groupe;
 use super::ical;
@@ -322,7 +323,8 @@ pub async fn ajouter(
         return Ok(Err(refus.map_or(Refus::Complet, Refus::Deja)));
     }
     let id = ajout.last_insert_rowid();
-    sync::ranger(&state.db, id, &flux, now, state.config.changements).await?;
+    let comparaison = Comparaison::de(state.config.changements);
+    sync::ranger(&state.db, id, &flux, now, comparaison).await?;
     tracing::info!(events = flux.events.len(), "agenda iCal ajouté");
     Ok(Ok(id))
 }

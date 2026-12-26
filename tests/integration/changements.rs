@@ -2,13 +2,14 @@
 //! ce qui est montré, à qui, et « J'ai vu ». La comparaison elle-même a ses
 //! essais dans `src/calendar/changements.rs`.
 
-use std::sync::Arc;
+use std::io::{self, Write};
+use std::sync::{Arc, Mutex};
 
 use crate::common::{ALICE, BOB, TestApp};
 use axum::http::StatusCode;
 use chrono::Duration;
 use dashu::calendar::changements::{
-    AFFICHER_CHANGEMENTS, Changement, Ligne, a_montrer, menage, vu,
+    AFFICHER_CHANGEMENTS, Changement, Comparaison, Ligne, a_montrer, lecture_d_avant, menage, vu,
 };
 use dashu::calendar::ical::{Flux, ParsedEvent};
 use dashu::calendar::sync;
@@ -85,8 +86,13 @@ impl Essai {
             annules: annules.to_vec(),
             complet: true,
         };
-        let (db, comparer) = (&self.app.state.db, self.app.state.config.changements);
-        sync::ranger(db, source, &flux, self.now + apres, comparer)
+        let comparaison = Comparaison::de(self.app.state.config.changements);
+        self.ranger_selon(source, &flux, apres, comparaison).await;
+    }
+
+    async fn ranger_selon(&self, source: i64, flux: &Flux, apres: i64, comparaison: Comparaison) {
+        let db = &self.app.state.db;
+        sync::ranger(db, source, flux, self.now + apres, comparaison)
             .await
             .unwrap();
     }
@@ -420,7 +426,145 @@ async fn sur_l_accueil_seulement_et_j_ai_vu() {
     assert_eq!(retour.location(), "/calendar");
 }
 
-/// Le mode de la production : rien n'est comparé, noté ni affiché, même s'il y
+/// Ce que le serveur écrirait dans son journal.
+#[derive(Clone, Default)]
+struct Journal(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Journal {
+    fn write(&mut self, octets: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(octets)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Journal {
+    fn texte(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    /// Les lignes « agenda comparé », entières.
+    fn comparaisons(&self) -> Vec<serde_json::Value> {
+        self.texte()
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .filter(|l| l["fields"]["message"] == "agenda comparé")
+            .collect()
+    }
+}
+
+/// Comparer sans afficher : des nombres dans le journal, et rien d'autre ; aucun
+/// changement en base.
+#[tokio::test]
+async fn compter_ne_garde_que_des_nombres() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "Agenda secret").await;
+    let flux = |events: &[ParsedEvent], annules: &[ParsedEvent]| Flux {
+        events: events.to_vec(),
+        annules: annules.to_vec(),
+        complet: true,
+    };
+    let cours = e.cours();
+    let mut apres = cours.clone();
+    apres[1].location = "B12".into();
+    apres[2].starts_at += H;
+    apres[2].ends_at += H;
+    apres[3].title = "MATIERE4 - REMPLACANT".into();
+    apres[6].starts_at += 24 * H;
+    apres[6].ends_at += 24 * H;
+    let annule = apres.remove(5);
+    apres.remove(4);
+    let (avant, apres) = (flux(&cours, &[]), flux(&apres, &[annule]));
+
+    let journal = Journal::default();
+    let sortie = journal.clone();
+    let _garde = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .json()
+            .with_writer(move || sortie.clone())
+            .finish(),
+    );
+    let compter = Comparaison::Compter;
+    e.ranger_selon(source, &avant, 0, compter).await;
+    assert!(journal.comparaisons().is_empty(), "première lecture");
+    e.ranger_selon(source, &apres, H, compter).await;
+    e.ranger_selon(source, &apres, 2 * H, compter).await;
+    // Éteinte : la même lecture n'écrit rien.
+    e.ranger_selon(source, &avant, 3 * H, Comparaison::Eteinte)
+        .await;
+
+    let mut lignes = journal.comparaisons();
+    assert_eq!(lignes.len(), 2, "{}", journal.texte());
+    for ligne in &mut lignes {
+        let mut cles: Vec<_> = ligne.as_object().unwrap().keys().cloned().collect();
+        cles.sort_unstable();
+        assert_eq!(cles, ["fields", "level", "target", "timestamp"]);
+        let champs = ligne["fields"].as_object_mut().unwrap();
+        assert!(champs.remove("duree_ms").unwrap().is_u64());
+    }
+    // Tous les champs, et eux seuls.
+    let attendu = |dates, bouges| {
+        serde_json::json!({
+            "message": "agenda comparé", "dates": dates, "jours": bouges, "heures": bouges,
+            "lieux": bouges, "titres": bouges, "annulees": bouges, "disparues": bouges,
+            "confirmees": 0,
+        })
+    };
+    assert_eq!(lignes[0]["fields"], attendu(10, 1));
+    assert_eq!(lignes[1]["fields"], attendu(10, 0));
+    for secret in [
+        "MATIERE",
+        "PROF",
+        "REMPLACANT",
+        "A03",
+        "B12",
+        "secret",
+        "emploi-du-temps",
+        ALICE,
+    ] {
+        assert!(!journal.texte().contains(secret), "{secret}");
+    }
+    assert_eq!(e.notes().await, 0);
+}
+
+/// La comparaison échoue (ancienne lecture illisible) : l'agenda se met à jour
+/// quand même.
+#[tokio::test]
+async fn une_comparaison_en_echec_ne_gene_pas_l_agenda() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "École").await;
+    let mut flux = Flux {
+        events: e.cours(),
+        annules: Vec::new(),
+        complet: true,
+    };
+    let compter = Comparaison::Compter;
+    e.ranger_selon(source, &flux, 0, compter).await;
+    let db = &e.app.state.db;
+    sqlx::query("UPDATE calendar_events SET location = CAST(x'ff' AS TEXT)")
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(lecture_d_avant(db, source).await.is_none());
+
+    flux.events[1].location = "B12".into();
+    e.ranger_selon(source, &flux, H, compter).await;
+    let lieux: Vec<String> =
+        sqlx::query_scalar("SELECT location FROM calendar_events ORDER BY starts_at")
+            .fetch_all(db)
+            .await
+            .unwrap();
+    assert_eq!(lieux.len(), 12);
+    assert_eq!(lieux[..3], ["A03", "B12", "A03"]);
+    let lue: i64 = sqlx::query_scalar("SELECT last_fetched_at FROM calendar_sources")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(lue, e.now + H);
+}
+
+/// Le mode de la production : rien n'est noté ni affiché, même s'il y
 /// a déjà des changements en base ; la fraîcheur de l'agenda, elle, se voit.
 #[tokio::test]
 async fn muet_par_defaut() {
