@@ -167,6 +167,13 @@ impl Reglages {
             Rang::Autre => max - max * 2 / 5,
         }
     }
+
+    /// Où s'arrête une annonce à tous : un cinquième du plafond avant la
+    /// limite des autres courriels (100 sur 250), pour qu'elle ne prenne pas
+    /// toute leur part. Au moins un par 24 heures, quel que soit le plafond.
+    fn limite_en_nombre(&self) -> i64 {
+        self.limite(Rang::Autre) - i64::from(self.max_par_jour) / 5
+    }
 }
 
 /// L'envoi de courriels. Sans `SMTP_HOST` il existe quand même : chaque envoi
@@ -244,10 +251,11 @@ impl Courrier {
     }
 
     /// Reste-t-il de la place pour un envoi en nombre (`annonces`) ? Il
-    /// s'arrête là où s'arrêtent les courriels [`Rang::Autre`] : le reste est
-    /// gardé aux inscriptions.
+    /// s'arrête avant les courriels [`Rang::Autre`] (100 sur 250, contre 150
+    /// pour eux) : le reste est gardé aux inscriptions et aux mots de passe
+    /// oubliés.
     pub async fn place_en_nombre(&self, db: &SqlitePool, now: i64) -> sqlx::Result<bool> {
-        let limite = self.reglages.as_ref().map_or(0, |r| r.limite(Rang::Autre));
+        let limite = self.reglages.as_ref().map_or(0, |r| r.limite_en_nombre());
         let envoyes: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM courrier_envois WHERE envoye_le > ?")
                 .bind(now - JOUR)

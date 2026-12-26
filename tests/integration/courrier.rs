@@ -802,6 +802,38 @@ async fn un_petit_plafond_laisse_toujours_une_place_aux_autres() {
     }
 }
 
+#[tokio::test]
+async fn une_annonce_part_toujours_au_moins_une_fois_par_jour() {
+    // (plafond, places de l'annonce) : jamais zéro, jamais plus que celles des autres.
+    for (max, annonce) in [(1, 1), (2, 2), (3, 2), (5, 2), (10, 4), (250, 100)] {
+        let app = app_avec_plafond(max).await;
+        let mut pris = 0;
+        while app
+            .state
+            .courrier
+            .place_en_nombre(&app.state.db, NOW)
+            .await
+            .unwrap()
+        {
+            sqlx::query("INSERT INTO courrier_envois (envoye_le, destinataire) VALUES (?, 'x')")
+                .bind(NOW)
+                .execute(&app.state.db)
+                .await
+                .unwrap();
+            pris += 1;
+        }
+        assert_eq!(pris, annonce, "plafond {max}");
+        // Le lendemain, la fenêtre a glissé : elle repart.
+        assert!(
+            app.state
+                .courrier
+                .place_en_nombre(&app.state.db, NOW + JOUR + 1)
+                .await
+                .unwrap()
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn des_reservations_simultanees_gardent_la_part_des_inscriptions() {
     // Plafond 100 : 60 places pour les autres, 40 de plus pour les inscriptions.

@@ -293,17 +293,74 @@ async fn l_envoi_laisse_une_part_du_plafond_du_jour_aux_autres_courriels() {
         matches!(arret, Err(Echec::Plafond(Plafond::Jour))),
         "{arret:?}"
     );
-    // Plafond 5 : 3 places pour les annonces, 2 gardées aux inscriptions.
-    assert_eq!(faux.messages().len(), 3);
+    // Plafond 5 : 3 places pour les autres courriels, moins 1 pour que
+    // l'annonce n'en prenne pas toute la part : 2 places pour elle.
+    assert_eq!(faux.messages().len(), 2);
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get(ADMIN).await.body;
-    assert!(page.contains("Courriels à envoyer\u{a0}: 3"), "{page}");
+    assert!(page.contains("Courriels à envoyer\u{a0}: 4"), "{page}");
     assert!(page.contains("reprends demain"));
-    // Le lendemain, la reprise finit.
+    assert!(page.contains("mots de passe oubliés"));
+    // Chaque lendemain, la reprise en envoie encore 2, jusqu'à la fin.
+    executer(&app, "DELETE FROM courrier_envois").await;
+    let encore = envoyer_a_tous(&app.state, id, Duration::ZERO).await;
+    assert!(matches!(encore, Err(Echec::Plafond(Plafond::Jour))));
+    assert_eq!(faux.messages().len(), 4);
     executer(&app, "DELETE FROM courrier_envois").await;
     envoyer_a_tous(&app.state, id, Duration::ZERO)
         .await
         .unwrap();
+    assert_eq!(faux.messages().len(), 6);
+}
+
+#[tokio::test]
+async fn une_annonce_arretee_laisse_partir_un_mot_de_passe_oublie_puis_une_inscription() {
+    let faux = FauxSmtp::demarrer().await;
+    let mut smtp = faux.config();
+    smtp.max_per_day = 10;
+    let app = TestApp::with_smtp(smtp).await;
+    for n in 0..6 {
+        app.add_user(&format!("p{n}@example.test")).await;
+    }
+    let id = publier(&app, "Texte", "").await;
+    // Plafond 10 : 6 places pour les autres courriels, 4 pour l'annonce.
+    let arret = envoyer_a_tous(&app.state, id, Duration::ZERO).await;
+    assert!(
+        matches!(arret, Err(Echec::Plafond(Plafond::Jour))),
+        "{arret:?}"
+    );
+    assert_eq!(faux.messages().len(), 4);
+    // Le dernier compte n'a pas reçu l'annonce : son « mot de passe oublié » part.
+    let (courrier, db, base) = (
+        &app.state.courrier,
+        &app.state.db,
+        &app.state.config.base_url,
+    );
+    let (pas_prevenu, user): (String, i64) =
+        sqlx::query_as("SELECT email, id FROM users ORDER BY id DESC LIMIT 1")
+            .fetch_one(db)
+            .await
+            .unwrap();
+    let now = dashu::time::now();
+    dashu::courrier::envoyer_reinit(courrier, db, base, now, &pas_prevenu, user)
+        .await
+        .expect("mot de passe oublié");
+    // Puis une inscription.
+    dashu::courrier::envoyer_verification(
+        courrier,
+        db,
+        base,
+        now,
+        "nouvelle@example.test",
+        None,
+        None,
+    )
+    .await
+    .expect("inscription");
+    assert_eq!(faux.messages().len(), 6);
+    // L'annonce, elle, reste arrêtée jusqu'à la remise à zéro.
+    let toujours = envoyer_a_tous(&app.state, id, Duration::ZERO).await;
+    assert!(matches!(toujours, Err(Echec::Plafond(Plafond::Jour))));
     assert_eq!(faux.messages().len(), 6);
 }
 

@@ -389,7 +389,7 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
         )
     } else if !courrier.place_en_nombre(&state.db, time::now()).await? {
         Some(
-            "La part du jour est atteinte (le reste est gardé aux inscriptions) : reprends demain.",
+            "La part du jour est atteinte (le reste est gardé aux inscriptions et aux mots de passe oubliés) : reprends demain.",
         )
     } else {
         None
