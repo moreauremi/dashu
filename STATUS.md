@@ -1401,3 +1401,7 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Un groupe supprimé, ou le compte de son propriétaire supprimé : chacun reprend ses agendas et ses événements dans son Perso.
 - [x] Un agenda reçu incomplet (sans fin de calendrier) est refusé et l'ancienne lecture reste. L'Accueil dit quand l'agenda a été mis à jour.
 - [ ] « Ce qui a changé » : écrit et essayé, **éteint** (`AFFICHER_CHANGEMENTS`, `src/calendar/changements.rs`) : rien n'est comparé ni affiché. À essayer d'abord sur un vrai agenda d'école. Migration `0089`. Tests `tests/integration/changements.rs`.
+
+## Les tâches dans l'Agenda (26 décembre 2026)
+
+- [x] Demande d'un testeur : les tâches datées s'affichent dans une bande « À rendre » (Jour, Semaine), se cochent sur place, et marquent leur jour dans les deux Mois. Sept jours tiennent sans défilement dès 1280 px. Sans migration, API inchangée. Tests `tests/integration/taches_agenda.rs`, `tests/js/agenda-ios.mjs`.
