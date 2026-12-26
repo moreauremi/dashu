@@ -1,0 +1,125 @@
+{% extends "layout.html" %}
+{% block title %}Administration · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{% let ios_back_href = "/settings/instance" %}
+{% let ios_back_label = "Retour à l'instance" %}
+{% let ios_title = "Administration" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+{#- Page de l'administrateur de l'installation (src/administration.rs) : des nombres, jamais une personne. -#}
+<header class="page-head">
+  <h1>Administration</h1>
+</header>
+
+<div class="settings admin">
+  <div class="admin-tete">
+    <p class="hint">Des nombres sur tout Survol, sans aucun nom. Toi seul vois cette page.</p>
+    <a class="btn" href="/administration">Actualiser</a>
+  </div>
+
+  <section class="card" aria-labelledby="a-maintenant">
+    <header class="card-head"><h2 id="a-maintenant">Maintenant</h2></header>
+    <div class="card-body">
+      <dl class="ecole-faits">
+        <div><dt>Sessions actives</dt><dd><strong>{{ actives }}</strong></dd></div>
+        <div><dt>Comptes actifs</dt><dd><strong>{{ comptes_actifs }}</strong></dd></div>
+        <div><dt>Notes ouvertes en direct</dt><dd><strong>{{ notes }}</strong></dd></div>
+      </dl>
+      <p>{% if let Some((web, app)) = web_app %}Environ {{ web }} sessions sur le web et {{ app }} dans l'app iPhone.{% else %}Le partage entre le web et l'app iPhone s'affiche à partir de 3 comptes de chaque côté.{% endif %}</p>
+      <p class="hint">Le web compte les 10 dernières minutes. L'app iPhone compte la dernière heure, car elle ne se signale qu'une fois par heure.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="a-usage">
+    <header class="card-head"><h2 id="a-usage">Usage</h2></header>
+    <div class="card-body">
+      <dl class="ecole-faits">
+        <div><dt>Actifs aujourd'hui</dt><dd><strong>{{ usage.jour }}</strong></dd></div>
+        <div><dt>Actifs sur 7 jours</dt><dd><strong>{{ usage.semaine }}</strong></dd></div>
+        <div><dt>Actifs sur 30 jours</dt><dd><strong>{{ usage.mois }}</strong></dd></div>
+        <div><dt>Comptes au total</dt><dd><strong>{{ usage.total }}</strong></dd></div>
+        <div><dt>Créés sur 7 jours</dt><dd><strong>{{ usage.nouveaux }}</strong></dd></div>
+      </dl>
+      <h3 class="instance-title">Comptes actifs par jour</h3>
+      <div class="admin-barres" aria-hidden="true">
+        <span>{{ maximum }}</span>
+        <svg viewBox="0 0 300 100" preserveAspectRatio="none" focusable="false">
+          {% for b in barres %}<rect x="{{ b.x }}" y="{{ 100 - b.hauteur }}" width="8" height="{{ b.hauteur }}"/>{% endfor %}
+        </svg>
+        <p><span>{{ barres[0].date }}</span><span>Aujourd'hui</span></p>
+      </div>
+      <details>
+        <summary>Voir les nombres jour par jour</summary>
+        <table class="admin-table">
+          <thead><tr><th scope="col">Jour</th><th scope="col">Comptes actifs</th></tr></thead>
+          <tbody>
+            {% for b in barres.iter().rev() %}
+            <tr><th scope="row">{{ b.date }}</th><td>{{ b.comptes }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </details>
+      <p class="hint">Un jour commence à minuit, heure UTC : 1 h du matin à Paris en hiver, 2 h en été.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="a-sessions">
+    <header class="card-head"><h2 id="a-sessions">Sessions ouvertes</h2></header>
+    <div class="card-body">
+      <p><strong>{{ ouvertes }}</strong> session{% if ouvertes > 1 %}s{% endif %} en tout. Une personne en a une par appareil et par navigateur.</p>
+      <table class="admin-table">
+        <thead><tr><th scope="col">Dernière activité</th><th scope="col">Sessions</th></tr></thead>
+        <tbody>
+          {% for (nom, n) in activite %}
+          <tr><th scope="row">{{ nom }}</th><td>{{ n }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if appareils.is_empty() %}
+      <p>Le détail par appareil s'affiche à partir de 3 comptes connectés.</p>
+      {% else %}
+      <table class="admin-table">
+        <thead><tr><th scope="col">Appareil</th><th scope="col">Sessions</th></tr></thead>
+        <tbody>
+          {% for (nom, n) in appareils %}
+          <tr><th scope="row">{{ nom }}</th><td>{{ n }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      {% if !navigateurs.is_empty() %}
+      <table class="admin-table">
+        <thead><tr><th scope="col">Navigateur</th><th scope="col">Sessions</th></tr></thead>
+        <tbody>
+          {% for (nom, n) in navigateurs %}
+          <tr><th scope="row">{{ nom }}</th><td>environ {{ n }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <p class="hint">Un appareil ou un navigateur qui sert à moins de 3 comptes va dans « Autres ». Si « Autres » reste trop petit, un autre type le rejoint. Les navigateurs sont arrondis à 5 près : aucun calcul ne redonne un petit nombre.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="a-sante">
+    <header class="card-head"><h2 id="a-sante">Santé</h2></header>
+    <div class="card-body">
+      <dl class="ecole-faits">
+        <div><dt>Version</dt><dd>{{ version }} <span class="muted">({{ commit }})</span></dd></div>
+        <div><dt>Dernier démarrage</dt><dd>{{ demarre }}</dd></div>
+        <div><dt>Agendas lus</dt><dd><strong>{{ agendas_lus }}</strong></dd></div>
+        <div><dt>Agendas en échec</dt><dd><strong>{{ agendas_en_echec }}</strong></dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="a-pages">
+    <header class="card-head"><h2 id="a-pages">Autres pages d'administration</h2></header>
+    <div class="card-body admin-liens">
+      {% if signalement %}<a class="btn" href="/settings/instance/signalements">Signalements et comptes suspendus</a>{% endif %}
+      <a class="btn" href="/settings/instance/annonces">Annonces à tous les comptes</a>
+      <a class="btn" href="/settings/instance">Réglages de l'instance</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

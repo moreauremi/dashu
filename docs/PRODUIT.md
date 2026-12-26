@@ -27,7 +27,7 @@ La liste fait foi dans `src/registry.rs` (`acces`, `actif_par_defaut`).
 
 ## Ce que Survol ne fait pas
 
-- **Ni publicité, ni profilage, ni statistique de visite.** On le promet dans `templates/confidentialite.html`. Une école reçoit des nombres masqués et arrondis, jamais une activité par élève (`src/ecole.rs`).
+- **Ni publicité, ni profilage, ni suivi des pages vues.** On le promet dans `templates/confidentialite.html`. La page `/administration` ne montre que des nombres sur toute l'installation (`src/administration.rs`). Une école reçoit des nombres masqués et arrondis, jamais une activité par élève (`src/ecole.rs`).
 - **Pas d'IA qui lit les contenus des comptes.** Aucune fonction d'IA n'est ouverte aux comptes d'école.
 - **Pas d'outils privés pour les autres.** Mémoire, 1Life, Portfolio et le téléchargeur de liens ne sont pas le produit : pour un compte sans accès, ils n'existent pas (404, pas un message « interdit »).
 - **Pas d'installation à part pour l'école.** Tout le monde est sur le même Survol ; l'isolation se fait dans le code.
