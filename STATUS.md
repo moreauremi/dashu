@@ -1411,3 +1411,7 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Relecture des écrans par quelqu'un qui découvre Survol : « À faire » au lieu de « À rendre », lien « Agenda du groupe » dans l'Agenda, « Ne plus partager », message clair d'un agenda en échec, toute la ligne de « Ta journée » ouvre le cours, message après « Accepter ».
 - [x] Essais justes à minuit, le dimanche et aux changements d'heure.
 - [ ] La visite guidée dit encore « Ton emploi du temps ».
+
+## Page d'administration (27 décembre 2026)
+
+- [x] `/administration`, pour l'administrateur de l'installation seul : comptes actifs, sessions par appareil, santé, en nombres arrondis et sans nom ; le détail à partir de 10 comptes. Aucune donnée notée en plus. Texte de Confidentialité validé par Rémi. Tests `tests/integration/administration.rs`.
