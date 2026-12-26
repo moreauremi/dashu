@@ -799,11 +799,10 @@ impl Live {
         }
     }
 
-    /// Sort de la session les pages du compte, s'il ne peut plus écrire dans la note.
-    async fn sortir(&self, db: &SqlitePool, user: i64, note: i64) {
-        let Some(message) = refus(db, user, note).await else {
-            return;
-        };
+    /// Sort de la session les pages du compte, s'il ne peut plus écrire dans la note. Rend alors le message qui leur
+    /// dit pourquoi.
+    async fn sortir(&self, db: &SqlitePool, user: i64, note: i64) -> Option<Value> {
+        let message = refus(db, user, note).await?;
         if let Some(room) = self.rooms().get_mut(&note) {
             room.sortis.insert(user);
             room.peers.retain(|_, peer| {
@@ -814,6 +813,7 @@ impl Live {
                 !partie
             });
         }
+        Some(message)
     }
 
     /// Nombre de sessions ouvertes (pour les tests).
@@ -977,7 +977,11 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
         let _ = socket.send(text(&json!({ "type": "full" }))).await;
         return;
     };
-    if partir(&mut socket, Message::Text(init)).await {
+    // Relu une fois entré : un retrait ou un passage en lecture seule arrivé
+    // depuis l'ouverture n'a pas pu prévenir cette page.
+    if let Some(message) = state.live.sortir(&state.db, who.user_id, note).await {
+        let _ = socket.send(text(&message)).await;
+    } else if partir(&mut socket, Message::Text(init)).await {
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         heartbeat.tick().await;
         // Un iPhone entré dans un tunnel ne ferme rien : sans signe de vie entre

@@ -18,7 +18,7 @@ use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteExecutor, SqlitePool};
 
 use crate::AppState;
 use crate::auth::session::Ctx;
@@ -108,7 +108,7 @@ pub fn height(folders: &[Folder], id: i64) -> usize {
 
 /// Tous les dossiers des espaces d'un compte, triés par nom. Ils sont peu nombreux : on
 /// les lit en une fois plutôt que dossier par dossier.
-pub async fn all(db: &SqlitePool, user: i64) -> AppResult<Vec<Folder>> {
+pub async fn all(db: impl SqliteExecutor<'_>, user: i64) -> AppResult<Vec<Folder>> {
     let mut folders: Vec<Folder> = sqlx::query!(
         r#"SELECT id AS "id!", space_id, parent_id, name FROM folders
            WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
@@ -130,7 +130,7 @@ pub async fn all(db: &SqlitePool, user: i64) -> AppResult<Vec<Folder>> {
 
 /// Un dossier d'un espace du compte, ou rien (y compris s'il est dans un espace
 /// où le compte n'est pas).
-pub async fn find(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Folder>> {
+pub async fn find(db: impl SqliteExecutor<'_>, user: i64, id: i64) -> AppResult<Option<Folder>> {
     Ok(sqlx::query!(
         "SELECT space_id, parent_id, name FROM folders WHERE id = ?2
            AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
@@ -148,16 +148,28 @@ pub async fn find(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Folde
 }
 
 /// Dossier de destination d'un élément rangé dans l'espace `space` : `None`
-/// pour la racine de l'espace. Un dossier d'un espace inaccessible, ou d'un autre
-/// espace que celui demandé, répond 404.
+/// pour la racine de l'espace. Un espace inaccessible, ou un dossier d'un autre
+/// espace que celui demandé, répond 404. À lire dans la transaction qui range :
+/// le compte a pu être retiré de l'espace entre-temps.
 pub async fn target(
-    db: &SqlitePool,
+    db: impl SqliteExecutor<'_>,
     user: i64,
     space: i64,
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
     let Some(id) = folder else {
-        return Ok(None);
+        let ouvert = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!: i64" FROM space_access WHERE user_id = ? AND space_id = ?"#,
+            user,
+            space
+        )
+        .fetch_one(db)
+        .await?;
+        return if ouvert > 0 {
+            Ok(None)
+        } else {
+            Err(AppError::NotFound)
+        };
     };
     match find(db, user, id).await? {
         Some(found) if found.space_id == space => Ok(Some(found.id)),
@@ -524,11 +536,7 @@ pub async fn delete(
     axum::Form(form): axum::Form<DeleteForm>,
 ) -> AppResult<Response> {
     let user = ctx.user.id;
-    let folder = find(&state.db, user, id).await?.ok_or(AppError::NotFound)?;
-    let space = ctx.space_by_id(folder.space_id).ok_or(AppError::NotFound)?;
-    let back = view_url(&space.slug, folder.parent_id);
-    let folders = all(&state.db, user).await?;
-    let inside = contents(&state.db, user, &folders)
+    let inside = contents(&state.db, user, &all(&state.db, user).await?)
         .await?
         .get(&id)
         .copied()
@@ -544,9 +552,17 @@ pub async fn delete(
             ));
         }
     };
-    let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
 
+    // Une seule transaction, accès compris : tout part, ou rien.
     let mut tx = crate::files::quota::begin(&state.db).await?;
+    let folders = all(&mut *tx, user).await?;
+    let folder = folders
+        .iter()
+        .find(|f| f.id == id)
+        .ok_or(AppError::NotFound)?;
+    let space = ctx.space_by_id(folder.space_id).ok_or(AppError::NotFound)?;
+    let back = view_url(&space.slug, folder.parent_id);
+    let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
     crate::verrou::dossier(&mut *tx, user, id).await?;
     if !erase {
         // Le contenu va dans le dossier du dessus (la racine de l'espace pour
@@ -596,10 +612,10 @@ pub async fn delete(
             }
         }
     }
-    tx.commit().await?;
     // Le dossier (et, s'il fallait tout supprimer, son contenu) part dans la
     // corbeille : 30 jours pour le restaurer.
-    crate::trash::folder(&state.db, crate::trash::Who::site(user), &folder).await?;
+    crate::trash::folder_in(&mut tx, crate::trash::Who::site(user), folder).await?;
+    tx.commit().await?;
 
     let message = if inside.is_empty() {
         format!("Dossier « {} » mis dans la corbeille", folder.name)
@@ -684,12 +700,16 @@ pub(crate) async fn move_to(
     target: &Space,
     parent_id: Option<i64>,
 ) -> AppResult<Moved> {
-    let folders = all(db, user).await?;
+    // Verrou d'écriture pris d'entrée : l'accès et l'arbre lus ici valent encore
+    // au moment d'écrire.
+    let mut tx = crate::files::quota::begin(db).await?;
+    // Le dossier de destination doit être dans l'espace choisi.
+    self::target(&mut *tx, user, target.id, parent_id).await?;
+    let folders = all(&mut *tx, user).await?;
     let folder = folders
         .iter()
         .find(|f| f.id == id)
         .ok_or(AppError::NotFound)?;
-    // Le dossier de destination doit être dans l'espace choisi.
     let parent = match parent_id {
         Some(pid) => Some(
             folders
@@ -733,7 +753,6 @@ pub(crate) async fn move_to(
         return Ok(Moved::Refused(message));
     }
 
-    let mut tx = crate::files::quota::begin(db).await?;
     if target.id != folder.space_id {
         match crate::verrou::dossier(&mut *tx, user, id).await {
             Err(AppError::Protege(message)) => return Ok(Moved::Refused(message)),

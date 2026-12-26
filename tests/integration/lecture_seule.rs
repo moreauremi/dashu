@@ -472,6 +472,13 @@ async fn un_dossier_qui_en_contient_ne_part_pas() {
         .post("/folders/900/delete", &[("contenu", "supprimer")])
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    // Bob ne le sort pas de la corbeille, et ne l'efface pas.
+    let jete = etat(&c).await;
+    for geste in ["restore", "erase"] {
+        let chemin = format!("/settings/trash/dossier/900/{geste}");
+        assert_eq!(c.bob.post(&chemin, &[]).await.status, FERME, "{geste}");
+    }
+    assert_eq!(jete, etat(&c).await);
 }
 
 #[tokio::test]
@@ -691,4 +698,291 @@ async fn un_compte_supprime_laisse_ses_notes_au_proprietaire() {
     let html = page(&mut c.alice, &format!("/notes/{note}")).await;
     assert!(html.contains("data-edit-toggle"));
     assert!(!html.contains(&format!("/notes/{note}/lecture-seule")));
+}
+
+#[tokio::test]
+async fn les_commandes_refusent() {
+    let mut c = cas().await;
+    let ici = format!("/notes/{}", c.note);
+    let r = c.alice.command("/tag Cours", &ici).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let avant = etat(&c).await;
+    for ligne in ["/tag Bob", "/untag Cours", "/pin"] {
+        let r = c.bob.command(ligne, &ici).await;
+        assert!(r.body.contains("lecture seule"), "{ligne} : {}", r.body);
+        assert_eq!(avant, etat(&c).await, "{ligne}");
+    }
+}
+
+#[tokio::test]
+async fn le_connecteur_refuse_les_liens_et_les_dossiers() {
+    let mut c = cas().await;
+    let alice = c.app.user_id(ALICE).await;
+    let sql = format!(
+        "INSERT INTO folders (id, user_id, space_id, name, created_at)
+           VALUES (900, {alice}, {}, 'Réseaux', 0);
+         UPDATE files SET folder_id = 900 WHERE id = {};",
+        c.ecole, c.fichier,
+    );
+    executer(&c.app, &sql).await;
+    let chemin = format!("/files/{}/share", c.fichier);
+    let r = c.alice.post(&chemin, &[("duree", "1j")]).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let lien = nombre(&c.app, "SELECT id FROM share_links").await;
+    let t = token(&c.app, BOB, "Essai").await;
+    let avant = etat(&c).await;
+    for (nom, arguments) in [
+        ("revoquer_lien", json!({ "id": c.fichier, "link": lien })),
+        ("modifier_dossier", json!({ "id": 900, "space": "perso" })),
+        ("supprimer_dossier", json!({ "id": 900 })),
+    ] {
+        let rendu: Value = tool(&c.app, &t, nom, arguments).await;
+        assert_eq!(rendu["isError"], true, "{nom} : {rendu}");
+        assert!(
+            rendu.to_string().contains("lecture seule"),
+            "{nom} : {rendu}"
+        );
+        assert_eq!(avant, etat(&c).await, "{nom}");
+    }
+    let sql = format!(
+        "SELECT (SELECT count(*) FROM share_links WHERE revoked_at IS NULL)
+              + (SELECT count(*) FROM folders WHERE id = 900 AND space_id = {})",
+        c.ecole
+    );
+    assert_eq!(
+        nombre(&c.app, &sql).await,
+        2,
+        "le lien et le dossier restent"
+    );
+}
+
+// ---------------------------------------------------------------------
+// Copier : la place, et rien qui traîne
+// ---------------------------------------------------------------------
+
+/// Les contenus rangés sur le disque : ni vignette, ni envoi en cours.
+fn contenus(app: &TestApp) -> usize {
+    app.stored_files()
+        .iter()
+        .filter(|chemin| chemin.extension().is_none())
+        .count()
+}
+
+/// Bob a juste la place d'une copie du fichier (16 octets).
+async fn place_pour_une_copie(c: &Cas) {
+    let bob = c.app.user_id(BOB).await;
+    let sql = format!("UPDATE users SET quota_bytes = 20 WHERE id = {bob}");
+    executer(&c.app, &sql).await;
+}
+
+#[tokio::test]
+async fn une_copie_compte_les_envois_ouverts_et_temporaire() {
+    let mut c = cas().await;
+    place_pour_une_copie(&c).await;
+    let copier = format!("/files/{}/copier", c.fichier);
+    let r = c.bob.start_upload("envoi.pdf", 10).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let r = c.bob.post(&copier, &[]).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "envoi ouvert");
+    executer(&c.app, "DELETE FROM uploads").await;
+
+    let r = c.bob.upload_to_tools("outil.pdf", b"%PDF-1.4 x").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let r = c.bob.post(&copier, &[]).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "Temporaire");
+    assert_eq!(contenus(&c.app), 2, "aucune copie sur le disque");
+    executer(&c.app, "DELETE FROM files WHERE expires_at IS NOT NULL").await;
+
+    let r = c.bob.post(&copier, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(nombre(&c.app, "SELECT count(*) FROM uploads").await, 0);
+}
+
+#[tokio::test]
+async fn deux_copies_en_meme_temps_ne_depassent_pas_la_place() {
+    let mut c = cas().await;
+    place_pour_une_copie(&c).await;
+    let mut autre = c.app.logged_in(BOB).await;
+    let copier = format!("/files/{}/copier", c.fichier);
+    let (a, b) = tokio::join!(c.bob.post(&copier, &[]), autre.post(&copier, &[]));
+    let mut statuts = [a.status.as_u16(), b.status.as_u16()];
+    statuts.sort();
+    assert_eq!(statuts, [303, 413], "{} {}", a.body, b.body);
+    assert_eq!(nombre(&c.app, "SELECT count(*) FROM files").await, 2);
+    assert_eq!(nombre(&c.app, "SELECT count(*) FROM uploads").await, 0);
+    assert_eq!(contenus(&c.app), 2);
+}
+
+#[tokio::test]
+async fn une_copie_abandonnee_par_le_navigateur_ne_laisse_rien_trainer() {
+    let mut c = cas().await;
+    let copier = format!("/files/{}/copier", c.fichier);
+    // Le verrou d'écriture, tenu ici, arrête la copie en route.
+    let tenu = c.app.state.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let part = tokio::time::timeout(ATTENTE, c.bob.post(&copier, &[])).await;
+    assert!(part.is_err(), "la copie attend le verrou");
+    tenu.commit().await.unwrap();
+    for _ in 0..50 {
+        if nombre(&c.app, "SELECT count(*) FROM files").await == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(nombre(&c.app, "SELECT count(*) FROM files").await, 2);
+    assert_eq!(nombre(&c.app, "SELECT count(*) FROM uploads").await, 0);
+    assert_eq!(contenus(&c.app), 2, "chaque contenu a sa ligne");
+}
+
+// ---------------------------------------------------------------------
+// Un membre retiré pendant que sa demande attend
+// ---------------------------------------------------------------------
+
+/// Le temps qu'une demande arrive jusqu'au verrou d'écriture.
+const ATTENTE: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Où est chaque note, fichier et dossier.
+async fn places(app: &TestApp) -> String {
+    sqlx::query_scalar(
+        "SELECT group_concat(place, ' ') FROM (
+           SELECT 'n' || id || ':' || space_id || ':' || coalesce(folder_id, 0) AS place FROM notes
+           UNION SELECT 'f' || id || ':' || space_id || ':' || coalesce(folder_id, 0) FROM files
+           UNION SELECT 'd' || id || ':' || space_id || ':' || coalesce(parent_id, 0) FROM folders
+           ORDER BY place)",
+    )
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn un_membre_retire_pendant_sa_demande_ne_change_plus_rien() {
+    let mut c = cas().await;
+    let alice = c.app.user_id(ALICE).await;
+    let bob = c.app.user_id(BOB).await;
+    let perso = c.app.space_id(BOB, "perso").await;
+    // Rien n'est fermé : seul l'accès compte ici.
+    regler(&mut c.alice, "notes", c.note, "non").await;
+    regler(&mut c.alice, "files", c.fichier, "non").await;
+    let sql = format!(
+        "INSERT INTO folders (id, user_id, space_id, name, created_at) VALUES
+           (900, {alice}, {ecole}, 'Plein', 0), (901, {alice}, {ecole}, 'Vide', 0),
+           (902, {alice}, {ecole}, 'Jeté', 0);
+         UPDATE notes SET folder_id = 900 WHERE id = {};",
+        c.note,
+        ecole = c.ecole,
+    );
+    executer(&c.app, &sql).await;
+    let jetee = note_in(&c.app, ALICE, "ecole", "Jetée").await;
+    let jete = envoyer(&mut c.alice, "jeté.pdf", c.ecole).await;
+    for chemin in [
+        format!("/notes/{jetee}/delete"),
+        format!("/files/{jete}/delete"),
+        "/folders/902/delete".to_string(),
+    ] {
+        let r = c.alice.post(&chemin, &[]).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{chemin}");
+    }
+    let a_bob = note_in(&c.app, BOB, "perso", "À Bob").await;
+    let pdf = envoyer(&mut c.bob, "bob.pdf", perso).await;
+    let (ecole, perso) = (c.ecole.to_string(), perso.to_string());
+
+    let avant = places(&c.app).await;
+    for (chemin, champs) in [
+        (
+            "/folders/900/delete".to_string(),
+            vec![("contenu", "supprimer")],
+        ),
+        (
+            "/folders/900/delete".to_string(),
+            vec![("contenu", "remonter")],
+        ),
+        (
+            "/folders/900/move".to_string(),
+            vec![("space_id", perso.as_str())],
+        ),
+        (
+            "/folders/900/move".to_string(),
+            vec![("space_id", ecole.as_str()), ("folder_id", "901")],
+        ),
+        (format!("/settings/trash/note/{jetee}/restore"), vec![]),
+        (format!("/settings/trash/fichier/{jete}/restore"), vec![]),
+        ("/settings/trash/dossier/902/restore".to_string(), vec![]),
+        ("/settings/trash/dossier/902/erase".to_string(), vec![]),
+        (
+            format!("/notes/{a_bob}/move"),
+            vec![("space_id", ecole.as_str())],
+        ),
+        (
+            format!("/files/{pdf}/move"),
+            vec![("space_id", ecole.as_str())],
+        ),
+    ] {
+        let mut tenu = c.app.state.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let retrait = async {
+            tokio::time::sleep(ATTENTE).await;
+            sqlx::query("DELETE FROM space_members WHERE space_id = ? AND user_id = ?")
+                .bind(c.ecole)
+                .bind(bob)
+                .execute(&mut *tenu)
+                .await
+                .unwrap();
+            tenu.commit().await.unwrap();
+        };
+        let (r, ()) = tokio::join!(c.bob.post(&chemin, &champs), retrait);
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{chemin} {champs:?}");
+        assert_eq!(avant, places(&c.app).await, "{chemin} {champs:?}");
+        c.app.share_space(ALICE, "ecole", BOB).await;
+    }
+}
+
+// ---------------------------------------------------------------------
+// Liens publics, et le propriétaire qui remplace
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn chacun_coupe_toujours_son_propre_lien() {
+    let mut c = cas().await;
+    regler(&mut c.alice, "files", c.fichier, "non").await;
+    let base = format!("/files/{}", c.fichier);
+    let mut liens = Vec::new();
+    for client in [&mut c.alice, &mut c.bob] {
+        let r = client
+            .post(&format!("{base}/share"), &[("duree", "1j")])
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let id = nombre(&c.app, "SELECT max(id) FROM share_links").await;
+        liens.extend([format!("{base}/share/{id}/revoke")]);
+    }
+    let (d_alice, de_bob) = (&liens[0], &liens[1]);
+    regler(&mut c.alice, "files", c.fichier, "oui").await;
+
+    // Bob ne voit que le sien, sans pouvoir en créer.
+    let html = page(&mut c.bob, &base).await;
+    assert!(html.contains(de_bob.as_str()));
+    assert!(!html.contains(d_alice.as_str()));
+    assert!(!html.contains(&format!("hx-post=\"{base}/share\"")));
+    assert_eq!(c.bob.post(d_alice, &[]).await.status, FERME);
+    let r = c.bob.post(de_bob, &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(!r.body.contains("/share"), "{}", r.body);
+    let actifs = "SELECT count(*) FROM share_links WHERE revoked_at IS NULL";
+    assert_eq!(nombre(&c.app, actifs).await, 1, "celui d'Alice reste");
+    let html = page(&mut c.bob, &base).await;
+    assert!(!html.contains("pm-share"), "plus rien à couper");
+}
+
+#[tokio::test]
+async fn le_proprietaire_qui_remplace_devient_l_auteur() {
+    let mut c = cas().await;
+    let de_bob = envoyer(&mut c.bob, "bob.pdf", c.ecole).await;
+    regler(&mut c.bob, "files", de_bob, "oui").await;
+    let suite = format!("&remplace=fichier-{de_bob}");
+    let r = deposer(&mut c.alice, "bob.pdf", b"%PDF-1.4 deux", c.ecole, &suite).await;
+    let neuf: i64 = r.header("x-file-id").parse().unwrap();
+    let nom = [("name", "à bob")];
+    let renommer = format!("/files/{neuf}/rename");
+    assert_eq!(c.bob.post(&renommer, &nom).await.status, FERME);
+    regler(&mut c.alice, "files", neuf, "non").await;
+    let r = c.bob.post(&renommer, &nom).await;
+    assert!(!r.status.is_client_error(), "{} {}", r.status, r.body);
 }

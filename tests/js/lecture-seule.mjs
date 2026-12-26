@@ -81,6 +81,12 @@ try {
   await b1.keyboard.type("x");
   assert.equal(await b1.locator(".ProseMirror").count(), 1, "rouverte");
 
+  etape = "un lien public créé par l'autre membre, avant la fermeture";
+  const f1 = await ouvrir(sacha, `/e/commun/files/${fichier}`);
+  await f1.click('[popovertarget="pm-share"]');
+  await f1.click("#file-share button:has-text('1 jour')");
+  await f1.waitForSelector("#share-link");
+
   etape = "la copie, la liste et le fichier";
   sql(s.dir, `UPDATE notes SET lecture_seule = 1 WHERE id = ${note}; UPDATE files SET lecture_seule = 1 WHERE id = ${fichier};`);
   const b2 = await ouvrir(sacha, "/e/commun/files");
@@ -89,7 +95,12 @@ try {
   assert.deepEqual(await b2.$$eval("#pm-actions-note button", (t) => t.filter((x) => x.checkVisibility()).map((x) => x.innerText.trim())), ["Copier dans mes fichiers"]);
   await b2.keyboard.press("Escape");
   await garder("membre_liste", b2);
-  await garder("membre_fichier", await ouvrir(sacha, `/e/commun/files/${fichier}`));
+  const f2 = await ouvrir(sacha, `/e/commun/files/${fichier}`);
+  await garder("membre_fichier", f2);
+  await f2.click('[popovertarget="pm-share"]');
+  assert.equal(await f2.locator("#file-share .share-durations").count(), 0, "plus de lien à créer");
+  await f2.click("#file-share button:has-text('Révoquer')");
+  await f2.waitForSelector("#file-share:has-text('Plus aucun lien')");
   const a2 = await ouvrir(bureau, "/e/ecole/files");
   await garder("autrice_liste", a2);
   await garder("autrice_fichier", await ouvrir(bureau, `/e/ecole/files/${fichier}`));

@@ -137,17 +137,17 @@ async fn next_op(tx: &mut Transaction<'_, Sqlite>) -> sqlx::Result<i64> {
 
 /// Met une note dans la corbeille. 404 si elle n'est pas accessible.
 pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
+    // Le verrou d'écriture dès l'ouverture : la transaction lit d'abord, et un
+    // enregistrement arrivé entre-temps la ferait échouer (« database is locked »).
+    let mut tx = verrou::ecrire(db, who.user, Element::Note(id)).await?;
     let space = sqlx::query_scalar!(
         "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         id,
         who.user
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    // Le verrou d'écriture dès l'ouverture : la transaction lit d'abord, et un
-    // enregistrement arrivé entre-temps la ferait échouer (« database is locked »).
-    let mut tx = verrou::ecrire(db, who.user, Element::Note(id)).await?;
     note_in(&mut tx, who, id, space).await?;
     tx.commit().await?;
     tracing::info!("note mise dans la corbeille");
@@ -239,8 +239,10 @@ pub(crate) async fn file_in(
 /// Met un tableau (src/tableaux) dans la corbeille. 404 s'il n'est pas
 /// accessible. Rend son espace d'origine.
 pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
-    let space = crate::tableaux::trouver(db, who.user, id).await?.space_id;
     let mut tx = crate::files::quota::begin(db).await?;
+    let space = crate::tableaux::trouver(&mut *tx, who.user, id)
+        .await?
+        .space_id;
     let bin = bin_of(&mut tx, space).await?;
     crate::tableaux::jeter(&mut tx, who, id, bin).await?;
     tx.commit().await?;
@@ -249,13 +251,29 @@ pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
 }
 
 /// Met un dossier dans la corbeille avec tout ce qu'il contient :
-/// sous-dossiers, notes, fichiers. Ses liens de partage sont révoqués.
-pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult<()> {
-    let now = time::now();
+/// sous-dossiers, notes, fichiers. Ses liens de partage sont révoqués. 404
+/// s'il n'est pas accessible.
+pub async fn folder(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     let mut tx = crate::files::quota::begin(db).await?;
-    verrou::dossier(&mut *tx, who.user, folder.id).await?;
-    let bin = bin_of(&mut tx, folder.space_id).await?;
-    let op = next_op(&mut tx).await?;
+    let folder = folders::find(&mut *tx, who.user, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    verrou::dossier(&mut *tx, who.user, id).await?;
+    folder_in(&mut tx, who, &folder).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Le travail de [`folder`] dans la transaction de l'appelant, qui y a lu le
+/// dossier et vérifié son contenu ([`verrou::dossier`]).
+pub(crate) async fn folder_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    who: Who<'_>,
+    folder: &Folder,
+) -> sqlx::Result<()> {
+    let now = time::now();
+    let bin = bin_of(tx, folder.space_id).await?;
+    let op = next_op(tx).await?;
     // Le dossier lui-même : à la racine de la corbeille, son parent noté, son
     // nom mis de côté (un autre « Math » peut déjà y être).
     sqlx::query!(
@@ -271,7 +289,7 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
         op,
         folder.id
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     // Ses sous-dossiers, à tous les niveaux (cinq niveaux de dossiers au plus),
     // le suivent. `UNION` plutôt que `UNION ALL` : une boucle dans la base,
@@ -293,7 +311,7 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
         op,
         folder.id
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     // Ce qu'ils contiennent : rangé dans le même dossier, à l'abri.
     sqlx::query!(
@@ -306,7 +324,7 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
         who.via,
         op
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query!(
         "UPDATE files SET space_id = ?1, deleted_at = ?2, deleted_by = ?3, deleted_via = ?4,
@@ -318,7 +336,7 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
         who.via,
         op
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query!(
         "UPDATE share_links SET revoked_at = ?1
@@ -327,16 +345,15 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
         now,
         op
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     // Un envoi en cours vers ce dossier arrivera à la racine de l'espace.
     sqlx::query!(
         "UPDATE uploads SET folder_id = NULL WHERE folder_id IN (SELECT id FROM folders WHERE trash_op = ?)",
         op
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     tracing::info!("dossier mis dans la corbeille");
     Ok(())
 }
@@ -448,20 +465,29 @@ impl Kind {
 
 /// Refuse un élément que son auteur a laissé en lecture seule, ou un dossier qui
 /// en a emporté un. Un élément que le compte ne voit pas passe : la suite répond
-/// 404. Dans la corbeille, le réglage ne change plus.
-async fn modifiable(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResult<()> {
+/// 404. Rend la transaction où écrire, verrou pris d'entrée : l'accès s'y relit.
+async fn modifiable(
+    db: &SqlitePool,
+    user: i64,
+    kind: Kind,
+    id: i64,
+) -> AppResult<Transaction<'static, Sqlite>> {
+    let mut tx = crate::files::quota::begin(db).await?;
     let sql = match kind {
         Kind::Note => "SELECT trash_op FROM notes WHERE id = ? AND trash_root = 1",
         Kind::File => "SELECT trash_op FROM files WHERE id = ? AND trash_root = 1",
         Kind::Folder => "SELECT trash_op FROM folders WHERE id = ? AND trash_root = 1",
-        Kind::Space | Kind::Tableau => return Ok(()),
+        Kind::Space | Kind::Tableau => return Ok(tx),
     };
-    let op: Option<Option<i64>> = sqlx::query_scalar(sql).bind(id).fetch_optional(db).await?;
+    let op: Option<Option<i64>> = sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
     match op.flatten() {
-        Some(op) if verrou::corbeille(db, user).await?.contains(&op) => {
+        Some(op) if verrou::corbeille(&mut *tx, user).await?.contains(&op) => {
             Err(AppError::Protege(verrou::CORBEILLE.into()))
         }
-        _ => Ok(()),
+        _ => Ok(tx),
     }
 }
 
@@ -474,13 +500,18 @@ struct Origin {
 
 /// L'espace d'origine d'un élément de la corbeille accessible au compte, et
 /// son dossier s'il est encore là, dans cet espace, hors de la corbeille.
-async fn origin(db: &SqlitePool, user: i64, bin: i64, folder: Option<i64>) -> AppResult<Origin> {
+async fn origin(
+    tx: &mut Transaction<'_, Sqlite>,
+    user: i64,
+    bin: i64,
+    folder: Option<i64>,
+) -> AppResult<Origin> {
     let space_id = sqlx::query_scalar!(
         r#"SELECT space_id AS "space_id!: i64" FROM trash_access WHERE user_id = ? AND trash_id = ?"#,
         user,
         bin
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut **tx)
     .await?
     .ok_or(AppError::NotFound)?;
     let folder_id = match folder {
@@ -489,7 +520,7 @@ async fn origin(db: &SqlitePool, user: i64, bin: i64, folder: Option<i64>) -> Ap
             folder,
             space_id
         )
-        .fetch_optional(db)
+        .fetch_optional(&mut **tx)
         .await?,
         None => None,
     };
@@ -528,17 +559,17 @@ impl Restored {
 /// espace si son dossier n'existe plus. Renvoie où il est revenu.
 pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResult<Restored> {
     kind.open(db, user).await?;
-    modifiable(db, user, kind, id).await?;
     match kind {
         Kind::Note => {
+            let mut tx = modifiable(db, user, kind, id).await?;
             let row = sqlx::query!(
                 r#"SELECT space_id, trash_folder_id, title FROM notes WHERE id = ? AND trash_root = 1"#,
                 id
             )
-            .fetch_optional(db)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(AppError::NotFound)?;
-            let to = origin(db, user, row.space_id, row.trash_folder_id).await?;
+            let to = origin(&mut tx, user, row.space_id, row.trash_folder_id).await?;
             sqlx::query!(
                 "UPDATE notes SET space_id = ?, folder_id = ?, deleted_at = NULL, deleted_by = NULL,
                    deleted_via = NULL, trash_op = NULL, trash_root = 0, trash_folder_id = NULL
@@ -547,8 +578,9 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
                 to.folder_id,
                 id
             )
-            .execute(db)
+            .execute(&mut *tx)
             .await?;
+            tx.commit().await?;
             Ok(Restored::at(
                 crate::notes::nom_de(db, id, crate::notes::cle::cle().titre(id, &row.title)?)
                     .await?,
@@ -557,14 +589,15 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
             ))
         }
         Kind::File => {
+            let mut tx = modifiable(db, user, kind, id).await?;
             let row = sqlx::query!(
                 r#"SELECT space_id, trash_folder_id, name FROM files WHERE id = ? AND trash_root = 1"#,
                 id
             )
-            .fetch_optional(db)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(AppError::NotFound)?;
-            let to = origin(db, user, row.space_id, row.trash_folder_id).await?;
+            let to = origin(&mut tx, user, row.space_id, row.trash_folder_id).await?;
             // Ses liens de partage ont été révoqués à la suppression : on le
             // dira, ils ne reviennent pas.
             let revoked_links = sqlx::query_scalar!(
@@ -572,7 +605,7 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
                    WHERE l.file_id = ? AND l.revoked_at IS NOT NULL AND l.revoked_at >= f.deleted_at"#,
                 id
             )
-            .fetch_one(db)
+            .fetch_one(&mut *tx)
             .await?;
             sqlx::query!(
                 "UPDATE files SET space_id = ?, folder_id = ?, deleted_at = NULL, deleted_by = NULL,
@@ -582,14 +615,15 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
                 to.folder_id,
                 id
             )
-            .execute(db)
+            .execute(&mut *tx)
             .await?;
+            tx.commit().await?;
             Ok(Restored {
                 revoked_links,
                 ..Restored::at(row.name, row.trash_folder_id, &to)
             })
         }
-        Kind::Folder => restore_folder(db, user, id).await,
+        Kind::Folder => restore_folder(modifiable(db, user, kind, id).await?, user, id).await,
         Kind::Tableau => {
             let (name, space_id) = crate::tableaux::reprendre(db, user, id).await?;
             Ok(Restored {
@@ -613,17 +647,21 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
     }
 }
 
-async fn restore_folder(db: &SqlitePool, user: i64, id: i64) -> AppResult<Restored> {
+async fn restore_folder(
+    mut tx: Transaction<'static, Sqlite>,
+    user: i64,
+    id: i64,
+) -> AppResult<Restored> {
     let row = sqlx::query!(
         r#"SELECT space_id, trash_folder_id, coalesce(trash_name, name) AS "name!: String",
                   trash_op AS "op!: i64"
            FROM folders WHERE id = ? AND trash_root = 1 AND trash_op IS NOT NULL"#,
         id
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let mut to = origin(db, user, row.space_id, row.trash_folder_id).await?;
+    let mut to = origin(&mut tx, user, row.space_id, row.trash_folder_id).await?;
     let wanted = row.trash_folder_id;
     // Cinq niveaux de dossiers au plus : s'il ne tient plus dans son ancien dossier avec
     // ses sous-dossiers (ce dossier a pu descendre entre-temps), il revient à
@@ -642,9 +680,9 @@ async fn restore_folder(db: &SqlitePool, user: i64, id: i64) -> AppResult<Restor
         id,
         limit
     )
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
-    let all = folders::all(db, user).await?;
+    let all = folders::all(&mut *tx, user).await?;
     let height = usize::try_from(height).unwrap_or(usize::MAX);
     if to.folder_id.is_some()
         && folders::depth(&all, to.folder_id).saturating_add(height) > folders::MAX_DEPTH
@@ -655,7 +693,6 @@ async fn restore_folder(db: &SqlitePool, user: i64, id: i64) -> AppResult<Restor
     let taken = folders::neighbours(&all, to.space_id, to.folder_id, None);
     let name = folders::free_name(&taken, &row.name);
 
-    let mut tx = db.begin().await?;
     sqlx::query!(
         "UPDATE folders SET space_id = ?, parent_id = ?, name = ?, trash_name = NULL WHERE id = ?",
         to.space_id,
@@ -753,21 +790,22 @@ async fn restore_space(db: &SqlitePool, user: i64, id: i64) -> AppResult<String>
 pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResult<()> {
     let db = &state.db;
     kind.open(db, user).await?;
-    modifiable(db, user, kind, id).await?;
     let keys = match kind {
         Kind::Note => {
+            let mut tx = modifiable(db, user, kind, id).await?;
             let deleted = sqlx::query!(
                 "DELETE FROM notes WHERE id = ? AND trash_root = 1
                    AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?)",
                 id,
                 user
             )
-            .execute(db)
+            .execute(&mut *tx)
             .await?
             .rows_affected();
             if deleted == 0 {
                 return Err(AppError::NotFound);
             }
+            tx.commit().await?;
             crate::notes::prune_orphan_tags(db, user).await?;
             Vec::new()
         }
@@ -775,18 +813,23 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
             crate::tableaux::effacer(db, user, id).await?;
             Vec::new()
         }
-        Kind::File => sqlx::query_scalar!(
-            r#"DELETE FROM files WHERE id = ? AND trash_root = 1
+        Kind::File => {
+            let mut tx = modifiable(db, user, kind, id).await?;
+            let key = sqlx::query_scalar!(
+                r#"DELETE FROM files WHERE id = ? AND trash_root = 1
                  AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?)
                RETURNING storage_key AS "storage_key!""#,
-            id,
-            user
-        )
-        .fetch_optional(db)
-        .await?
-        .map(|key| vec![key])
-        .ok_or(AppError::NotFound)?,
+                id,
+                user
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::NotFound)?;
+            tx.commit().await?;
+            vec![key]
+        }
         Kind::Folder => {
+            let mut tx = modifiable(db, user, kind, id).await?;
             let op = sqlx::query_scalar!(
                 r#"SELECT trash_op AS "op!: i64" FROM folders WHERE id = ? AND trash_root = 1
                      AND trash_op IS NOT NULL
@@ -794,10 +837,13 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
                 id,
                 user
             )
-            .fetch_optional(db)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(AppError::NotFound)?;
-            erase_op(db, op).await?
+            let keys = erase_op(&mut tx, op).await?;
+            tx.commit().await?;
+            crate::notes::prune_orphan_tags(db, user).await?;
+            keys
         }
         Kind::Space => {
             sqlx::query_scalar!(
@@ -818,33 +864,30 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
 
 /// Efface tout ce qu'une opération a mis dans la corbeille (un dossier et
 /// son contenu). Renvoie les clés des fichiers à effacer du disque.
-async fn erase_op(db: &SqlitePool, op: i64) -> AppResult<Vec<String>> {
-    let mut tx = db.begin().await?;
+async fn erase_op(tx: &mut Transaction<'_, Sqlite>, op: i64) -> sqlx::Result<Vec<String>> {
     let keys = sqlx::query_scalar!(
         r#"DELETE FROM files WHERE trash_op = ? AND deleted_at IS NOT NULL
            RETURNING storage_key AS "storage_key!""#,
         op
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     sqlx::query!(
         "DELETE FROM notes WHERE trash_op = ? AND deleted_at IS NOT NULL",
         op
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     // Les sous-dossiers d'abord, puis le dossier mis dans la corbeille.
     sqlx::query!(
         "DELETE FROM folders WHERE trash_op = ? AND parent_id IS NOT NULL",
         op
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query!("DELETE FROM folders WHERE trash_op = ?", op)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    tx.commit().await?;
-    crate::notes::prune_orphan_tags(db, 0).await?;
     Ok(keys)
 }
 
@@ -963,7 +1006,9 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     .await?;
     let erased_some = notes_gone > 0 || !ops.is_empty();
     for op in ops {
-        keys.extend(erase_op(db, op).await?);
+        let mut tx = crate::files::quota::begin(db).await?;
+        keys.extend(erase_op(&mut tx, op).await?);
+        tx.commit().await?;
     }
     let spaces = sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM spaces WHERE deleted_at < ?1 - 86400 * (

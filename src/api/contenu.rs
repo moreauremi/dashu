@@ -24,6 +24,7 @@ use crate::files::{self, Received, share, tags};
 use crate::folders;
 use crate::notes;
 use crate::trash::{self, Kind};
+use crate::web::AppError;
 
 /// 200 fichiers au plus par liste.
 const FILES_MAX: i64 = 200;
@@ -886,11 +887,12 @@ pub(crate) async fn delete_folder(
 }
 
 pub(crate) async fn folder_delete(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<()> {
-    let folder = folders::find(db, user.id, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("dossier"))?;
-    trash::folder(db, user.who(), &folder).await?;
-    Ok(())
+    trash::folder(db, user.who(), id)
+        .await
+        .map_err(|e| match e {
+            AppError::NotFound => ApiError::not_found("dossier"),
+            other => other.into(),
+        })
 }
 
 // ---------------------------------------------------------------------

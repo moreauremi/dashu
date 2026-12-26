@@ -132,7 +132,10 @@ pub(crate) const CORBEILLE: &str = "Lecture seule\u{a0}: seul l'auteur ou le pro
 /// Dans les corbeilles que le compte voit, les opérations (`trash_op`) qui ont
 /// emporté un élément en lecture seule pour lui : il ne les restaure pas et ne
 /// les efface pas.
-pub(crate) async fn corbeille(db: &SqlitePool, user: i64) -> sqlx::Result<HashSet<i64>> {
+pub(crate) async fn corbeille(
+    db: impl SqliteExecutor<'_>,
+    user: i64,
+) -> sqlx::Result<HashSet<i64>> {
     let ops: Vec<i64> = sqlx::query_scalar(concat!(
         "SELECT n.trash_op FROM notes n JOIN trash_access a ON a.trash_id = n.space_id
           WHERE a.user_id = ?1 AND n.trash_op IS NOT NULL AND ",

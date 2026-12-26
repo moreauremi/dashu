@@ -47,7 +47,7 @@ src/files/mod.rs df633a4fbe8a : bouton « Remplacer l'original » : numéro d'un
 src/files/quota.rs a14378e26909 : place prise par le compte lui-même (somme)
 src/files/quota.rs e30eccf67d38 : place réservée par le compte lui-même (somme)
 src/files/quota.rs b3da6620ae79 : console dashu quota (Rémi) : somme de l'installation
-src/files/share.rs 87368c6444c4 : liens d'un fichier : space_access, aucun nom rendu
+src/files/share.rs c431db834ba7 : liens d'un fichier : space_access, aucun nom rendu ; en lecture seule, ceux du compte seulement
 src/files/share.rs 8c0d114dc4a6 : créer un lien : plus strict que voir (rangé seulement ; dans une école, l'auteur ou le propriétaire de l'espace)
 src/files/share.rs 95006244e60b : créer un lien : booléen, juste après le contrôle ci-dessus
 src/files/share.rs 3cb0b66d8305 : révoquer un lien : space_access dans l'écriture

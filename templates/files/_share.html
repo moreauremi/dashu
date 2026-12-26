@@ -12,6 +12,7 @@
     </div>
   </div>
   {%- endif %}
+  {%- if !ferme %}
   <p class="pop-title">Créer un lien valable</p>
   <div class="share-durations">
     {%- for (key, _seconds, label) in durations %}
@@ -21,6 +22,9 @@
     </form>
     {%- endfor %}
   </div>
+  {%- else if links.is_empty() %}
+  <p class="muted" role="status">Plus aucun lien à toi sur ce fichier.</p>
+  {%- endif %}
   {%- if !links.is_empty() %}
   <p class="pop-title">Liens de partage</p>
   <ul class="share-links" role="list">

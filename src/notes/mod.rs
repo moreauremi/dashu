@@ -1127,8 +1127,8 @@ async fn ranger<'a>(
 ) -> AppResult<(&'a crate::spaces::Space, Option<i64>, usize)> {
     // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
     let target = ctx.space_by_id(space_id).ok_or(AppError::NotFound)?;
-    let folder = folders::target(db, ctx.user.id, target.id, folder).await?;
     let mut tx = verrou::ecrire(db, ctx.user.id, Element::Note(id)).await?;
+    let folder = folders::target(&mut *tx, ctx.user.id, target.id, folder).await?;
     // L'espace d'où elle part : ses images la suivent (voir `carry_images`).
     let from = sqlx::query_scalar!(
         "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
@@ -1317,16 +1317,16 @@ pub(crate) async fn file_in_folder(
     id: i64,
     folder: Option<i64>,
 ) -> AppResult<(i64, Option<i64>)> {
+    let mut tx = verrou::ecrire(db, user, Element::Note(id)).await?;
     let space = sqlx::query_scalar!(
         "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         id,
         user
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let folder = folders::target(db, user, space, folder).await?;
-    let mut tx = verrou::ecrire(db, user, Element::Note(id)).await?;
+    let folder = folders::target(&mut *tx, user, space, folder).await?;
     sqlx::query!(
         "UPDATE notes SET folder_id = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         folder,

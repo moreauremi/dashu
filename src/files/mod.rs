@@ -1283,7 +1283,6 @@ pub(crate) async fn keep_in(
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
     let db = &state.db;
-    let folder = crate::folders::target(db, user, space, folder).await?;
     let default_quota = state
         .config
         .files
@@ -1300,6 +1299,7 @@ pub(crate) async fn keep_in(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
+    let folder = crate::folders::target(&mut *tx, user, space, folder).await?;
     let usage = quota::usage(&mut *tx, user, default_quota).await?;
     if !usage.fits(size) {
         return Err(usage.full());
@@ -1398,8 +1398,8 @@ pub(crate) async fn move_into(
     space: i64,
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
-    let folder = crate::folders::target(db, user, space, folder).await?;
     let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
+    let folder = crate::folders::target(&mut *tx, user, space, folder).await?;
     let moved = sqlx::query(concat!(
         "UPDATE files SET space_id = ?2, folder_id = ?3 WHERE id = ?4 AND ",
         fichier_visible!()
@@ -1901,28 +1901,6 @@ pub(crate) async fn receive(
         return Ok(Received::Partial(received));
     }
 
-    // L'espace (ou le dossier) a pu être quitté, supprimé ou retiré depuis le
-    // début de l'envoi : on ne range que dans ce qui reste accessible.
-    let still_there = match upload.folder_id {
-        Some(folder) => crate::folders::target(&state.db, user, upload.space_id, Some(folder))
-            .await
-            .is_ok(),
-        None => sqlx::query_scalar!(
-            r#"SELECT count(*) AS "n!: i64" FROM space_access WHERE user_id = ? AND space_id = ?"#,
-            user,
-            upload.space_id
-        )
-        .fetch_one(&state.db)
-        .await?
-            > 0,
-    };
-    if !still_there {
-        let _ = tokio::fs::remove_file(&part).await;
-        sqlx::query!("DELETE FROM uploads WHERE id = ?", id)
-            .execute(&state.db)
-            .await?;
-        return Err(AppError::NotFound);
-    }
     let file_id = finish(
         state,
         files,
@@ -1974,6 +1952,9 @@ async fn finish(
         // Verrou d'écriture pris d'entrée : l'usage relu ici ne peut pas
         // changer avant l'enregistrement (deux envois en parallèle).
         let mut tx = quota::begin(&state.db).await?;
+        // L'espace (ou le dossier) a pu être quitté, supprimé ou retiré depuis
+        // le début de l'envoi : on ne range que dans ce qui reste accessible.
+        crate::folders::target(&mut *tx, user_id, space_id, folder_id).await?;
         if !for_tools {
             let usage = quota::usage(&mut *tx, user_id, files.default_quota_bytes).await?;
             if !usage.fits(size) {
@@ -2052,7 +2033,11 @@ async fn finish(
             Ok(file_id)
         }
         Err(error) => {
+            // Le fichier reçu s'en va : l'envoi ne peut plus reprendre.
             let _ = tokio::fs::remove_file(&dest).await;
+            sqlx::query!("DELETE FROM uploads WHERE id = ?", id)
+                .execute(&state.db)
+                .await?;
             Err(error)
         }
     }
@@ -2320,7 +2305,6 @@ pub async fn copier(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     let user = ctx.user.id;
-    let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
     let source = voir(&state.db, user, id)
         .await?
         .filter(|f| f.expires_at.is_none())
@@ -2330,52 +2314,14 @@ pub async fn copier(
         .iter()
         .find(|s| s.is_overview())
         .ok_or(AppError::NotFound)?;
-    // Avant de copier pour rien ; relu dans la transaction.
-    let usage = quota::usage(&state.db, user, files.default_quota_bytes).await?;
-    if !usage.fits(source.size) {
-        return Err(usage.full());
-    }
-    let contenu = Contenu::nouveau();
-    let dest = contenu.chemin(files);
-    if let Some(parent) = dest.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let saved = async {
-        tokio::fs::copy(source.contenu.chemin(files), &dest)
-            .await
-            .context("copie d'un fichier")?;
-        let now = time::now();
-        let mut tx = quota::begin(&state.db).await?;
-        let usage = quota::usage(&mut *tx, user, files.default_quota_bytes).await?;
-        if !usage.fits(source.size) {
-            return Err(usage.full());
-        }
-        let copie = sqlx::query(concat!(
-            "INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, from_link, created_at, updated_at)
-             SELECT ?1, ?2, name, mime, size, sha256, ?3, from_link, ?4, ?4 FROM files WHERE id = ?5 AND ",
-            fichier_visible!()
-        ))
-        .bind(user)
-        .bind(perso.id)
-        .bind(contenu.cle())
-        .bind(now)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        if copie.rows_affected() == 0 {
-            return Err(AppError::NotFound);
-        }
-        tx.commit().await?;
-        Ok(copie.last_insert_rowid())
-    }
-    .await;
-    let copie = match saved {
-        Ok(copie) => copie,
-        Err(error) => {
-            let _ = tokio::fs::remove_file(&dest).await;
-            return Err(error);
-        }
-    };
+    // Dans sa propre tâche : si le navigateur s'en va, la copie se termine ou
+    // s'efface quand même.
+    let copie = tokio::spawn({
+        let (state, perso) = (state.clone(), perso.id);
+        async move { copier_dans(&state, user, id, &source, perso).await }
+    })
+    .await
+    .context("copie d'un fichier")??;
     if let Err(error) = crate::tools::enqueue_thumbnail(&state, copie).await {
         tracing::warn!(error = format!("{error:#}"), "demande de vignette");
     }
@@ -2385,6 +2331,68 @@ pub async fn copier(
         &perso.slug,
         &format!("/files/{copie}"),
     )))
+}
+
+/// Copie un fichier dans l'espace `perso` du compte. La place est réservée comme
+/// celle d'un envoi ([`open_upload`]) avant d'écrire le premier octet, et la
+/// copie se fait dans le dossier des envois : arrêt du serveur compris,
+/// [`cleanup_stale`] efface ce qui n'a pas abouti.
+async fn copier_dans(
+    state: &AppState,
+    user: i64,
+    id: i64,
+    source: &Fichier,
+    perso: i64,
+) -> AppResult<i64> {
+    let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
+    let taille = source.size.unsigned_abs();
+    let envoi = open_upload(state, user, (perso, None), &source.name, taille, false).await?;
+    let part = part_path(&files.dir, &envoi);
+    let contenu = Contenu::nouveau();
+    let dest = contenu.chemin(files);
+    let copie = async {
+        tokio::fs::copy(source.contenu.chemin(files), &part)
+            .await
+            .context("copie d'un fichier")?;
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let now = time::now();
+        let mut tx = quota::begin(&state.db).await?;
+        // La ligne de l'envoi garde la place jusqu'ici ; la copie la prend.
+        let reserve = sqlx::query!("DELETE FROM uploads WHERE id = ?", envoi)
+            .execute(&mut *tx)
+            .await?;
+        let copie = sqlx::query(concat!(
+            "INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, from_link, created_at, updated_at)
+             SELECT ?1, ?2, name, mime, size, sha256, ?3, from_link, ?4, ?4 FROM files WHERE id = ?5 AND ",
+            fichier_visible!()
+        ))
+        .bind(user)
+        .bind(perso)
+        .bind(contenu.cle())
+        .bind(now)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        if reserve.rows_affected() == 0 || copie.rows_affected() == 0 {
+            return Err(AppError::NotFound);
+        }
+        tokio::fs::rename(&part, &dest)
+            .await
+            .context("mise en place d'une copie")?;
+        tx.commit().await?;
+        Ok(copie.last_insert_rowid())
+    }
+    .await;
+    if copie.is_err() {
+        let _ = tokio::fs::remove_file(&part).await;
+        let _ = tokio::fs::remove_file(&dest).await;
+        sqlx::query!("DELETE FROM uploads WHERE id = ?", envoi)
+            .execute(&state.db)
+            .await?;
+    }
+    copie
 }
 
 /// `POST /files/{id}/delete`
@@ -2757,6 +2765,19 @@ pub async fn view(
         } else {
             (None, None)
         };
+    // Pas de bloc « Partager » pour un fichier de Temporaire, ni pour un fichier
+    // venu du téléchargeur de liens. En lecture seule pour ce compte, seulement
+    // s'il lui reste un lien à couper.
+    let share_html = if row.expires_at.is_none() && !row.from_link {
+        let partage = share::ShareFragment::load(&state.db, ctx.user.id, id).await?;
+        if partage.ferme && partage.links.is_empty() {
+            String::new()
+        } else {
+            partage.render().context("bloc de partage")?
+        }
+    } else {
+        String::new()
+    };
     let page = ViewPage {
         verrou,
         mention,
@@ -2775,16 +2796,7 @@ pub async fn view(
         stem: split_name(&row.name).0.to_string(),
         ext: split_name(&row.name).1.to_string(),
         tags: tags::tags_of(&state.db, ctx.user.id, id).await?,
-        // Pas de bloc « Partager » pour un fichier de Temporaire, ni pour un
-        // fichier venu du téléchargeur de liens.
-        share_html: if row.expires_at.is_none() && !row.from_link && !verrou.ferme {
-            share::ShareFragment::load(&state.db, ctx.user.id, id)
-                .await?
-                .render()
-                .context("bloc de partage")?
-        } else {
-            String::new()
-        },
+        share_html,
         share_note: share_note(&row.mime),
         suggestions: crate::notes::all_tag_names(&state.db, ctx.user.id).await?,
         meta: format!(

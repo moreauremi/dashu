@@ -81,6 +81,7 @@ dynamique src/demo/seed.rs 10 : démo (feature demo), base jetable
 dynamique src/files/acces.rs 2 : le seul contrôle d'accès aux fichiers (voir), pour un compte, par space_access ; lien public : le créateur du lien est-il suspendu (booléen, par l'empreinte du jeton)
 dynamique src/files/mod.rs 9 : qui a envoyé un fichier : users lu seulement si l'auteur est encore membre de l'espace (space_access), dans un espace auquel le compte a accès (même organisation, déclencheurs 0052), jamais l'adresse ; envois terminés (uploads_finis) : toujours user_id = le compte qui envoie ; le fichier rendu passe par space_access ; renommer et ranger un fichier que le compte voit (acces.rs) ; garder le réglage « lecture seule » du fichier remplacé, copier dans Perso un fichier que le compte voit, « Remplacer l'original » de ses propres conversions (user_id) : aucune lecture de users
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
+dynamique src/files/share.rs 1 : le lien à couper est-il à ce compte (booléen) ; l'accès au fichier est dans l'écriture qui suit
 dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
 dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : validations (demandes de l'hôte, sans compte) et push_sent (clé de rappel au nom du premier administrateur), aucune lecture de users
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)

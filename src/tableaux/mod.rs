@@ -14,7 +14,7 @@
 //! `pages` porte les pages. Les requêtes sont écrites sans macro, comme celles
 //! de Révisions (pas de `.sqlx/` à régénérer).
 
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Sqlite, SqliteExecutor, SqlitePool, Transaction};
 
 use crate::notes::cle::cle;
 use crate::time;
@@ -91,7 +91,7 @@ pub async fn liste(db: &SqlitePool, user: i64, scope: Option<i64>) -> AppResult<
 }
 
 /// Le tableau si le compte lit son espace, sinon 404.
-pub async fn trouver(db: &SqlitePool, user: i64, id: i64) -> AppResult<Tableau> {
+pub async fn trouver(db: impl SqliteExecutor<'_>, user: i64, id: i64) -> AppResult<Tableau> {
     let ligne: Option<Ligne> = sqlx::query_as(
         "SELECT id, space_id, titre, updated_at FROM tableaux
           WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
@@ -282,14 +282,18 @@ pub(crate) async fn reprendre(db: &SqlitePool, user: i64, id: i64) -> AppResult<
         .into_iter()
         .find(|t| t.id == id)
         .ok_or(AppError::NotFound)?;
-    sqlx::query(
+    let repris = sqlx::query(
         "UPDATE tableaux SET space_id = ?, deleted_at = NULL, deleted_by = NULL, deleted_via = NULL
-          WHERE id = ?",
+          WHERE id = ? AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?)",
     )
     .bind(jete.space_id)
     .bind(id)
+    .bind(user)
     .execute(db)
     .await?;
+    if repris.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
     Ok((jete.titre, jete.space_id))
 }
 

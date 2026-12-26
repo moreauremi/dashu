@@ -52,9 +52,9 @@
     {% endif %}
     {% if !share_html.is_empty() %}
     {#- Partager par un lien temporaire (files/_share.html, déjà rendu). -#}
-    <button class="btn" type="button" popovertarget="pm-share">{{ crate::assets::icon("link")|safe }}<span>Partager</span></button>
+    <button class="btn" type="button" popovertarget="pm-share">{{ crate::assets::icon("link")|safe }}<span>{% if verrou.ferme %}Tes liens{% else %}Partager{% endif %}</span></button>
     <div id="pm-share" class="pop-menu share-menu" popover>
-      {%- if let Some(note) = share_note %}<p class="share-note">{{ note }}</p>{% endif %}
+      {%- if !verrou.ferme %}{% if let Some(note) = share_note %}<p class="share-note">{{ note }}</p>{% endif %}{% endif %}
       {{ share_html|safe }}
     </div>
     {% endif %}
@@ -106,7 +106,7 @@
 <dialog id="sheet-fichier" class="sheet" aria-labelledby="sheet-fichier-t">
   <div class="sheet-group">
     <p class="sheet-head"><b id="sheet-fichier-t">{{ name }}</b></p>
-    {% if !share_html.is_empty() %}<button class="ios-row has-icon" type="button" popovertarget="pm-share" data-sheet-close>{{ crate::assets::icon("link")|safe }}<span class="ios-t"><span class="ios-n">Partager par un lien</span></span></button>{% endif %}
+    {% if !share_html.is_empty() %}<button class="ios-row has-icon" type="button" popovertarget="pm-share" data-sheet-close>{{ crate::assets::icon("link")|safe }}<span class="ios-t"><span class="ios-n">{% if verrou.ferme %}Tes liens de partage{% else %}Partager par un lien{% endif %}</span></span></button>{% endif %}
     {% if let Some(days) = note_days %}
     <form method="post" action="/files/{{ id }}/note" hx-confirm="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille.">
       <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Modifier</span></span></button>

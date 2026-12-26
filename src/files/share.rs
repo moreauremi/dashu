@@ -51,6 +51,9 @@ pub struct LinkRow {
 #[template(path = "files/_share.html")]
 pub(crate) struct ShareFragment {
     pub id: i64,
+    /// En lecture seule pour ce compte : il ne crée pas de lien, et ne voit que
+    /// les siens, pour les couper.
+    pub ferme: bool,
     pub links: Vec<LinkRow>,
     /// Le lien qui vient d'être créé, en entier : affiché une seule fois.
     pub new_link: Option<String>,
@@ -62,6 +65,10 @@ pub(crate) struct ShareFragment {
 impl ShareFragment {
     pub(crate) async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Self> {
         let now = time::now();
+        let ferme = verrou::fichiers(db, user, &[id])
+            .await?
+            .get(&id)
+            .is_some_and(|etat| etat.ferme);
         let links = sqlx::query!(
             r#"SELECT l.id AS "id!", l.expires_at, l.created_at,
                       f.space_id NOT IN (SELECT space_id FROM space_access WHERE user_id = l.user_id) AS "broken!: bool"
@@ -69,10 +76,12 @@ impl ShareFragment {
                JOIN files f ON f.id = l.file_id
                WHERE l.file_id = ?2 AND l.revoked_at IS NULL AND l.expires_at > ?3
                  AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                 AND (NOT ?4 OR l.user_id = ?1)
                ORDER BY l.created_at DESC, l.id DESC"#,
             user,
             id,
-            now
+            now,
+            ferme
         )
         .fetch_all(db)
         .await?
@@ -89,6 +98,7 @@ impl ShareFragment {
         .collect();
         Ok(Self {
             id,
+            ferme,
             links,
             new_link: None,
             new_for: "",
@@ -204,10 +214,23 @@ pub(crate) async fn create_link(
     })
 }
 
-/// Révoque un lien d'un fichier accessible (404 sinon). Aussi pour l'API.
+/// Révoque un lien d'un fichier accessible (404 sinon). Qui a créé un lien peut
+/// toujours le couper, même quand le fichier est passé en lecture seule. Aussi
+/// pour l'API.
 pub(crate) async fn revoke_link(db: &SqlitePool, user: i64, id: i64, link: i64) -> AppResult<()> {
     let now = time::now();
-    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
+    let mut tx = super::quota::begin(db).await?;
+    let a_lui: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM share_links WHERE id = ? AND file_id = ? AND user_id = ?)",
+    )
+    .bind(link)
+    .bind(id)
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !a_lui {
+        verrou::verifier(&mut *tx, user, Element::Fichier(id)).await?;
+    }
     let revoked = sqlx::query!(
         "UPDATE share_links SET revoked_at = ?1 WHERE id = ?2 AND file_id = ?3 AND revoked_at IS NULL
            AND file_id IN (SELECT id FROM files WHERE expires_at IS NULL

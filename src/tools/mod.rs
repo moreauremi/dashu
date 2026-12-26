@@ -1578,10 +1578,11 @@ pub(crate) async fn replace_with_result(
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
     if to_trash {
-        crate::trash::file(&state.db, who, source_id).await?;
-    } else {
+        crate::trash::file_in(&mut tx, who, source_id, source.space_id).await?;
+    }
+    tx.commit().await?;
+    if !to_trash {
         files::remove_stored(files, source.contenu.cle()).await;
     }
     Ok(Replaced {

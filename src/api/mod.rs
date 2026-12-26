@@ -1665,6 +1665,7 @@ pub(crate) async fn note_update(
         // Un dossier appartient à un espace : une note qui change d'espace va
         // à la racine du nouveau (SPEC, « Dossiers »).
         let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
+        crate::folders::target(&mut *tx, user.id, space.id, None).await?;
         sqlx::query!(
             "UPDATE notes SET folder_id = CASE WHEN space_id = ?1 THEN folder_id END, space_id = ?1
              WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
