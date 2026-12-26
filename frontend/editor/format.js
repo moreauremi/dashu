@@ -9,7 +9,7 @@
 
 import { Schema } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
-import { MarkdownParser, MarkdownSerializer, MarkdownSerializerState } from "prosemirror-markdown";
+import { MarkdownParser, MarkdownSerializerState } from "prosemirror-markdown";
 import markdownit from "markdown-it";
 
 /** Adresse qu'on accepte de suivre ou d'afficher : web, courriel,
@@ -493,7 +493,18 @@ function isPlainUrl(link, parent, index) {
   return index === parent.childCount - 1 || !link.isInSet(parent.child(index + 1).marks);
 }
 
-const serializer = new MarkdownSerializer(nodes, marks);
+/** prosemirror-markdown relit la fin de `out` à chaque morceau écrit, et le navigateur recopie alors tout le texte déjà
+ *  écrit : quatre fois plus long, seize fois plus lent. Ici `out` n'est que les deux derniers signes, tout ce que la
+ *  bibliothèque relit ; le début attend dans `debut`. */
+class Ecriture extends MarkdownSerializerState {
+  get out() {
+    return this.fin;
+  }
+  set out(texte) {
+    this.debut = (this.debut ?? "") + texte.slice(0, -2);
+    this.fin = texte.slice(-2);
+  }
+}
 
 /** Texte d'une cellule de tableau, sur une ligne, avec les « | » échappés. */
 function cellText(cell) {
@@ -505,7 +516,9 @@ function cellText(cell) {
 
 /** Document -> Markdown. */
 export function toMarkdown(doc) {
-  return serializer.serialize(doc).replace(/\s+$/, "");
+  const state = new Ecriture(nodes, marks, {});
+  state.renderContent(doc);
+  return (state.debut + state.fin).replace(/\s+$/, "");
 }
 
 /** Morceau copié -> Markdown (presse-papiers en texte brut). */
