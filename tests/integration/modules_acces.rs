@@ -351,7 +351,7 @@ async fn un_module_coupe_ne_rappelle_plus_rien() {
         )
         .await;
     let today = dashu::time::paris_date(dashu::time::now());
-    let now = dashu::time::day_start(today) + 12 * 3600;
+    let now = dashu::time::local_to_ts(today.and_hms_opt(12, 0, 0).unwrap(), dashu::time::PARIS);
     let user = app.user_id(ALICE).await;
     let perso = app.space_id(ALICE, "perso").await;
     sqlx::query("INSERT INTO tasks (user_id, space_id, title, due_date, created_at) VALUES (?, ?, 'Rendre le TP', ?, 0)")

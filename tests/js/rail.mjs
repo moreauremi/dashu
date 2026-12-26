@@ -5,11 +5,12 @@
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/rail.mjs <binaire dashu> [port]
 import assert from "node:assert/strict";
 import { demarrer } from "./serveur.mjs";
+import { jourParis } from "./graines.mjs";
 
 const [bin, port = "3989"] = process.argv.slice(2);
 const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
 try {
-  const jour = (d) => new Date(Date.now() + d * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const jour = jourParis;
   await s.api("POST", "/events", { title: "Bloc 2", date: jour(0), start: "00:00", end: "23:59", location: "B112", space: "ecole" });
   for (const [title, d] of [["Fiche E5", -1], ["TP SQL", 0], ["Exposé", 1]]) await s.api("POST", "/tasks", { title, space: "ecole", due_date: jour(d) });
   const note = await s.api("POST", "/notes", { title: "Fiches", body_md: "Un texte", space: "ecole" });

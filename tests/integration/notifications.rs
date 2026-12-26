@@ -168,7 +168,7 @@ async fn un_rappel_part_une_seule_fois() {
 
     // Midi aujourd'hui, heure de Paris.
     let today = time::paris_date(time::now());
-    let now = time::day_start(today) + 12 * 3600;
+    let now = time::local_to_ts(today.and_hms_opt(12, 0, 0).unwrap(), time::PARIS);
     let alice_id = app.user_id(ALICE).await;
     let perso = app.space_id(ALICE, "perso").await;
     sqlx::query(
@@ -266,7 +266,7 @@ async fn le_recapitulatif_du_matin_compte_les_retards() {
     subscribe(&mut alice, &format!("{origin}/deux"), &day_two).await;
 
     let today = time::paris_date(time::now());
-    let now = time::day_start(today) + 12 * 3600;
+    let now = time::local_to_ts(today.and_hms_opt(12, 0, 0).unwrap(), time::PARIS);
     let iso = |date: chrono::NaiveDate| date.format("%Y-%m-%d").to_string();
     let alice_id = app.user_id(ALICE).await;
     let perso = app.space_id(ALICE, "perso").await;
@@ -299,9 +299,12 @@ async fn le_recapitulatif_du_matin_compte_les_retards() {
     };
 
     // Avant l'heure choisie (8 h) : rien.
-    dashu::push::remind(&app.state, time::day_start(today) + 7 * 3600)
-        .await
-        .unwrap();
+    dashu::push::remind(
+        &app.state,
+        time::local_to_ts(today.and_hms_opt(7, 0, 0).unwrap(), time::PARIS),
+    )
+    .await
+    .unwrap();
     assert!(got.lock().unwrap().is_empty());
     dashu::push::remind(&app.state, now).await.unwrap();
     assert_eq!(sent("/un").len(), 1);

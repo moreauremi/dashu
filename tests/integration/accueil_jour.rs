@@ -8,8 +8,18 @@ use axum::http::{Method, StatusCode};
 use dashu::time;
 
 /// Un cours dans l'agenda iCal d'Alice, `debut` et `fin` en secondes depuis maintenant.
+/// Un cours en cours reste dans la journée de Paris : sans cela, vers minuit, il tombe sur deux jours.
 async fn cours(app: &TestApp, slug: &str, titre: &str, debut: i64, fin: i64) -> i64 {
     let now = time::now();
+    let minuit = time::day_start(time::paris_date(now));
+    let (debut, fin) = if debut <= 0 && fin > 0 {
+        (
+            debut.max(minuit - now),
+            fin.min(time::day_start(time::paris_date(now) + chrono::Days::new(1)) - now),
+        )
+    } else {
+        (debut, fin)
+    };
     let source = sqlx::query(
         "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
          VALUES (?, ?, 'École', 'http://127.0.0.1:1/a.ics', ?)",
@@ -559,10 +569,7 @@ async fn dans_la_note_d_un_cours_le_rail_parle_de_ce_cours() {
     cours(&app, "ecole", "CEJM", 86_400 * 8, 86_400 * 8 + 60).await;
     tache(&app, "Fiche E5", Some(-1)).await;
     tache(&app, "Exposé", Some(3)).await;
-    // Le cours en cours a pu commencer hier, juste après minuit.
-    let debut = time::paris_date(time::now() - 600);
-    let hier = (debut - time::paris_date(time::now())).num_days();
-    let en_cours = note(&app, ALICE, "ecole", &titre_de_cours("RESEAUX", hier)).await;
+    let en_cours = note(&app, ALICE, "ecole", &titre_de_cours("RESEAUX", 0)).await;
     let avant = note(&app, ALICE, "ecole", &titre_de_cours("RESEAUX", -7)).await;
     let cejm = note(&app, ALICE, "ecole", &titre_de_cours("CEJM", -2)).await;
     let libre = note(&app, ALICE, "ecole", "RESEAUX : mes fiches").await;

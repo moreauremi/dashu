@@ -18,7 +18,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sql } from "./graines.mjs";
+import { jourParis, sql } from "./graines.mjs";
 
 const BIN = resolve(process.argv[2] || "target/debug/dashu");
 const AXE = readFileSync(process.env.AXE_JS || "axe.min.js", "utf8");
@@ -110,7 +110,7 @@ const api = async (methode, chemin, corps, brut) => {
   if (!r.ok) throw new Error(`${methode} ${chemin} : ${r.status} ${await r.text()}`);
   return r.status === 204 ? null : r.json();
 };
-const jour = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
+const jour = jourParis;
 // Tous les outils ouverts dans chaque espace (Outils, Mémoire) : sinon ces écrans renvoient au dashboard.
 for (const e of fx.spaces) await api("PUT", `/spaces/${e.slug}/tools`, { tools: { notes: true, calendar: true, files: true, tools: true, memoire: true } });
 const dossiers = {};

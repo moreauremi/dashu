@@ -49,8 +49,9 @@ export function paris(decalage, h, m = 0) {
 
 /** Le jour (AAAA-MM-JJ) de Paris, `decalage` jours après aujourd'hui. */
 export function jourParis(decalage = 0) {
-  const t = new Date(Date.now() + decalage * 86400000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(t);
+  // Des jours civils, pas des multiples de 24 h : un jour de changement d'heure en dure 23 ou 25.
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + decalage)).toISOString().slice(0, 10);
 }
 
 /**

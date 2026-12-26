@@ -12,7 +12,8 @@ use dashu::time;
 /// 14 h à Paris, `n` jours après aujourd'hui.
 pub fn a_14h(n: i64) -> i64 {
     let jour = time::paris_date(time::now()) + chrono::Duration::days(n);
-    time::day_start(jour) + 14 * 3600
+    // Pas `day_start + 14 h` : le 28 mars, cela ferait 15 h.
+    time::local_to_ts(jour.and_hms_opt(14, 0, 0).unwrap(), time::PARIS)
 }
 
 pub fn cours(uid: &str, titre: &str, debut: i64) -> ParsedEvent {
