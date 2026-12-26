@@ -181,6 +181,7 @@ const icons = {
   alert: "triangle-alert",
   enter: "corner-down-left",
   key: "key-round",
+  lock: "lock",
   file: "file-text",
   files: "files",
   upload: "upload",

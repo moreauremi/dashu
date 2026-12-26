@@ -31,7 +31,7 @@ import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, edito
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { totaux } from "./editor/total.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
-import { startLive, liveCursors, NOTE_TROP_LONGUE, PLUS_ACCES } from "./editor/live.js";
+import { startLive, liveCursors, NOTE_TROP_LONGUE, PLUS_ACCES, A_COPIER } from "./editor/live.js";
 import { lireSession, suivreSession } from "./editor/session.js";
 import { mobileMode } from "./editor/mobile.js";
 import { noteNeuve } from "./editor/neuve.js";
@@ -436,6 +436,7 @@ function initEditor() {
         }
       },
       readOnly: lectureSeule,
+      relire: () => location.reload(),
     });
   } else {
     createView(classicState(docOf(textarea.value)));
@@ -546,6 +547,13 @@ function initEditor() {
       if (status) status.dataset.state = "saved";
     } else if (e.detail.xhr?.status === 401) {
       session.perdue();
+    } else if (e.detail.xhr?.status === 423) {
+      // En lecture seule depuis peu (src/verrou.rs) : rien n'a été écrit, le texte reste à copier.
+      lectureSeule();
+      if (status) {
+        status.dataset.state = "error";
+        status.textContent = `Lecture seule. ${A_COPIER}`;
+      }
     } else if (e.detail.xhr?.status === 404) {
       // La note n'existe plus pour ce compte (retiré de l'espace, note supprimée ou déplacée) : rien n'a été écrit et
       // rien ne le sera. Le texte reste à l'écran, en lecture seule ; aucune autre note n'est créée.

@@ -6,9 +6,9 @@
     {% if noms.len() == 1 %}
     <p class="sheet-head"><b id="meme-nom-t" tabindex="-1" autofocus>« {{ nom }} » existe déjà dans {{ lieu }}</b>
       {%- if note %}C'est une note{% if let Some(a) = auteur %} écrite par {{ a }}{% endif %}, modifiée {{ quand }}.
-      {%- else %}C'est un fichier, envoyé {{ quand }}{% if let Some(a) = auteur %} par {{ a }}{% endif %}.{% endif %} Que faire du fichier « {{ noms[0] }} » que tu envoies ?</p>
+      {%- else %}C'est un fichier, envoyé {{ quand }}{% if let Some(a) = auteur %} par {{ a }}{% endif %}.{% endif %} {% if fermes > 0 %}{% if note %}Elle{% else %}Il{% endif %} est en lecture seule : tu ne peux pas {% if note %}la{% else %}le{% endif %} remplacer. {% endif %}Que faire du fichier « {{ noms[0] }} » que tu envoies ?</p>
     <button class="ios-row" value="garder"><span class="ios-t"><span class="ios-n">Garder les deux</span><span class="ios-s">{% if en_note %}La nouvelle{% else %}Le nouveau{% endif %} s'appellera « {{ libre }} ».</span></span></button>
-    <button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer {% if note %}l'ancienne{% else %}l'ancien{% endif %}</span><span class="ios-s">{% if note %}Elle{% else %}Il{% endif %} va dans la corbeille, où {% if note %}elle{% else %}il{% endif %} reste {{ jours }} jours.</span></span></button>
+    {% if fermes == 0 %}<button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer {% if note %}l'ancienne{% else %}l'ancien{% endif %}</span><span class="ios-s">{% if note %}Elle{% else %}Il{% endif %} va dans la corbeille, où {% if note %}elle{% else %}il{% endif %} reste {{ jours }} jours.</span></span></button>{% endif %}
     {% else %}
     <p class="sheet-head"><b id="meme-nom-t" tabindex="-1" autofocus>{% if autres > 0 %}{{ noms.len() }} des {{ noms.len() + autres }} fichiers existent déjà ici{% else %}Les {{ noms.len() }} fichiers existent déjà ici{% endif %}</b>Un seul choix pour les {{ noms.len() }}.{% if autres == 1 %} L'autre est nouveau.{% else if autres > 1 %} Les {{ autres }} autres sont nouveaux.{% endif %}</p>
     <ul class="meme-nom-liste" role="list">
@@ -16,7 +16,7 @@
       {% if noms.len() > 5 %}<li>et {{ noms.len() - 5 }} de plus</li>{% endif %}
     </ul>
     <button class="ios-row" value="garder"><span class="ios-t"><span class="ios-n">Garder les deux, pour les {{ noms.len() }}</span><span class="ios-s">Les nouveaux prennent un numéro à la fin de leur nom, comme « (2) ».</span></span></button>
-    <button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer les {{ noms.len() }} anciens</span><span class="ios-s">Ils vont dans la corbeille, où ils restent {{ jours }} jours.</span></span></button>
+    {% if fermes < noms.len() %}<button class="ios-row" value="remplacer"><span class="ios-t"><span class="ios-n">Remplacer les {{ noms.len() - fermes }} anciens</span><span class="ios-s">Ils vont dans la corbeille, où ils restent {{ jours }} jours.{% if fermes == 1 %} Un autre est en lecture seule : les deux sont gardés.{% else if fermes > 1 %} {{ fermes }} autres sont en lecture seule : les deux sont gardés.{% endif %}</span></span></button>{% endif %}
     {% endif %}
     {% if autres == 1 %}
     <button class="ios-row" value="nouveaux"><span class="ios-t"><span class="ios-n">Envoyer seulement le nouveau</span></span></button>

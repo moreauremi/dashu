@@ -1,7 +1,7 @@
 {%- for rangee in section.rangees -%}
 {%- match rangee -%}
 {%- when crate::files::Rangee::Note with (note) %}
-<li class="file-row note-file-row" draggable="true" data-drag-move="/notes/{{ note.id }}/move"{% if note.pinned %} data-pin{% endif %}>
+<li class="file-row note-file-row"{% if note.verrou.ferme %} data-ferme{% else %} draggable="true" data-drag-move="/notes/{{ note.id }}/move"{% endif %}{% if let Some(seule) = note.verrou.choix %} data-seule="{% if seule %}oui{% else %}non{% endif %}"{% endif %}{% if note.pinned %} data-pin{% endif %}>
   <a class="note-file-name" href="/notes/{{ note.id }}">
     <span class="file-thumb file-thumb-icon">{{ crate::assets::icon("notes")|safe }}</span>
     <span class="file-text"><span class="file-n">{% if note.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}<span>{{ note.title_html|safe }}</span></span>{% if !note.excerpt_html.is_empty() %} <span class="file-x">{{ note.excerpt_html|safe }}</span>{% endif %}</span>
@@ -10,12 +10,13 @@
     {% if let Some(l) = note.lieu %}{% if let Some(space) = l.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}{% if !l.dossier.is_empty() %} / {{ l.dossier }}{% endif %}</span> {% else %}<span class="file-place">{{ crate::assets::icon("folder")|safe }}{{ l.dossier }}</span> {% endif %}{% endif -%}
     {% if let Some(a) = note.auteur %}{% include "notes/_auteur.html" %} {% endif -%}
     {% for name in note.tags %}<span class="tag">#{{ name }}</span> {% endfor -%}
+    {% if note.verrou.ferme || note.verrou.choix == Some(true) %}<span class="file-ferme">{{ crate::assets::icon("lock")|safe }}Lecture seule</span> {% endif -%}
     <span class="file-quand">Note · {{ note.updated }}</span>
   </span>
   <div class="file-actions"><button class="icon-btn" type="button" popovertarget="pm-actions-note" data-note="{{ note.id }}" title="Actions" aria-label="Actions sur la note « {{ note.title }} »">{{ crate::assets::icon("more")|safe }}</button></div>
 </li>
 {%- when crate::files::Rangee::Fichier with (item) %}
-<li class="file-row"{% if item.expires.is_none() %} draggable="true" data-drag-move="/files/{{ item.id }}/move"{% endif %}>
+<li class="file-row"{% if item.expires.is_none() && !item.verrou.ferme %} draggable="true" data-drag-move="/files/{{ item.id }}/move"{% endif %}>
   <a class="file-name" href="/files/{{ item.id }}">
     {%- if item.thumb %}
     <img class="file-thumb" src="/files/{{ item.id }}/thumb" alt="" width="40" height="40" loading="lazy" decoding="async">
@@ -29,6 +30,7 @@
     {% if let Some(a) = item.auteur %}<span class="note-auteur"><span class="avatar" data-accent="{{ a.color }}" aria-hidden="true">{{ a.initials }}</span><span class="sr-only">Envoyé par </span><span class="note-auteur-nom">{{ a.name }}</span></span> {% endif -%}
     {% if item.shared %}<span class="file-shared" title="Partagé par un lien valable">{{ crate::assets::icon("link")|safe }}<span class="sr-only">partagé</span></span> {% endif -%}
     {% for name in item.tags %}<span class="tag">#{{ name }}</span> {% endfor -%}
+    {% if item.verrou.ferme || item.verrou.choix == Some(true) %}<span class="file-ferme">{{ crate::assets::icon("lock")|safe }}Lecture seule</span> {% endif -%}
     <span class="file-quand">{{ item.kind }} · {{ item.size }} · {% if let Some(expires) = item.expires %}{{ expires }}{% else %}{{ item.updated }}{% endif %}</span>
   </span>
   <div class="file-actions">
@@ -36,19 +38,31 @@
     <div id="pm-actions-file-{{ item.id }}" class="pop-menu" popover aria-label="Actions sur « {{ item.name }} »">
       {#- hx-boost="false" : un téléchargement n'est pas une navigation. -#}
       <a href="/files/{{ item.id }}/download" download hx-boost="false">{{ crate::assets::icon("download")|safe }}Télécharger</a>
+      {% if item.verrou.ferme %}
+      <form method="post" action="/files/{{ item.id }}/copier"><button type="submit">{{ crate::assets::icon("files")|safe }}Copier dans mes fichiers</button></form>
+      {% else %}
       <button type="button" popovertarget="pm-rename-file-{{ item.id }}">{{ crate::assets::icon("pencil")|safe }}Renommer</button>
       {#- Fenêtre « Ranger » (layout.html) : tous les espaces et leurs
           dossiers ; dans Temporaire, garder le fichier. -#}
       <button type="button" popovertarget="picker" hx-get="{{ item.picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}{% if item.expires.is_some() %}Garder dans un dossier{% else %}Ranger ailleurs{% endif %}</button>
+      {% endif %}
       {% if !item.conversions.is_empty() %}
       <button type="button" popovertarget="pm-convert-{{ item.id }}" title="Crée une copie, l'original est gardé">{{ crate::assets::icon("convert")|safe }}Convertir…</button>
       {% endif %}
+      {% if let Some(seule) = item.verrou.choix %}
+      <div class="pop-sep" role="separator"></div>
+      {% let verrou_url = format!("/files/{}/lecture-seule", item.id) %}{% let la = "le" %}{% let next = here.as_str() %}
+      {% include "files/_verrou.html" %}
+      {% endif %}
+      {% if !item.verrou.ferme %}
       <div class="pop-sep" role="separator"></div>
       <form method="post" action="/files/{{ item.id }}/delete" hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Tu pourras l'y restaurer.">
         <input type="hidden" name="next" value="{{ here }}">
         <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
       </form>
+      {% endif %}
     </div>
+    {% if !item.verrou.ferme %}
     <div id="pm-rename-file-{{ item.id }}" class="pop-menu" popover>
       <p class="pop-title">Renommer le fichier</p>
       <form class="pop-pages rename-file" method="post" action="/files/{{ item.id }}/rename">
@@ -58,6 +72,7 @@
         <button class="btn btn-primary" type="submit">Renommer</button>
       </form>
     </div>
+    {% endif %}
     {% if !item.conversions.is_empty() %}
     <div id="pm-convert-{{ item.id }}" class="pop-menu" popover>
       <p class="pop-title">Convertir</p>

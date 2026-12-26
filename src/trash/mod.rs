@@ -33,6 +33,7 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 use crate::AppState;
 use crate::folders::{self, Folder};
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{AppError, AppResult};
 
 /// Jours avant l'effacement définitif, par défaut (`users.trash_days`).
@@ -146,7 +147,7 @@ pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .ok_or(AppError::NotFound)?;
     // Le verrou d'écriture dès l'ouverture : la transaction lit d'abord, et un
     // enregistrement arrivé entre-temps la ferait échouer (« database is locked »).
-    let mut tx = crate::files::quota::begin(db).await?;
+    let mut tx = verrou::ecrire(db, who.user, Element::Note(id)).await?;
     note_in(&mut tx, who, id, space).await?;
     tx.commit().await?;
     tracing::info!("note mise dans la corbeille");
@@ -194,6 +195,7 @@ pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
+    verrou::verifier(&mut *tx, who.user, Element::Fichier(id)).await?;
     file_in(&mut tx, who, id, space).await?;
     tx.commit().await?;
     tracing::info!("fichier mis dans la corbeille");
@@ -251,6 +253,7 @@ pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
 pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult<()> {
     let now = time::now();
     let mut tx = crate::files::quota::begin(db).await?;
+    verrou::dossier(&mut *tx, who.user, folder.id).await?;
     let bin = bin_of(&mut tx, folder.space_id).await?;
     let op = next_op(&mut tx).await?;
     // Le dossier lui-même : à la racine de la corbeille, son parent noté, son
@@ -443,6 +446,25 @@ impl Kind {
     }
 }
 
+/// Refuse un élément que son auteur a laissé en lecture seule, ou un dossier qui
+/// en a emporté un. Un élément que le compte ne voit pas passe : la suite répond
+/// 404. Dans la corbeille, le réglage ne change plus.
+async fn modifiable(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResult<()> {
+    let sql = match kind {
+        Kind::Note => "SELECT trash_op FROM notes WHERE id = ? AND trash_root = 1",
+        Kind::File => "SELECT trash_op FROM files WHERE id = ? AND trash_root = 1",
+        Kind::Folder => "SELECT trash_op FROM folders WHERE id = ? AND trash_root = 1",
+        Kind::Space | Kind::Tableau => return Ok(()),
+    };
+    let op: Option<Option<i64>> = sqlx::query_scalar(sql).bind(id).fetch_optional(db).await?;
+    match op.flatten() {
+        Some(op) if verrou::corbeille(db, user).await?.contains(&op) => {
+            Err(AppError::Protege(verrou::CORBEILLE.into()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Où revient un élément restauré : son espace d'origine, et son dossier
 /// s'il existe encore (sinon la racine).
 struct Origin {
@@ -506,6 +528,7 @@ impl Restored {
 /// espace si son dossier n'existe plus. Renvoie où il est revenu.
 pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResult<Restored> {
     kind.open(db, user).await?;
+    modifiable(db, user, kind, id).await?;
     match kind {
         Kind::Note => {
             let row = sqlx::query!(
@@ -730,6 +753,7 @@ async fn restore_space(db: &SqlitePool, user: i64, id: i64) -> AppResult<String>
 pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResult<()> {
     let db = &state.db;
     kind.open(db, user).await?;
+    modifiable(db, user, kind, id).await?;
     let keys = match kind {
         Kind::Note => {
             let deleted = sqlx::query!(

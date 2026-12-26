@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\" FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "query": "SELECT id AS \"id!\" FROM notes WHERE user_id = ? AND space_id = ? AND title = '' AND body_md = '' AND lecture_seule = 0 LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -13,8 +13,8 @@
       "Right": 2
     },
     "nullable": [
-      false
+      true
     ]
   },
-  "hash": "2ad9d5dcd35827460e2c89eb0661229b98671bf8f393a79d3d374fc88fc4615a"
+  "hash": "2e6893209704c66d84e3fa57f4698e63301f3dfab2a33f4729a1139ea7bef2c7"
 }

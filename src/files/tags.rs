@@ -13,7 +13,8 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::notes::{self, NoteTag};
-use crate::web::{self, AppError, AppResult};
+use crate::verrou::{self, Element};
+use crate::web::{self, AppResult};
 
 #[derive(Template)]
 #[template(path = "files/_tags.html")]
@@ -43,7 +44,7 @@ pub async fn add(
 
 /// Pose un tag sur un fichier accessible (404 sinon). Aussi pour l'API.
 pub(crate) async fn attach(db: &SqlitePool, user: i64, id: i64, raw: &str) -> AppResult<()> {
-    ensure_owned(db, user, id).await?;
+    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
     let name = notes::normalize_tag(raw);
     // Un fichier d'espace partagé peut déjà porter ce tag, posé par un autre
     // membre : les tags s'affichent par nom, on n'en ajoute pas un second.
@@ -53,7 +54,7 @@ pub(crate) async fn attach(db: &SqlitePool, user: i64, id: i64, raw: &str) -> Ap
         id,
         name
     )
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?
         > 0;
     if !name.is_empty() && !already {
@@ -62,7 +63,7 @@ pub(crate) async fn attach(db: &SqlitePool, user: i64, id: i64, raw: &str) -> Ap
             user,
             name
         )
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
         sqlx::query!(
             "INSERT OR IGNORE INTO file_tags (file_id, tag_id)
@@ -71,8 +72,9 @@ pub(crate) async fn attach(db: &SqlitePool, user: i64, id: i64, raw: &str) -> Ap
             user,
             name
         )
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -80,7 +82,7 @@ pub(crate) async fn attach(db: &SqlitePool, user: i64, id: i64, raw: &str) -> Ap
 /// Retire d'un fichier accessible (404 sinon) les tags de ce nom, quel que
 /// soit le compte qui les a posés. Aussi pour l'API.
 pub(crate) async fn detach_named(db: &SqlitePool, user: i64, id: i64, raw: &str) -> AppResult<()> {
-    ensure_owned(db, user, id).await?;
+    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
     let name = notes::normalize_tag(raw);
     sqlx::query!(
         "DELETE FROM file_tags WHERE file_id = ?1
@@ -88,8 +90,9 @@ pub(crate) async fn detach_named(db: &SqlitePool, user: i64, id: i64, raw: &str)
         id,
         name
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     notes::prune_orphan_tags(db, user).await?;
     Ok(())
 }
@@ -101,7 +104,7 @@ pub async fn remove(
     Path((id, tag_id)): Path<(i64, i64)>,
 ) -> AppResult<Response> {
     let user = ctx.user.id;
-    ensure_owned(&state.db, user, id).await?;
+    let mut tx = verrou::ecrire(&state.db, user, Element::Fichier(id)).await?;
     // Retire tous les tags du fichier qui portent le même nom : l'un a pu être
     // posé par un autre membre de l'espace.
     sqlx::query!(
@@ -110,8 +113,9 @@ pub async fn remove(
         id,
         tag_id
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     notes::prune_orphan_tags(&state.db, user).await?;
     fragment(&state.db, user, id).await
 }
@@ -122,15 +126,6 @@ async fn fragment(db: &SqlitePool, user: i64, id: i64) -> AppResult<Response> {
         tags: tags_of(db, user, id).await?,
         suggestions: notes::all_tag_names(db, user).await?,
     }))
-}
-
-/// 404 si le fichier n'existe pas ou n'est pas accessible (espace d'un autre,
-/// ou Temporaire d'un autre).
-async fn ensure_owned(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
-    super::voir(db, user, id)
-        .await?
-        .map(|_| ())
-        .ok_or(AppError::NotFound)
 }
 
 /// Les tags d'un fichier, par nom.

@@ -1,0 +1,4 @@
+{#- « Lecture seule » vue par un autre membre : qui peut modifier, et la copie à la place. -#}
+<div class="file-reste file-ferme-mention" role="note">{{ crate::assets::icon("lock")|safe }}<p><strong>Lecture seule</strong>{{ mention }}</p>
+  <form method="post" action="{{ copier_url }}"><button class="btn" type="submit">{{ crate::assets::icon("files")|safe }}<span>Copier dans mes fichiers</span></button></form>
+</div>

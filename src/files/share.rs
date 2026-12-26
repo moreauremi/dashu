@@ -24,6 +24,7 @@ use tower_governor::GovernorError;
 use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{self, AppError, AppResult};
 
 /// Durées proposées : (valeur du formulaire, secondes, libellé).
@@ -182,6 +183,7 @@ pub(crate) async fn create_link(
     let token_hash = hash(&token);
     let now = time::now();
     let expires_at = now + seconds;
+    let mut tx = verrou::ecrire(&state.db, user, Element::Fichier(id)).await?;
     let link = sqlx::query!(
         "INSERT INTO share_links (user_id, file_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
         user,
@@ -190,9 +192,10 @@ pub(crate) async fn create_link(
         expires_at,
         now
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    tx.commit().await?;
     Ok(NewLink {
         id: link,
         url: format!("{}/s/{token}", state.config.base_url.trim_end_matches('/')),
@@ -204,6 +207,7 @@ pub(crate) async fn create_link(
 /// Révoque un lien d'un fichier accessible (404 sinon). Aussi pour l'API.
 pub(crate) async fn revoke_link(db: &SqlitePool, user: i64, id: i64, link: i64) -> AppResult<()> {
     let now = time::now();
+    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
     let revoked = sqlx::query!(
         "UPDATE share_links SET revoked_at = ?1 WHERE id = ?2 AND file_id = ?3 AND revoked_at IS NULL
            AND file_id IN (SELECT id FROM files WHERE expires_at IS NULL
@@ -213,12 +217,13 @@ pub(crate) async fn revoke_link(db: &SqlitePool, user: i64, id: i64, link: i64) 
         id,
         user
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if revoked == 0 {
         return Err(AppError::NotFound);
     }
+    tx.commit().await?;
     Ok(())
 }
 

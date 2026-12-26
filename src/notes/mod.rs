@@ -26,6 +26,7 @@ use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::folders;
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{self, AppError, AppResult, escape, see_other};
 
 pub(crate) const TITLE_MAX_CHARS: usize = 200;
@@ -633,7 +634,7 @@ async fn creer(
     // Une note encore vierge dans cet espace ? On la réutilise plutôt que
     // d'empiler des notes vides.
     let blank = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM notes WHERE user_id = ? AND space_id = ? AND title = '' AND body_md = '' LIMIT 1"#,
+        r#"SELECT id AS "id!" FROM notes WHERE user_id = ? AND space_id = ? AND title = '' AND body_md = '' AND lecture_seule = 0 LIMIT 1"#,
         user,
         space
     )
@@ -795,6 +796,13 @@ struct EditPage {
     /// L'espace a d'autres membres, et signaler est en service.
     signalable: bool,
     auteur: Option<Auteur>,
+    /// Lecture seule : ce compte ne modifie pas la note (une page à lire, sans
+    /// éditeur ni canal en direct), ou choisit si les autres la modifient.
+    verrou: verrou::Etat,
+    /// Qui peut la modifier, quand elle est en lecture seule pour ce compte.
+    mention: String,
+    /// Cette page, origine comprise : on y revient après avoir choisi.
+    ici: String,
     /// Une note d'audit de 1Life (notes ou version) : « Générer l'audit »,
     /// « Exporter en Word » et le lien vers l'audit. Seulement pour un compte
     /// autorisé à 1Life.
@@ -863,6 +871,7 @@ pub async fn edit_page(
         }
     };
 
+    let (verrou, mention) = verrou::page(&state.db, ctx.user.id, Element::Note(id)).await?;
     let audit = crate::onelife::audit::editor_link(&state, &ctx, id).await?;
     let word = audit.as_ref().and_then(|a| a.word.clone()).or_else(|| {
         state
@@ -916,6 +925,9 @@ pub async fn edit_page(
             .await?,
         audit,
         word,
+        verrou,
+        mention,
+        ici: crate::files::with_origin(&format!("/notes/{id}"), depuis),
         auteur: auteurs(&state.db, ctx.user.id, Some(&[id]))
             .await?
             .remove(&id),
@@ -979,12 +991,12 @@ pub async fn save(
     if cle::cle().titre(id, &current.title)? != title
         || cle::cle().texte(id, &current.body_md)? != body
     {
+        let mut tx = verrou::ecrire(&state.db, ctx.user.id, Element::Note(id)).await?;
         if form.revision.is_some_and(|r| r != current.revision) {
             return Ok(conflict());
         }
         // Le test de version est refait dans l'UPDATE : deux enregistrements
         // simultanés ne passent pas tous les deux.
-        let mut tx = state.db.begin().await?;
         let updated = sqlx::query_scalar!(
             r#"UPDATE notes SET updated_at = ?, revision = revision + 1
                WHERE id = ? AND revision = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
@@ -1053,14 +1065,17 @@ pub async fn toggle_pin(
 /// Épingle ou désépingle une note de l'utilisateur ; rend le nouvel état.
 /// Aussi appelée par la barre de commandes (`/pin`).
 pub(crate) async fn toggle_pinned(db: &SqlitePool, user: i64, id: i64) -> AppResult<bool> {
-    sqlx::query_scalar!(
+    let mut tx = verrou::ecrire(db, user, Element::Note(id)).await?;
+    let pinned = sqlx::query_scalar!(
         r#"UPDATE notes SET pinned = NOT pinned WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) RETURNING pinned AS "pinned!: bool""#,
         id,
         user
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
-    .ok_or(AppError::NotFound)
+    .ok_or(AppError::NotFound)?;
+    tx.commit().await?;
+    Ok(pinned)
 }
 
 #[derive(Deserialize)]
@@ -1113,13 +1128,14 @@ async fn ranger<'a>(
     // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
     let target = ctx.space_by_id(space_id).ok_or(AppError::NotFound)?;
     let folder = folders::target(db, ctx.user.id, target.id, folder).await?;
+    let mut tx = verrou::ecrire(db, ctx.user.id, Element::Note(id)).await?;
     // L'espace d'où elle part : ses images la suivent (voir `carry_images`).
     let from = sqlx::query_scalar!(
         "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         id,
         ctx.user.id
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
     let moved = sqlx::query!(
@@ -1129,12 +1145,13 @@ async fn ranger<'a>(
         id,
         ctx.user.id
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if moved == 0 {
         return Err(AppError::NotFound);
     }
+    tx.commit().await?;
     let carried = carry_images(db, ctx.user.id, id, from, target.id, folder).await?;
     Ok((target, folder, carried))
 }
@@ -1166,7 +1183,8 @@ pub fn attachments(body: &str) -> Vec<i64> {
 /// membre du nouvel espace qui n'a pas accès à l'ancien verrait des images
 /// cassées. Un fichier suit s'il est encore dans l'espace de départ et
 /// qu'aucune autre note de cet espace ne l'affiche ; il va dans le dossier
-/// de la note. Rend le nombre de fichiers déplacés.
+/// de la note. Un fichier en lecture seule pour ce compte ne bouge pas. Rend le
+/// nombre de fichiers déplacés.
 pub(crate) async fn carry_images(
     db: &SqlitePool,
     user: i64,
@@ -1209,8 +1227,11 @@ pub(crate) async fn carry_images(
         .fetch_optional(db)
         .await?;
         if here.is_some() {
-            crate::files::move_into(db, user, id, to, folder).await?;
-            carried += 1;
+            match crate::files::move_into(db, user, id, to, folder).await {
+                Ok(_) => carried += 1,
+                Err(AppError::Protege(_)) => {}
+                Err(error) => return Err(error),
+            }
         }
     }
     Ok(carried)
@@ -1305,14 +1326,16 @@ pub(crate) async fn file_in_folder(
     .await?
     .ok_or(AppError::NotFound)?;
     let folder = folders::target(db, user, space, folder).await?;
+    let mut tx = verrou::ecrire(db, user, Element::Note(id)).await?;
     sqlx::query!(
         "UPDATE notes SET folder_id = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         folder,
         id,
         user
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok((space, folder))
 }
 
@@ -1395,9 +1418,52 @@ pub async fn add_tag(
     axum::Form(form): axum::Form<TagForm>,
 ) -> AppResult<Response> {
     let user = ctx.user.id;
-    ensure_owned(&state.db, user, id).await?;
     attach_tag(&state.db, user, id, &form.name).await?;
     tags_fragment(&state.db, user, id).await
+}
+
+/// `POST /notes/{id}/copier` : une copie de la note dans Perso, au nom de ce
+/// compte. L'original ne change pas.
+pub async fn copier(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let (titre, texte): (String, String) = sqlx::query_as(
+        "SELECT title, body_md FROM notes
+          WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+    )
+    .bind(id)
+    .bind(ctx.user.id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let (titre, texte) = (cle::cle().titre(id, &titre)?, cle::cle().texte(id, &texte)?);
+    let perso = ctx
+        .spaces
+        .iter()
+        .find(|s| s.is_overview())
+        .ok_or(AppError::NotFound)?;
+    let now = time::now();
+    let mut tx = state.db.begin().await?;
+    let copie = sqlx::query(
+        "INSERT INTO notes (user_id, space_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(ctx.user.id)
+    .bind(perso.id)
+    .bind(now)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    cle::ecrire(&mut tx, copie, &titre, &texte).await?;
+    tx.commit().await?;
+    ctx.flash_ok(format!("Note copiée dans {}", perso.name))
+        .await?;
+    Ok(see_other(&crate::spaces::url::prefixed(
+        &perso.slug,
+        &format!("/notes/{copie}"),
+    )))
 }
 
 /// Nom de tag tel qu'il est stocké : sans `#`, en minuscules, 40 caractères au plus.
@@ -1412,15 +1478,16 @@ pub(crate) fn normalize_tag(input: &str) -> String {
         .collect()
 }
 
-/// Pose un tag sur une note (créé au besoin). La note doit être accessible à
-/// `user` : à vérifier avant l'appel. Un nom vide est ignoré, de même qu'un
-/// tag que la note porte déjà (même posé par un autre compte).
+/// Pose un tag sur une note (créé au besoin) que `user` peut modifier. Un nom
+/// vide est ignoré, de même qu'un tag que la note porte déjà (même posé par un
+/// autre compte).
 pub(crate) async fn attach_tag(
     db: &SqlitePool,
     user: i64,
     note_id: i64,
     input: &str,
 ) -> AppResult<()> {
+    let mut tx = verrou::ecrire(db, user, Element::Note(note_id)).await?;
     let name = normalize_tag(input);
     if name.is_empty() {
         return Ok(());
@@ -1431,7 +1498,7 @@ pub(crate) async fn attach_tag(
         note_id,
         name
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?;
     if already.is_some() {
         return Ok(());
@@ -1441,7 +1508,7 @@ pub(crate) async fn attach_tag(
         user,
         name
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
     sqlx::query!(
         "INSERT OR IGNORE INTO note_tags (note_id, tag_id)
@@ -1450,8 +1517,9 @@ pub(crate) async fn attach_tag(
         user,
         name
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -1474,15 +1542,16 @@ pub(crate) async fn detach_tag(
     note_id: i64,
     tag_id: i64,
 ) -> AppResult<()> {
-    ensure_owned(db, user, note_id).await?;
+    let mut tx = verrou::ecrire(db, user, Element::Note(note_id)).await?;
     sqlx::query!(
         "DELETE FROM note_tags WHERE note_id = ?
            AND tag_id IN (SELECT id FROM tags WHERE name = (SELECT name FROM tags WHERE id = ?))",
         note_id,
         tag_id
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     prune_orphan_tags(db, user).await
 }
 
@@ -1492,19 +1561,6 @@ async fn tags_fragment(db: &SqlitePool, user: i64, id: i64) -> AppResult<Respons
         tags: tags_of(db, user, id).await?,
         suggestions: all_tag_names(db, user).await?,
     }))
-}
-
-/// 404 si la note n'existe pas ou n'est dans aucun espace de l'utilisateur.
-async fn ensure_owned(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
-    sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
-        id,
-        user
-    )
-    .fetch_optional(db)
-    .await?
-    .map(|_| ())
-    .ok_or(AppError::NotFound)
 }
 
 pub(crate) async fn tags_of(db: &SqlitePool, _user: i64, note_id: i64) -> AppResult<Vec<NoteTag>> {

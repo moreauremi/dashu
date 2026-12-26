@@ -40,9 +40,17 @@ pub struct Entry {
     pub deleted_at: i64,
     /// Ce qui est parti avec un dossier : « 3 notes, 2 fichiers ».
     pub contents: String,
+    /// En lecture seule pour ce compte (ou un dossier qui en a emporté un) :
+    /// ni restauré, ni effacé par lui.
+    pub ferme: bool,
 }
 
 impl Entry {
+    /// « Vider » n'efface que ce qu'on a supprimé soi-même, et le droit de le faire.
+    fn a_vider(&self, user: i64) -> bool {
+        self.by == Some(user) && !self.ferme
+    }
+
     pub fn kind_key(&self) -> &'static str {
         self.kind.key()
     }
@@ -112,6 +120,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
     .await?;
 
     let cut = crate::registry::cut(db, user).await?;
+    let fermes = crate::verrou::corbeille(db, user).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(kind) = Kind::from_key(&row.kind) else {
@@ -158,6 +167,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
             via: row.via.unwrap_or_else(|| super::VIA_SITE.to_string()),
             deleted_at: row.deleted_at,
             contents,
+            ferme: row.op.is_some_and(|op| fermes.contains(&op)),
         });
     }
     if !cut.contains(&"tableaux") {
@@ -182,6 +192,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
                 via: t.deleted_via.unwrap_or_else(|| super::VIA_SITE.to_string()),
                 deleted_at: t.deleted_at,
                 contents: String::new(),
+                ferme: false,
             });
         }
         // Le tri est stable : à la même seconde, l'ordre de la requête reste.
@@ -272,7 +283,7 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
     let kind = kind.and_then(Kind::from_key);
     let all_folders = crate::folders::all(&state.db, ctx.user.id).await?;
     let visible = visible(&ctx, &state.db).await?;
-    let mine = visible.iter().filter(|e| e.by == Some(ctx.user.id)).count();
+    let mine = visible.iter().filter(|e| e.a_vider(ctx.user.id)).count();
     let others = visible.len() - mine;
     // Chaque espace garde sa corbeille selon le réglage de son propriétaire.
     let mut keep = std::collections::HashMap::new();
@@ -451,7 +462,7 @@ pub async fn empty(
     // depuis Perso), et seulement ce qu'on a supprimé soi-même.
     let mut count = 0;
     for entry in visible(&ctx, &state.db).await? {
-        if entry.by == Some(ctx.user.id) {
+        if entry.a_vider(ctx.user.id) {
             super::erase(&state, ctx.user.id, entry.kind, entry.id).await?;
             count += 1;
         }

@@ -46,6 +46,9 @@
           {% if !row.entry.contents.is_empty() %}<span class="space-tag">{{ row.entry.contents }}</span>{% endif %}
         </div>
         <span class="muted">{{ row.entry.label() }} supprimé{% if row.entry.kind_key() == "note" %}e{% endif %} {{ row.when }} par {{ row.entry.who }}, depuis {{ row.entry.via }} · {{ row.left }}</span>
+        {% if row.entry.ferme %}
+        <span class="muted file-ferme">{{ crate::assets::icon("lock")|safe }}Lecture seule : l'auteur ou le propriétaire de l'espace peut le restaurer ou l'effacer</span>
+        {% else %}
         <div class="trash-actions">
           <form method="post" action="/settings/trash/{{ row.entry.kind_key() }}/{{ row.entry.id }}/restore">
             <input type="hidden" name="next" value="{{ here }}">
@@ -56,6 +59,7 @@
             <button class="btn btn-danger-outline" type="submit" aria-label="Supprimer définitivement {{ row.entry.name }}">{{ crate::assets::icon("trash")|safe }}</button>
           </form>
         </div>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>

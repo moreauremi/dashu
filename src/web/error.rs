@@ -19,6 +19,9 @@ pub enum AppError {
     Forbidden,
     /// Écriture refusée à un compte dont l'essai est fini (`essai`).
     LectureSeule,
+    /// Écriture d'une note ou d'un fichier que son auteur a laissé en lecture
+    /// seule aux autres (`verrou`), avec le message à afficher.
+    Protege(String),
     BadRequest(String),
     /// Envoi plus gros que la limite (413), avec le message à afficher.
     TooLarge(String),
@@ -56,6 +59,8 @@ impl IntoResponse for AppError {
                 "La page a expiré. Recharge-la et réessaie.".to_string(),
             ),
             Self::LectureSeule => (StatusCode::FORBIDDEN, crate::essai::MESSAGE.to_string()),
+            // 423 et pas 403 : la page de l'éditeur lit un 403 comme une session finie.
+            Self::Protege(message) => (StatusCode::LOCKED, message),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             Self::TooLarge(message) => (StatusCode::PAYLOAD_TOO_LARGE, message),
             Self::Unavailable(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
@@ -161,6 +166,7 @@ pub async fn error_pages(request: Request, next: Next) -> Response {
     let title = match info.status {
         StatusCode::NOT_FOUND => "Page introuvable",
         StatusCode::FORBIDDEN => "Action refusée",
+        StatusCode::LOCKED => "Lecture seule",
         StatusCode::BAD_REQUEST => "Requête invalide",
         StatusCode::TOO_MANY_REQUESTS => "Trop de tentatives",
         StatusCode::PAYLOAD_TOO_LARGE => "Trop volumineux",

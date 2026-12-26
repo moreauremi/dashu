@@ -166,8 +166,19 @@
           <span class="file-meta"><span class="file-place">{{ crate::assets::icon("folder")|safe }}Réseaux / TP</span><span class="file-quand">Note · hier</span></span>
           <div class="file-actions"><button class="icon-btn" type="button" aria-label="Actions sur l'exemple">{{ crate::assets::icon("more")|safe }}</button></div>
         </li>
+        <li class="file-row">
+          <a class="note-file-name" href="#main"><span class="file-thumb file-thumb-icon">{{ crate::assets::icon("notes")|safe }}</span><span class="file-text"><span class="file-n"><span>Consignes du stage</span></span></span></a>
+          <span class="file-meta"><span class="file-ferme">{{ crate::assets::icon("lock")|safe }}Lecture seule</span><span class="file-quand">Note · hier</span></span>
+          <div class="file-actions"><button class="icon-btn" type="button" aria-label="Actions sur l'exemple">{{ crate::assets::icon("more")|safe }}</button></div>
+        </li>
       </ul>
     </section>
+
+    <h3 class="sg-title">Lecture seule</h3>
+    <p class="muted">En haut d'une note ou d'un fichier d'un autre membre, qui l'a laissé en lecture seule : qui peut le modifier, et la copie à la place. Aucun bouton qui serait refusé.</p>
+    <div class="file-reste file-ferme-mention" role="note">{{ crate::assets::icon("lock")|safe }}<p><strong>Lecture seule</strong>Seul son auteur (Alice) ou le propriétaire de l'espace (Bruno) peut la modifier.</p>
+      <button class="btn" type="button">{{ crate::assets::icon("files")|safe }}<span>Copier dans mes fichiers</span></button>
+    </div>
 
     <h3 class="sg-title">Navigation et états vides</h3>
     <div class="sg-row">

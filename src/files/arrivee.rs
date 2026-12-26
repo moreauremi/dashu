@@ -20,6 +20,7 @@ use crate::auth::session::Ctx;
 use crate::notes::cle;
 use crate::time;
 use crate::trash::{self, Kind, Who};
+use crate::verrou::verrouille;
 use crate::web::{AppError, AppResult};
 
 /// Ce que la page demande pour un fichier qui arrive.
@@ -52,6 +53,10 @@ struct Element {
     nom: String,
     /// Dernière modification d'une note, arrivée d'un fichier.
     date: i64,
+    /// En lecture seule pour le compte : il ne le remplace pas.
+    ferme: bool,
+    /// Le réglage lui-même : ce qui le remplace le garde.
+    lecture_seule: bool,
 }
 
 impl Element {
@@ -98,11 +103,13 @@ async fn voisins(
     (space, folder): (i64, Option<i64>),
     notes: bool,
 ) -> AppResult<Vec<Element>> {
-    let fichiers: Vec<(i64, String, i64)> = sqlx::query_as(
-        "SELECT id, name, created_at FROM files
+    let fichiers: Vec<(i64, String, i64, bool, bool)> = sqlx::query_as(concat!(
+        "SELECT id, name, created_at, ",
+        verrouille!("files"),
+        ", lecture_seule FROM files
           WHERE space_id = ?2 AND folder_id IS ?3 AND expires_at IS NULL
             AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
-    )
+    ))
     .bind(user)
     .bind(space)
     .bind(folder)
@@ -110,30 +117,36 @@ async fn voisins(
     .await?;
     let mut la: Vec<Element> = fichiers
         .into_iter()
-        .map(|(id, nom, date)| Element {
+        .map(|(id, nom, date, ferme, lecture_seule)| Element {
             sorte: Kind::File,
             id,
             nom,
             date,
+            ferme,
+            lecture_seule,
         })
         .collect();
     if notes {
-        let titres: Vec<(i64, String, i64)> = sqlx::query_as(
-            "SELECT id, title, updated_at FROM notes
+        let titres: Vec<(i64, String, i64, bool, bool)> = sqlx::query_as(concat!(
+            "SELECT id, title, updated_at, ",
+            verrouille!("notes"),
+            ", lecture_seule FROM notes
               WHERE space_id = ?2 AND folder_id IS ?3 AND title != ''
                 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
-        )
+        ))
         .bind(user)
         .bind(space)
         .bind(folder)
         .fetch_all(&mut *conn)
         .await?;
-        for (id, scelle, date) in titres {
+        for (id, scelle, date, ferme, lecture_seule) in titres {
             la.push(Element {
                 sorte: Kind::Note,
                 id,
                 nom: cle::cle().titre(id, &scelle)?,
                 date,
+                ferme,
+                lecture_seule,
             });
         }
     }
@@ -141,12 +154,14 @@ async fn voisins(
 }
 
 /// Dans la transaction qui range le fichier reçu : met l'ancien à la corbeille
-/// si c'est demandé, puis rend un nom libre. Le nouveau fichier et le départ de
-/// l'ancien réussissent ou échouent ensemble.
+/// si c'est demandé, puis rend un nom libre et le réglage « Lecture seule » de ce
+/// qui est remplacé. Le nouveau fichier et le départ de l'ancien réussissent ou
+/// échouent ensemble.
 ///
 /// L'ancien ne part que s'il est toujours là : même dossier, même nom, visible
-/// par ce compte (le droit exigé pour supprimer). Une note ouverte quelque part
-/// reste : ce qu'on y tape pourrait se perdre. Les deux sont alors gardés.
+/// et modifiable par ce compte (le droit exigé pour supprimer). Une note ouverte
+/// quelque part reste : ce qu'on y tape pourrait se perdre. Les deux sont alors
+/// gardés.
 pub(super) async fn placer(
     state: &AppState,
     tx: &mut Transaction<'_, Sqlite>,
@@ -154,22 +169,26 @@ pub(super) async fn placer(
     lieu: (i64, Option<i64>),
     nom: &str,
     site: &Site,
-) -> AppResult<String> {
+) -> AppResult<(String, bool)> {
+    let mut lecture_seule = false;
     let mut la = voisins(tx, user, lieu, site.notes).await?;
     let ancien = site.ancien.and_then(|(sorte, id)| {
         la.iter()
             .position(|e| e.sorte == sorte && e.id == id && e.cle() == cle_du_nom(nom))
     });
     if let Some(i) = ancien
+        && !la[i].ferme
         && !(la[i].sorte == Kind::Note && state.live.occupee(la[i].id))
     {
         let ancien = la.remove(i);
+        lecture_seule = ancien.lecture_seule;
         match ancien.sorte {
             Kind::Note => trash::note_in(tx, Who::site(user), ancien.id, lieu.0).await?,
             _ => trash::file_in(tx, Who::site(user), ancien.id, lieu.0).await?,
         }
     }
-    Ok(nom_libre(nom, &la.iter().map(Element::cle).collect()))
+    let libre = nom_libre(nom, &la.iter().map(Element::cle).collect());
+    Ok((libre, lecture_seule))
 }
 
 /// Le fichier `id` vient d'arriver, ou sa fin est redemandée : un `.md` devient
@@ -200,7 +219,7 @@ pub(super) async fn bilan(
             Err(Echec::NotFound) => return Ok(None),
             Err(Echec::Gros(_)) => raison = Some("long"),
             Err(Echec::Mauvais(_)) => raison = Some("utf8"),
-            Err(Echec::Conflit(_) | Echec::Partage) => raison = Some("autre"),
+            Err(Echec::Conflit(_) | Echec::Partage | Echec::Protege(_)) => raison = Some("autre"),
             Err(Echec::Interne(error)) => {
                 tracing::error!(
                     error = format!("{error:#}"),
@@ -270,6 +289,8 @@ struct Question {
     libre: String,
     /// Le nouveau deviendra une note.
     en_note: bool,
+    /// Ceux dont l'ancien est en lecture seule pour ce compte : gardés.
+    fermes: usize,
 }
 
 #[derive(Deserialize)]
@@ -337,6 +358,7 @@ pub async fn memes_noms(
             .filter(|a| !a.color.is_empty())
             .map(|a| a.name.clone()),
         en_note: titre.is_some(),
+        fermes: doubles.iter().filter(|(_, _, e)| e.ferme).count(),
         libre: titre.unwrap_or(&libre).to_string(),
         noms: doubles.iter().map(|(_, nom, _)| nom.clone()).collect(),
     }
@@ -360,6 +382,8 @@ mod tests {
             id: 1,
             nom: nom.into(),
             date: 0,
+            ferme: false,
+            lecture_seule: false,
         };
         assert_eq!(note("Été ").cle(), cle_du_nom("été.MD"));
         assert_eq!(cle_du_nom("a.markdown"), cle_du_nom("A.md"));

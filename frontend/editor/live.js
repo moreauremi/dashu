@@ -51,6 +51,7 @@ const SANS_RESEAU = "Pas de connexion, ton texte partira au retour du réseau";
 const SANS_RESEAU_RIEN = "Pas de connexion pour l'instant"; // rien d'écrit en attente : on ne promet rien à envoyer
 const IMAGE_REFUSEE = "Image trop lourde pour être collée dans le texte : ajoute-la comme fichier";
 export const PLUS_ACCES = "Tu n'as plus accès à cette note";
+export const A_COPIER = "Tes derniers mots ne sont pas enregistrés : copie-les, puis recharge la page.";
 export const NOTE_TROP_LONGUE = "Note trop longue pour être enregistrée : retire une image collée, ou coupe-la en deux notes";
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 // App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
@@ -236,6 +237,7 @@ function receiveSteps(state, steps, clientIDs, clientID, apply) {
  *   onPeers(others)         les autres présents (app)
  *   sonder()                le canal est tombé : promesse de l'état si c'est
  *                           définitif (partie, session), sinon null (app)
+ *   relire()                la note vient de passer en lecture seule (site)
  *   perdu(title, markdown)  reconnexion : un passage écrit ici n'a plus de place (app)
  */
 export function startLive(hooks) {
@@ -431,6 +433,14 @@ export function startLive(hooks) {
         return stop("Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note", "conflit");
       case "gone":
         return stop(PLUS_ACCES, "partie");
+      case "locked":
+        // Mise en lecture seule par son auteur : la page se recharge, à lire. Des mots pas encore enregistrés
+        // restent à l'écran, à copier ; l'app en garde déjà un brouillon.
+        if (direct || dirty) return stop(direct ? message.message : `${message.message} ${A_COPIER}`, "partie");
+        ended = true;
+        clearTimers();
+        ws?.close();
+        return hooks.relire();
       case "full":
         if (direct) return stop("Trop de monde sur la note", "complet");
         // Pas de repli : enregistrer hors du direct le fermerait à tous les autres.

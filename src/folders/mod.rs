@@ -546,7 +546,8 @@ pub async fn delete(
     };
     let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::files::quota::begin(&state.db).await?;
+    crate::verrou::dossier(&mut *tx, user, id).await?;
     if !erase {
         // Le contenu va dans le dossier du dessus (la racine de l'espace pour
         // un dossier du premier niveau), envois en cours compris.
@@ -732,7 +733,13 @@ pub(crate) async fn move_to(
         return Ok(Moved::Refused(message));
     }
 
-    let mut tx = db.begin().await?;
+    let mut tx = crate::files::quota::begin(db).await?;
+    if target.id != folder.space_id {
+        match crate::verrou::dossier(&mut *tx, user, id).await {
+            Err(AppError::Protege(message)) => return Ok(Moved::Refused(message)),
+            autre => autre?,
+        }
+    }
     sqlx::query!(
         "UPDATE folders SET space_id = ?, parent_id = ? WHERE id = ?",
         target.id,

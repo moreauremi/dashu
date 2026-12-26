@@ -30,6 +30,7 @@ use crate::auth::session::{Ctx, Shell};
 use crate::config::FilesConfig;
 use crate::files::{self, human_size};
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Une tâche sans résultat au bout de ce délai est déclarée en échec : le
@@ -1356,6 +1357,9 @@ pub async fn panel(state: &AppState, user_id: i64, space: Option<i64>) -> AppRes
     .fetch_all(&state.db)
     .await?;
 
+    let sources: Vec<i64> = rows.iter().filter_map(|row| row.file_id).collect();
+    let verrous = verrou::fichiers(&state.db, user_id, &sources).await?;
+
     let mut panel = JobsPanel {
         all: space.is_none(),
         ..JobsPanel::default()
@@ -1393,8 +1397,12 @@ pub async fn panel(state: &AppState, user_id: i64, space: Option<i64>) -> AppRes
             panel.active += 1;
         }
         // `file_id` s'efface avec l'original (ON DELETE CASCADE sur la tâche).
-        let can_replace =
-            row.status == "done" && row.result_file_id.is_some() && row.file_id.is_some();
+        // Un original en lecture seule pour ce compte reste.
+        let can_replace = row.status == "done"
+            && row.result_file_id.is_some()
+            && row
+                .file_id
+                .is_some_and(|id| !verrous.get(&id).is_some_and(|v| v.ferme));
         panel.items.push(JobItem {
             name: row.source_name,
             what: job_label(&row.kind, row.target.as_deref()),
@@ -1515,6 +1523,9 @@ pub(crate) async fn replace_with_result(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
+    for fichier in [source_id, result_id] {
+        verrou::verifier(&mut *tx, who.user, Element::Fichier(fichier)).await?;
+    }
     // Les deux : le résultat a pu être rangé ailleurs depuis.
     let source = files::voir(&mut *tx, who.user, source_id)
         .await?
@@ -1535,6 +1546,15 @@ pub(crate) async fn replace_with_result(
     // (effacé de toute façon au bout de 24 heures) est effacé.
     let to_trash = source.expires_at.is_none();
     if to_trash {
+        // La copie prend aussi son réglage « Lecture seule ».
+        sqlx::query(
+            "UPDATE files SET lecture_seule = (SELECT lecture_seule FROM files WHERE id = ?)
+              WHERE id = ?",
+        )
+        .bind(source_id)
+        .bind(result_id)
+        .execute(&mut *tx)
+        .await?;
         // La tâche disparaît, et le bouton « Remplacer l'original » avec elle.
         sqlx::query!("DELETE FROM jobs WHERE id = ?", id)
             .execute(&mut *tx)

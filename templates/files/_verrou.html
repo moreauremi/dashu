@@ -1,0 +1,10 @@
+{#- Le réglage « Lecture seule » d'un fichier ou d'une note, dans un menu (`verrou_url` : sa route, `la` : « la » ou
+    « le », `next` : où revenir). Espace partagé, pour l'auteur et le propriétaire de l'espace (src/verrou.rs). -#}
+<form method="post" action="{{ verrou_url }}">
+  <input type="hidden" name="seule" value="non"><input type="hidden" name="next" value="{{ next }}">
+  <button type="submit"{% if !seule %} aria-current="true"{% endif %}>{{ crate::assets::icon("users")|safe }}Les autres peuvent {{ la }} modifier</button>
+</form>
+<form method="post" action="{{ verrou_url }}">
+  <input type="hidden" name="seule" value="oui"><input type="hidden" name="next" value="{{ next }}">
+  <button type="submit"{% if seule %} aria-current="true"{% endif %}>{{ crate::assets::icon("lock")|safe }}Lecture seule pour les autres</button>
+</form>

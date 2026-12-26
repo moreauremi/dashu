@@ -29,7 +29,7 @@
 //! grâce (une reconnexion la retrouve). Rien n'est écrit sur le disque en
 //! dehors du Markdown.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -49,6 +49,7 @@ use crate::appli::editeur::{Cible, canal_ouvert};
 use crate::auth::session::{self, Ctx};
 use crate::tableaux::live::{File, partir};
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{AppError, AppResult};
 
 /// Taille maximale d'un message reçu (le Markdown d'une longue note y tient).
@@ -157,6 +158,9 @@ struct Room {
     peers: HashMap<u64, Peer>,
     /// Derniers mots de pages parties, à recaler, par ancienne connexion.
     departs: BTreeMap<u64, Depart>,
+    /// Comptes sortis de la session (plus d'accès, ou lecture seule) : un envoi
+    /// contrôlé juste avant leur sortie ne s'ajoute plus.
+    sortis: HashSet<i64>,
     /// La dernière page à qui ils ont été confiés.
     offered_to: u64,
     /// Change à chaque arrivée et à chaque départ : la minute de grâce ne
@@ -189,6 +193,7 @@ impl Room {
             saved_title: note.title.clone(),
             peers: HashMap::new(),
             departs: BTreeMap::new(),
+            sortis: HashSet::new(),
             offered_to: 0,
             generation: 0,
             save_lock: Arc::default(),
@@ -635,6 +640,7 @@ impl Live {
             return None;
         }
         let conn = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        room.sortis.remove(&who.user_id);
         room.peers.insert(
             conn,
             Peer {
@@ -776,19 +782,37 @@ impl Live {
             .map(|(note, _)| *note)
             .collect();
         for note in notes {
-            if has_access(db, user, note).await {
-                continue;
-            }
-            if let Some(room) = self.rooms().get_mut(&note) {
-                room.peers.retain(|_, peer| {
-                    let partie = peer.user_id == user;
-                    if partie {
-                        peer.file
-                            .envoyer(json!({ "type": "gone" }).to_string().into());
-                    }
-                    !partie
-                });
-            }
+            self.sortir(db, user, note).await;
+        }
+    }
+
+    /// La note `note` vient de passer en lecture seule : ceux qui l'ont ouverte et ne peuvent plus la modifier sont
+    /// prévenus tout de suite (`locked`) et sortis de la session. Ce que la session a déjà reçu d'eux y reste.
+    pub(crate) async fn lecture_seule(&self, db: &SqlitePool, note: i64) {
+        let presents: HashSet<i64> = self
+            .rooms()
+            .get(&note)
+            .map(|room| room.peers.values().map(|p| p.user_id).collect())
+            .unwrap_or_default();
+        for user in presents {
+            self.sortir(db, user, note).await;
+        }
+    }
+
+    /// Sort de la session les pages du compte, s'il ne peut plus écrire dans la note.
+    async fn sortir(&self, db: &SqlitePool, user: i64, note: i64) {
+        let Some(message) = refus(db, user, note).await else {
+            return;
+        };
+        if let Some(room) = self.rooms().get_mut(&note) {
+            room.sortis.insert(user);
+            room.peers.retain(|_, peer| {
+                let partie = peer.user_id == user;
+                if partie {
+                    peer.file.envoyer(message.to_string().into());
+                }
+                !partie
+            });
         }
     }
 
@@ -825,6 +849,14 @@ pub async fn socket(
     let note = load(&state.db, ctx.user.id, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    // Passée en lecture seule pendant une coupure : la page qui revient l'apprend
+    // par le canal, comme celles qui étaient restées.
+    if let Some(message) = refus(&state.db, ctx.user.id, id).await {
+        return Ok(ws.on_upgrade(async move |mut socket| {
+            let _ = socket.send(text(&message)).await;
+            let _ = socket.send(Message::Close(None)).await;
+        }));
+    }
     let who = Who {
         user_id: ctx.user.id,
         session: ctx.session.id(),
@@ -919,21 +951,19 @@ async fn session_ouverte(state: &AppState, who: &Who, note: i64) -> bool {
         || canal_ouvert(state, who.session, who.user_id, Cible::Note(note)).await
 }
 
-/// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou
-/// une note rangée hors de ses espaces, ferme le canal.
-async fn has_access(db: &SqlitePool, user: i64, id: i64) -> bool {
+/// Ce qui empêche le compte d'écrire dans la note, en un message pour sa page ;
+/// `None` : il peut. Revérifié en cours de route : un membre retiré de l'espace,
+/// une note rangée hors de ses espaces ou passée en lecture seule ferme le canal.
+async fn refus(db: &SqlitePool, user: i64, id: i64) -> Option<Value> {
+    let gone = Some(json!({ "type": "gone" }));
     if !matches!(crate::signalements::suspendu(db, user).await, Ok(false)) {
-        return false;
+        return gone;
     }
-    sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM notes
-           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
-        id,
-        user
-    )
-    .fetch_optional(db)
-    .await
-    .is_ok_and(|row| row.is_some())
+    match verrou::verifier(db, user, Element::Note(id)).await {
+        Ok(()) => None,
+        Err(AppError::Protege(message)) => Some(json!({ "type": "locked", "message": message })),
+        Err(_) => gone,
+    }
 }
 
 fn text(message: &Value) -> Message {
@@ -996,8 +1026,8 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                     if !session_ouverte(&state, &who, note).await {
                         break;
                     }
-                    if !has_access(&state.db, who.user_id, note).await {
-                        let _ = socket.send(text(&json!({ "type": "gone" }))).await;
+                    if let Some(message) = refus(&state.db, who.user_id, note).await {
+                        let _ = socket.send(text(&message)).await;
                         break;
                     }
                     // Des mots attendent encore : la page à qui ils étaient
@@ -1012,6 +1042,13 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
     }
     state.live.leave(note, conn);
     let _ = socket.send(Message::Close(None)).await;
+}
+
+/// La session de la note, si le compte n'en a pas été sorti ([`Live::sortir`]).
+fn session_de<'a>(rooms: &'a mut HashMap<i64, Room>, note: i64, who: &Who) -> Option<&'a mut Room> {
+    rooms
+        .get_mut(&note)
+        .filter(|room| !room.sortis.contains(&who.user_id))
 }
 
 async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -> Flow {
@@ -1046,12 +1083,12 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             {
                 return Flow::Continue;
             }
-            if !has_access(&state.db, who.user_id, note).await {
-                return gone(state, note, conn);
+            if let Some(message) = refus(&state.db, who.user_id, note).await {
+                return gone(state, note, conn, &message);
             }
             let accepted = {
                 let mut rooms = state.live.rooms();
-                let Some(room) = rooms.get_mut(&note) else {
+                let Some(room) = session_de(&mut rooms, note, who) else {
                     return Flow::Close;
                 };
                 // La suite d'un départ refusé : elle s'appuie sur son début.
@@ -1116,12 +1153,12 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             Flow::Continue
         }
         Incoming::Title { title } => {
-            if !has_access(&state.db, who.user_id, note).await {
-                return gone(state, note, conn);
+            if let Some(message) = refus(&state.db, who.user_id, note).await {
+                return gone(state, note, conn, &message);
             }
             let title: String = title.trim().chars().take(TITLE_MAX_CHARS).collect();
             let mut rooms = state.live.rooms();
-            if let Some(room) = rooms.get_mut(&note) {
+            if let Some(room) = session_de(&mut rooms, note, who) {
                 room.title = title.clone();
                 room.send_others(conn, &json!({ "type": "title", "title": title }));
             }
@@ -1133,10 +1170,10 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             title,
         } => save(state, note, conn, who, version, doc, title).await,
         Incoming::Photo { version, doc } => {
-            if !has_access(&state.db, who.user_id, note).await {
-                return gone(state, note, conn);
+            if let Some(message) = refus(&state.db, who.user_id, note).await {
+                return gone(state, note, conn, &message);
             }
-            if let Some(room) = state.live.rooms().get_mut(&note) {
+            if let Some(room) = session_de(&mut state.live.rooms(), note, who) {
                 room.take_photo(conn, version, doc);
             }
             Flow::Continue
@@ -1158,8 +1195,8 @@ async fn relayed(
     steps: Vec<Value>,
     end: Option<(String, String)>,
 ) -> Flow {
-    if !has_access(&state.db, who.user_id, note).await {
-        return gone(state, note, conn);
+    if let Some(message) = refus(&state.db, who.user_id, note).await {
+        return gone(state, note, conn, &message);
     }
     let author = {
         let rooms = state.live.rooms();
@@ -1169,14 +1206,15 @@ async fn relayed(
             .map(|d| d.user_id)
     };
     let allowed = match author {
-        Some(user) => has_access(&state.db, user, note).await,
+        Some(user) => refus(&state.db, user, note).await.is_none(),
         None => false,
     };
     let accepted = {
         let mut rooms = state.live.rooms();
-        let Some(room) = rooms.get_mut(&note) else {
+        let Some(room) = session_de(&mut rooms, note, who) else {
             return Flow::Close;
         };
+        let allowed = allowed && author.is_some_and(|user| !room.sortis.contains(&user));
         // Retirés dès la première réponse valable : jamais ajoutés deux fois.
         // Une réponse faite sur une version dépassée est à refaire.
         let ready = !allowed || steps.is_empty() || version == room.version();
@@ -1203,12 +1241,12 @@ async fn relayed(
     }
 }
 
-/// Plus d'accès à la note : la page est prévenue et le canal se ferme.
-fn gone(state: &AppState, note: i64, conn: u64) -> Flow {
+/// Plus d'accès à la note, ou plus le droit d'y écrire ([`refus`]) : la page est
+/// prévenue et le canal se ferme.
+fn gone(state: &AppState, note: i64, conn: u64, message: &Value) -> Flow {
     let rooms = state.live.rooms();
     if let Some(peer) = rooms.get(&note).and_then(|r| r.peers.get(&conn)) {
-        peer.file
-            .envoyer(json!({ "type": "gone" }).to_string().into());
+        peer.file.envoyer(message.to_string().into());
     }
     Flow::Close
 }
@@ -1239,7 +1277,7 @@ async fn save(
 
     let expected = {
         let mut rooms = state.live.rooms();
-        let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) else {
+        let Some(room) = session_de(&mut rooms, note, who).filter(|r| r.epoch == epoch) else {
             return Flow::Close;
         };
         if version != room.version() && !(room.saved_version + 1..room.version()).contains(&version)
@@ -1266,6 +1304,7 @@ async fn save(
     let now = time::now();
     let written = async {
         let mut tx = state.db.begin().await?;
+        // Le droit d'écrire se relit une fois le verrou d'écriture pris par l'UPDATE.
         let revision = sqlx::query_scalar!(
             r#"UPDATE notes SET updated_at = ?, revision = revision + 1
                WHERE id = ? AND revision = ?
@@ -1279,6 +1318,12 @@ async fn save(
         .fetch_optional(&mut *tx)
         .await?;
         if revision.is_some() {
+            if verrou::verifier(&mut *tx, who.user_id, Element::Note(note))
+                .await
+                .is_err()
+            {
+                return Ok(None);
+            }
             super::cle::ecrire(&mut tx, note, &title, &doc).await?;
             tx.commit().await?;
         }
@@ -1305,16 +1350,16 @@ async fn save(
             Flow::Continue
         }
         Ok(None) => {
-            if has_access(&state.db, who.user_id, note).await {
+            if let Some(message) = refus(&state.db, who.user_id, note).await {
+                // Lui seul n'y écrit plus : les autres continuent.
+                gone(state, note, conn, &message)
+            } else {
                 // La note a changé hors de la session (API, Hermès, éditeur
                 // sans connexion en direct) : rien n'est écrasé.
                 state
                     .live
                     .close_room(note, &epoch, &json!({ "type": "conflict" }));
                 Flow::Continue
-            } else {
-                // Lui seul n'y a plus accès : les autres continuent.
-                gone(state, note, conn)
             }
         }
         Err(error) => {

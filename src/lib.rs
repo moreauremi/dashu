@@ -58,6 +58,7 @@ pub mod time;
 pub mod tools;
 pub mod trash;
 pub mod validation;
+pub mod verrou;
 pub mod web;
 
 /// Vrai dans le binaire de la démo statique (feature `demo`) : les gabarits
@@ -498,6 +499,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/notes/{id}/folder", post(notes::set_folder))
         .route("/notes/{id}/fermer", post(notes::fermer))
         .route("/notes/{id}/delete", post(notes::delete))
+        .route("/notes/{id}/lecture-seule", post(verrou::note))
+        .route("/notes/{id}/copier", post(notes::copier))
         .route("/notes/{id}/download.md", get(notes::export::markdown))
         .route("/notes/{id}/download.pdf", get(notes::export::pdf))
         .route("/notes/{id}/download.docx", get(notes::export::docx))
@@ -514,6 +517,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/files/{id}/thumb", get(files::thumb))
         .route("/files/{id}/preview", get(files::preview))
         .route("/files/{id}/delete", post(files::delete))
+        .route("/files/{id}/lecture-seule", post(verrou::fichier))
+        .route("/files/{id}/copier", post(files::copier))
         .route("/files/{id}/note", post(files::to_note))
         .route("/files/{id}/move", post(files::move_to_space))
         .route("/files/{id}/keep", post(files::keep))

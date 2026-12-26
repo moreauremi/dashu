@@ -2053,13 +2053,23 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       const more = target?.closest("[data-note]");
       const menu = $("#pm-actions-note");
       if (more && menu) {
-        const pinned = more.closest("li")?.hasAttribute("data-pin");
+        const ligne = more.closest("li");
+        const pinned = ligne?.hasAttribute("data-pin");
+        // En lecture seule pour ce compte : rien que la copie. À lui de choisir : le réglage (src/verrou.rs).
+        const ferme = !!ligne?.hasAttribute("data-ferme");
+        const seule = ligne?.dataset.seule;
         menu.dataset.note = more.dataset.note;
         for (const form of menu.querySelectorAll("form[data-act]")) {
           // htmx lit l'action d'un formulaire boosté au chargement : seul formaction, lu à l'envoi, change la cible.
           form.querySelector("button[type=submit]").setAttribute("formaction", `/notes/${more.dataset.note}/${form.dataset.act}`);
-          if (form.dataset.act === "pin") form.hidden = form.hasAttribute("data-on") !== pinned;
+          if (form.dataset.act === "copier") form.hidden = !ferme;
+          else form.hidden = ferme || (form.dataset.act === "pin" && form.hasAttribute("data-on") !== pinned);
+          if (form.dataset.seule) form.querySelector("button[type=submit]").toggleAttribute("aria-current", false);
         }
+        menu.querySelector("[data-note-move]").hidden = ferme;
+        menu.querySelector(":scope > .pop-sep").hidden = ferme;
+        menu.querySelector("[data-verrou]").hidden = !seule;
+        if (seule) menu.querySelector(`[data-seule="${seule}"] button`).setAttribute("aria-current", "true");
       }
       const move = target?.closest("[data-note-move]");
       if (move && menu?.dataset.note) {
@@ -2246,8 +2256,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // la page d'erreur. On n'en garde que le message : la page et la saisie restent.
   document.addEventListener("htmx:beforeSwap", (event) => {
     const { xhr, requestConfig } = event.detail;
-    if (requestConfig?.verb !== "post" || ![400, 413].includes(xhr.status)) return;
-    const refus = new DOMParser().parseFromString(xhr.responseText, "text/html").querySelector(".error-card > .muted");
+    // 423 : en lecture seule (src/verrou.rs), refusé aussi à un bouton qui n'attend qu'un morceau de page.
+    const ferme = xhr.status === 423;
+    if (!ferme && (requestConfig?.verb !== "post" || ![400, 413].includes(xhr.status))) return;
+    const refus = new DOMParser().parseFromString(xhr.responseText, "text/html").querySelector(ferme ? ".error-card > .muted, .frag-error" : ".error-card > .muted");
     if (!refus) return;
     event.detail.shouldSwap = false;
     showToast(refus.textContent, "error");

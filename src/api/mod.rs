@@ -45,6 +45,7 @@ use crate::notes::{self, markdown};
 use crate::registry;
 use crate::spaces::{self, Space};
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::AppError;
 
 pub(crate) mod agenda;
@@ -239,6 +240,7 @@ impl From<AppError> for ApiError {
             AppError::NotFound => Self::new(StatusCode::NOT_FOUND, "introuvable"),
             AppError::Forbidden => Self::new(StatusCode::FORBIDDEN, "action refusée"),
             AppError::LectureSeule => Self::new(StatusCode::FORBIDDEN, crate::essai::MESSAGE),
+            AppError::Protege(message) => Self::new(StatusCode::FORBIDDEN, message),
             AppError::BadRequest(message) => Self::bad_request(message),
             AppError::TooLarge(message) => Self::new(StatusCode::PAYLOAD_TOO_LARGE, message),
             AppError::Unavailable(message) => Self::new(StatusCode::SERVICE_UNAVAILABLE, message),
@@ -1589,6 +1591,7 @@ pub(crate) async fn note_update(
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| ApiError::not_found("note"))?;
+    verrou::verifier(&state.db, user.id, Element::Note(id)).await?;
     // Avant toute écriture : une note modifiée ailleurs ne reçoit rien (même
     // règle et même message que l'enregistrement du site).
     if changes.revision.is_some_and(|r| r != current.revision) {
@@ -1620,7 +1623,7 @@ pub(crate) async fn note_update(
 
     if title != current_title || body != current_body {
         let now = time::now();
-        let mut tx = state.db.begin().await?;
+        let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
         let touched = sqlx::query!(
             "UPDATE notes SET updated_at = ?1, revision = revision + 1
              WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)
@@ -1647,18 +1650,21 @@ pub(crate) async fn note_update(
         tx.commit().await?;
     }
     if let Some(pinned) = changes.pinned {
+        let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
         sqlx::query!(
             "UPDATE notes SET pinned = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
             pinned,
             id,
             user.id
         )
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
     }
     if let Some(space) = target_space {
         // Un dossier appartient à un espace : une note qui change d'espace va
         // à la racine du nouveau (SPEC, « Dossiers »).
+        let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
         sqlx::query!(
             "UPDATE notes SET folder_id = CASE WHEN space_id = ?1 THEN folder_id END, space_id = ?1
              WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
@@ -1666,8 +1672,9 @@ pub(crate) async fn note_update(
             id,
             user.id
         )
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         // Ses images la suivent, comme sur le site.
         notes::carry_images(&state.db, user.id, id, current.space_id, space.id, None).await?;
     }

@@ -2,6 +2,9 @@
     de la ligne ouverte (ses actions mènent aux mêmes routes qu'avant), et
     chaque action revient sur cette liste, filtres compris. -#}
 <div id="pm-actions-note" class="pop-menu" popover aria-label="Actions sur la note">
+  <form method="post" data-act="copier" hidden>
+    <button type="submit">{{ crate::assets::icon("files")|safe }}Copier dans mes fichiers</button>
+  </form>
   <button type="button" popovertarget="picker" data-picker data-note-move="{{ picker_url }}">{{ crate::assets::icon("move")|safe }}Ranger ailleurs</button>
   <form method="post" data-act="pin">
     <input type="hidden" name="next" value="{{ here }}">
@@ -11,6 +14,18 @@
     <input type="hidden" name="next" value="{{ here }}">
     <button type="submit">{{ crate::assets::icon("pin-off")|safe }}Désépingler</button>
   </form>
+  {#- Espace partagé, note à soi (ou espace à soi) : les autres peuvent-ils la modifier ? -#}
+  <div data-verrou hidden>
+    <div class="pop-sep" role="separator"></div>
+    <form method="post" data-act="lecture-seule" data-seule="non">
+      <input type="hidden" name="seule" value="non"><input type="hidden" name="next" value="{{ here }}">
+      <button type="submit">{{ crate::assets::icon("users")|safe }}Les autres peuvent la modifier</button>
+    </form>
+    <form method="post" data-act="lecture-seule" data-seule="oui">
+      <input type="hidden" name="seule" value="oui"><input type="hidden" name="next" value="{{ here }}">
+      <button type="submit">{{ crate::assets::icon("lock")|safe }}Lecture seule pour les autres</button>
+    </form>
+  </div>
   <div class="pop-sep" role="separator"></div>
   <form method="post" data-act="delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
     <input type="hidden" name="next" value="{{ here }}">

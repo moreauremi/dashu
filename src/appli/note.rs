@@ -4,11 +4,12 @@
 
 use askama::Template;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, header};
-use axum::response::Response;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 
 use crate::AppState;
 use crate::auth::session::Ctx;
+use crate::verrou::{self, Element};
 use crate::web::{self, AppError, AppResult};
 
 /// Plus stricte que celle du site : aucune image distante (elle livrerait à
@@ -41,15 +42,13 @@ pub async fn page(
     if ctx.lecture_seule {
         return Err(AppError::LectureSeule);
     }
-    sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM notes
-           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
-        id,
-        ctx.user.id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    // 403, comme un essai fini : l'app reste en lecture.
+    match verrou::verifier(&state.db, ctx.user.id, Element::Note(id)).await {
+        Err(AppError::Protege(message)) => {
+            return Ok((StatusCode::FORBIDDEN, message).into_response());
+        }
+        autre => autre?,
+    }
     state.live.doute(id);
 
     let mut response = web::html(PageNote {

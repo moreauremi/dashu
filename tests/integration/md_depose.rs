@@ -9,19 +9,25 @@ use serde_json::{Value, json};
 const JETEES: &str = "SELECT count(*) FROM notes WHERE deleted_at IS NOT NULL";
 
 /// Envoie un fichier comme la page ; `suite` : « &remplace=… » ou rien.
-async fn deposer(c: &mut Client, nom: &str, texte: &[u8], space: i64, suite: &str) -> TestResponse {
+pub(crate) async fn deposer(
+    c: &mut Client,
+    nom: &str,
+    texte: &[u8],
+    space: i64,
+    suite: &str,
+) -> TestResponse {
     let debut = c.start_upload_in(nom, texte.len(), space).await;
     assert_eq!(debut.status, StatusCode::CREATED, "{}", debut.body);
     c.put_site(&debut.body, texte, suite).await
 }
 
-fn bilan(r: &TestResponse) -> Value {
+pub(crate) fn bilan(r: &TestResponse) -> Value {
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     serde_json::from_str(&r.body).unwrap()
 }
 
 /// La question posée pour ces noms, ou `None`.
-async fn question(c: &mut Client, noms: &[&str], space: i64) -> Option<Value> {
+pub(crate) async fn question(c: &mut Client, noms: &[&str], space: i64) -> Option<Value> {
     let demande = json!({ "noms": noms, "space": space, "folder": null });
     let r = c.post_json("/files/memes-noms", &demande).await;
     match r.status {

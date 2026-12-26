@@ -19,7 +19,7 @@
     {#- Ouvert depuis Perso, le fichier garde son espace : on le rappelle. -#}
     {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
     <p class="muted">{{ meta }}</p>
-    {% include "files/_tags.html" %}
+    {% if !verrou.ferme %}{% include "files/_tags.html" %}{% else if !tags.is_empty() %}<div class="note-tags">{{ crate::assets::icon("tag")|safe }}<ul class="tag-list" role="list">{% for tag in tags %}<li class="tag">#{{ tag.name }}</li>{% endfor %}</ul></div>{% endif %}
     {% if let Some(expires) = expires %}<p class="file-expires">{{ expires }} · <a href="/tools">Le garder</a></p>{% endif %}
   </div>
   <div class="file-view-actions">
@@ -32,6 +32,7 @@
     {% endif %}
     {#- Renommer : la partie avant l'extension ; l'extension (et donc le type
         du fichier) ne change pas. -#}
+    {% if !verrou.ferme %}
     <button class="btn" type="button" popovertarget="pm-rename-file">{{ crate::assets::icon("pencil")|safe }}<span>Renommer</span></button>
     <div id="pm-rename-file" class="pop-menu" popover>
       <p class="pop-title">Renommer le fichier</p>
@@ -42,6 +43,7 @@
         <button class="btn btn-primary" type="submit">Renommer</button>
       </form>
     </div>
+    {% endif %}
     {#- Fichier Markdown : il devient une vraie note (l'original va à la corbeille). -#}
     {% if let Some(days) = note_days %}
     <form method="post" action="/files/{{ id }}/note" hx-confirm="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille.">
@@ -58,7 +60,16 @@
     {% endif %}
     {#- Fenêtre « Ranger » (layout.html) : tous les espaces et leurs dossiers ;
         pour un fichier de l'onglet Outils, le garder. -#}
+    {% if !verrou.ferme %}
     <button class="btn" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}<span>{% if expires.is_some() %}Garder{% else %}Ranger{% endif %}</span></button>
+    {% endif %}
+    {% if let Some(seule) = verrou.choix %}
+    <button class="btn" type="button" popovertarget="pm-verrou">{% if seule %}{{ crate::assets::icon("lock")|safe }}<span>Lecture seule</span>{% else %}{{ crate::assets::icon("users")|safe }}<span>Modifiable</span>{% endif %}</button>
+    <div id="pm-verrou" class="pop-menu" popover aria-label="Qui peut modifier ce fichier">
+      {% let verrou_url = format!("/files/{}/lecture-seule", self.id) %}{% let la = "le" %}{% let next = here.as_str() %}
+      {% include "files/_verrou.html" %}
+    </div>
+    {% endif %}
     {% if !conversions.is_empty() %}
     <details class="menu">
       <summary class="btn" title="Crée une copie convertie, l'original est gardé">{{ crate::assets::icon("convert")|safe }}<span>Convertir</span></summary>
@@ -82,10 +93,12 @@
       </div>
     </details>
     {% endif %}
+    {% if !verrou.ferme %}
     <form method="post" action="/files/{{ id }}/delete" hx-confirm="Mettre « {{ name }} » à la corbeille ? Tu pourras l'y restaurer.">
       <input type="hidden" name="next" value="{{ after_delete }}">
       <button class="btn" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Supprimer</span></button>
     </form>
+    {% endif %}
   </div>
 </header>
 
@@ -99,8 +112,12 @@
       <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Modifier</span></span></button>
     </form>
     {% endif %}
+    {% if verrou.ferme %}
+    <a class="ios-row has-icon" href="/files/{{ id }}/download" download hx-boost="false" data-sheet-close>{{ crate::assets::icon("download")|safe }}<span class="ios-t"><span class="ios-n">Télécharger</span></span></a>
+    {% else %}
     <button class="ios-row has-icon" type="button" popovertarget="pm-rename-file" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Renommer</span></span></button>
     <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">{% if expires.is_some() %}Garder dans un dossier{% else %}Ranger ailleurs{% endif %}</span></span></button>
+    {% endif %}
     {% if !conversions.is_empty() %}<button class="ios-row has-icon" type="button" data-sheet-open="sheet-convertir" aria-haspopup="dialog">{{ crate::assets::icon("convert")|safe }}<span class="ios-t"><span class="ios-n">Convertir…</span></span></button>{% endif %}
     {% if let Some(job) = replace_job %}
     <form method="post" action="/files/jobs/{{ job }}/replace" hx-confirm="Supprimer l'original et ne garder que cette copie ?">
@@ -108,11 +125,17 @@
       <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("replace")|safe }}<span class="ios-t"><span class="ios-n">Remplacer l'original</span></span></button>
     </form>
     {% endif %}
+    {% if !verrou.ferme %}
     <form method="post" action="/files/{{ id }}/delete" hx-confirm="Mettre « {{ name }} » à la corbeille ? Tu pourras l'y restaurer.">
       <input type="hidden" name="next" value="{{ after_delete }}">
       <button class="ios-row has-icon ios-danger" type="submit">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>
     </form>
+    {% endif %}
   </div>
+  {% if let Some(seule) = verrou.choix %}
+  {% let verrou_url = format!("/files/{}/lecture-seule", self.id) %}{% let la = "le" %}{% let next = here.as_str() %}
+  {% include "files/_verrou_feuille.html" %}
+  {% endif %}
   <div class="sheet-group">
     <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
   </div>
@@ -140,6 +163,7 @@
 </dialog>
 {% endif %}
 
+{% if verrou.ferme %}{% let copier_url = format!("/files/{}/copier", self.id) %}{% include "files/_mention.html" %}{% endif %}
 {% if let Some(raison) = reste %}
 <div class="file-reste" role="note">{{ crate::assets::icon("info")|safe }}<p><strong>Ce fichier reste un fichier</strong>{{ raison }}</p></div>
 {% endif %}

@@ -5528,6 +5528,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 /* Le titre est le haut de la page, comme dans Notion : grand, sans cadre,
    aligné sur le texte. ([type] : plus précis que la règle des 16 px des
    écrans tactiles, que le titre dépasse de toute façon.) */
+/* Page à lire (lecture seule) : le titre entier, sur autant de lignes qu'il faut. */
+h1.note-title {
+  overflow-wrap: anywhere;
+}
+
 input.note-title[type="text"],
 .app textarea.note-title {
   width: 100%;
@@ -5541,6 +5546,7 @@ input.note-title[type="text"],
 
 /* Ordinateur : un <textarea> (frontend/editor.js), sur deux lignes au plus ; au-delà, il défile. */
 @media (min-width: 861px) {
+  h1.note-title,
   input.note-title[type="text"],
   .app textarea.note-title {
     display: block;
@@ -6633,6 +6639,47 @@ input.note-title[type="text"],
 .file-reste > .i {
   flex: none;
   margin-top: 1px;
+}
+
+/* « Lecture seule » vue par un autre membre : la phrase, puis la copie. */
+.file-ferme-mention {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.file-ferme-mention p {
+  flex: 1 1 240px;
+}
+
+.note-sheet > .file-ferme-mention {
+  margin-top: 24px;
+}
+
+.file-ferme-mention .btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .file-reste.file-ferme-mention .btn {
+    font-size: 15px;
+  }
+}
+
+/* Le texte rendu par le serveur, sans l'éditeur : un retour à la ligne entre deux blocs n'y est pas une ligne vide. */
+.file-ferme-mention ~ .editor .note-body {
+  white-space: normal;
+}
+
+.file-ferme {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.file-ferme .i {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
 
 .file-list {
@@ -10680,6 +10727,7 @@ ol.setup-hint {
     padding-inline: 16px;
   }
 
+  h1.note-title,
   input.note-title[type="text"],
   .app textarea.note-title {
     padding: 20px 0 4px;
@@ -16435,8 +16483,9 @@ html {
   text-decoration: none;
 }
 
-/* Un titre long passe à la ligne au lieu d'être coupé (liste, et « Envoyer une demande à @nom »). */
+/* Un titre long passe à la ligne au lieu d'être coupé (liste, « Envoyer une demande à @nom », « Lecture seule »). */
 .tableau-lien .ios-n,
+form[action$="/lecture-seule"] .ios-n,
 [data-demander-envoi] .ios-n {
   overflow-wrap: anywhere;
   white-space: normal;

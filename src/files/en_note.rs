@@ -9,6 +9,7 @@ use crate::AppState;
 use crate::notes::{self, cle};
 use crate::time;
 use crate::trash::{self, Who};
+use crate::verrou::{self, Element};
 use crate::web::AppError;
 
 /// Pourquoi la demande est refusée (rien n'a changé).
@@ -22,6 +23,8 @@ pub(crate) enum Echec {
     Conflit(String),
     /// 409 : un lien de partage est actif, la conversion le couperait.
     Partage,
+    /// Le fichier est en lecture seule pour ce compte.
+    Protege(String),
     Interne(anyhow::Error),
 }
 
@@ -34,6 +37,15 @@ impl<E: Into<anyhow::Error>> From<E> for Echec {
     }
 }
 
+/// Le refus de [`verrou::verifier`].
+fn refus(error: AppError) -> Echec {
+    match error {
+        AppError::Protege(m) => Echec::Protege(m),
+        AppError::Internal(e) => Echec::Interne(e),
+        _ => Echec::NotFound,
+    }
+}
+
 impl From<Echec> for AppError {
     fn from(echec: Echec) -> Self {
         match echec {
@@ -41,6 +53,7 @@ impl From<Echec> for AppError {
             Echec::Mauvais(m) | Echec::Conflit(m) => Self::BadRequest(m),
             Echec::Partage => Self::BadRequest(PARTAGE.into()),
             Echec::Gros(m) => Self::TooLarge(m),
+            Echec::Protege(m) => Self::Protege(m),
             Echec::Interne(e) => Self::Internal(e),
         }
     }
@@ -219,16 +232,21 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
         return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
     };
     let space = fichier.space_id;
+    verrou::verifier(db, who.user, Element::Fichier(id))
+        .await
+        .map_err(refus)?;
     let (title, body) = verifier(state, id, &fichier).await?;
 
     // La note d'abord : cette première écriture prend le verrou, la suite se
     // voit seule. Si le fichier est parti entre-temps (une autre demande),
-    // rien n'est écrit et on rend la note de cette autre demande.
+    // rien n'est écrit et on rend la note de cette autre demande. Un fichier en
+    // lecture seule donne une note en lecture seule, toujours à son auteur.
     let now = time::now();
     let mut tx = db.begin().await?;
     let note = sqlx::query(
-        "INSERT INTO notes (user_id, space_id, folder_id, created_at, updated_at, source_file_id)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO notes (user_id, space_id, folder_id, created_at, updated_at, source_file_id, lecture_seule)
+         SELECT CASE WHEN lecture_seule = 1 THEN user_id ELSE ? END, ?, ?, ?, ?, id, lecture_seule
+           FROM files WHERE id = ?",
     )
     .bind(who.user)
     .bind(space)
@@ -248,6 +266,9 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     }
     // Recomptés dans le verrou : un lien de partage ou une candidature créés
     // depuis la première vérification arrêtent tout (la transaction s'annule).
+    verrou::verifier(&mut *tx, who.user, Element::Fichier(id))
+        .await
+        .map_err(refus)?;
     lies(&mut tx, id, now).await?;
     cle::ecrire(&mut tx, note, &title, &body).await?;
     trash::file_in(&mut tx, who, id, space).await?;

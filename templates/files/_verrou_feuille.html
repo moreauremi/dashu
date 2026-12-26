@@ -1,0 +1,11 @@
+{#- Le même réglage que _verrou.html, dans une feuille du téléphone : le choix en cours porte la coche. -#}
+<div class="sheet-group">
+  <form method="post" action="{{ verrou_url }}">
+    <input type="hidden" name="seule" value="non"><input type="hidden" name="next" value="{{ next }}">
+    <button class="ios-row has-icon" type="submit"{% if !seule %} aria-current="true"{% endif %}>{{ crate::assets::icon("users")|safe }}<span class="ios-t"><span class="ios-n">Les autres peuvent {{ la }} modifier</span></span>{% if !seule %}{{ crate::assets::icon("check")|safe }}{% endif %}</button>
+  </form>
+  <form method="post" action="{{ verrou_url }}">
+    <input type="hidden" name="seule" value="oui"><input type="hidden" name="next" value="{{ next }}">
+    <button class="ios-row has-icon" type="submit"{% if seule %} aria-current="true"{% endif %}>{{ crate::assets::icon("lock")|safe }}<span class="ios-t"><span class="ios-n">Lecture seule pour les autres</span></span>{% if seule %}{{ crate::assets::icon("check")|safe }}{% endif %}</button>
+  </form>
+</div>

@@ -432,6 +432,20 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
 - **Note vide** : fermée sans avoir jamais servi, elle s'efface, sans passer par la corbeille. Le serveur décide, jamais la page : il faut qu'elle n'ait eu aucun enregistrement, ni titre, ni texte, ni étiquette, ni épingle, qu'elle soit à celui qui la ferme et qu'aucune autre page, personne ou app ne l'ait ouverte. Au moindre doute, et après un redémarrage du serveur, elle reste. Une note vidée après coup reste. Fermer l'onglet ne l'efface pas : la prochaine « Note rapide » la reprend.
 - **Sans réseau**, ou après 10 secondes sans réponse, « Note rapide » dit que la note n'a pas été créée. Pas de brouillon hors ligne.
 
+### Lecture seule
+
+Dans un espace partagé, une note ou un fichier se modifie par tous les membres, sauf si son auteur choisit « Lecture seule pour les autres » (26 décembre 2026). Le choix se fait note par note et fichier par fichier, dans leurs actions, et se défait au même endroit. Ce n'est pas un rôle d'espace. Le code : `src/verrou.rs`.
+
+- **Qui choisit et qui écrit toujours** : l'auteur, et le propriétaire de l'espace. Si l'auteur quitte l'espace, le propriétaire peut encore modifier la note et la rouvrir ; si son compte est supprimé, ses notes et ses fichiers passent au propriétaire, comme avant.
+- **Les autres membres** lisent, cherchent, téléchargent et copient dans leur Perso (« Copier dans mes fichiers », dans leur quota). Ils ne peuvent ni modifier, ni renommer, ni déplacer, ni épingler, ni étiqueter, ni partager par lien, ni supprimer, ni restaurer ou effacer de la corbeille. La page dit qui peut modifier ; aucun bouton refusé n'est montré.
+- **Le serveur refuse partout** : site, édition à plusieurs, `/api/v1`, connecteur Claude, app iPhone. Réponse 423 sur le site, 403 en JSON. Sans accès à l'espace, la réponse reste 404, comme pour un élément qui n'existe pas.
+- **Édition à plusieurs** : quand l'auteur ferme la note, les autres pages ouvertes passent en lecture tout de suite (message `locked`). Ce qu'ils avaient déjà écrit et envoyé reste ; des mots pas encore enregistrés restent à l'écran, à copier.
+- **Dossier** : un membre ne supprime pas, et ne sort pas de l'espace, un dossier qui contient, même au fond, un élément fermé pour lui. Le déplacer dans le même espace reste permis.
+- **« Même nom »** : un élément fermé n'est pas remplacé, les deux sont gardés. Le fichier qui prend la place d'un autre (nouvel envoi, conversion, `.md` devenu note) garde le réglage.
+- **Restent permis** : la purge de la corbeille à l'échéance, la modération, une conversion (elle crée une copie), et ce qu'un propriétaire fait de son espace entier.
+
+Tests : `tests/integration/lecture_seule.rs`, `tests/js/direct.mjs`, `tests/js/lecture-seule.mjs`.
+
 ### Un fichier Markdown devient une note
 
 Depuis le 25 décembre 2026, un `.md` ou `.markdown` envoyé depuis le site (glissé, bouton, téléphone) devient une note, dans l'espace et le dossier où il arrive (`src/files/arrivee.rs`, puis `files::en_note`). Son original reste dans la corbeille. `/api/v1`, l'app iPhone et le connecteur Claude ne changent pas : un `.md` y reste un fichier. Une image collée dans une note et un fichier joint à une note non plus. Module Notes coupé : pas de conversion.

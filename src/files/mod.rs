@@ -47,6 +47,7 @@ use crate::config::FilesConfig;
 use crate::notes::Auteur;
 use crate::spaces::{Space, SpaceTag};
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Dossier des envois en cours, à l'intérieur de `FILES_DIR` : même disque,
@@ -104,6 +105,7 @@ pub struct FileItem {
     pub lieu: Option<Lieu>,
     /// Dans un espace partagé, l'autre membre qui l'a envoyé.
     pub auteur: Option<Auteur>,
+    pub verrou: verrou::Etat,
     /// Un lien de partage est valable.
     pub shared: bool,
     /// Le nom sans son extension, et l'extension (renommage).
@@ -161,6 +163,7 @@ pub struct NoteRow {
     pub tags: Vec<String>,
     pub lieu: Option<Lieu>,
     pub auteur: Option<Auteur>,
+    pub verrou: verrou::Etat,
 }
 
 pub enum Rangee {
@@ -765,6 +768,8 @@ pub async fn list(
     };
     let mut auteurs_notes = crate::notes::auteurs(&state.db, user, Some(&ids(true))).await?;
     let mut auteurs_fichiers = auteurs(&state.db, user, &ids(false)).await?;
+    let verrous_notes = verrou::notes(&state.db, user, &ids(true)).await?;
+    let verrous_fichiers = verrou::fichiers(&state.db, user, &ids(false)).await?;
 
     // Où est rangé un élément : ce que le titre de la page ne dit pas déjà.
     let lieu = |space_id: i64, folder_id: Option<i64>| -> Option<Lieu> {
@@ -829,6 +834,7 @@ pub async fn list(
                 tags: note_tags.get(&n.id).cloned().unwrap_or_default(),
                 lieu: lieu(n.space_id, n.folder_id),
                 auteur: auteurs_notes.remove(&n.id),
+                verrou: verrous_notes.get(&n.id).copied().unwrap_or_default(),
             })
         } else {
             let row = &files_rows[e.source];
@@ -854,6 +860,7 @@ pub async fn list(
                     lieu(row.space_id, row.folder_id)
                 },
                 auteur: auteurs_fichiers.remove(&row.id),
+                verrou: verrous_fichiers.get(&row.id).copied().unwrap_or_default(),
                 name_html: marque(&row.name),
                 name: row.name.clone(),
                 updated: time::ago(row.updated_at, now),
@@ -1367,6 +1374,7 @@ pub(crate) async fn rename_to(
     let Some(name) = renamed(&old.name, typed) else {
         return Ok(None);
     };
+    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
     sqlx::query(concat!(
         "UPDATE files SET name = ?2 WHERE id = ?3 AND ",
         fichier_visible!()
@@ -1374,8 +1382,9 @@ pub(crate) async fn rename_to(
     .bind(user)
     .bind(&name)
     .bind(id)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(Some(name))
 }
 
@@ -1390,6 +1399,7 @@ pub(crate) async fn move_into(
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
     let folder = crate::folders::target(db, user, space, folder).await?;
+    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
     let moved = sqlx::query(concat!(
         "UPDATE files SET space_id = ?2, folder_id = ?3 WHERE id = ?4 AND ",
         fichier_visible!()
@@ -1398,7 +1408,7 @@ pub(crate) async fn move_into(
     .bind(space)
     .bind(folder)
     .bind(id)
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if moved == 0 {
@@ -1411,8 +1421,9 @@ pub(crate) async fn move_into(
         space,
         id
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(folder)
 }
 
@@ -1969,12 +1980,12 @@ async fn finish(
                 return Ok(Err(usage));
             }
         }
-        let name = match site {
+        let (name, lecture_seule) = match site {
             Some(site) if !for_tools => {
                 let lieu = (space_id, folder_id);
                 arrivee::placer(state, &mut tx, user_id, lieu, name, site).await?
             }
-            _ => name.to_string(),
+            _ => (name.to_string(), false),
         };
         let file_id = sqlx::query!(
             "INSERT INTO files (user_id, space_id, folder_id, name, mime, size, sha256, storage_key, expires_at, created_at, updated_at)
@@ -1994,6 +2005,12 @@ async fn finish(
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
+        if lecture_seule {
+            sqlx::query("UPDATE files SET lecture_seule = 1 WHERE id = ?")
+                .bind(file_id)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query!("DELETE FROM uploads WHERE id = ?", id)
             .execute(&mut *tx)
             .await?;
@@ -2281,6 +2298,7 @@ pub async fn to_note(
         }
         Err(en_note::Echec::Interne(error)) => Err(error.into()),
         Err(en_note::Echec::NotFound) => Err(AppError::NotFound),
+        Err(en_note::Echec::Protege(message)) => Err(AppError::Protege(message)),
         Err(
             en_note::Echec::Mauvais(message)
             | en_note::Echec::Gros(message)
@@ -2292,6 +2310,81 @@ pub async fn to_note(
         // La page du fichier dit déjà pourquoi.
         Err(en_note::Echec::Partage) => Ok(see_other(&format!("/files/{id}"))),
     }
+}
+
+/// `POST /files/{id}/copier` : une copie du fichier dans Perso, au nom de ce
+/// compte (et dans son quota). L'original ne change pas.
+pub async fn copier(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let user = ctx.user.id;
+    let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
+    let source = voir(&state.db, user, id)
+        .await?
+        .filter(|f| f.expires_at.is_none())
+        .ok_or(AppError::NotFound)?;
+    let perso = ctx
+        .spaces
+        .iter()
+        .find(|s| s.is_overview())
+        .ok_or(AppError::NotFound)?;
+    // Avant de copier pour rien ; relu dans la transaction.
+    let usage = quota::usage(&state.db, user, files.default_quota_bytes).await?;
+    if !usage.fits(source.size) {
+        return Err(usage.full());
+    }
+    let contenu = Contenu::nouveau();
+    let dest = contenu.chemin(files);
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let saved = async {
+        tokio::fs::copy(source.contenu.chemin(files), &dest)
+            .await
+            .context("copie d'un fichier")?;
+        let now = time::now();
+        let mut tx = quota::begin(&state.db).await?;
+        let usage = quota::usage(&mut *tx, user, files.default_quota_bytes).await?;
+        if !usage.fits(source.size) {
+            return Err(usage.full());
+        }
+        let copie = sqlx::query(concat!(
+            "INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, from_link, created_at, updated_at)
+             SELECT ?1, ?2, name, mime, size, sha256, ?3, from_link, ?4, ?4 FROM files WHERE id = ?5 AND ",
+            fichier_visible!()
+        ))
+        .bind(user)
+        .bind(perso.id)
+        .bind(contenu.cle())
+        .bind(now)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        if copie.rows_affected() == 0 {
+            return Err(AppError::NotFound);
+        }
+        tx.commit().await?;
+        Ok(copie.last_insert_rowid())
+    }
+    .await;
+    let copie = match saved {
+        Ok(copie) => copie,
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&dest).await;
+            return Err(error);
+        }
+    };
+    if let Err(error) = crate::tools::enqueue_thumbnail(&state, copie).await {
+        tracing::warn!(error = format!("{error:#}"), "demande de vignette");
+    }
+    ctx.flash_ok(format!("Fichier copié dans {}", perso.name))
+        .await?;
+    Ok(see_other(&crate::spaces::url::prefixed(
+        &perso.slug,
+        &format!("/files/{copie}"),
+    )))
 }
 
 /// `POST /files/{id}/delete`
@@ -2348,6 +2441,11 @@ const TEXT_PREVIEW_BYTES: u64 = 200 * 1024;
 struct ViewPage {
     shell: Shell,
     id: i64,
+    /// Lecture seule : ce compte ne modifie pas le fichier, ou choisit si les
+    /// autres le modifient.
+    verrou: verrou::Etat,
+    /// Qui peut le modifier, quand il est en lecture seule pour ce compte.
+    mention: String,
     /// Espace du fichier quand il s'ouvre depuis Perso sans en changer.
     space: Option<crate::spaces::SpaceTag>,
     /// Le dossier du fichier (ou Temporaire) : adresse et nom, pour revenir.
@@ -2573,13 +2671,16 @@ pub async fn view(
         )));
     }
     let tools = state.config.work_dir.is_some();
-    let replace_job = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM jobs
-           WHERE result_file_id = ? AND user_id = ? AND status = 'done' AND file_id IS NOT NULL
-           ORDER BY id DESC LIMIT 1"#,
-        id,
-        ctx.user.id
-    )
+    let (verrou, mention) = verrou::page(&state.db, ctx.user.id, Element::Fichier(id)).await?;
+    // Pas de « Remplacer l'original » si l'original est en lecture seule pour ce compte.
+    let replace_job: Option<i64> = sqlx::query_scalar(concat!(
+        "SELECT j.id FROM jobs j JOIN files f ON f.id = j.file_id
+          WHERE j.result_file_id = ?2 AND j.user_id = ?1 AND j.status = 'done' AND NOT ",
+        verrou::verrouille!("f"),
+        " ORDER BY j.id DESC LIMIT 1"
+    ))
+    .bind(ctx.user.id)
+    .bind(id)
     .fetch_optional(&state.db)
     .await?;
 
@@ -2650,12 +2751,15 @@ pub async fn view(
     } else {
         back.clone()
     };
-    let (note_days, reste) = if row.mime == "text/markdown" && !ctx.tools.is_cut("notes") {
-        reste_fichier(&state, id, &row).await?
-    } else {
-        (None, None)
-    };
+    let (note_days, reste) =
+        if row.mime == "text/markdown" && !ctx.tools.is_cut("notes") && !verrou.ferme {
+            reste_fichier(&state, id, &row).await?
+        } else {
+            (None, None)
+        };
     let page = ViewPage {
+        verrou,
+        mention,
         shell: ctx.shell("files").await?,
         space: if row.expires_at.is_none() {
             ctx.tag_of(row.space_id)
@@ -2673,7 +2777,7 @@ pub async fn view(
         tags: tags::tags_of(&state.db, ctx.user.id, id).await?,
         // Pas de bloc « Partager » pour un fichier de Temporaire, ni pour un
         // fichier venu du téléchargeur de liens.
-        share_html: if row.expires_at.is_none() && !row.from_link {
+        share_html: if row.expires_at.is_none() && !row.from_link && !verrou.ferme {
             share::ShareFragment::load(&state.db, ctx.user.id, id)
                 .await?
                 .render()

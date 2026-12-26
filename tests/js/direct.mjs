@@ -599,4 +599,27 @@ for (const par of ["message gone", "note introuvable à la reconnexion"]) {
   p.live.close();
 }
 
+// ---- Mise en lecture seule par son auteur : « locked » du serveur. Rien à perdre : la page se recharge, à lire ; des mots
+// pas encore enregistrés, ou l'app : le texte reste à l'écran, sans plus rien envoyer.
+for (const [cas, options, frappe, attendu] of [
+  ["tout est enregistré", {}, false, { relu: 1, lecture: 0 }],
+  ["des mots en attente", {}, true, { relu: 0, lecture: 1 }],
+  ["l'app", { direct: true }, false, { relu: 0, lecture: 1 }],
+]) {
+  sansEcouteurs();
+  const vu = { relu: 0, lecture: 0 };
+  const p = ouvrir({}, { ...options, relire: () => (vu.relu += 1), readOnly: () => (vu.lecture += 1) });
+  p.taper("abc");
+  for (let i = 0; i < 10; i += 1) mock.timers.tick(1000);
+  if (frappe) p.taper("def");
+  serveur.ws.dire({ type: "locked", message: "Lecture seule." });
+  assert.deepEqual(vu, attendu, cas);
+  if (attendu.lecture) assert.ok(p.etat === "error" && p.texte.startsWith("Lecture seule."), `${cas} : ${p.texte}`);
+  const avant = serveur.envois;
+  for (let i = 0; i < 40; i += 1) mock.timers.tick(1000);
+  assert.equal(serveur.envois, avant, cas);
+  assert.equal(serveur.ws.readyState, 3, `${cas} : canal fermé, pas rouvert`);
+  p.live.close();
+}
+
 console.log("direct : ok");

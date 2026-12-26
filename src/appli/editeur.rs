@@ -30,6 +30,7 @@ use crate::auth::session::{Compte, Ctx, USER_ID};
 use crate::auth::tokens::hash;
 use crate::oauth::no_store;
 use crate::time;
+use crate::verrou::{self, Element};
 use crate::web::{AppError, AppResult, csrf};
 
 pub const SESSION: &str = "uid_app";
@@ -129,6 +130,7 @@ pub(super) async fn demander(
 ) -> ApiResult<Response> {
     state.live.doute(id);
     api::fetch_note(&state.db, &user, id).await?;
+    verrou::verifier(&state.db, user.id, Element::Note(id)).await?;
     Ok(donner(&state, &qui, Cible::Note(id)))
 }
 

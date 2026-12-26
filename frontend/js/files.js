@@ -337,7 +337,7 @@
       else if (k) lignes.push(`${k} fichiers Markdown restent des fichiers : ${plusieurs}.`);
     }
     for (const f of faits.filter((f) => f.garde)) {
-      lignes.push(`« ${f.name} » : l'ancien n'a pas été remplacé, il est ouvert en ce moment ou il a changé. Les deux sont gardés.`);
+      lignes.push(`« ${f.name} » : l'ancien n'a pas été remplacé, il est ouvert en ce moment, en lecture seule, ou il a changé. Les deux sont gardés.`);
     }
     return lignes;
   }

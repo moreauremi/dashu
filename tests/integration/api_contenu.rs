@@ -758,7 +758,7 @@ async fn un_membre_supprime_dans_l_espace_partage_et_le_proprietaire_restaure() 
 }
 
 /// Un appel d'outil MCP : le résultat (`content`, `isError`).
-async fn tool(app: &TestApp, t: &str, name: &str, arguments: Value) -> Value {
+pub(crate) async fn tool(app: &TestApp, t: &str, name: &str, arguments: Value) -> Value {
     let (status, body) = app
         .api(
             Method::POST,

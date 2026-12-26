@@ -25,7 +25,8 @@ src/files/acces.rs 0ff378c7194a : voir : le contrôle unique (fichier_visible!)
 src/files/acces.rs 29a33a6b75f4 : par_lien : le jeton du lien tient lieu de compte ; son auteur doit encore voir l'espace
 src/files/acces.rs fb1f06bdac36 : pour_export : espaces dont le compte est propriétaire
 src/files/acces.rs 7f93cc9dcdf5 : pour_vignette : service de conversion, rien n'est rendu à un compte
-src/files/arrivee.rs 47ade7217bc4 : noms déjà pris dans le dossier où un fichier arrive : espace vu par le compte (space_access), Temporaire exclu, corbeille hors de la vue
+src/files/arrivee.rs 9dd3532e6b58 : noms déjà pris dans le dossier où un fichier arrive : espace vu par le compte (space_access), Temporaire exclu, corbeille hors de la vue
+src/files/en_note.rs 8dc85721872b : fichier devenu note : son auteur et son réglage « lecture seule », pour un fichier que le compte vient de lire par files::voir, recontrôlé dans la transaction (verrou::verifier)
 src/files/mod.rs ad0174815822 : liste : fichiers rangés dans un espace du compte (space_access)
 src/files/mod.rs 2e6c9c28fbc2 : recherche par nom : numéros seulement, space_access, puis croisés avec la liste ci-dessus
 src/files/mod.rs a81e0c37fb87 : liste du Temporaire du compte (user_id)
@@ -40,6 +41,9 @@ src/files/mod.rs 2bfe81dfed45 : fin d'envoi redemandée : numéro du fichier, en
 src/files/mod.rs 7d0f818c0be3 : arrivée d'un fichier : espace et dossier vérifiés à l'ouverture de l'envoi
 src/files/mod.rs 6b8817a3c74a : purge du Temporaire échu : clés à effacer du disque, rien n'est rendu
 src/files/mod.rs ee9423ebbb7b : efface un fichier du Temporaire du compte ; un fichier rangé passe par trash::file
+src/files/mod.rs 16225e6d7c32 : arrivée d'un fichier : réglage « lecture seule » du fichier remplacé, sur celui que la transaction vient de créer
+src/files/mod.rs 3dcdfc3867a4 : copier dans Perso : règle commune dans l'écriture (fichier_visible!), la copie est au compte
+src/files/mod.rs df633a4fbe8a : bouton « Remplacer l'original » : numéro d'une conversion du compte (j.user_id), aucun nom
 src/files/quota.rs a14378e26909 : place prise par le compte lui-même (somme)
 src/files/quota.rs e30eccf67d38 : place réservée par le compte lui-même (somme)
 src/files/quota.rs b3da6620ae79 : console dashu quota (Rémi) : somme de l'installation
@@ -83,6 +87,7 @@ src/tools/mod.rs abec70e15ef3 : remplacer l'original : dans la transaction où f
 src/tools/mod.rs 832942c2c713 : conversions en cours du compte (j.user_id) : nombres et espace, aucun nom
 src/tools/mod.rs ffc38ff95ae5 : fin d'une conversion du compte (j.user_id) : le nom du résultat ne s'affiche qu'après files::voir
 src/tools/mod.rs f07340f93846 : onglet Outils : Temporaire du compte (user_id)
+src/tools/mod.rs 0a2ec4f82a3f : remplacer l'original : réglage « lecture seule », dans la transaction où files::voir a contrôlé l'original et le résultat
 src/tools/telechargeur.rs b98b1d0008fc : arrivée d'un téléchargement, dans le Temporaire du compte de sa tâche
 src/trash/mod.rs 2c2f14c391cd : durée de garde d'un fichier (nombre de jours), après sa mise à la corbeille
 src/trash/mod.rs bf2be85f23c4 : prochain numéro d'opération, aucun fichier rendu
@@ -100,5 +105,12 @@ src/trash/mod.rs 9a3fe9aeeabb : effacer un dossier de la corbeille : opération 
 src/trash/mod.rs 9adf3432107a : effacer un espace : clés à effacer du disque
 src/trash/mod.rs de2609a13b03 : effacer un espace : ses lignes
 src/trash/mod.rs 2a26c37da573 : purge de la corbeille échue : clés à effacer du disque
+src/trash/mod.rs 9f8bb93c8569 : numéro d'opération d'un fichier de la corbeille, comparé à ceux que le compte voit par trash_access ; jamais rendu
 src/trash/page.rs 432fc1843a1e : liste de la corbeille : trash_access
 src/trash/page.rs 35a038e3a29e : ce qu'un dossier de la corbeille du compte a emporté : nombres seulement
+src/verrou.rs 18c7afb128c5 : lecture seule d'un dossier que l'appelant a déjà contrôlé : booléen
+src/verrou.rs 4bd6657cc764 : lecture seule d'un fichier : règle commune (fichier_visible!), booléen
+src/verrou.rs 4ff22ece75b2 : écrire le réglage : dans la transaction où verrou::verifier a contrôlé le fichier
+src/verrou.rs 608c3c24dab1 : corbeilles que le compte voit (trash_access) : numéros d'opération
+src/verrou.rs c5a5adada3c5 : état de fichiers que l'appelant vient de lire pour ce compte : numéro et deux booléens, aucun nom
+src/verrou.rs fbfc4e500374 : qui peut modifier un fichier que la page vient de lire par files::voir : auteur et propriétaire encore dans l'espace (space_access), jamais l'adresse
