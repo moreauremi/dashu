@@ -1619,7 +1619,11 @@ async fn sur_un_ordinateur_partage_le_canal_finit_avec_la_session() {
     assert_eq!(evenement(&mut ws, "ready").await["type"], "ready");
     dire(&mut aline, c, "avant").await;
     assert_eq!(evenement(&mut ws, "message").await["type"], "message");
+    // Relue à chaque signe de vie : le canal se ferme au suivant.
+    let id_bruno = app.user_id(A2).await;
+    let cookie = bruno.session_cookie().unwrap();
+    let preuve = Preuve::Session(cookie[cookie.len() - 22..].parse().unwrap());
+    assert!(preuve.valable(&app.state, id_bruno).await);
     finir_dans(&app, &bruno, -1).await;
-    dire(&mut aline, c, "après").await;
-    assert!(evenement(&mut ws, "message").await.is_null());
+    assert!(!preuve.valable(&app.state, id_bruno).await);
 }

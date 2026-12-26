@@ -143,7 +143,7 @@ async fn seul_un_geste_repousse_la_fin() {
     finir_dans(&app, &c, 30).await;
 
     // Pages, fragments, veille de la page, flux : la page seule ne tient rien.
-    for page in ["/", "/plus", "/notes"] {
+    for page in ["/", "/plus", "/files?dossier=espace"] {
         assert_eq!(c.get(page).await.status, StatusCode::OK, "{page}");
         assert_eq!(reste(&app, &id(&c)).await, Some(30), "{page}");
     }

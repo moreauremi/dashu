@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use chrono::{Duration, Utc};
 use openidconnect::core::{
     CoreGenderClaim, CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm,
@@ -282,6 +282,7 @@ async fn cles(State(faux): State<FauxEntra>, Path(tid): Path<String>) -> Json<se
 async fn jeton(
     State(faux): State<FauxEntra>,
     Path(tid): Path<String>,
+    headers: axum::http::HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
     let mut etat = faux.etat.lock().unwrap();
@@ -294,10 +295,15 @@ async fn jeton(
         )
             .into_response()
     };
-    if champ("grant_type") != "authorization_code"
-        || champ("client_id") != CLIENT_ID
-        || champ("client_secret") != CLIENT_SECRET
-    {
+    // Microsoft reçoit le secret dans le formulaire, Google dans l'en-tête.
+    let client = if tid == "google" {
+        let attendu = STANDARD.encode(format!("{CLIENT_ID}:{CLIENT_SECRET}"));
+        headers.get("authorization").and_then(|v| v.to_str().ok())
+            == Some(&format!("Basic {attendu}"))
+    } else {
+        champ("client_id") == CLIENT_ID && champ("client_secret") == CLIENT_SECRET
+    };
+    if champ("grant_type") != "authorization_code" || !client {
         return refus();
     }
     // Usage unique : retiré au premier échange, réussi ou non.
