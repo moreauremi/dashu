@@ -4,7 +4,7 @@
 
 use dashu::config::{Config, Env};
 use dashu::courrier::jetons::{self, Genre, PURGE_APRES};
-use dashu::courrier::{Courrier, Echec, Plafond, envoyer_verification, gabarits};
+use dashu::courrier::{Courrier, Echec, Plafond, Rang, envoyer_verification, gabarits};
 
 use crate::common::smtp::FauxSmtp;
 use crate::common::{TestApp, captured_logs};
@@ -235,7 +235,13 @@ async fn le_nom_de_l_ecole_et_de_la_personne_ne_creent_aucun_en_tete() {
     let rendu = gabarits::compte_active(Some("Léa\r\nBcc: pirate@example.test"), ecole, NOW);
     app.state
         .courrier
-        .envoyer(&app.state.db, NOW, "lea@example.test", rendu)
+        .envoyer(
+            &app.state.db,
+            NOW,
+            "lea@example.test",
+            Rang::Inscription,
+            rendu,
+        )
         .await
         .unwrap();
 
@@ -274,7 +280,13 @@ async fn le_courriel_compte_active_dit_le_jour_sans_lien() {
     let rendu = gabarits::compte_active(Some("Léa"), ECOLE, NOW);
     app.state
         .courrier
-        .envoyer(&app.state.db, NOW, "lea@example.test", rendu)
+        .envoyer(
+            &app.state.db,
+            NOW,
+            "lea@example.test",
+            Rang::Inscription,
+            rendu,
+        )
         .await
         .unwrap();
     let recu = &faux.messages()[0];
@@ -617,7 +629,13 @@ async fn compte_active_a(app: &TestApp, now: i64, i: u32) -> Result<(), Echec> {
     let rendu = gabarits::compte_active(None, ECOLE, now);
     app.state
         .courrier
-        .envoyer(&app.state.db, now, &format!("u{i}@example.test"), rendu)
+        .envoyer(
+            &app.state.db,
+            now,
+            &format!("u{i}@example.test"),
+            Rang::Inscription,
+            rendu,
+        )
         .await
 }
 
@@ -669,7 +687,7 @@ async fn des_reservations_simultanees_ne_depassent_pas_le_plafond() {
             let (courrier, db) = (courrier.clone(), app.state.db.clone());
             tokio::spawn(async move {
                 courrier
-                    .reserver(&db, NOW, &format!("v{i}@example.test"))
+                    .reserver(&db, NOW, &format!("v{i}@example.test"), Rang::Inscription)
                     .await
                     .is_ok()
             })
@@ -680,6 +698,147 @@ async fn des_reservations_simultanees_ne_depassent_pas_le_plafond() {
         places += i32::from(tache.await.unwrap());
     }
     assert_eq!(places, 120);
+}
+
+/// Une app dont le plafond du jour est `max`.
+async fn app_avec_plafond(max: u32) -> TestApp {
+    let faux = FauxSmtp::demarrer().await;
+    let mut config = faux.config();
+    config.max_per_day = max;
+    TestApp::with_smtp(config).await
+}
+
+/// Prend `n` places de ce rang (adresses `<prefixe>0…`) ; rend combien ont passé.
+async fn prendre(app: &TestApp, rang: Rang, prefixe: &str, n: u32) -> u32 {
+    let mut pris = 0;
+    for i in 0..n {
+        let adresse = format!("{prefixe}{i}@example.test");
+        let reponse = app
+            .state
+            .courrier
+            .reserver(&app.state.db, NOW, &adresse, rang)
+            .await;
+        match reponse {
+            Ok(()) => pris += 1,
+            Err(Echec::Plafond(Plafond::Reserve | Plafond::Jour)) => {}
+            Err(autre) => panic!("{autre}"),
+        }
+    }
+    pris
+}
+
+#[tokio::test]
+async fn les_autres_courriels_laissent_cent_places_aux_inscriptions() {
+    captured_logs();
+    let app = app_avec_plafond(250).await;
+    // Les autres s'arrêtent à 150 : le refus est celui de la part gardée.
+    assert_eq!(prendre(&app, Rang::Autre, "a", 150).await, 150);
+    let refus = app
+        .state
+        .courrier
+        .reserver(&app.state.db, NOW, "a150@example.test", Rang::Autre)
+        .await
+        .expect_err("part gardée");
+    assert!(matches!(refus, Echec::Plafond(Plafond::Reserve)), "{refus}");
+    assert_eq!(refus.code(), "plafond-reserve");
+    // Les inscriptions passent encore, jusqu'au plafond entier (250 en tout,
+    // sans le dépasser ici : le plafond du jour a son propre test, et ses
+    // alertes ne se mêlent pas à celles de celui-ci).
+    assert_eq!(prendre(&app, Rang::Inscription, "i", 100).await, 100);
+    assert_eq!(
+        nombre(&app, "SELECT COUNT(*) FROM courrier_envois").await,
+        250
+    );
+    // Une seule alerte au journal par part atteinte, sans adresse.
+    let sortie = journaux();
+    let alertes = sortie
+        .lines()
+        .filter(|l| l.contains("part gardée aux inscriptions") && l.contains("max=250"))
+        .count();
+    assert_eq!(alertes, 1, "{sortie}");
+    assert!(!sortie.contains("a150@example.test"));
+    // Le lendemain, la fenêtre glisse : les autres repassent.
+    app.state
+        .courrier
+        .reserver(
+            &app.state.db,
+            NOW + JOUR + 1,
+            "a152@example.test",
+            Rang::Autre,
+        )
+        .await
+        .expect("la part se libère");
+}
+
+#[tokio::test]
+async fn un_petit_plafond_laisse_toujours_une_place_aux_autres() {
+    // (plafond, places des autres) : jamais zéro, jamais plus que le plafond.
+    for (max, autres) in [(1, 1), (2, 2), (3, 2), (5, 3), (10, 6)] {
+        let app = app_avec_plafond(max).await;
+        assert_eq!(
+            prendre(&app, Rang::Autre, "a", max + 2).await,
+            autres,
+            "{max}"
+        );
+        assert_eq!(
+            prendre(&app, Rang::Inscription, "i", max + 2).await,
+            max - autres,
+            "{max}"
+        );
+        assert_eq!(
+            nombre(&app, "SELECT COUNT(*) FROM courrier_envois").await,
+            i64::from(max)
+        );
+        // Plein : les deux rangs disent le plafond du jour, et rien ne passe.
+        for rang in [Rang::Autre, Rang::Inscription] {
+            let plein = app
+                .state
+                .courrier
+                .reserver(&app.state.db, NOW, "plein@example.test", rang)
+                .await
+                .expect_err("plein");
+            assert!(matches!(plein, Echec::Plafond(Plafond::Jour)), "{plein}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn des_reservations_simultanees_gardent_la_part_des_inscriptions() {
+    // Plafond 100 : 60 places pour les autres, 40 de plus pour les inscriptions.
+    let app = app_avec_plafond(100).await;
+    let courrier = app.state.courrier.clone();
+    let lancer = |rang: Rang, prefixe: &'static str, n: u32| {
+        (0..n)
+            .map(|i| {
+                let (courrier, db) = (courrier.clone(), app.state.db.clone());
+                tokio::spawn(async move {
+                    courrier
+                        .reserver(&db, NOW, &format!("{prefixe}{i}@example.test"), rang)
+                        .await
+                        .is_ok()
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    // Mêlées : 80 autres, 80 inscriptions.
+    let mut taches = lancer(Rang::Autre, "a", 80);
+    let inscriptions = lancer(Rang::Inscription, "i", 80);
+    let (mut autres, mut inscrits) = (0, 0);
+    for tache in taches.drain(..) {
+        autres += u32::from(tache.await.unwrap());
+    }
+    for tache in inscriptions {
+        inscrits += u32::from(tache.await.unwrap());
+    }
+    let total = nombre(&app, "SELECT COUNT(*) FROM courrier_envois").await;
+    assert_eq!(i64::from(autres + inscrits), total);
+    assert!(total <= 100, "{total}");
+    assert!(autres <= 60, "{autres} autres");
+    // Une inscription n'est refusée que si le plafond entier est atteint.
+    assert!(
+        inscrits == 80 || total == 100,
+        "{inscrits} inscrits, {total}"
+    );
 }
 
 #[tokio::test]

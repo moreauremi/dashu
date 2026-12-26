@@ -807,6 +807,73 @@ async fn plafonds_par_lien_et_global() {
     pas_plus_de(&p.faux, 1).await;
 }
 
+#[tokio::test]
+async fn la_part_des_inscriptions_reste_quand_les_autres_courriels_sont_refuses() {
+    crate::common::captured_logs();
+    // Plafond 10 : 6 places pour les autres, 4 gardées aux inscriptions.
+    let faux = FauxSmtp::demarrer().await;
+    let p = pilote_avec(faux, |smtp| smtp.max_per_day = 10).await;
+    for i in 0..6 {
+        sqlx::query("INSERT INTO courrier_envois (envoye_le, destinataire) VALUES (?, ?)")
+            .bind(dashu::time::now())
+            .bind(format!("autre-{i}"))
+            .execute(&p.app.state.db)
+            .await
+            .unwrap();
+    }
+    // « Mot de passe oublié » : refusé en silence, la réponse est la même pour
+    // un compte qui existe et pour un qui n'existe pas.
+    let inconnu = "reserve-inconnu@example.test";
+    let pour_connu = crate::reinit::demander(&p.app, ALICE).await;
+    let pour_inconnu = crate::reinit::demander(&p.app, inconnu).await;
+    assert_eq!(
+        (pour_connu.status, &pour_connu.body),
+        (pour_inconnu.status, &pour_inconnu.body)
+    );
+    pas_plus_de(&p.faux, 0).await;
+    // Aucun jeton non plus : la demande refusée ne laisse rien derrière elle.
+    assert_eq!(nombre(&p.app, "SELECT count(*) FROM email_tokens").await, 0);
+    // Le refus s'écrit depuis la tâche de fond : sous charge, il peut tarder.
+    // Les journaux sont ceux de tous les tests : on ne lit que les lignes du refus.
+    let lignes_du_refus = || -> Vec<String> {
+        let logs = crate::common::captured_logs();
+        let sortie = logs.0.lock().unwrap();
+        String::from_utf8_lossy(&sortie)
+            .lines()
+            .filter(|l| l.contains("mot de passe oublié") && l.contains("plafond-reserve"))
+            .map(str::to_owned)
+            .collect()
+    };
+    for _ in 0..40 {
+        if !lignes_du_refus().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let refus = lignes_du_refus();
+    assert!(!refus.is_empty(), "le refus n'est pas au journal");
+    // L'inscription d'une élève part toujours.
+    let eleve = "reserve-eleve@ecole-a.test";
+    let reponse = demander(&p.app, &p.lien_a, eleve).await;
+    assert_eq!(reponse.status, StatusCode::OK);
+    let messages = attendre(&p.faux, 1).await;
+    assert_eq!(messages[0].a, [eleve]);
+    // Aucune adresse dans les journaux : ni dans le refus, ni (pour celles
+    // qui n'ont servi qu'ici) nulle part.
+    for ligne in refus {
+        assert!(
+            !ligne.contains(ALICE) && !ligne.contains(inconnu),
+            "{ligne}"
+        );
+    }
+    let logs = crate::common::captured_logs();
+    let sortie = logs.0.lock().unwrap();
+    let sortie = String::from_utf8_lossy(&sortie);
+    for adresse in [inconnu, eleve] {
+        assert!(!sortie.contains(adresse), "{adresse} dans les journaux");
+    }
+}
+
 // ---------------------------------------------------------------------
 // Deux écoles
 // ---------------------------------------------------------------------

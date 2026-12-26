@@ -34,7 +34,7 @@ use crate::AppState;
 use crate::auth::password;
 use crate::auth::session::{Ctx, Shell, sign_in};
 use crate::auth::tokens::hash;
-use crate::courrier::{Echec, gabarits};
+use crate::courrier::{Echec, Rang, gabarits};
 use crate::rejoindre::{lien_mort, message, prive};
 use crate::web::{self, AppError, AppResult, csrf, see_other};
 
@@ -177,7 +177,11 @@ async fn envoyer(
     let base = &state.config.base_url;
     let lien = format!("{base}/invitation/confirmer?t={clair}");
     let rendu = gabarits::invitation(base, invitant, court, &lien, now + VALIDITE);
-    let resultat = match state.courrier.reserver(&state.db, now, email).await {
+    let resultat = match state
+        .courrier
+        .reserver(&state.db, now, email, Rang::Autre)
+        .await
+    {
         Ok(()) => state.courrier.transmettre(email, rendu).await.1,
         Err(echec) => Err(echec),
     };

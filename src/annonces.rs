@@ -34,7 +34,7 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::api::{ApiError, ApiResult, ApiUser, iso};
 use crate::auth::session::{Ctx, Shell};
-use crate::courrier::{Echec, Plafond, gabarits};
+use crate::courrier::{Echec, Plafond, Rang, gabarits};
 use crate::settings::instance::require_admin;
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
@@ -389,7 +389,7 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
         )
     } else if !courrier.place_en_nombre(&state.db, time::now()).await? {
         Some(
-            "La part du jour est atteinte (le reste sert aux inscriptions et aux mots de passe oubliés) : reprends demain.",
+            "La part du jour est atteinte (le reste est gardé aux inscriptions) : reprends demain.",
         )
     } else {
         None
@@ -598,7 +598,7 @@ pub async fn envoyer_a_tous(state: &AppState, annonce: i64, pause: Duration) -> 
         if courrier.configure() && !courrier.place_en_nombre(db, now).await? {
             return Err(Echec::Plafond(Plafond::Jour));
         }
-        match courrier.reserver(db, now, &email).await {
+        match courrier.reserver(db, now, &email, Rang::Autre).await {
             Ok(()) => {}
             // Cette adresse vient de recevoir un autre courriel : à la reprise.
             Err(Echec::Plafond(Plafond::AdresseDixMinutes | Plafond::AdresseJour)) => continue,

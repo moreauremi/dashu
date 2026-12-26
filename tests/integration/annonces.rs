@@ -293,10 +293,11 @@ async fn l_envoi_laisse_une_part_du_plafond_du_jour_aux_autres_courriels() {
         matches!(arret, Err(Echec::Plafond(Plafond::Jour))),
         "{arret:?}"
     );
-    assert_eq!(faux.messages().len(), 4);
+    // Plafond 5 : 3 places pour les annonces, 2 gardées aux inscriptions.
+    assert_eq!(faux.messages().len(), 3);
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get(ADMIN).await.body;
-    assert!(page.contains("Courriels à envoyer\u{a0}: 2"), "{page}");
+    assert!(page.contains("Courriels à envoyer\u{a0}: 3"), "{page}");
     assert!(page.contains("reprends demain"));
     // Le lendemain, la reprise finit.
     executer(&app, "DELETE FROM courrier_envois").await;

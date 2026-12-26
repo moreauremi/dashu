@@ -2,7 +2,8 @@
 //! pratique), et les jetons que portent leurs liens.
 //!
 //! * [`Courrier`] envoie un message : plafonds (250 par 24 heures glissantes
-//!   en tout, par adresse 1 par 10 minutes et 3 par 24 heures, comptés en
+//!   en tout dont les deux cinquièmes (100) ne servent qu'aux inscriptions
+//!   ([`Rang`]), par adresse 1 par 10 minutes et 3 par 24 heures, comptés en
 //!   base), trois essais espacés pour un échec temporaire, arrêt de tout
 //!   l'envoi quand le relais rejette la clé SMTP ou dit son quota atteint.
 //! * [`jetons`] : la table `email_tokens` (créer, vérifier sans consommer,
@@ -44,11 +45,25 @@ pub struct Rendu {
     pub html: String,
 }
 
+/// Ce qu'un courriel est devant le plafond du jour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rang {
+    /// Sans lui, une personne ne peut pas créer son compte (le lien de
+    /// vérification d'une inscription) : il va jusqu'au plafond entier.
+    Inscription,
+    /// Tout le reste (mot de passe oublié, invitation, annonce) : il s'arrête
+    /// quand il ne reste que la part gardée aux inscriptions.
+    Autre,
+}
+
 /// Le plafond qui a refusé un envoi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plafond {
     /// Le total par 24 heures glissantes (`SMTP_MAX_PER_DAY`).
     Jour,
+    /// Le total sans la part gardée aux inscriptions : refuse un courriel
+    /// [`Rang::Autre`], pas une inscription.
+    Reserve,
     /// Cette adresse a déjà reçu un courriel il y a moins de 10 minutes.
     AdresseDixMinutes,
     /// Cette adresse en a déjà reçu trois en 24 heures.
@@ -83,6 +98,7 @@ impl Echec {
             Echec::NonConfigure => "non-configure".into(),
             Echec::Invalide => "adresse-invalide".into(),
             Echec::Plafond(Plafond::Jour) => "plafond-jour".into(),
+            Echec::Plafond(Plafond::Reserve) => "plafond-reserve".into(),
             Echec::Plafond(Plafond::AdresseDixMinutes) => "plafond-10-min".into(),
             Echec::Plafond(Plafond::AdresseJour) => "plafond-adresse".into(),
             Echec::PlafondLien => "plafond-lien".into(),
@@ -101,6 +117,9 @@ impl std::fmt::Display for Echec {
             Echec::Invalide => f.write_str("adresse e-mail invalide"),
             Echec::Plafond(Plafond::Jour) => {
                 f.write_str("trop de courriels aujourd'hui : plafond du jour atteint")
+            }
+            Echec::Plafond(Plafond::Reserve) => {
+                f.write_str("trop de courriels aujourd'hui : le reste est gardé aux inscriptions")
             }
             Echec::Plafond(Plafond::AdresseDixMinutes) => {
                 f.write_str("un courriel vient déjà d'être envoyé à cette adresse")
@@ -136,6 +155,20 @@ struct Reglages {
     pauses: Vec<Duration>,
 }
 
+impl Reglages {
+    /// Combien d'envois des 24 dernières heures laissent encore passer ce
+    /// rang. La part gardée aux inscriptions est de deux cinquièmes du
+    /// plafond (100 sur 250) : toujours moins que le plafond, donc un petit
+    /// plafond laisse au moins une place aux autres.
+    fn limite(&self, rang: Rang) -> i64 {
+        let max = i64::from(self.max_par_jour);
+        match rang {
+            Rang::Inscription => max,
+            Rang::Autre => max - max * 2 / 5,
+        }
+    }
+}
+
 /// L'envoi de courriels. Sans `SMTP_HOST` il existe quand même : chaque envoi
 /// répond [`Echec::NonConfigure`].
 pub struct Courrier {
@@ -144,6 +177,8 @@ pub struct Courrier {
     arret: Mutex<Option<String>>,
     /// Vrai tant que le plafond du jour a déjà été signalé (une seule alerte).
     plafond_signale: AtomicBool,
+    /// Pareil pour la part gardée aux inscriptions.
+    reserve_signalee: AtomicBool,
 }
 
 impl Courrier {
@@ -181,6 +216,7 @@ impl Courrier {
             reglages,
             arret: Mutex::new(None),
             plafond_signale: AtomicBool::new(false),
+            reserve_signalee: AtomicBool::new(false),
         })
     }
 
@@ -207,22 +243,30 @@ impl Courrier {
         }
     }
 
-    /// Reste-t-il de la place pour un envoi en nombre (`annonces`) ? Il s'arrête
-    /// aux quatre cinquièmes du plafond du jour : le reste sert aux inscriptions
-    /// et aux mots de passe oubliés.
+    /// Reste-t-il de la place pour un envoi en nombre (`annonces`) ? Il
+    /// s'arrête là où s'arrêtent les courriels [`Rang::Autre`] : le reste est
+    /// gardé aux inscriptions.
     pub async fn place_en_nombre(&self, db: &SqlitePool, now: i64) -> sqlx::Result<bool> {
-        let max = self.reglages.as_ref().map_or(0, |r| r.max_par_jour);
+        let limite = self.reglages.as_ref().map_or(0, |r| r.limite(Rang::Autre));
         let envoyes: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM courrier_envois WHERE envoye_le > ?")
                 .bind(now - JOUR)
                 .fetch_one(db)
                 .await?;
-        Ok(envoyes < i64::from(max - max / 5))
+        Ok(envoyes < limite)
     }
 
     /// Prend une place dans les plafonds (une ligne de `courrier_envois`,
-    /// écrite en une seule requête : deux envois simultanés ne dépassent pas).
-    pub async fn reserver(&self, db: &SqlitePool, now: i64, a: &str) -> Result<(), Echec> {
+    /// écrite en une seule requête : deux envois simultanés ne dépassent
+    /// pas, ni le plafond entier ni celui des courriels qui ne sont pas des
+    /// inscriptions).
+    pub async fn reserver(
+        &self,
+        db: &SqlitePool,
+        now: i64,
+        a: &str,
+        rang: Rang,
+    ) -> Result<(), Echec> {
         let reglages = self.reglages.as_ref().ok_or(Echec::NonConfigure)?;
         if let Some(code) = self.arret() {
             return Err(Echec::Arrete(code));
@@ -240,7 +284,7 @@ impl Courrier {
         .bind(now)
         .bind(&adresse)
         .bind(JOUR)
-        .bind(i64::from(reglages.max_par_jour))
+        .bind(reglages.limite(rang))
         .bind(PAR_ADRESSE_ET_JOUR)
         .bind(ENTRE_DEUX)
         .execute(db)
@@ -248,6 +292,9 @@ impl Courrier {
         .rows_affected();
         if pris == 1 {
             self.plafond_signale.store(false, Ordering::Relaxed);
+            if rang == Rang::Autre {
+                self.reserve_signalee.store(false, Ordering::Relaxed);
+            }
             return Ok(());
         }
         let (jour, dix_minutes): (i64, i64) = sqlx::query_as(
@@ -269,6 +316,14 @@ impl Courrier {
                 );
             }
             Plafond::Jour
+        } else if jour >= reglages.limite(rang) {
+            if !self.reserve_signalee.swap(true, Ordering::Relaxed) {
+                tracing::error!(
+                    max = reglages.max_par_jour,
+                    "courrier : la part gardée aux inscriptions est atteinte, les autres courriels sont refusés avant qu'une place se libère"
+                );
+            }
+            Plafond::Reserve
         } else if dix_minutes > 0 {
             Plafond::AdresseDixMinutes
         } else {
@@ -298,9 +353,10 @@ impl Courrier {
         db: &SqlitePool,
         now: i64,
         a: &str,
+        rang: Rang,
         rendu: Rendu,
     ) -> Result<(), Echec> {
-        self.reserver(db, now, a).await?;
+        self.reserver(db, now, a, rang).await?;
         self.transmettre(a, rendu).await.1
     }
 
@@ -384,7 +440,7 @@ pub async fn envoyer_verification(
     if !crate::instance::valid_email(email) {
         return Err(Echec::Invalide);
     }
-    courrier.reserver(db, now, email).await?;
+    courrier.reserver(db, now, email, Rang::Inscription).await?;
     let genre = jetons::Genre::InscriptionOrg;
     let clair = match jetons::creer(db, genre, email, None, origine, now).await {
         Ok(clair) => clair,
@@ -401,7 +457,8 @@ pub async fn envoyer_verification(
 }
 
 /// Crée le jeton « mot de passe oublié » d'un compte et envoie le courriel
-/// qui porte son lien (1 heure). Mêmes plafonds d'envoi que la vérification.
+/// qui porte son lien (1 heure). Mêmes plafonds d'envoi que la vérification,
+/// mais [`Rang::Autre`] : il ne touche pas à la part des inscriptions.
 pub async fn envoyer_reinit(
     courrier: &Courrier,
     db: &SqlitePool,
@@ -413,7 +470,7 @@ pub async fn envoyer_reinit(
     if !crate::instance::valid_email(email) {
         return Err(Echec::Invalide);
     }
-    courrier.reserver(db, now, email).await?;
+    courrier.reserver(db, now, email, Rang::Autre).await?;
     let genre = jetons::Genre::Reinit;
     let clair = jetons::creer(db, genre, email, Some(user_id), None, now).await?;
     let lien = format!("{base_url}/mot-de-passe/nouveau?t={clair}");
