@@ -763,7 +763,11 @@ pub async fn section(
     let overview = super::is_overview(&ctx.active);
     let changements = a_montrer(&state.db, ctx.user.id, ctx.active.id, overview, now).await?;
     let lignes: Vec<Ligne> = changements.iter().map(|c| Ligne::de(c, now)).collect();
-    Ok((!lignes.is_empty()).then_some(Section { lignes, rail }))
+    Ok((!lignes.is_empty()).then_some(Section {
+        lignes,
+        rail,
+        suite: false,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -785,7 +789,10 @@ pub async fn marquer_vu(
         return Err(AppError::NotFound);
     }
     Ok(match section(&state, &ctx, time::now(), q.rail).await? {
-        Some(section) => web::html(section),
+        Some(section) => web::html(Section {
+            suite: true,
+            ..section
+        }),
         None => Html("").into_response(),
     })
 }
@@ -1004,6 +1011,8 @@ pub struct Section {
     pub lignes: Vec<Ligne>,
     /// Dans le rail de l'ordinateur.
     pub rail: bool,
+    /// Réponse de « J'ai vu » : le bouton a disparu, le clavier reprend au titre.
+    pub suite: bool,
 }
 
 #[cfg(test)]
@@ -1543,6 +1552,7 @@ mod tests {
             let section = Section {
                 lignes: (1..=5).map(ligne).collect(),
                 rail,
+                suite: false,
             };
             let html = section.render().unwrap();
             assert!(

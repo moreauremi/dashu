@@ -3,9 +3,9 @@
     réponse de « J'ai vu ». Survol recopie l'agenda : il dit d'où ça vient et quand il l'a lu, jamais « cours annulé ». -#}
 <section id="{% if rail %}rail-changements{% else %}changements{% endif %}" class="chgs {% if rail %}rail-sec{% else %}dw{% endif %}" aria-labelledby="{% if rail %}rail-changements-t{% else %}changements-t{% endif %}">
   {% if rail %}
-  <header class="rail-titre"><h3 id="rail-changements-t">Ce qui a changé</h3></header>
+  <header class="rail-titre"><h3 id="rail-changements-t"{% if suite %} tabindex="-1" autofocus{% endif %}>Ce qui a changé</h3></header>
   {% else %}
-  <header class="card-head"><h2 id="changements-t">Ce qui a changé</h2></header>
+  <header class="card-head"><h2 id="changements-t"{% if suite %} tabindex="-1" autofocus{% endif %}>Ce qui a changé</h2></header>
   {% endif %}
   {% let liste = lignes.get(..3).unwrap_or(lignes.as_slice()) %}
   {% include "dashboard/_changements_lignes.html" %}

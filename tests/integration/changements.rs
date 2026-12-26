@@ -404,7 +404,7 @@ async fn sur_l_accueil_seulement_et_j_ai_vu() {
     assert_eq!(refus.status, StatusCode::NOT_FOUND);
     let reste = alice.post(&adresse(ids[0]), &[]).await;
     assert_eq!(reste.status, StatusCode::OK);
-    assert!(reste.body.contains("id=\"changements\""));
+    assert!(reste.body.contains("id=\"changements\"") && reste.body.contains("autofocus"));
     assert!(!reste.body.contains("B12") && reste.body.contains("B13"));
     let reste = alice
         .post(&format!("{}?rail=true", adresse(ids[1])), &[])
