@@ -76,7 +76,10 @@ try {
   assert.ok(Math.abs(heures) <= 1, `l'heure est centrée sur son trait : ${heures}`);
   assert.equal(await p.locator(".ev[data-space]").count() > 0, true, "couleur de l'espace sur les événements d'un autre espace");
   // l'événement de plusieurs jours reste dans la journée entière du lendemain, pas Salle de sport
-  await p.tap(`.cal-strip a[href$="date=${jourParis(1)}"]`);
+  // Le dimanche, demain est dans l'autre semaine : la frise ne l'a pas.
+  const demain = p.locator(`.cal-strip a[href$="date=${jourParis(1)}"]`);
+  if (await demain.count()) await demain.tap();
+  else await p.goto(`${s.base}/calendar?view=day&date=${jourParis(1)}`);
   await p.waitForURL(new RegExp(`date=${jourParis(1)}`));
   assert.ok((await p.locator(".cal-allday").allInnerTexts()).join("|").includes("Séminaire"), "l'événement de 3 jours revient le lendemain");
   assert.equal((await p.locator(".cal-col .ev strong").allInnerTexts()).includes("Salle de sport"), false);
