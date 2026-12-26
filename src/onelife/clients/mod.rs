@@ -761,6 +761,7 @@ pub async fn show(
             tag: String::new(),
             tag_color: String::new(),
             event_id: Some(d.event_id),
+            href: url(&ctx, &format!("/{}/journees/{}", client.id, d.event_id)),
         })
         .collect();
     // Samedi et dimanche ne s'affichent que s'il s'y passe quelque chose,
@@ -770,9 +771,7 @@ pub async fn show(
     let dates: Vec<NaiveDate> = (0..if weekend { 7 } else { 5 })
         .map(|i| monday + Duration::days(i))
         .collect();
-    let mut grid = view::build(&dates, &rows, now);
-    let client_id = client.id;
-    grid.relink(|event| url(&ctx, &format!("/{client_id}/journees/{event}")));
+    let grid = view::build(&dates, &rows, now);
     let next =
         next_of(&all_days, client.id, now).map(|d| when(d.starts_at, d.ends_at, d.all_day, now));
 

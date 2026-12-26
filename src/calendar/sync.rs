@@ -243,6 +243,7 @@ pub async fn store(
         .execute(&mut *tx)
         .await?;
     }
+    crate::dashboard::jour::moment::suivre_source(&mut tx, source_id, now).await?;
     sqlx::query!(
         "UPDATE calendar_sources SET last_fetched_at = ?, last_attempt_at = ?, last_error = NULL WHERE id = ?",
         now,

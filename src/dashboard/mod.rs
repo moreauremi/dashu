@@ -766,13 +766,7 @@ pub async fn toggle_task(
     Path(id): Path<i64>,
     Query(Vue { vue }): Query<Vue>,
 ) -> AppResult<Response> {
-    // Comme sur le Kanban : une tâche cochée quitte « En cours », et une
-    // tâche récurrente crée la suivante.
-    let done = crate::tasks::done_of(&state.db, ctx.user.id, id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let status = if done { "todo" } else { "done" };
-    crate::tasks::set_status(&state.db, ctx.user.id, id, status).await?;
+    basculer(&state.db, ctx.user.id, id).await?;
     if vue.as_deref() == Some("jour") {
         return jour::section_a_rendre(&state.db, &ctx).await;
     }
@@ -780,6 +774,17 @@ pub async fn toggle_task(
         return jour::rail::section(&state.db, &ctx, portee).await;
     }
     tasks_widget(&state.db, &ctx, None).await
+}
+
+/// Coche ou décoche une tâche du compte (404 sinon). Comme sur le Kanban : une
+/// tâche cochée quitte « En cours », et une tâche récurrente crée la suivante.
+async fn basculer(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
+    let done = crate::tasks::done_of(db, user, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let status = if done { "todo" } else { "done" };
+    crate::tasks::set_status(db, user, id, status).await?;
+    Ok(())
 }
 
 /// `DELETE /tasks/{id}`

@@ -161,6 +161,117 @@ async fn sans_csrf_l_interrupteur_est_refuse() {
     assert!(rows(&app, ALICE).await.is_empty());
 }
 
+/// Lignes « Alternance » du menu : (adresse, allumée).
+fn alternance(body: &str) -> Vec<(String, bool)> {
+    let nav = between(body, r#"<div id="nav-tools""#, "</ul>").expect("outils de la barre");
+    nav.split("<li>")
+        .filter(|l| l.contains("<span>Alternance</span>"))
+        .map(|l| {
+            let href = between(l, r#"href=""#, "\"").unwrap().to_string();
+            (href, l.contains("aria-current"))
+        })
+        .collect()
+}
+
+/// Un interrupteur de Réglages › Outils : `None` s'il n'est pas proposé.
+async fn coche(client: &mut crate::common::Client, id: &str) -> Option<bool> {
+    let page = client.get("/settings/modules").await;
+    let action = format!(r#"action="/settings/modules/{id}""#);
+    between(&page.body, &action, "</form>").map(|f| f.contains(" checked"))
+}
+
+const ONGLETS: &str = r#"aria-label="Alternance""#;
+
+/// Un réglage enregistré avant la réunion (`tool_grants`) ne rouvre rien : la
+/// ligne « Alternance » mène au seul outil allumé, l'autre reste en 404.
+#[tokio::test]
+async fn alternance_ne_rouvre_pas_un_onglet_coupe() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let user = app.user_id(ALICE).await;
+
+    // Les deux éteints : rien dans le menu, un seul interrupteur, décoché.
+    assert!(alternance(&alice.get("/e/perso/").await.body).is_empty());
+    assert_eq!(coche(&mut alice, "alternance").await, Some(false));
+    assert_eq!(coche(&mut alice, "journal").await, None);
+    assert_eq!(coche(&mut alice, "candidatures").await, None);
+
+    for (ouvert, ferme) in [("journal", "candidatures"), ("candidatures", "journal")] {
+        sqlx::query("DELETE FROM tool_grants WHERE user_id = ?")
+            .bind(user)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, ?, 0)")
+            .bind(user)
+            .bind(ouvert)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        let page = alice.get(&format!("/{ouvert}")).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert_eq!(alternance(&page.body), [(format!("/{ouvert}"), true)]);
+        assert!(
+            !page.body.contains(ONGLETS),
+            "{ouvert} : seul, sans onglets"
+        );
+        assert!(
+            !page.body.contains(&format!("href=\"/{ferme}\"")),
+            "{ferme}"
+        );
+        assert_eq!(
+            alice.get(&format!("/{ferme}")).await.status,
+            StatusCode::NOT_FOUND,
+            "{ferme}"
+        );
+        assert_eq!(coche(&mut alice, "alternance").await, Some(true));
+        assert_eq!(coche(&mut alice, ouvert).await, Some(true));
+        assert_eq!(coche(&mut alice, ferme).await, Some(false));
+        // Aucune ligne écrite par la lecture des pages.
+        assert_eq!(rows(&app, ALICE).await, [ouvert]);
+    }
+}
+
+#[tokio::test]
+async fn alternance_s_allume_et_s_eteint_d_un_geste() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let r = alice
+        .post("/settings/modules/alternance", &[("actif", "1")])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(alice.follow(r).await.body.contains("Alternance activé"));
+
+    // Une ligne, allumée sur les deux pages, et les deux onglets.
+    for (ici, nom) in [("/journal", "Journal"), ("/candidatures", "Candidatures")] {
+        let page = alice.get(ici).await;
+        assert_eq!(alternance(&page.body), [("/journal".to_string(), true)]);
+        let onglets = between(&page.body, ONGLETS, "</nav>").expect("onglets");
+        assert!(onglets.contains(&format!(r#"href="{ici}" aria-current="true">{nom}<"#)));
+        assert_eq!(onglets.matches("<a ").count(), 2);
+        assert_eq!(onglets.matches("aria-current").count(), 1);
+    }
+
+    // Un onglet masqué dans un espace n'y est pas rouvert par l'autre.
+    let perso = app.space_id(ALICE, "perso").await;
+    alice
+        .post(&format!("/settings/spaces/{perso}/tools/journal"), &[])
+        .await;
+    alice.get("/e/perso/").await;
+    let page = alice.get("/candidatures").await;
+    assert_eq!(
+        alternance(&page.body),
+        [("/candidatures".to_string(), true)]
+    );
+    assert!(!page.body.contains(ONGLETS));
+
+    alice.post("/settings/modules/alternance", &[]).await;
+    assert!(rows(&app, ALICE).await.is_empty());
+    for adresse in ["/journal", "/candidatures"] {
+        assert_eq!(alice.get(adresse).await.status, StatusCode::NOT_FOUND);
+    }
+}
+
 // Tableaux d'office pour un compte d'école, dans un espace de classe seulement.
 
 use crate::organisations::{A1, A2, A3, ADMIN_A, deux_ecoles};

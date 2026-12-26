@@ -234,10 +234,7 @@ async fn creer_modifier_supprimer_un_evenement() {
         .get("/e/ecole/calendar?view=week&date=2026-11-18")
         .await;
     assert!(week.body.contains("<strong>Réunion projet</strong>"));
-    assert!(
-        week.body
-            .contains(&format!("href=\"/calendar/events/{id}\""))
-    );
+    assert!(week.body.contains("href=\"/moment?espace="));
     assert!(week.body.contains("14:00 – 15:30 · B204"));
     assert!(week.body.contains("Nouvel événement"));
 

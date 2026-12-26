@@ -3,6 +3,7 @@
 //! réglés.
 
 use crate::common::{ALICE, BOB, Client, TestApp, between};
+use crate::moment::empreinte;
 use axum::http::{Method, StatusCode};
 use dashu::time;
 
@@ -224,10 +225,11 @@ async fn la_note_du_cours_se_cree_une_seule_fois_dans_l_espace_du_cours() {
 
     let ecole = app.space_id(ALICE, "ecole").await;
     let (espace, debut_s) = (ecole.to_string(), debut.to_string());
+    let titre = empreinte("RESEAUX - MARTIN P.");
     let form = [
         ("espace", espace.as_str()),
         ("debut", debut_s.as_str()),
-        ("titre", "RESEAUX - MARTIN P."),
+        ("empreinte", titre.as_str()),
     ];
     // Deux touchers en même temps, depuis deux onglets du même compte.
     let mut double = app.logged_in(ALICE).await;
@@ -266,23 +268,24 @@ async fn une_note_de_cours_demande_un_vrai_cours_du_compte() {
     let mut alice = app.logged_in(ALICE).await;
     let debut = cours(&app, "ecole", "RESEAUX", -60, 60).await.to_string();
     let espace = app.space_id(ALICE, "ecole").await.to_string();
-    let form = |titre| {
+    let (autre_titre, titre) = (empreinte("Autre chose"), empreinte("RESEAUX"));
+    let form = |empreinte| {
         [
             ("espace", espace.as_str()),
             ("debut", debut.as_str()),
-            ("titre", titre),
+            ("empreinte", empreinte),
         ]
     };
 
     let invente = alice
-        .post("/widgets/aujourdhui/note", &form("Autre chose"))
+        .post("/widgets/aujourdhui/note", &form(&autre_titre))
         .await;
     assert_eq!(invente.status, StatusCode::NOT_FOUND);
     let mut bob = app.logged_in(BOB).await;
-    let autre = bob.post("/widgets/aujourdhui/note", &form("RESEAUX")).await;
+    let autre = bob.post("/widgets/aujourdhui/note", &form(&titre)).await;
     assert_eq!(autre.status, StatusCode::NOT_FOUND);
     let sans_jeton = alice
-        .post_without_csrf("/widgets/aujourdhui/note", &form("RESEAUX"))
+        .post_without_csrf("/widgets/aujourdhui/note", &form(&titre))
         .await;
     assert_eq!(sans_jeton.status, StatusCode::FORBIDDEN);
     assert_eq!(notes(&app).await, 0);

@@ -7,41 +7,26 @@
   {% if let Some(t) = tete %}
   <section class="jour-tete{% if t.ligne.en_cours %} is-now{% endif %}" aria-labelledby="jour-tete-t">
     <p class="jour-quand">{% if t.ligne.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}<span class="cap-first">{{ t.quand }}</span></p>
-    <h2 id="jour-tete-t">{{ t.ligne.nom }}</h2>
+    <h2 id="jour-tete-t"><a href="{{ t.ligne.moment }}">{{ t.ligne.nom }}</a></h2>
     {% if !t.ligne.lieu.is_empty() || t.ligne.space.is_some() %}
     <p class="jour-lieu">{% if !t.ligne.lieu.is_empty() %}<span>{{ t.ligne.lieu }}</span>{% endif %}{% if let Some(space) = t.ligne.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}</p>
     {% endif %}
-    {% if notes %}
     <div class="jour-actions">
+        {% if notes %}
         {% if let Some(id) = t.ligne.note %}
         <a class="btn btn-primary" href="/notes/{{ id }}" aria-label="Ouvrir ma note : {{ t.ligne.nom }}">Ouvrir ma note</a>
         {% else %}
         <form method="post" action="/widgets/aujourdhui/note">
           <input type="hidden" name="espace" value="{{ t.ligne.space_id }}">
           <input type="hidden" name="debut" value="{{ t.ligne.debut }}">
-          <input type="hidden" name="titre" value="{{ t.ligne.titre }}">
+          <input type="hidden" name="empreinte" value="{{ t.ligne.empreinte }}">
           <button class="btn btn-primary" type="submit" aria-label="Prendre des notes : {{ t.ligne.nom }}">Prendre des notes</button>
         </form>
         {% endif %}
-      {% if !t.notes.is_empty() %}
-      <button class="btn" type="button" data-sheet-open="sheet-jour" aria-haspopup="dialog">Notes {% if t.ligne.cours %}de ce cours{% else %}du même nom{% endif %} ({{ t.notes.len() }})</button>
-      {% endif %}
+        {% endif %}
+        <a class="btn" href="{{ t.ligne.moment }}" aria-label="Ouvrir : {{ t.ligne.nom }}">Ouvrir</a>
     </div>
-    {% endif %}
   </section>
-  {% if notes && !t.notes.is_empty() %}
-  <dialog id="sheet-jour" class="sheet" aria-labelledby="sheet-jour-t">
-    <div class="sheet-group">
-      <p class="sheet-head"><b id="sheet-jour-t">{{ t.ligne.nom }}</b>Les notes des autres séances</p>
-      {% for (id, titre) in t.notes %}
-      <a class="ios-row" href="/notes/{{ id }}">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">{{ titre }}</span></span></a>
-      {% endfor %}
-    </div>
-    <div class="sheet-group">
-      <button class="ios-row sheet-cancel" type="button" data-sheet-close>Fermer</button>
-    </div>
-  </dialog>
-  {% endif %}
   {% else if agenda && !deja_propose %}
   <section class="jour-tete jour-vide">
     {% if sources %}
@@ -67,7 +52,7 @@
         <span class="jour-heure">{{ l.heure }}</span>
         <span class="jour-signe">{% if l.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}</span>
         <div class="jour-nom">
-          <strong>{{ l.nom }}</strong>
+          <a class="jour-lien" href="{{ l.moment }}"><strong>{{ l.nom }}</strong></a>
           <span>
             {%- if l.journee %}toute la journée{% else if l.en_cours %}en cours{% else if l.fini %}terminé{% endif %}
             {%- if !l.lieu.is_empty() %}{% if l.journee || l.en_cours || l.fini %} · {% endif %}{{ l.lieu }}{% endif -%}
@@ -81,7 +66,7 @@
         <form method="post" action="/widgets/aujourdhui/note">
           <input type="hidden" name="espace" value="{{ l.space_id }}">
           <input type="hidden" name="debut" value="{{ l.debut }}">
-          <input type="hidden" name="titre" value="{{ l.titre }}">
+          <input type="hidden" name="empreinte" value="{{ l.empreinte }}">
           <button class="jour-note" type="submit" aria-label="+ Note : {{ l.nom }}">+ Note</button>
         </form>
         {% endif %}

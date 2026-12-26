@@ -1,18 +1,18 @@
 {% extends "layout.html" %}
-{% block title %}Journal · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}Journal · Alternance · {{ crate::assets::APP_NAME }}{% endblock %}
 {#- Un jour du journal d'alternance (src/journal/mod.rs) : la page d'accueil du
     module (aujourd'hui, avec les 5 derniers jours) et un jour passé. -#}
 {% block content %}
 {#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
 {% let ios_back_href = "/plus" %}
 {% let ios_back_label = "Retour à Plus" %}
-{% let ios_title = "Journal" %}
+{% let ios_title = "Alternance" %}
 {% let ios_sub = titre_court %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head ios-keep">
   <div>
-    <h1>{% if aujourdhui %}Aujourd'hui{% else %}Journal{% endif %}</h1>
-    <p class="hint ios-masque">{{ titre }}</p>
+    <h1>Alternance</h1>
+    <p class="hint ios-masque">Journal, {% if aujourdhui %}aujourd'hui, {% endif %}{{ titre }}</p>
   </div>
   <nav class="btn-group" aria-label="Changer de jour">
     {% if let Some(href) = precedent %}<a class="btn" href="{{ href }}" aria-label="Jour précédent">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
@@ -20,6 +20,8 @@
     <a class="btn" href="{{ semaine }}">{{ crate::assets::icon("calendar")|safe }}<span>Semaine</span></a>
   </nav>
 </header>
+
+{% include "_alternance.html" %}
 
 {% include "journal/_bandeau.html" %}
 

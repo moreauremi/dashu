@@ -1,0 +1,87 @@
+{% extends "layout.html" %}
+{#- La page d'un moment de l'agenda (src/dashboard/jour/moment.rs). -#}
+{% block title %}{{ nom }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{% let ios_back_href = "/calendar" %}
+{% let ios_back_label = "Retour" %}
+{% let ios_title = "Le moment" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<div class="moment">
+  <header class="moment-tete">
+    <p class="moment-quand cap-first">{{ quand }}</p>
+    <h1>{{ nom }}</h1>
+    {% if !details.is_empty() %}<p class="moment-details">{{ details }}</p>{% endif %}
+    <p class="moment-lieu">
+      {% if !lieu.is_empty() %}<span>{{ crate::assets::icon("map-pin")|safe }}{{ lieu }}</span>{% endif %}
+      {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+    </p>
+    <details class="moment-sujet">
+      <summary class="btn">{% if let Some(s) = sujet %}{{ mot }} : {{ s }}{% else %}Pas de sujet{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</summary>
+      <div class="card">
+        <p>{% if sujet.is_some() %}Ce n'est pas ça ? Corrige{% else %}Dis de quoi parle ce moment{% endif %} : Survol s'en souviendra pour tous les moments du même nom, et retrouvera la dernière fois.</p>
+        <form method="post" action="/moment/sujet?{{ requete }}">
+          <ul role="list">
+            {% for (s, bon) in choix %}
+            <li><button type="submit" name="sujet" value="{{ s }}"{% if *bon %} aria-current="true"{% endif %}><span>{{ s }}</span>{% if *bon %}{{ crate::assets::icon("check")|safe }}{% endif %}</button></li>
+            {% endfor %}
+            <li><button type="submit" name="aucun" value="1"{% if sujet.is_none() %} aria-current="true"{% endif %}><span>Aucun sujet<small>Ce moment reste seul, sans dernière fois.</small></span>{% if sujet.is_none() %}{{ crate::assets::icon("check")|safe }}{% endif %}</button></li>
+          </ul>
+        </form>
+        <form class="moment-ajout" method="post" action="/moment/sujet?{{ requete }}">
+          <input type="text" name="sujet" maxlength="150" required autocomplete="off" aria-label="Autre sujet" placeholder="Un autre sujet">
+          <button class="btn" type="submit">Choisir</button>
+        </form>
+      </div>
+    </details>
+    <div class="moment-actes">
+      {% if notes %}
+      {% if let Some(id) = note %}
+      <a class="btn btn-primary" href="/notes/{{ id }}">Ouvrir ma note</a>
+      {% else %}
+      <form method="post" action="/widgets/aujourdhui/note">
+        <input type="hidden" name="espace" value="{{ cible.espace }}">
+        <input type="hidden" name="debut" value="{{ cible.debut }}">
+        <input type="hidden" name="empreinte" value="{{ cible.empreinte }}">
+        <button class="btn btn-primary" type="submit">Prendre des notes</button>
+      </form>
+      {% endif %}
+      {% endif %}
+      {% if let Some(href) = modifier %}<a class="btn" href="{{ href }}">Modifier</a>{% endif %}
+    </div>
+  </header>
+
+  {% if notes %}
+  <section aria-labelledby="moment-derniere-t">
+    <h2 id="moment-derniere-t">La dernière fois{% if let Some(d) = derniere %}<small>{{ d.quand }}</small>{% endif %}</h2>
+    <div class="card">
+      {% if let Some(d) = derniere %}
+      <a class="moment-note" href="/notes/{{ d.id }}"><span><strong>{{ d.titre }}</strong><span>{% if d.extrait.is_empty() %}Rien d'écrit dans cette note.{% else %}{{ d.extrait }}{% endif %}</span></span>{{ crate::assets::icon("chevron-right")|safe }}</a>
+      {% else if sujet.is_none() %}
+      <p class="moment-vide"><strong>Ce moment n'a pas de sujet.</strong> Sans lui, Survol ne peut pas retrouver la dernière fois : choisis-en un plus haut.</p>
+      {% else if let Some(jour) = sans_note %}
+      <p class="moment-vide"><strong>Pas de note la dernière fois.</strong> C'était le {{ jour }}. La note que tu prends ici sera rappelée la prochaine fois.</p>
+      {% else %}
+      <p class="moment-vide"><strong>C'est la première fois.</strong> Rien à rappeler. La note que tu prends ici sera « la dernière fois » du prochain moment.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if let Some(c) = choses %}{{ c|safe }}{% endif %}
+
+  {% if notes && (!autres.is_empty() || !fichiers.is_empty()) %}
+  <section aria-labelledby="moment-autres-t">
+    <h2 id="moment-autres-t">Notes et fichiers</h2>
+    <div class="card">
+      {% for (id, titre, jour) in autres %}
+      <a class="moment-note" href="/notes/{{ id }}">{{ crate::assets::icon("notes")|safe }}<span><strong>{{ titre }}</strong><span class="cap-first">{{ jour }}</span></span>{{ crate::assets::icon("chevron-right")|safe }}</a>
+      {% endfor %}
+      {% for (id, nom) in fichiers %}
+      <a class="moment-note" href="/files/{{ id }}">{{ crate::assets::icon("file")|safe }}<span><strong>{{ nom }}</strong><span>Dans ta note</span></span>{{ crate::assets::icon("chevron-right")|safe }}</a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

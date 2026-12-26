@@ -5,11 +5,11 @@
 //! l'ordinateur ne l'affiche ni ne le demande. Il a le rail ([`rail`]), qui lit
 //! les mêmes données par la même route.
 //!
-//! La note d'un cours n'a pas de lien en base : c'est la note de l'espace du
-//! cours dont le titre est « matière – date » ([`titre_de_note`]). Renommée,
-//! elle n'est plus reconnue. Les titres sont chiffrés : on les compare une fois
-//! déchiffrés.
+//! La note d'un moment tient à lui par un lien en base ([`moment`]) : renommée,
+//! elle est toujours trouvée. Une note d'avant ces liens, reconnue à son titre
+//! « nom – date » ([`titre_de_note`]), reçoit le sien dès qu'elle est vue.
 
+pub mod moment;
 pub mod rail;
 
 use askama::Template;
@@ -25,19 +25,15 @@ use crate::calendar::courbe::{self, Courbe};
 use crate::calendar::{self, ical};
 use crate::spaces::SpaceTag;
 use crate::time;
-use crate::web::{self, AppError, AppResult};
+use crate::web::{self, AppResult};
+use moment::{Note, Sujets};
 
 /// Tâches montrées dans « À rendre » ; les suivantes sont dans Tâches.
 const TACHES_MAX: usize = 8;
-/// Anciennes notes d'un cours proposées dans sa feuille.
+/// Notes des autres séances montrées au plus.
 const NOTES_MAX: usize = 20;
-/// Entre la matière et la date, dans le titre d'une note de cours.
+/// Entre le nom et la date, dans le titre d'une note de cours.
 const SEPARATEUR: &str = " – ";
-
-/// Cherche puis crée : deux touchers rapprochés passent l'un après l'autre, le
-/// second trouve la note du premier. Un verrou de processus suffit (un seul
-/// binaire par base), les titres chiffrés ne permettant pas d'index unique.
-static CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Ce que le téléphone et le rail lisent d'abord.
 struct Journee {
@@ -51,20 +47,48 @@ struct Journee {
     /// Il y a un agenda ou un événement, même passé.
     sources: bool,
     notes: Vec<Note>,
+    sujets: Sujets,
 }
 
 /// Un cours (flux iCal) ou un événement de l'Agenda.
 #[derive(Clone, sqlx::FromRow)]
-struct Evenement {
+pub(crate) struct Evenement {
     space_id: i64,
     title: String,
     location: String,
     starts_at: i64,
     ends_at: i64,
     all_day: bool,
-    /// Vient d'un agenda iCal, pas d'un événement créé dans Survol.
-    cours: bool,
+    /// Créé dans Survol ; `None` : reçu par un lien iCal.
+    event_id: Option<i64>,
+    /// Dans un espace d'école.
+    ecole: bool,
 }
+
+impl Evenement {
+    /// Un vrai cours : l'emploi du temps reçu dans un espace d'école.
+    fn cours(&self) -> bool {
+        self.ecole && self.event_id.is_none()
+    }
+
+    fn nom(&self) -> String {
+        moment::nom(&self.title, self.ecole)
+    }
+}
+
+/// Les événements du compte `?1` qui répondent à `$suite` (la vue `agenda_items` est `e`).
+macro_rules! evenement {
+    ($suite:literal) => {
+        concat!(
+            "SELECT e.space_id, e.title, COALESCE(e.location, '') AS location, e.starts_at, e.ends_at,
+                    e.all_day, e.event_id, s.icon = 'school' AS ecole
+             FROM agenda_items e JOIN spaces s ON s.id = e.space_id
+             WHERE e.user_id = ?1 AND ",
+            $suite
+        )
+    };
+}
+use evenement;
 
 /// Une ligne de la journée.
 struct Ligne {
@@ -81,8 +105,10 @@ struct Ligne {
     /// Ce qui désigne le cours pour créer sa note.
     space_id: i64,
     debut: i64,
-    titre: String,
+    empreinte: String,
     note: Option<i64>,
+    /// L'adresse de sa page.
+    moment: String,
 }
 
 /// Le cours en tête.
@@ -90,8 +116,8 @@ struct Tete {
     /// « En cours · jusqu'à 15:30 », « Ensuite · 13:30 – 15:30 »
     quand: String,
     ligne: Ligne,
-    /// Les notes des autres séances : (identifiant, titre).
-    notes: Vec<(i64, String)>,
+    /// Les notes des séances d'avant : (identifiant, jour).
+    notes: Vec<(i64, NaiveDate)>,
 }
 
 struct Tache {
@@ -149,16 +175,12 @@ async fn evenements(
     journees: bool,
     limite: i64,
 ) -> AppResult<Vec<Evenement>> {
-    Ok(sqlx::query_as(
-        r#"SELECT e.space_id, e.title, COALESCE(e.location, '') AS location, e.starts_at, e.ends_at, e.all_day,
-                  e.event_id IS NULL AS cours
-           FROM agenda_items e
-           WHERE e.user_id = ?1
-             AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
+    Ok(sqlx::query_as(evenement!(
+        "(?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
              AND e.ends_at > ?4 AND e.starts_at < ?5 AND (?6 OR e.all_day = 0)
            ORDER BY e.all_day DESC, e.starts_at, e.ends_at
-           LIMIT ?7"#,
-    )
+           LIMIT ?7"
+    ))
     .bind(ctx.user.id)
     .bind(ctx.active.id)
     .bind(calendar::is_overview(&ctx.active))
@@ -184,82 +206,38 @@ pub(super) async fn a_un_cours(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
     Ok(!evenements(db, ctx, jour, false, 1).await?.is_empty())
 }
 
-/// La matière, sur une ligne et assez courte pour laisser la date dans le titre.
+/// La matière d'un cours : son titre sans l'enseignant ni la salle.
 fn matiere(titre: &str) -> String {
-    let nom = ical::subject(titre)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    court(ical::subject(titre))
+}
+
+/// Un nom sur une ligne, assez court pour laisser la date dans le titre.
+fn court(nom: &str) -> String {
+    let nom = court_ou_vide(nom);
     if nom.is_empty() {
-        return "Cours".to_string();
+        "Cours".to_string()
+    } else {
+        nom
     }
-    let court: String = nom.chars().take(150).collect();
+}
+
+fn court_ou_vide(texte: &str) -> String {
+    let texte = texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    let court: String = texte.chars().take(150).collect();
     court.trim_end().to_string()
 }
 
-/// « CEJM – 24 décembre 2026 » : le titre de la note d'un cours ce jour-là.
-fn titre_de_note(matiere: &str, jour: NaiveDate) -> String {
-    format!(
-        "{matiere}{SEPARATEUR}{} {}",
-        time::day_month(jour),
-        jour.year()
-    )
-}
-
-/// Une note d'une séance de cette matière, quelle que soit sa date. La matière
-/// peut contenir le séparateur : seule la dernière partie est la date.
-fn de_la_matiere(titre: &str, matiere: &str) -> bool {
-    titre.rsplit_once(SEPARATEUR).is_some_and(|(nom, date)| {
-        nom.to_lowercase() == matiere.to_lowercase()
-            && date.starts_with(|c: char| c.is_ascii_digit())
-    })
-}
-
-struct Note {
-    id: i64,
-    space_id: i64,
-    titre: String,
-}
-
-/// Les notes titrées de l'espace (de tous ceux du compte sans `espace`), les
-/// plus récentes d'abord.
-// raccourci : tous les titres sont déchiffrés (quelques microsecondes chacun), à borner si un compte dépasse quelques milliers de notes.
-async fn notes(db: &SqlitePool, user: i64, espace: Option<i64>) -> AppResult<Vec<Note>> {
-    let rows: Vec<(i64, i64, String)> = sqlx::query_as(
-        r#"SELECT id, space_id, title FROM notes
-           WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
-             AND (?2 IS NULL OR space_id = ?2) AND title <> ''
-           ORDER BY updated_at DESC, id DESC"#,
-    )
-    .bind(user)
-    .bind(espace)
-    .fetch_all(db)
-    .await?;
-    let cle = crate::notes::cle::cle();
-    rows.into_iter()
-        .map(|(id, space_id, titre)| {
-            Ok(Note {
-                id,
-                space_id,
-                titre: cle.titre(id, &titre)?,
-            })
-        })
-        .collect()
-}
-
-/// La note de ce titre, dans cet espace.
-fn trouver(notes: &[Note], espace: i64, titre: &str) -> Option<i64> {
-    let titre = titre.to_lowercase();
-    notes
-        .iter()
-        .find(|n| n.space_id == espace && n.titre.trim().to_lowercase() == titre)
-        .map(|n| n.id)
+/// « CEJM – 24 décembre 2026 » : le titre de la note d'un moment ce jour-là.
+fn titre_de_note(nom: &str, jour: NaiveDate) -> String {
+    format!("{nom}{SEPARATEUR}{} {}", time::day_month(jour), jour.year())
 }
 
 fn ligne(ctx: &Ctx, notes: &[Note], e: Evenement, now: i64) -> Ligne {
-    let nom = matiere(&e.title);
-    let titre = titre_de_note(&nom, time::paris_date(e.starts_at));
+    let nom = e.nom();
     Ligne {
+        note: moment::note_de(notes, &e).map(|n| n.id),
+        moment: moment::adresse(e.space_id, e.starts_at, &e.title),
+        cours: e.cours(),
         heure: if e.all_day {
             String::new()
         } else {
@@ -270,11 +248,9 @@ fn ligne(ctx: &Ctx, notes: &[Note], e: Evenement, now: i64) -> Ligne {
         en_cours: !e.all_day && e.starts_at <= now && e.ends_at > now,
         fini: e.ends_at <= now,
         journee: e.all_day,
-        cours: e.cours,
         space_id: e.space_id,
         debut: e.starts_at,
-        note: trouver(notes, e.space_id, &titre),
-        titre: e.title,
+        empreinte: moment::empreinte(&e.title),
         nom,
     }
 }
@@ -325,10 +301,15 @@ impl Journee {
         }
         let cours = !jour.is_empty() || suivant.is_some();
         let notes = if !ctx.tools.is_cut("notes") && (cours || note_ouverte) {
-            notes(db, ctx.user.id, None).await?
+            moment::notes(db, ctx).await?
         } else {
             Vec::new()
         };
+        for e in &jour {
+            if let Some(note) = moment::note_de(&notes, e) {
+                moment::adopter(db, ctx.user.id, note, e).await?;
+            }
+        }
         Ok(Self {
             now,
             aujourdhui,
@@ -337,6 +318,7 @@ impl Journee {
             suivant,
             sources,
             notes,
+            sujets: Sujets::lire(db, ctx.user.id).await?,
         })
     }
 
@@ -368,12 +350,12 @@ impl Journee {
                 )
             },
             notes: self
-                .notes
-                .iter()
-                .filter(|n| n.space_id == ligne.space_id && Some(n.id) != ligne.note)
-                .filter(|n| de_la_matiere(n.titre.trim(), &ligne.nom))
+                .sujets
+                .fil(&self.notes, e)
+                .into_iter()
+                .filter(|(n, jour)| Some(n.id) != ligne.note && *jour <= date)
+                .map(|(n, jour)| (n.id, jour))
                 .take(NOTES_MAX)
-                .map(|n| (n.id, n.titre.clone()))
                 .collect(),
             ligne,
         }
@@ -417,8 +399,8 @@ pub async fn page(
         ..
     } = journee;
 
-    let cours = jour.iter().filter(|e| !e.all_day && e.cours).count();
-    let autres = jour.iter().filter(|e| !e.all_day && !e.cours).count();
+    let cours = jour.iter().filter(|e| !e.all_day && e.cours()).count();
+    let autres = jour.iter().filter(|e| !e.all_day && !e.cours()).count();
     // Un seul cours, déjà en tête : la liste le répéterait.
     let seul = matches!(jour.as_slice(), [e] if !e.all_day && e.ends_at > now);
     let lignes = if seul {
@@ -553,44 +535,6 @@ pub(super) async fn section_a_rendre(db: &SqlitePool, ctx: &Ctx) -> AppResult<Re
     Ok(web::html(a_rendre(db, ctx).await?))
 }
 
-#[derive(Deserialize)]
-pub struct NoteForm {
-    espace: i64,
-    debut: i64,
-    titre: String,
-}
-
-/// `POST /widgets/aujourdhui/note` : ouvre la note de ce cours, créée dans
-/// l'espace du cours si elle n'existe pas encore. Le cours doit être dans
-/// l'agenda du compte.
-pub async fn ouvrir_note(
-    ctx: Ctx,
-    State(state): State<AppState>,
-    axum::Form(form): axum::Form<NoteForm>,
-) -> AppResult<Response> {
-    let db = &state.db;
-    let espace = ctx.space_by_id(form.espace).ok_or(AppError::NotFound)?.id;
-    let connu: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM agenda_items WHERE user_id = ?1 AND space_id = ?2 AND starts_at = ?3 AND title = ?4)",
-    )
-    .bind(ctx.user.id)
-    .bind(espace)
-    .bind(form.debut)
-    .bind(&form.titre)
-    .fetch_one(db)
-    .await?;
-    if !connu || ctx.tools.is_cut("notes") {
-        return Err(AppError::NotFound);
-    }
-    let titre = titre_de_note(&matiere(&form.titre), time::paris_date(form.debut));
-    let _un_a_la_fois = CREATION.lock().await;
-    let id = match trouver(&notes(db, ctx.user.id, Some(espace)).await?, espace, &titre) {
-        Some(id) => id,
-        None => crate::notes::create_note(db, ctx.user.id, espace, &titre).await?,
-    };
-    Ok(web::see_other(&format!("/notes/{id}")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,18 +556,6 @@ mod tests {
         assert_eq!(salutation("Camille", a(18) - 1), "Bonjour Camille.");
         assert_eq!(salutation("Camille", a(18)), "Bonsoir Camille.");
         assert_eq!(salutation("  ", a(9)), "");
-    }
-
-    #[test]
-    fn les_notes_d_une_matiere() {
-        assert!(de_la_matiere("Cejm – 3 décembre 2026", "CEJM"));
-        assert!(de_la_matiere(
-            "Bloc 2 – SQL – 1er mars 2027",
-            "Bloc 2 – SQL"
-        ));
-        assert!(!de_la_matiere("Bloc 2 – SQL – 1er mars 2027", "Bloc 2"));
-        assert!(!de_la_matiere("CEJM – fiches", "CEJM"));
-        assert!(!de_la_matiere("CEJM", "CEJM"));
     }
 
     #[test]

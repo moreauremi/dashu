@@ -1855,6 +1855,7 @@ Prises le 25 novembre 2026, par défaut, pour avancer :
 - **Seule l'adresse de l'outil est gardée** (`/notes`, `/files`, `/calendar`, `/tools`) : une note ou un fichier ouvert par lien, par `/open` ou depuis Perso s'ouvre toujours. Pour 1Life, toutes ses adresses.
 - **Les widgets du dashboard ne suivent pas** le réglage : ils ont déjà leur propre disposition par espace.
 - **Les mots à l'écran** (24 décembre 2026) : un « outil » est ce qu'on allume (Réglages › Outils) et qu'on affiche dans un espace (Réglages › Espaces) ; « Convertir » est la page `/tools`, appelée « onglet Outils » ailleurs dans ce document ; « module » ne se dit plus que dans le code. Les adresses, les identifiants, l'API et les anciens mots de commande (`/go outils`, `/go tools`) ne changent pas.
+- **Alternance et Convertir** (décision de Rémi du 26 décembre 2026) : le Journal et Candidatures sont un seul outil à l'écran, « Alternance » (une ligne du menu, un interrupteur dans Réglages › Outils, deux onglets) ; dans le code, l'API et le connecteur, ce sont toujours deux entrées du registre (`registry::ALTERNANCE`), avec leurs adresses, leurs droits et leurs réglages : un onglet coupé ou masqué le reste. Convertir n'a plus de ligne dans le menu : l'action est sur chaque fichier, et Fichiers porte un lien vers `/tools` (convertir sans ranger, 24 heures). Là où Fichiers est masqué, Convertir garde sa ligne et son interrupteur ; ailleurs, un ancien « masqué » ne ferme plus son adresse. Aucune migration.
 - **L'onglet Outils garde son adresse sans espace** (`/tools`) : il est masqué selon l'espace actif (celui de l'onglet ou le dernier utilisé).
 - **Le réglage passe par l'API** (route, outil MCP, commande d'Hermès), comme la disposition du dashboard : « L'API couvre tout le site ». L'autorisation des outils réservés, elle, reste hors de l'API, comme l'administration du serveur.
 - **La PR 2 part de la branche de la PR 1** : elle a besoin du registre. Elle sera rebasée sur `v1` une fois la PR 1 fusionnée.
@@ -4125,9 +4126,8 @@ Chaque étape vise un vrai élément de la page (découpe dans le fond assombri)
 2. Les espaces (l'île) : comment en changer (clic ; sur téléphone, toucher la pastille de l'espace en haut à droite).
 3. Les notes.
 4. Les tâches et l'agenda.
-5. Les outils (conversions).
-6. Les réglages.
-7. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
+5. Les réglages.
+6. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
 
 La bulle porte le titre, une ou deux phrases, « Précédent », « Suivant » (« Terminer » à la fin), « Passer la visite » et le numéro (« 2 / 6 »). Texte en français, phrases courtes ; au toucher : « touche », pas « clique ».
 
@@ -4568,4 +4568,34 @@ Un tableau blanc partagé dans un espace : dessin, formes, flèches, textes, pos
 
 ## Hors de la version 1
 
-Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, cours d'un agenda importé (ils n'ont pas de page).
+Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, bouton « Nouveau tableau » sur un cours d'agenda importé.
+
+# Un moment et son fil
+
+Lot 1 de la vision du 26 décembre 2026 (maquette validée par Rémi le même jour). Un **moment** est un événement de l'Agenda, d'où qu'il vienne : créé dans Survol, reçu de Google, reçu par un lien iCal. Son **fil** réunit les moments du même sujet : un cours, un client, un projet. Migration `0087_moments.sql`, code dans `src/dashboard/jour/moment.rs`.
+
+## Fonctionnement
+
+- **La page d'un moment** (`GET /moment`) s'ouvre depuis la journée du téléphone, le rail de l'ordinateur et l'Agenda : heure, titre, lieu, espace, sujet. « Modifier » n'est là que pour un événement créé dans Survol.
+- **Son adresse** porte l'espace, l'instant de début et une empreinte courte du titre (12 caractères de SHA-256), jamais le titre : le nom d'un rendez-vous ne va ni dans l'historique ni dans un journal. L'identifiant d'une ligne change à chaque relecture, il ne sert donc pas. Un moment déplacé ou annulé rend 404 à son ancienne adresse.
+- **La dernière fois** : la note la plus récente du même sujet, dans le même espace, un jour d'avant. On en montre le début (ce qui est écrit sous « Pendant », sinon le haut). Séance passée sans note : on le dit, avec son jour. Sinon : « C'est la première fois. »
+- **Pour aujourd'hui** (« Pour ce jour-là » à une autre date) : les tâches notées sur ce sujet, dues ce jour, et celles en retard. **Pour la prochaine fois** : on écrit une chose, elle devient une tâche ordinaire, datée de la prochaine séance connue du sujet. Sans prochaine séance, elle reste sans date et la page le dit.
+- **La note du moment** : « Prendre des notes » la crée une seule fois, préparée : date, heure et lieu, « Avant » (la dernière fois, ce qui était à faire), « Pendant », « À faire ». Une note qui existe n'est jamais modifiée. Elle tient au moment par un lien : renommée, elle est toujours trouvée ; l'agenda relu ou la séance déplacée, elle suit. Une note d'avant ces liens, reconnue à son titre « nom – date », reçoit le sien dès qu'elle est vue. Deux séances du même nom le même jour partagent la même note.
+- **Le sujet** est le nom de l'événement, sans l'enseignant ni la salle dans un espace d'école. Il se corrige sur la page (un sujet connu, un autre, ou « Aucun sujet ») ; la correction vaut pour tous les moments du même nom dans cet espace, passés et à venir. On écrit « Matière » pour un vrai cours, « Sujet » ailleurs.
+- **Notes et fichiers** : les autres notes du sujet, et les fichiers posés dans la note du moment.
+- **Chacun son fil** : les liens et les corrections sont par compte, même dans un espace partagé. Une note d'espace partagé en lecture seule se lit, et le compte prend la sienne.
+- **Export** : `moments.csv` (notes et tâches rattachées, sujets corrigés). La suppression du compte, d'une note, d'une tâche ou d'un espace emporte ce qui en dépend.
+
+## Critères d'acceptation
+
+- [ ] L'agenda relu, une séance déplacée ou une note renommée : la note du moment est toujours la bonne, une seule fois.
+- [ ] Une série garde une note par date, même si toute la série change d'heure.
+- [ ] Deux touchers rapprochés sur « Prendre des notes » font une seule note.
+- [ ] Le moment d'un autre compte rend 404, à la lecture comme à l'écriture, même dans un espace partagé.
+- [ ] Une chose notée pour la prochaine fois est dans Tâches, à la bonne date, et sur la page de la séance suivante.
+- [ ] « Appel Mme Brun » corrigé en « Maison Brun » retrouve la dernière fois, aujourd'hui et aux prochains moments du même nom.
+- [ ] Aucun titre d'événement dans une adresse.
+
+## Hors de ce lot
+
+Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à un sujet, tâche redatée quand la séance bouge, fichiers rattachés sans passer par une note, recherche par moment, démo.
