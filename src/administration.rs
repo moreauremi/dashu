@@ -3,10 +3,11 @@
 //! page : elle compte ce que la base garde déjà.
 //!
 //! Anonymat : ni nom, ni adresse, ni numéro, ni User-Agent, ni heure de
-//! quelqu'un. Les totaux portent sur toute l'installation et sont exacts ; un
-//! nombre par type d'appareil porte toujours sur [`SEUIL`] comptes ou plus
-//! ([`regrouper`]). Deux découpages exacts des mêmes sessions se
-//! soustrairaient : seul celui par appareil l'est, les autres sont arrondis.
+//! quelqu'un. Sous [`DETAIL`] comptes, un nombre suivrait une personne : la
+//! page n'en donne que le total. Au-dessus, 1 et 2 s'écrivent « moins de 3 »,
+//! un type d'appareil porte sur [`SEUIL`] comptes ou plus ([`regrouper`]) et
+//! les nombres de sessions sont arrondis : exacts, ils se soustrairaient d'un
+//! tableau à l'autre, ou d'un chargement au suivant.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -24,6 +25,8 @@ use crate::web::{self, AppResult};
 
 /// Sous ce nombre de comptes, un type d'appareil n'est pas montré.
 const SEUIL: usize = 3;
+/// Sous ce nombre de comptes en tout, pas de détail.
+const DETAIL: i64 = 10;
 const AUTRES: &str = "Autres";
 const JOUR: i64 = 86_400;
 /// Une session du web se note au plus toutes les cinq minutes ; l'app iPhone,
@@ -32,6 +35,8 @@ const WEB_ACTIF: i64 = 600;
 const APP_ACTIVE: i64 = jetons::ACCES_SECONDES;
 /// Jours de la courbe.
 const JOURS: i64 = 30;
+/// Hauteur d'un jour de 1 ou 2 comptes, toujours la même.
+const PETITE_BARRE: i64 = 4;
 
 /// Une session ouverte. `navigateur` : `None` pour l'app iPhone.
 struct Ouverte {
@@ -95,43 +100,63 @@ fn regrouper<'a>(sessions: impl Iterator<Item = (&'a str, i64)>) -> Vec<(&'a str
     montres
 }
 
-/// Au multiple de 5 le plus proche.
-fn environ(n: usize) -> usize {
-    (n + 2) / 5 * 5
+/// Un nombre à montrer : 1 et 2 ne se distinguent pas.
+fn nombre(n: i64) -> String {
+    match n {
+        1 | 2 => "moins de 3".into(),
+        _ => n.to_string(),
+    }
+}
+
+/// Comme [`nombre`], au multiple de 5 le plus proche.
+fn environ(n: usize) -> String {
+    match n {
+        0 => "0".into(),
+        1 | 2 => "moins de 3".into(),
+        _ => format!("environ {}", (n + 2) / 5 * 5),
+    }
 }
 
 /// Une barre de la courbe, dans un dessin de 300 sur 100.
 struct Barre {
     date: String,
-    comptes: i64,
+    comptes: String,
     x: i64,
     hauteur: i64,
 }
 
 #[derive(sqlx::FromRow)]
 struct Usage {
-    total: i64,
     nouveaux: i64,
     jour: i64,
     semaine: i64,
     mois: i64,
 }
 
+/// Ce qui ne s'affiche qu'à partir de [`DETAIL`] comptes.
+struct Detail {
+    actives: String,
+    comptes_actifs: String,
+    /// Web et app iPhone ; `None` si l'un des deux est sous le seuil.
+    web_app: Option<(String, String)>,
+    notes: String,
+    nouveaux: String,
+    jour: String,
+    semaine: String,
+    mois: String,
+    barres: Vec<Barre>,
+    maximum: String,
+    activite: [(&'static str, String); 4],
+    appareils: Vec<(String, String)>,
+    navigateurs: Vec<(String, String)>,
+}
+
 #[derive(Template)]
 #[template(path = "administration.html")]
 struct Page {
-    actives: usize,
-    comptes_actifs: usize,
-    /// Web et app iPhone, arrondis ; `None` si l'un des deux est sous le seuil.
-    web_app: Option<(usize, usize)>,
-    notes: usize,
-    usage: Usage,
-    barres: Vec<Barre>,
-    maximum: i64,
-    ouvertes: usize,
-    activite: [(&'static str, usize); 4],
-    appareils: Vec<(String, usize)>,
-    navigateurs: Vec<(String, usize)>,
+    comptes: i64,
+    detail_min: i64,
+    detail: Option<Detail>,
     version: &'static str,
     commit: String,
     demarre: String,
@@ -144,8 +169,37 @@ struct Page {
 /// `GET /administration`
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     require_admin(&state, &ctx).await?;
-    let db = &state.db;
     let now = time::now();
+    let comptes = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&state.db)
+        .await?;
+    let (agendas_lus, agendas_en_echec): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE last_error IS NULL AND last_fetched_at IS NOT NULL),
+                count(*) FILTER (WHERE last_error IS NOT NULL)
+           FROM calendar_sources",
+    )
+    .fetch_one(&state.db)
+    .await?;
+    Ok(web::html(Page {
+        comptes,
+        detail_min: DETAIL,
+        detail: if comptes < DETAIL {
+            None
+        } else {
+            Some(detail(&state, now).await?)
+        },
+        version: env!("CARGO_PKG_VERSION"),
+        commit: env!("DASHU_COMMIT").chars().take(8).collect(),
+        demarre: time::ago(state.demarre_le, now),
+        agendas_lus,
+        agendas_en_echec,
+        signalement: state.config.signalement,
+        shell: ctx.shell("settings").await?,
+    }))
+}
+
+async fn detail(state: &AppState, now: i64) -> AppResult<Detail> {
+    let db = &state.db;
     let aujourd_hui = now / JOUR;
 
     let navigateurs: Vec<(i64, String, i64)> = sqlx::query_as(
@@ -173,8 +227,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
 
     // Les jours d'activité sont des jours UTC (`appareils::noter_jour`).
     let usage: Usage = sqlx::query_as(
-        "SELECT count(*) AS total,
-                count(*) FILTER (WHERE created_at > ?2) AS nouveaux,
+        "SELECT count(*) FILTER (WHERE created_at > ?2) AS nouveaux,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM activite_jour a
                     WHERE a.user_id = u.id AND a.jour = ?1)) AS jour,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM activite_jour a
@@ -201,20 +254,16 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             let comptes = par_jour.get(&jour).copied().unwrap_or(0);
             Barre {
                 date: time::day_month(time::paris_date(jour * JOUR)),
-                comptes,
+                comptes: nombre(comptes),
                 x: i * 10 + 1,
-                hauteur: comptes * 100 / maximum.max(1),
+                hauteur: match comptes {
+                    0 => 0,
+                    1 | 2 => PETITE_BARRE,
+                    _ => (comptes * 100 / maximum).max(PETITE_BARRE),
+                },
             }
         })
         .collect();
-
-    let (agendas_lus, agendas_en_echec): (i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE last_error IS NULL AND last_fetched_at IS NOT NULL),
-                count(*) FILTER (WHERE last_error IS NOT NULL)
-           FROM calendar_sources",
-    )
-    .fetch_one(db)
-    .await?;
 
     let mut activite = [
         ("Maintenant", 0),
@@ -240,39 +289,42 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         (cote, s.compte)
     }));
 
-    Ok(web::html(Page {
-        actives: activite[0].1,
-        comptes_actifs: actives().map(|s| s.compte).collect::<HashSet<_>>().len(),
+    let types = |sessions: Vec<(&str, i64)>| {
+        regrouper(sessions.into_iter())
+            .into_iter()
+            .map(|(nom, n)| (nom.to_string(), environ(n)))
+            .collect()
+    };
+    let comptes_actifs: HashSet<i64> = actives().map(|s| s.compte).collect();
+
+    Ok(Detail {
+        actives: environ(activite[0].1),
+        comptes_actifs: nombre(comptes_actifs.len() as i64),
         web_app: match web_app[..] {
             [("app", app), ("web", web)] => Some((environ(web), environ(app))),
             _ => None,
         },
-        notes: state.live.open_rooms(),
-        usage,
+        notes: nombre(state.live.open_rooms() as i64),
+        nouveaux: nombre(usage.nouveaux),
+        jour: nombre(usage.jour),
+        semaine: nombre(usage.semaine),
+        mois: nombre(usage.mois),
         barres,
-        maximum,
-        ouvertes: ouvertes.len(),
-        activite,
-        appareils: regrouper(ouvertes.iter().map(|s| (s.appareil.as_str(), s.compte)))
-            .into_iter()
-            .map(|(nom, n)| (nom.to_string(), n))
-            .collect(),
-        navigateurs: regrouper(
+        maximum: nombre(maximum),
+        activite: activite.map(|(nom, n)| (nom, environ(n))),
+        appareils: types(
             ouvertes
                 .iter()
-                .filter_map(|s| Some((s.navigateur.as_deref()?, s.compte))),
-        )
-        .into_iter()
-        .map(|(nom, n)| (nom.to_string(), environ(n)))
-        .collect(),
-        version: env!("CARGO_PKG_VERSION"),
-        commit: env!("DASHU_COMMIT").chars().take(8).collect(),
-        demarre: time::ago(state.demarre_le, now),
-        agendas_lus,
-        agendas_en_echec,
-        signalement: state.config.signalement,
-        shell: ctx.shell("settings").await?,
-    }))
+                .map(|s| (s.appareil.as_str(), s.compte))
+                .collect(),
+        ),
+        navigateurs: types(
+            ouvertes
+                .iter()
+                .filter_map(|s| Some((s.navigateur.as_deref()?, s.compte)))
+                .collect(),
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -333,8 +385,25 @@ mod tests {
     }
 
     #[test]
-    fn l_arrondi_ne_montre_jamais_zero_au_dessus_du_seuil() {
-        assert_eq!([3, 7, 8, 12, 13].map(environ), [5, 5, 10, 10, 15]);
+    fn un_et_deux_ne_se_distinguent_pas() {
+        assert_eq!(
+            [0, 1, 2, 3].map(nombre),
+            ["0", "moins de 3", "moins de 3", "3"]
+        );
+        assert_eq!(
+            [0, 1, 2, 3, 7, 8, 12].map(environ),
+            [
+                "0",
+                "moins de 3",
+                "moins de 3",
+                "environ 5",
+                "environ 5",
+                "environ 10",
+                "environ 10"
+            ]
+        );
+        // Un Mac de plus ne se voit pas d'un chargement au suivant.
+        assert_eq!(environ(5), environ(6));
     }
 
     #[test]

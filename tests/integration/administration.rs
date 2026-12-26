@@ -35,7 +35,19 @@ fn ligne(nom: &str, nombre: &str) -> String {
     format!("<th scope=\"row\">{nom}</th><td>{nombre}</td>")
 }
 
-fn fait(nom: &str, nombre: i64) -> String {
+/// Huit comptes, en plus d'Alice et de Bob : dix en tout.
+async fn huit_comptes(app: &TestApp) {
+    executer(
+        app,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8)
+         INSERT INTO users (id, email, first_name, last_name, username, created_at)
+         SELECT 900000 + i, 'zebulon' || i || '@secret.test', 'Zebulon', 'Tartempion',
+                'zebulon' || i, 0 FROM n",
+    )
+    .await;
+}
+
+fn fait(nom: &str, nombre: &str) -> String {
     format!("<dt>{nom}</dt><dd><strong>{nombre}</strong></dd>")
 }
 
@@ -68,14 +80,7 @@ async fn les_nombres_sont_justes_et_ne_designent_personne() {
     alice.get("/").await;
     let perso = app.space_id(ALICE, "perso").await;
     let id = app.user_id(ALICE).await;
-    executer(
-        &app,
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8)
-         INSERT INTO users (id, email, first_name, last_name, username, created_at)
-         SELECT 900000 + i, 'zebulon' || i || '@secret.test', 'Zebulon', 'Tartempion',
-                'zebulon' || i, 0 FROM n",
-    )
-    .await;
+    huit_comptes(&app).await;
     let u = |n: i64| 900_000 + n;
 
     // iPhone : 5 sessions de 4 comptes, maintenant.
@@ -122,31 +127,35 @@ async fn les_nombres_sont_justes_et_ne_designent_personne() {
 
     let page = alice.get(PAGE).await.body;
     for attendu in [
-        // Les 5 iPhone, les 3 de l'app et la session d'Alice.
-        fait("Sessions actives", 9),
-        fait("Comptes actifs", 8),
-        fait("Notes ouvertes en direct", 0),
-        fait("Actifs aujourd'hui", 6),
-        fait("Actifs sur 7 jours", 7),
-        fait("Actifs sur 30 jours", 8),
-        fait("Comptes au total", 10),
-        fait("Créés sur 7 jours", 2),
-        fait("Agendas lus", 2),
-        fait("Agendas en échec", 1),
-        ligne("Maintenant", "9"),
-        ligne("Ces 7 derniers jours", "1"),
-        ligne("Avant", "4"),
-        ligne("Mac", "4"),
-        ligne("iPhone", "5"),
+        // Les 5 iPhone, les 3 de l'app et la session d'Alice : 9.
+        fait("Sessions actives", "environ 10"),
+        fait("Comptes actifs", "8"),
+        fait("Notes ouvertes en direct", "0"),
+        fait("Actifs aujourd'hui", "6"),
+        fait("Actifs sur 7 jours", "7"),
+        fait("Actifs sur 30 jours", "8"),
+        fait("Comptes au total", "10"),
+        // Alice et Bob : 2.
+        fait("Créés sur 7 jours", "moins de 3"),
+        fait("Agendas lus", "2"),
+        fait("Agendas en échec", "1"),
+        ligne("Maintenant", "environ 10"),
+        // Une seule session.
+        ligne("Ces 7 derniers jours", "moins de 3"),
+        ligne("Avant", "environ 5"),
+        ligne("Mac", "environ 5"),
+        ligne("iPhone", "environ 5"),
         // Linux et la session d'Alice (2 comptes), et l'app qui les rejoint.
-        ligne("Autres", "5"),
-        ligne("Safari", "environ 5"),
         ligne("Autres", "environ 5"),
+        ligne("Safari", "environ 5"),
     ] {
         assert!(page.contains(&attendu), "{attendu}\n{page}");
     }
-    assert!(page.contains("<strong>14</strong> sessions en tout"));
-    assert!(page.contains("Environ 5 sessions sur le web et 5 dans l'app iPhone."));
+    assert!(page.contains("Sessions sur le web : environ 5. Dans l'app iPhone : environ 5."));
+    // La courbe : deux jours d'un seul compte, à la même hauteur que pour deux.
+    assert_eq!(page.matches("width=\"8\" height=\"4\"/>").count(), 2);
+    assert_eq!(page.matches("<td>moins de 3</td>").count(), 3);
+    assert!(!page.contains("<td>1</td>") && !page.contains("<td>2</td>"));
     for (nom, pourquoi) in [
         ("Linux", "un seul compte"),
         ("Windows", "session finie"),
@@ -178,13 +187,56 @@ async fn les_nombres_sont_justes_et_ne_designent_personne() {
     }
 }
 
+/// Neuf comptes : rien de détaillé, même caché dans le HTML. Le dixième l'ouvre.
 #[tokio::test]
-async fn sous_trois_comptes_aucun_detail_par_appareil() {
+async fn sous_dix_comptes_seul_le_total() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
+    huit_comptes(&app).await;
+    for n in 1..=8 {
+        session(&app, 900_000 + n, MAC, 60, "+1 day").await;
+    }
+    let ouvert = alice.get(PAGE).await.body;
+    assert!(ouvert.contains("Dernière activité") && !ouvert.contains("Le détail s'affiche"));
+
+    executer(&app, "DELETE FROM users WHERE id = 900008").await;
+    let page = alice.get(PAGE).await.body;
+    let page = page.split("<div class=\"settings admin\">").nth(1).unwrap();
+    let page = page.split("</main>").next().unwrap();
+    assert!(page.contains(&fait("Comptes au total", "9")));
+    assert!(page.contains(&fait("Agendas lus", "0")));
+    assert!(page.contains("Dernier démarrage"));
+    assert!(page.contains(
+        "Le détail s'affiche à partir de 10 comptes, pour qu'on ne reconnaisse personne."
+    ));
+    for detail in [
+        "essions actives",
+        "omptes actifs",
+        "otes ouvertes",
+        "Actifs",
+        "Créés",
+        "activité",
+        "Mac",
+        "Chrome",
+        "environ",
+        "moins de 3",
+        "<rect",
+        "<table",
+        "<!--",
+    ] {
+        assert!(!page.contains(detail), "{detail}\n{page}");
+    }
+}
+
+#[tokio::test]
+async fn sous_trois_comptes_connectes_aucun_detail_par_appareil() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    huit_comptes(&app).await;
     let bob = app.user_id(BOB).await;
     session(&app, bob, MAC, 60, "+1 day").await;
     let page = alice.get(PAGE).await.body;
+    assert!(page.contains(&ligne("Maintenant", "moins de 3")));
     assert!(page.contains("Le détail par appareil s'affiche à partir de 3 comptes"));
     assert!(page.contains("Le partage entre le web et l'app iPhone s'affiche à partir"));
     for nom in ["Mac", "Chrome", "Autres"] {
@@ -199,4 +251,5 @@ async fn la_confidentialite_dit_ce_que_la_page_montre() {
     assert!(!page.contains("aucune statistique de visite"));
     assert!(page.contains("aucun suivi des pages que tu ouvres"));
     assert!(page.contains("des nombres sur l'ensemble des comptes"));
+    assert!(page.contains("moins de 10 comptes, je ne vois que leur nombre"));
 }
