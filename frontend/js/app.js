@@ -1954,7 +1954,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
   }
 
-  // « G » attend une seconde lettre : G puis D, N ou C.
+  // « G » attend une seconde lettre, celle du `key` de l'outil (src/registry.rs).
   let pendingG = 0;
 
   function go(key) {
@@ -1990,7 +1990,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     }
 
     const key = event.key.toLowerCase();
-    if (pendingG && Date.now() - pendingG < 1000 && ["d", "n", "f", "c"].includes(key)) {
+    if (pendingG && Date.now() - pendingG < 1000 && ["d", "t", "n", "f", "c", "o"].includes(key)) {
       pendingG = 0;
       event.preventDefault();
       return go(`g ${key}`);
