@@ -25,6 +25,12 @@
     </a>
   </div>
 
+  {#- Déconnexion sans htmx : une vraie navigation, pour repartir d'une page vierge. -#}
+  <form class="ios-list ios-out" method="post" action="/logout" hx-boost="false">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <button class="ios-row ios-danger" type="submit"><span class="ios-t"><span class="ios-n">Se déconnecter</span></span></button>
+  </form>
+
   <h2 class="ios-label">Espace actif</h2>
   <div class="ios-list">
     <button class="ios-row" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog">
@@ -34,14 +40,14 @@
     </button>
   </div>
 
-  <h2 class="ios-label">Outils</h2>
+  <h2 class="ios-label">Pages</h2>
   <div class="ios-list" data-plus-tools>
     {% let row_base = shell.base.as_str() %}
     {% for tool in crate::registry::lignes(shell.tools) %}
     {% let row_scoped = tool.scoped %}
     {% let row_href = tool.route %}
     {% let row_icon = tool.icon %}
-    {% let row_title = tool.name %}
+    {% let row_title = tool.nom_long() %}
     {% let row_sub = "" %}
     {% let row_tool = tool.id %}
     {% include "_ios_ligne.html" %}
@@ -77,11 +83,5 @@
     {% let row_title = "Aide" %}
     {% include "_ios_ligne.html" %}
   </div>
-
-  {#- Déconnexion sans htmx : une vraie navigation, pour repartir d'une page vierge. -#}
-  <form class="ios-list ios-out" method="post" action="/logout" hx-boost="false">
-    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-    <button class="ios-row ios-danger" type="submit"><span class="ios-t"><span class="ios-n">Se déconnecter</span></span></button>
-  </form>
 </div>
 {% endblock %}

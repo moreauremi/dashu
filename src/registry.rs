@@ -50,6 +50,17 @@ impl Acces {
     }
 }
 
+impl Tool {
+    /// Nom dans les listes de pages (barre latérale, Plus), où la place permet de dire de quoi il s'agit.
+    pub fn nom_long(&self) -> &'static str {
+        if self.id == "tools" {
+            "Convertir un fichier"
+        } else {
+            self.name
+        }
+    }
+}
+
 /// Un outil de la barre latérale.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Tool {
