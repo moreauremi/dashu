@@ -349,28 +349,34 @@ pub(super) fn note_de<'a>(notes: &'a [Note], e: &Evenement) -> Option<&'a Note> 
     };
     notes
         .iter()
-        .filter_map(|n| rang(n).map(|r| (r, n)))
+        .filter_map(|n| {
+            // À rang égal, celle de cette heure-là.
+            let ailleurs = n.lien.as_ref().is_none_or(|l| l.debut != e.starts_at);
+            rang(n).map(|r| ((r, ailleurs), n))
+        })
         .min_by_key(|(r, _)| *r)
         .map(|(_, n)| n)
 }
 
 /// Donne un vrai lien à une note reconnue par son titre, ou une ancre fraîche à
-/// celle dont la séance a changé d'heure ([`lier`]).
-pub(super) async fn adopter(
-    db: &SqlitePool,
-    user: i64,
-    note: &Note,
-    e: &Evenement,
-) -> AppResult<()> {
-    if note
+/// celle dont la séance a changé d'heure ([`lier`]). Appelé par des pages qui ne
+/// font que lire : un compte en lecture seule n'écrit rien, et un échec (base
+/// occupée) attend la prochaine visite sans empêcher l'affichage.
+pub(super) async fn adopter(db: &SqlitePool, ctx: &Ctx, note: &Note, e: &Evenement) {
+    let deja = note
         .lien
         .as_ref()
-        .is_some_and(|l| l.vrai && l.debut == e.starts_at)
-    {
-        return Ok(());
+        .is_some_and(|l| l.vrai && l.debut == e.starts_at);
+    if deja || ctx.lecture_seule {
+        return;
     }
-    let mut conn = db.acquire().await?;
-    Ok(lier(&mut conn, user, (Some(note.id), None), e).await?)
+    let pose = async {
+        let mut conn = db.acquire().await?;
+        lier(&mut conn, ctx.user.id, (Some(note.id), None), e).await
+    };
+    if let Err(error) = pose.await {
+        tracing::warn!(%error, "lien d'une note à son moment remis à plus tard");
+    }
 }
 
 /// Rattache une note, ou une tâche, à un moment du compte. Un lien déjà posé ne
@@ -408,7 +414,8 @@ async fn lier(
 /// Après une relecture : les liens suivent leur événement (heure, titre), par
 /// son `uid`. Une séance passée ne bouge plus. Un `uid` porté par plusieurs
 /// lignes (une série sans son `#`, un flux mal fait) ne dit pas laquelle : le
-/// lien garde alors son jour.
+/// lien garde alors son jour. La transaction tient le verrou d'écriture : les
+/// conditions partent du lien (`l.uid`) et de l'index, jamais de chaque événement.
 pub(crate) async fn suivre_source(
     conn: &mut SqliteConnection,
     source: i64,
@@ -419,10 +426,12 @@ pub(crate) async fn suivre_source(
            FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id
           WHERE c.source_id = ?1 AND c.uid <> '' AND l.user_id = s.user_id AND l.uid = c.uid
             AND l.debut > ?2
-            AND (instr(c.uid, '#') > 0 OR NOT EXISTS (
+            AND (instr(l.uid, '#') > 0 OR NOT EXISTS (
                 SELECT 1 FROM calendar_events d
-                 WHERE d.source_id = c.source_id AND d.id <> c.id
-                   AND (d.uid = c.uid OR d.uid > c.uid || '#' AND d.uid < c.uid || '$')))",
+                 WHERE d.source_id = ?1 AND d.uid = l.uid AND d.id <> c.id)
+             AND NOT EXISTS (
+                SELECT 1 FROM calendar_events d
+                 WHERE d.source_id = ?1 AND d.uid > l.uid || '#' AND d.uid < l.uid || '$'))",
     )
     .bind(source)
     .bind(now - 86_400)
@@ -541,7 +550,7 @@ pub async fn ouvrir_note(
     let toutes = notes(db, &ctx).await?;
     let id = match note_de(&toutes, &e) {
         Some(note) => {
-            adopter(db, ctx.user.id, note, &e).await?;
+            adopter(db, &ctx, note, &e).await;
             note.id
         }
         None => creer_note(db, &ctx, &toutes, &e).await?,
@@ -851,7 +860,7 @@ pub async fn page(
     let note = note_de(&toutes, &e);
     let mut fichiers = Vec::new();
     if let Some(note) = note {
-        adopter(db, ctx.user.id, note, &e).await?;
+        adopter(db, &ctx, note, &e).await;
         fichiers = fichiers_de(db, &ctx, note.id).await?;
     }
     let note = note.map(|n| n.id);
