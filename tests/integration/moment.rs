@@ -10,12 +10,12 @@ use dashu::calendar::sync;
 use dashu::time;
 
 /// 14 h à Paris, `n` jours après aujourd'hui.
-fn a_14h(n: i64) -> i64 {
+pub fn a_14h(n: i64) -> i64 {
     let jour = time::paris_date(time::now()) + chrono::Duration::days(n);
     time::day_start(jour) + 14 * 3600
 }
 
-fn cours(uid: &str, titre: &str, debut: i64) -> ParsedEvent {
+pub fn cours(uid: &str, titre: &str, debut: i64) -> ParsedEvent {
     ParsedEvent {
         uid: uid.into(),
         title: titre.into(),
@@ -40,7 +40,7 @@ async fn source(app: &TestApp, email: &str, espace: i64) -> i64 {
 }
 
 /// Une relecture : tout est effacé, puis recréé.
-async fn relire(app: &TestApp, source: i64, cours: &[ParsedEvent]) {
+pub async fn relire(app: &TestApp, source: i64, cours: &[ParsedEvent]) {
     sync::store(&app.state.db, source, cours, time::now())
         .await
         .unwrap();
@@ -67,19 +67,19 @@ pub fn empreinte(titre: &str) -> String {
     dashu::auth::tokens::hash(titre)[..12].to_string()
 }
 
-fn q(suite: &str, espace: i64, titre: &str, debut: i64) -> String {
+pub fn q(suite: &str, espace: i64, titre: &str, debut: i64) -> String {
     let empreinte = empreinte(titre);
     format!("/moment{suite}?espace={espace}&debut={debut}&empreinte={empreinte}")
 }
 
 /// La page du moment, les apostrophes rendues.
-async fn page(client: &mut Client, espace: i64, titre: &str, debut: i64) -> String {
+pub async fn page(client: &mut Client, espace: i64, titre: &str, debut: i64) -> String {
     let r = client.get(&q("", espace, titre, debut)).await;
     assert_eq!(r.status, StatusCode::OK, "{titre}");
     r.body.replace("&#39;", "'")
 }
 
-async fn prendre(client: &mut Client, espace: i64, titre: &str, debut: i64) -> i64 {
+pub async fn prendre(client: &mut Client, espace: i64, titre: &str, debut: i64) -> i64 {
     let r = client
         .post(
             "/widgets/aujourdhui/note",
@@ -94,7 +94,7 @@ async fn prendre(client: &mut Client, espace: i64, titre: &str, debut: i64) -> i
     note_id(&r)
 }
 
-async fn enregistrer(client: &mut Client, note: i64, titre: &str, texte: &str) {
+pub async fn enregistrer(client: &mut Client, note: i64, titre: &str, texte: &str) {
     let r = client
         .post(
             &format!("/notes/{note}"),
@@ -111,7 +111,7 @@ async fn nombre(app: &TestApp, table: &str) -> i64 {
         .unwrap()
 }
 
-fn ouvre(page: &str, note: i64) -> bool {
+pub fn ouvre(page: &str, note: i64) -> bool {
     page.contains(&format!(
         r#"<a class="btn btn-primary" href="/notes/{note}">Ouvrir ma note</a>"#
     ))

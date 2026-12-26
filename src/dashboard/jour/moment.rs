@@ -97,11 +97,6 @@ async fn trouver(db: &SqlitePool, ctx: &Ctx, c: &Cible) -> AppResult<Evenement> 
         .ok_or(AppError::NotFound)
 }
 
-/// L'espace où naissent, et où se cherchent, la note et les tâches d'un moment.
-fn espace_du_fil(e: &Evenement) -> i64 {
-    e.space_id
-}
-
 /// Le nom d'un événement, sans ses détails : « CEJM - MARTIN P. - A03 » donne
 /// « CEJM ». Hors d'une école, un seul tiret est écrit à la main : « Point -
 /// Maison Brun » reste entier, ce n'est pas « Point - Atelier Mésange ».
@@ -157,12 +152,12 @@ impl Sujets {
     }
 
     /// Les notes du même sujet rangées dans `ou`, avec leur jour, de la plus
-    /// récente à la plus ancienne. `espace` : celui de l'événement.
+    /// récente à la plus ancienne. `espace` et `ecole` : ceux de l'événement.
     pub(super) fn du_sujet<'a>(
         &self,
         notes: &'a [Note],
         ou: i64,
-        espace: i64,
+        (espace, ecole): (i64, bool),
         nom: &str,
     ) -> Vec<(&'a Note, NaiveDate)> {
         let meme = self.meme(espace, nom);
@@ -170,7 +165,7 @@ impl Sujets {
             .iter()
             .filter(|n| n.space_id == ou)
             .filter_map(|n| Some((n, n.lien.as_ref()?)))
-            .filter(|(_, l)| meme(&l.nom))
+            .filter(|(_, l)| meme(&l.nom(ecole)))
             .map(|(n, l)| (n, time::paris_date(l.debut)))
             .collect();
         fil.sort_by_key(|(n, jour)| std::cmp::Reverse((*jour, n.id)));
@@ -178,7 +173,7 @@ impl Sujets {
     }
 
     pub(super) fn fil<'a>(&self, notes: &'a [Note], e: &Evenement) -> Vec<(&'a Note, NaiveDate)> {
-        self.du_sujet(notes, espace_du_fil(e), e.space_id, &e.nom())
+        self.du_sujet(notes, e.fil, (e.space_id, e.ecole), &e.nom())
     }
 }
 
@@ -247,10 +242,22 @@ pub(super) struct Note {
 
 pub(super) struct Lien {
     event_id: Option<i64>,
-    pub(super) nom: String,
+    /// Le titre de l'événement, ou le nom lu dans celui de la note.
+    titre: String,
     pub(super) debut: i64,
     /// Faux : lu dans le titre d'une note d'avant les liens.
     vrai: bool,
+}
+
+impl Lien {
+    /// `ecole` : l'événement est dans une école. La note peut être ailleurs.
+    pub(super) fn nom(&self, ecole: bool) -> String {
+        if self.vrai {
+            nom(&self.titre, ecole)
+        } else {
+            self.titre.clone()
+        }
+    }
 }
 
 /// « Bloc 2 – SQL – 1er mars 2027 » : le nom et le jour d'une note de cours.
@@ -294,19 +301,16 @@ pub(super) async fn notes(db: &SqlitePool, ctx: &Ctx) -> AppResult<Vec<Note>> {
         .map(
             |(id, space_id, titre, verrouillee, event_id, evenement, debut)| {
                 let titre = cle::cle().titre(id, &titre)?;
-                let ecole = ctx
-                    .space_by_id(space_id)
-                    .is_some_and(|s| s.icon == "school");
                 let lien = match evenement.zip(debut) {
                     Some((evenement, debut)) => Some(Lien {
                         event_id,
-                        nom: nom(&evenement, ecole),
+                        titre: evenement,
                         debut,
                         vrai: true,
                     }),
                     None => lire_titre(&titre).map(|(nom, jour)| Lien {
                         event_id: None,
-                        nom: nom.to_string(),
+                        titre: nom.to_string(),
                         debut: time::day_start(jour),
                         vrai: false,
                     }),
@@ -324,8 +328,8 @@ pub(super) async fn notes(db: &SqlitePool, ctx: &Ctx) -> AppResult<Vec<Note>> {
 }
 
 /// La note de ce moment : celle liée à cet événement, sinon celle du même nom
-/// ce jour-là, dans son espace. Deux séances du même nom le même jour ont la
-/// même note.
+/// ce jour-là, dans l'espace de son fil. Deux séances du même nom le même jour
+/// ont la même note.
 pub(super) fn note_de<'a>(notes: &'a [Note], e: &Evenement) -> Option<&'a Note> {
     let jour = time::paris_date(e.starts_at);
     let nom = fold(&e.nom());
@@ -336,10 +340,10 @@ pub(super) fn note_de<'a>(notes: &'a [Note], e: &Evenement) -> Option<&'a Note> 
         if e.event_id.is_some() && l.event_id == e.event_id {
             return Some(0);
         }
-        if n.space_id != espace_du_fil(e) || time::paris_date(l.debut) != jour {
+        if n.space_id != e.fil || time::paris_date(l.debut) != jour {
             return None;
         }
-        let autre = fold(&l.nom);
+        let autre = fold(&l.nom(e.ecole));
         // Dans un espace partagé, la note liée par le compte passe avant celle
         // d'un autre membre, reconnue à son titre.
         match l.vrai {
@@ -352,6 +356,27 @@ pub(super) fn note_de<'a>(notes: &'a [Note], e: &Evenement) -> Option<&'a Note> 
         .filter_map(|n| rang(n).map(|r| (r, n)))
         .min_by_key(|(r, _)| *r)
         .map(|(_, n)| n)
+}
+
+/// L'événement auquel tient une note, s'il est toujours dans l'agenda : la note
+/// d'un agenda de groupe est chez soi, pas dans l'espace de l'événement.
+pub(super) async fn evenement_de(
+    db: &SqlitePool,
+    user: i64,
+    note: &Note,
+) -> AppResult<Option<Evenement>> {
+    let Some(l) = note.lien.as_ref().filter(|l| l.vrai) else {
+        return Ok(None);
+    };
+    let lus: Vec<Evenement> = sqlx::query_as(evenement!(
+        "e.starts_at = ?2 AND e.title = ?3 ORDER BY e.partagee"
+    ))
+    .bind(user)
+    .bind(l.debut)
+    .bind(&l.titre)
+    .fetch_all(db)
+    .await?;
+    Ok(lus.into_iter().find(|e| e.fil == note.space_id))
 }
 
 /// Donne un vrai lien à une note reconnue par son titre, ou une ancre fraîche à
@@ -385,12 +410,12 @@ async fn lier(
     sqlx::query(
         "INSERT INTO moment_liens (user_id, note_id, task_id, event_id, titre, debut, uid)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, CASE WHEN ?4 IS NULL THEN COALESCE((
-             SELECT c.uid FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id
+             SELECT c.uid FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
               WHERE s.user_id = ?1 AND s.space_id = ?7 AND c.starts_at = ?6 AND c.title = ?5
               LIMIT 1), '') ELSE '' END)
          ON CONFLICT DO UPDATE SET uid = excluded.uid, titre = excluded.titre, debut = excluded.debut
           WHERE moment_liens.uid <> '' AND excluded.uid <> '' AND NOT EXISTS (
-             SELECT 1 FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id
+             SELECT 1 FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
               WHERE s.user_id = ?1 AND c.uid = moment_liens.uid)",
     )
     .bind(user)
@@ -405,10 +430,10 @@ async fn lier(
     Ok(())
 }
 
-/// Après une relecture : les liens suivent leur événement (heure, titre), par
-/// son `uid`. Une séance passée ne bouge plus. Un `uid` porté par plusieurs
-/// lignes (une série sans son `#`, un flux mal fait) ne dit pas laquelle : le
-/// lien garde alors son jour.
+/// Après une relecture : les liens de tous ceux qui voient cet agenda suivent
+/// leur événement (heure, titre), par son `uid`. Une séance passée ne bouge
+/// plus. Un `uid` porté par plusieurs lignes (une série sans son `#`, un flux
+/// mal fait) ne dit pas laquelle : le lien garde alors son jour.
 pub(crate) async fn suivre_source(
     conn: &mut SqliteConnection,
     source: i64,
@@ -416,7 +441,7 @@ pub(crate) async fn suivre_source(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE moment_liens AS l SET debut = c.starts_at, titre = c.title
-           FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id
+           FROM calendar_events c JOIN agendas_vus s ON s.source_id = c.source_id
           WHERE c.source_id = ?1 AND c.uid <> '' AND l.user_id = s.user_id AND l.uid = c.uid
             AND l.debut > ?2
             AND (instr(c.uid, '#') > 0 OR NOT EXISTS (
@@ -525,8 +550,8 @@ fn note_preparee(
 }
 
 /// `POST /widgets/aujourdhui/note` : ouvre la note de ce moment, préparée et
-/// créée dans son espace si elle n'existe pas encore. Une note qui existe n'est
-/// jamais touchée.
+/// créée dans l'espace de son fil si elle n'existe pas encore. Une note qui
+/// existe n'est jamais touchée.
 pub async fn ouvrir_note(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -577,7 +602,7 @@ async fn creer_note(db: &SqlitePool, ctx: &Ctx, toutes: &[Note], e: &Evenement) 
         "INSERT INTO notes (user_id, space_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
     )
     .bind(ctx.user.id)
-    .bind(espace_du_fil(e))
+    .bind(e.fil)
     .bind(now)
     .bind(now)
     .execute(&mut *tx)
@@ -655,7 +680,7 @@ async fn choses(db: &SqlitePool, ctx: &Ctx, sujets: &Sujets, e: &Evenement) -> A
          ORDER BY t.due_date, t.created_at, t.id",
     )
     .bind(ctx.user.id)
-    .bind(espace_du_fil(e))
+    .bind(e.fil)
     .fetch_all(db)
     .await?;
     let meme = sujets.meme(e.space_id, &nom_ici);
@@ -746,7 +771,7 @@ pub async fn tache(
             "INSERT INTO tasks (user_id, space_id, title, due_date, created_at) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(ctx.user.id)
-        .bind(espace_du_fil(&e))
+        .bind(e.fil)
         .bind(&titre)
         .bind(jour.map(|d| d.format("%Y-%m-%d").to_string()))
         .bind(time::now())
@@ -1078,6 +1103,7 @@ mod tests {
             all_day: false,
             event_id: None,
             ecole,
+            fil: 1,
         }
     }
 

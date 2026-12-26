@@ -109,21 +109,39 @@ pub async fn compte_neuf(db: &SqlitePool, user: &crate::auth::session::User) -> 
 struct Ouverte {
     id: i64,
     space_id: i64,
+    /// L'espace de l'événement, et si c'est une école.
+    agenda: (i64, bool),
     nom: String,
     date: NaiveDate,
 }
 
 /// La note `id` parmi celles que le compte peut lire. Celle d'un autre compte
 /// répond comme une note qui n'existe pas : le rail complet, sans rien en dire.
-fn ouverte(notes: &[Note], id: i64) -> Option<Ouverte> {
-    let note = notes.iter().find(|n| n.id == id)?;
-    let lien = note.lien.as_ref()?;
-    Some(Ouverte {
+async fn ouverte(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    notes: &[Note],
+    id: i64,
+) -> AppResult<Option<Ouverte>> {
+    let note = notes.iter().find(|n| n.id == id);
+    let Some((note, lien)) = note.and_then(|n| Some((n, n.lien.as_ref()?))) else {
+        return Ok(None);
+    };
+    let agenda = match moment::evenement_de(db, ctx.user.id, note).await? {
+        Some(e) => (e.space_id, e.ecole),
+        None => (
+            note.space_id,
+            ctx.space_by_id(note.space_id)
+                .is_some_and(|s| s.icon == "school"),
+        ),
+    };
+    Ok(Some(Ouverte {
         id,
         space_id: note.space_id,
-        nom: lien.nom.clone(),
+        agenda,
+        nom: lien.nom(agenda.1),
         date: time::paris_date(lien.debut),
-    })
+    }))
 }
 
 /// Une autre séance : l'identifiant de sa note, et son jour.
@@ -164,7 +182,7 @@ async fn prochain(
     }
     let de = j.now.max(time::day_start(o.date + Days::new(1)));
     Ok(
-        moment::prochaine(db, ctx.user.id, &j.sujets, (o.space_id, &o.nom), de)
+        moment::prochaine(db, ctx.user.id, &j.sujets, (o.agenda.0, &o.nom), de)
             .await?
             .map(|e| {
                 let heures = if e.all_day {
@@ -311,7 +329,10 @@ pub(super) async fn fragment(
 ) -> AppResult<Response> {
     let note = note.filter(|_| page == Page::Note);
     let j = Journee::lire(db, ctx, note.is_some()).await?;
-    let ouverte = note.and_then(|id| ouverte(&j.notes, id));
+    let ouverte = match note {
+        Some(id) => ouverte(db, ctx, &j.notes, id).await?,
+        None => None,
+    };
     let agenda = !ctx.tools.is_cut("calendar");
 
     let en_tete = j.en_tete();
@@ -368,7 +389,7 @@ pub(super) async fn fragment(
     }
     let cours = match &ouverte {
         Some(o) => {
-            let memes = j.sujets.du_sujet(&j.notes, o.space_id, o.space_id, &o.nom);
+            let memes = j.sujets.du_sujet(&j.notes, o.space_id, o.agenda, &o.nom);
             let ici = maintenant.as_ref().filter(|m| m.ici);
             // Une note préparée pour plus tard n'est pas « d'avant ».
             let memes = memes
@@ -728,6 +749,7 @@ mod tests {
             all_day,
             event_id: None,
             ecole: true,
+            fil: 1,
         };
         let au = |now, jour: Vec<Evenement>| {
             let j = Journee {
@@ -813,6 +835,7 @@ mod tests {
                 all_day,
                 event_id: None,
                 ecole: true,
+                fil: 1,
             };
             bref(Some(&e), &j).map(|b| format!("{} {} {}", b.mot, b.heure, b.en_cours))
         };

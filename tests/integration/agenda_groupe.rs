@@ -13,6 +13,7 @@ use dashu::time;
 use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, device, fake_service, subscription};
 use crate::common::{between, token};
 use crate::export::read_zip;
+use crate::moment;
 
 const CLAIRE: &str = "claire@example.test";
 const DAVID: &str = "david@example.test";
@@ -775,4 +776,136 @@ async fn deux_membres_qui_rafraichissent_ne_font_qu_une_lecture() {
     assert_eq!(lectures.load(Ordering::SeqCst), 1);
     g.bob.web.post("/calendar/refresh", &[]).await;
     assert_eq!(lectures.load(Ordering::SeqCst), 2);
+}
+
+/// Un cours d'un seul tiret : son nom dépend de l'espace de l'agenda (une
+/// école), pas de celui où la note est rangée.
+const CEJM: &str = "CEJM - MARTIN P.";
+
+#[tokio::test]
+async fn chacun_prend_sa_note_chez_soi_et_personne_ne_lit_celle_de_l_autre() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    let (ici, apres) = (moment::a_14h(0), moment::a_14h(7));
+    let seances = [
+        moment::cours("a", CEJM, ici),
+        moment::cours("b", CEJM, apres),
+    ];
+    moment::relire(&app, source, &seances).await;
+    // L'École d'Alice est justement celle du groupe : chez elle, c'est Perso.
+    let alice_chez_elle = app.space_id(ALICE, "perso").await;
+    let bob_chez_lui = app.space_id(BOB, "ecole").await;
+    let mots = ["Abricot", "Banane"];
+    let mut notes = Vec::new();
+    for (qui, chez_soi, mot) in [
+        (&mut g.alice, alice_chez_elle, mots[0]),
+        (&mut g.bob, bob_chez_lui, mots[1]),
+    ] {
+        let note = moment::prendre(&mut qui.web, espace, CEJM, ici).await;
+        let titre = format!("Note {mot}");
+        moment::enregistrer(&mut qui.web, note, &titre, &format!("Texte {mot}")).await;
+        let chose = format!("Rendre {mot}");
+        let adresse = moment::q("/tache", espace, CEJM, ici);
+        let r = qui.web.post(&adresse, &[("titre", &chose)]).await;
+        assert!(r.body.contains(&chose), "{}", r.body);
+        let rangees: (i64, i64) = sqlx::query_as(
+            "SELECT n.space_id, t.space_id FROM notes n JOIN tasks t ON t.user_id = n.user_id
+              WHERE n.id = ? AND t.title = ?",
+        )
+        .bind(note)
+        .bind(&chose)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+        assert_eq!(rangees, (chez_soi, chez_soi), "{}", qui.nom);
+        // Le deuxième toucher rouvre la même.
+        let encore = moment::prendre(&mut qui.web, espace, CEJM, ici).await;
+        assert_eq!(encore, note);
+        notes.push(note);
+    }
+    assert_ne!(notes[0], notes[1]);
+    let dans_le_groupe: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM notes WHERE space_id = ?1)
+              + (SELECT count(*) FROM tasks WHERE space_id = ?1)",
+    )
+    .bind(espace)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(dans_le_groupe, 0);
+
+    // La semaine d'après, chacun retrouve ce qu'il a écrit, et rien de l'autre.
+    for (i, qui) in [&mut g.alice, &mut g.bob].into_iter().enumerate() {
+        let (a_soi, a_l_autre) = (mots[i], mots[1 - i]);
+        let mut pages = lectures(&app, qui).await;
+        let suite = moment::page(&mut qui.web, espace, CEJM, apres).await;
+        for attendu in ["Note", "Texte", "Rendre"] {
+            assert!(suite.contains(&format!("{attendu} {a_soi}")), "{suite}");
+        }
+        pages.push(("la fois d'après".into(), suite));
+        let ce_jour = moment::page(&mut qui.web, espace, CEJM, ici).await;
+        assert!(moment::ouvre(&ce_jour, notes[i]));
+        pages.push(("ce jour".into(), ce_jour));
+        // À côté de la note, rangée ailleurs que l'agenda : la prochaine fois.
+        let rail = format!("/widgets/aujourdhui?page=note&note={}", notes[i]);
+        let rail = qui.web.get_fragment(&rail).await.body;
+        assert!(rail.contains("Prochain cours"), "{rail}");
+        pages.push(("rail".into(), rail));
+        for (page, corps) in pages {
+            assert!(!corps.contains(a_l_autre), "{} lit {page}", qui.nom);
+        }
+        let r = qui.web.get(&format!("/notes/{}", notes[1 - i])).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+    }
+
+    // Son École partagée à son tour, la prochaine note de Bob naît dans Perso.
+    app.share_space(BOB, "ecole", DAVID).await;
+    let note = moment::prendre(&mut g.bob.web, espace, CEJM, apres).await;
+    let ou: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
+        .bind(note)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(ou, app.space_id(BOB, "perso").await);
+}
+
+#[tokio::test]
+async fn la_note_de_chaque_membre_suit_la_date_du_groupe() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    let (avant, ensuite) = (moment::a_14h(1), moment::a_14h(3) + 3600);
+    moment::relire(&app, source, &[moment::cours("a", CEJM, avant)]).await;
+    // Ni l'une ni l'autre n'a collé le lien.
+    let mut notes = Vec::new();
+    for qui in [&mut g.alice, &mut g.claire] {
+        notes.push(moment::prendre(&mut qui.web, espace, CEJM, avant).await);
+    }
+
+    // Le jour et l'heure changent : chacune retrouve sa note, une seule fois.
+    moment::relire(&app, source, &[moment::cours("a", CEJM, ensuite)]).await;
+    for (qui, note) in [&mut g.alice, &mut g.claire].into_iter().zip(&notes) {
+        let page = moment::page(&mut qui.web, espace, CEJM, ensuite).await;
+        assert!(moment::ouvre(&page, *note), "{}", qui.nom);
+        let encore = moment::prendre(&mut qui.web, espace, CEJM, ensuite).await;
+        assert_eq!(encore, *note);
+    }
+
+    // Claire part : la date disparaît, sa note lui reste.
+    sqlx::query("DELETE FROM space_members WHERE user_id = ?")
+        .bind(app.user_id(CLAIRE).await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let adresse = moment::q("", espace, CEJM, ensuite);
+    let r = g.claire.web.get(&adresse).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = g
+        .claire
+        .web
+        .get(&format!("/e/ecole/notes/{}", notes[1]))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
 }

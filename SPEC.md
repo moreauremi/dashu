@@ -1011,6 +1011,7 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 - Une date que l'on a aussi dans un agenda à soi ne s'affiche et ne se rappelle qu'une fois ; l'espace du groupe la montre toujours (vue `agenda_items`, colonne `doublon`).
 - « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq minutes.
 - L'invitation dit combien de dates a le groupe, sans les montrer.
+- **La note et les choses « pour la prochaine fois »** d'une date du groupe naissent chez soi, jamais dans le groupe : dans son École si elle n'est partagée avec personne, sinon dans Perso (« Un moment et son fil »). Elles restent à la personne qui quitte le groupe.
 
 **Adresses.** Chaque membre a son propre identifiant d'adresse pour l'espace : celui du propriétaire (`/e/projet-bts/`), ou suffixé (`/e/projet-bts-2/`) s'il est déjà pris chez lui. Il n'est jamais `perso`.
 
@@ -4583,7 +4584,7 @@ Lot 1 de la vision du 26 décembre 2026 (maquette validée par Rémi le même jo
 - **La note du moment** : « Prendre des notes » la crée une seule fois, préparée : date, heure et lieu, « Avant » (la dernière fois, ce qui était à faire), « Pendant », « À faire ». Une note qui existe n'est jamais modifiée. Elle tient au moment par un lien : renommée, elle est toujours trouvée ; l'agenda relu ou la séance déplacée, elle suit. Une note d'avant ces liens, reconnue à son titre « nom – date », reçoit le sien dès qu'elle est vue. Deux séances du même nom le même jour partagent la même note.
 - **Le sujet** est le nom de l'événement, sans l'enseignant ni la salle dans un espace d'école. Il se corrige sur la page (un sujet connu, un autre, ou « Aucun sujet ») ; la correction vaut pour tous les moments du même nom dans cet espace, passés et à venir. On écrit « Matière » pour un vrai cours, « Sujet » ailleurs.
 - **Notes et fichiers** : les autres notes du sujet, et les fichiers posés dans la note du moment.
-- **Chacun son fil** : les liens et les corrections sont par compte, même dans un espace partagé. Une note d'espace partagé en lecture seule se lit, et le compte prend la sienne.
+- **Chacun son fil** : les liens et les corrections sont par compte, même dans un espace partagé. Pour une date de l'agenda d'un groupe, la note et les tâches naissent chez soi, pas dans le groupe, et suivent la date chez chaque membre. Une note d'espace partagé en lecture seule se lit, et le compte prend la sienne.
 - **Export** : `moments.csv` (notes et tâches rattachées, sujets corrigés). La suppression du compte, d'une note, d'une tâche ou d'un espace emporte ce qui en dépend.
 
 ## Critères d'acceptation
@@ -4595,6 +4596,7 @@ Lot 1 de la vision du 26 décembre 2026 (maquette validée par Rémi le même jo
 - [ ] Une chose notée pour la prochaine fois est dans Tâches, à la bonne date, et sur la page de la séance suivante.
 - [ ] « Appel Mme Brun » corrigé en « Maison Brun » retrouve la dernière fois, aujourd'hui et aux prochains moments du même nom.
 - [ ] Aucun titre d'événement dans une adresse.
+- [ ] Deux membres d'un groupe, la même date : deux notes, aucune dans le groupe, aucun extrait de l'un chez l'autre.
 
 ## Hors de ce lot
 

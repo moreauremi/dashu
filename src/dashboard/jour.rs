@@ -63,6 +63,8 @@ pub(crate) struct Evenement {
     event_id: Option<i64>,
     /// Dans un espace d'école.
     ecole: bool,
+    /// L'espace où naissent, et où se cherchent, la note et les tâches du moment.
+    fil: i64,
 }
 
 impl Evenement {
@@ -77,11 +79,20 @@ impl Evenement {
 }
 
 /// Les événements du compte `?1` qui répondent à `$suite` (la vue `agenda_items` est `e`).
+/// `fil` : l'espace de l'événement. Pour l'agenda d'un groupe, chez soi : École
+/// si personne d'autre n'y est, sinon Perso. Personne n'écrit au milieu du
+/// groupe sans l'avoir choisi.
 macro_rules! evenement {
     ($suite:literal) => {
         concat!(
             "SELECT e.space_id, e.title, COALESCE(e.location, '') AS location, e.starts_at, e.ends_at,
-                    e.all_day, e.event_id, s.icon = 'school' AS ecole
+                    e.all_day, e.event_id, s.icon = 'school' AS ecole,
+                    CASE WHEN e.partagee THEN COALESCE(
+                        (SELECT m.id FROM spaces m
+                          WHERE m.user_id = ?1 AND m.slug = 'ecole' AND m.archived_at IS NULL AND m.deleted_at IS NULL
+                            AND NOT EXISTS (SELECT 1 FROM space_members p WHERE p.space_id = m.id)),
+                        (SELECT m.id FROM spaces m WHERE m.user_id = ?1 AND m.slug = 'perso'))
+                    ELSE e.space_id END AS fil
              FROM agenda_items e JOIN spaces s ON s.id = e.space_id
              WHERE e.user_id = ?1 AND ",
             $suite
