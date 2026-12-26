@@ -57,6 +57,7 @@ const SKIP: &[&str] = &[
     "/journal",
     "/candidatures",
     "/minuteur",
+    "/moment",
     "/revisions",
     "/tableaux",
     // Page publique avec l'adresse de contact de Rémi (liée depuis le journal

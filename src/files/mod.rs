@@ -237,6 +237,8 @@ struct ListPage {
     enabled: bool,
     /// On peut envoyer des fichiers ici.
     envoi: bool,
+    /// Un lien vers Convertir, qui n'a plus de ligne dans le menu.
+    convertir: bool,
     /// « Tes notes sont ici maintenant » (voir [`NOTES_ICI`]).
     notes_ici: bool,
     /// Taille maximale d'un fichier, lisible (« 2 Go ») et en octets (pour
@@ -1009,6 +1011,7 @@ pub async fn list(
         installe: files.is_some(),
         enabled: files.is_some() || que_les_notes,
         envoi: files.is_some() && !que_les_notes && !temp,
+        convertir: state.config.work_dir.is_some() && !ctx.tools.is_cut("tools"),
         notes_ici: ctx.session.remove(NOTES_ICI).await?.unwrap_or(false),
         max_size: files
             .map(|f| human_size(i64::try_from(f.max_upload_bytes).unwrap_or(i64::MAX)))

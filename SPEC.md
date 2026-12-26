@@ -986,7 +986,7 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 **Ce qui reste à chacun**, même dans un espace partagé :
 
-- les **agendas** : un agenda iCal rattaché à un espace partagé n'est vu que par celui qui l'a ajouté, parce que son adresse est secrète ;
+- les **agendas** : un agenda iCal rattaché à un espace partagé n'est vu que par celui qui l'a ajouté, parce que son adresse est secrète, sauf s'il l'a partagé avec le groupe (« L'agenda d'un groupe », plus bas) ;
 - le dossier **Temporaire** et les envois en cours. La copie gardée, compressée ou convertie arrive dans l'espace pour tous.
 
 **Ce que seul le propriétaire fait** : renommer l'espace, changer sa couleur, son icône et ses règles automatiques, l'archiver, le supprimer, inviter et retirer des membres. Le serveur le vérifie, ce n'est pas seulement caché.
@@ -1001,6 +1001,17 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 - si l'espace était son espace « moment », ce réglage revient au défaut.
 
 **Archiver ou supprimer un espace partagé** (propriétaire seulement) : il est archivé ou supprimé pour tous. « Transférer le contenu » ne propose que les espaces du propriétaire. Les agendas des membres reviennent dans leur Perso.
+
+**L'agenda d'un groupe** (26 décembre 2026) : dans la page Membres (ou sa fenêtre), un membre colle le lien iCal de l'agenda commun. Le lien est lu et gardé **privé**, dans son École ou son Perso ; sa page montre combien de dates et les trois prochaines, puis « Partager avec les 26 autres ». Partagé (`calendar_sources.partagee`), l'agenda passe dans l'espace du groupe : tous les membres en ont les dates, dès qu'ils rejoignent et jusqu'à ce qu'ils partent, sur l'Accueil, l'Agenda, le rail, la recherche, l'API et les rappels de cours.
+
+- Un lien déjà dans Survol se partage tel quel, sans une deuxième lecture. Un agenda rangé dans un espace partagé sans avoir été partagé reste privé.
+- **Le lien ne se relit nulle part**, ni par celui qui l'a collé, ni par le propriétaire (Réglages et l'API n'en donnent que le domaine à qui le gère) ; les membres ne voient que le nom de l'agenda.
+- Cinq agendas partagés au plus par espace, jamais deux fois le même lien. La personne qui l'a collé et le propriétaire de l'espace le retirent ; ses dates disparaissent chez tous.
+- La personne part ou supprime son compte : l'agenda reste au groupe, confié au propriétaire de l'espace. C'est dit avant de partager. Contenu versé dans un autre espace : il redevient privé.
+- Une date que l'on a aussi dans un agenda à soi ne s'affiche et ne se rappelle qu'une fois ; l'espace du groupe la montre toujours (vue `agenda_items`, colonne `doublon`).
+- « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq minutes.
+- L'invitation dit combien de dates a le groupe, sans les montrer.
+- **La note et les choses « pour la prochaine fois »** d'une date du groupe naissent chez soi, jamais dans le groupe : dans son École si elle n'est partagée avec personne, sinon dans Perso (« Un moment et son fil »). Elles restent à la personne qui quitte le groupe.
 
 **Adresses.** Chaque membre a son propre identifiant d'adresse pour l'espace : celui du propriétaire (`/e/projet-bts/`), ou suffixé (`/e/projet-bts-2/`) s'il est déjà pris chez lui. Il n'est jamais `perso`.
 
@@ -1045,7 +1056,7 @@ La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de
 - [ ] Accepter au-delà de 8 espaces est refusé
 - [ ] Un membre voit, crée, modifie, range et supprime les notes, fichiers, dossiers et tâches de l'espace ; un compte qui n'en est pas membre reçoit 404
 - [ ] Les tags d'un espace partagé sont communs ; deux tags de même nom ne s'affichent qu'une fois
-- [ ] Les agendas et Temporaire d'un membre restent invisibles aux autres
+- [ ] Les agendas et Temporaire d'un membre restent invisibles aux autres, sauf un agenda partagé avec le groupe
 - [ ] Un membre ne renomme, n'archive, ne supprime l'espace ni n'invite (refus du serveur)
 - [ ] Quitter ou être retiré coupe l'accès, laisse le contenu, ramène ses agendas dans son Perso et révoque ses liens de partage
 - [ ] Deux membres dont l'un a déjà un espace du même identifiant ouvrent chacun le partagé à sa propre adresse
@@ -1845,6 +1856,7 @@ Prises le 25 novembre 2026, par défaut, pour avancer :
 - **Seule l'adresse de l'outil est gardée** (`/notes`, `/files`, `/calendar`, `/tools`) : une note ou un fichier ouvert par lien, par `/open` ou depuis Perso s'ouvre toujours. Pour 1Life, toutes ses adresses.
 - **Les widgets du dashboard ne suivent pas** le réglage : ils ont déjà leur propre disposition par espace.
 - **Les mots à l'écran** (24 décembre 2026) : un « outil » est ce qu'on allume (Réglages › Outils) et qu'on affiche dans un espace (Réglages › Espaces) ; « Convertir » est la page `/tools`, appelée « onglet Outils » ailleurs dans ce document ; « module » ne se dit plus que dans le code. Les adresses, les identifiants, l'API et les anciens mots de commande (`/go outils`, `/go tools`) ne changent pas.
+- **Alternance et Convertir** (décision de Rémi du 26 décembre 2026) : le Journal et Candidatures sont un seul outil à l'écran, « Alternance » (une ligne du menu, un interrupteur dans Réglages › Outils, deux onglets) ; dans le code, l'API et le connecteur, ce sont toujours deux entrées du registre (`registry::ALTERNANCE`), avec leurs adresses, leurs droits et leurs réglages : un onglet coupé ou masqué le reste. Convertir n'a plus de ligne dans le menu : l'action est sur chaque fichier, et Fichiers porte un lien vers `/tools` (convertir sans ranger, 24 heures). Là où Fichiers est masqué, Convertir garde sa ligne et son interrupteur ; ailleurs, un ancien « masqué » ne ferme plus son adresse. Aucune migration.
 - **L'onglet Outils garde son adresse sans espace** (`/tools`) : il est masqué selon l'espace actif (celui de l'onglet ou le dernier utilisé).
 - **Le réglage passe par l'API** (route, outil MCP, commande d'Hermès), comme la disposition du dashboard : « L'API couvre tout le site ». L'autorisation des outils réservés, elle, reste hors de l'API, comme l'administration du serveur.
 - **La PR 2 part de la branche de la PR 1** : elle a besoin du registre. Elle sera rebasée sur `v1` une fois la PR 1 fusionnée.
@@ -4115,9 +4127,8 @@ Chaque étape vise un vrai élément de la page (découpe dans le fond assombri)
 2. Les espaces (l'île) : comment en changer (clic ; sur téléphone, toucher la pastille de l'espace en haut à droite).
 3. Les notes.
 4. Les tâches et l'agenda.
-5. Les outils (conversions).
-6. Les réglages.
-7. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
+5. Les réglages.
+6. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
 
 La bulle porte le titre, une ou deux phrases, « Précédent », « Suivant » (« Terminer » à la fin), « Passer la visite » et le numéro (« 2 / 6 »). Texte en français, phrases courtes ; au toucher : « touche », pas « clique ».
 
@@ -4558,4 +4569,35 @@ Un tableau blanc partagé dans un espace : dessin, formes, flèches, textes, pos
 
 ## Hors de la version 1
 
-Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, cours d'un agenda importé (ils n'ont pas de page).
+Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, bouton « Nouveau tableau » sur un cours d'agenda importé.
+
+# Un moment et son fil
+
+Lot 1 de la vision du 26 décembre 2026 (maquette validée par Rémi le même jour). Un **moment** est un événement de l'Agenda, d'où qu'il vienne : créé dans Survol, reçu de Google, reçu par un lien iCal. Son **fil** réunit les moments du même sujet : un cours, un client, un projet. Migration `0087_moments.sql`, code dans `src/dashboard/jour/moment.rs`.
+
+## Fonctionnement
+
+- **La page d'un moment** (`GET /moment`) s'ouvre depuis la journée du téléphone, le rail de l'ordinateur et l'Agenda : heure, titre, lieu, espace, sujet. « Modifier » n'est là que pour un événement créé dans Survol.
+- **Son adresse** porte l'espace, l'instant de début et une empreinte courte du titre (12 caractères de SHA-256), jamais le titre : le nom d'un rendez-vous ne va ni dans l'historique ni dans un journal. L'identifiant d'une ligne change à chaque relecture, il ne sert donc pas. Un moment déplacé ou annulé rend 404 à son ancienne adresse.
+- **La dernière fois** : la note la plus récente du même sujet, dans le même espace, un jour d'avant. On en montre le début (ce qui est écrit sous « Pendant », sinon le haut). Séance passée sans note : on le dit, avec son jour. Sinon : « C'est la première fois. »
+- **Pour aujourd'hui** (« Pour ce jour-là » à une autre date) : les tâches notées sur ce sujet, dues ce jour, et celles en retard. **Pour la prochaine fois** : on écrit une chose, elle devient une tâche ordinaire, datée de la prochaine séance connue du sujet. Sans prochaine séance, elle reste sans date et la page le dit.
+- **La note du moment** : « Prendre des notes » la crée une seule fois, préparée : date, heure et lieu, « Avant » (la dernière fois, ce qui était à faire), « Pendant », « À faire ». Une note qui existe n'est jamais modifiée. Elle tient au moment par un lien : renommée, elle est toujours trouvée ; l'agenda relu ou la séance déplacée, elle suit. Une note d'avant ces liens, reconnue à son titre « nom – date », reçoit le sien dès qu'elle est vue. Deux séances du même nom le même jour partagent la même note.
+- **Le sujet** est le nom de l'événement, sans l'enseignant ni la salle dans un espace d'école. Il se corrige sur la page (un sujet connu, un autre, ou « Aucun sujet ») ; la correction vaut pour tous les moments du même nom dans cet espace, passés et à venir. On écrit « Matière » pour un vrai cours, « Sujet » ailleurs.
+- **Notes et fichiers** : les autres notes du sujet, et les fichiers posés dans la note du moment.
+- **Chacun son fil** : les liens et les corrections sont par compte, même dans un espace partagé. Pour une date de l'agenda d'un groupe, la note et les tâches naissent chez soi, pas dans le groupe, et suivent la date chez chaque membre. Une note d'espace partagé en lecture seule se lit, et le compte prend la sienne.
+- **Export** : `moments.csv` (notes et tâches rattachées, sujets corrigés). La suppression du compte, d'une note, d'une tâche ou d'un espace emporte ce qui en dépend.
+
+## Critères d'acceptation
+
+- [ ] L'agenda relu, une séance déplacée ou une note renommée : la note du moment est toujours la bonne, une seule fois.
+- [ ] Une série garde une note par date, même si toute la série change d'heure.
+- [ ] Deux touchers rapprochés sur « Prendre des notes » font une seule note.
+- [ ] Le moment d'un autre compte rend 404, à la lecture comme à l'écriture, même dans un espace partagé.
+- [ ] Une chose notée pour la prochaine fois est dans Tâches, à la bonne date, et sur la page de la séance suivante.
+- [ ] « Appel Mme Brun » corrigé en « Maison Brun » retrouve la dernière fois, aujourd'hui et aux prochains moments du même nom.
+- [ ] Aucun titre d'événement dans une adresse.
+- [ ] Deux membres d'un groupe, la même date : deux notes, aucune dans le groupe, aucun extrait de l'un chez l'autre.
+
+## Hors de ce lot
+
+Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à un sujet, tâche redatée quand la séance bouge, fichiers rattachés sans passer par une note, recherche par moment, démo.

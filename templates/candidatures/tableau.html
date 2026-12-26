@@ -1,17 +1,19 @@
 {% extends "layout.html" %}
-{% block title %}Candidatures · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}Candidatures · Alternance · {{ crate::assets::APP_NAME }}{% endblock %}
 {#- Le tableau des candidatures (src/candidatures) : le composant des Tâches, avec
     ses classes (.board, .board-col, .board-card, .board-tabs, .board-zones) et son
     script (tasks.js, qui lit data-deplacer). Quatre colonnes au lieu de trois : .board-4. -#}
 {% block content %}
 {% let ios_back_href = "/plus" %}
 {% let ios_back_label = "Retour à Plus" %}
-{% let ios_title = "Candidatures" %}
+{% let ios_title = "Alternance" %}
 {% let ios_sub = format!("{} à envoyer", self.onglets[0].count) %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head ios-keep">
-  <h1>Candidatures</h1>
+  <h1>Alternance</h1>
 </header>
+
+{% include "_alternance.html" %}
 
 <p class="hint cand-prive">Visibles de toi seul, jamais lues par une IA. Nom et e-mail d'un recruteur : <strong>facultatifs</strong>. <a href="/confidentialite">Confidentialité</a></p>
 

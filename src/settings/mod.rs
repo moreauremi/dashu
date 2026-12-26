@@ -134,6 +134,8 @@ struct SourceRow {
     space_color: String,
     status: String,
     error: Option<String>,
+    /// Partagé avec les membres de son espace (`calendar::groupe`).
+    partagee: bool,
 }
 
 #[derive(Template)]
@@ -267,6 +269,8 @@ pub(crate) struct InvitationRow {
     /// Qui invite.
     pub(crate) from: String,
     pub(crate) from_id: i64,
+    /// « 212 dates » : les agendas partagés du groupe, vide sans agenda.
+    pub(crate) agenda: String,
 }
 
 /// Invitations reçues par un compte, en attente. Aussi pour l'API.
@@ -285,9 +289,12 @@ pub(crate) async fn received_invitations(
             String,
             Option<String>,
             i64,
+            i64,
         ),
     >(
-        "SELECT i.id, s.name, s.color, s.icon, u.first_name, u.last_name, u.username, u.id
+        "SELECT i.id, s.name, s.color, s.icon, u.first_name, u.last_name, u.username, u.id,
+                (SELECT count(*) FROM calendar_sources c JOIN calendar_events e ON e.source_id = c.id
+                  WHERE c.space_id = s.id AND c.partagee = 1)
            FROM space_invitations i
            JOIN spaces s ON s.id = i.space_id
            JOIN users u ON u.id = i.invited_by
@@ -298,13 +305,17 @@ pub(crate) async fn received_invitations(
     .await?
     .into_iter()
     .map(
-        |(id, space_name, space_color, space_icon, first, last, username, from_id)| InvitationRow {
+        |(id, space_name, space_color, space_icon, first, last, username, from_id, dates)| InvitationRow {
             id,
             space_name,
             space_color,
             space_icon,
             from: nom_vu_par_un_autre(&first, &last, username.as_deref()),
             from_id,
+            agenda: match dates {
+                0 => String::new(),
+                n => crate::calendar::groupe::dates(n),
+            },
         },
     )
     .collect();
@@ -630,7 +641,8 @@ async fn render(
 async fn calendar_sources(state: &AppState, ctx: &Ctx) -> AppResult<Vec<SourceRow>> {
     let now = time::now();
     let sources = sqlx::query!(
-        r#"SELECT id AS "id!", space_id, name, ical_url, last_fetched_at, last_error
+        r#"SELECT id AS "id!", space_id, name, ical_url, last_fetched_at, last_error,
+                  partagee AS "partagee!: bool"
            FROM calendar_sources WHERE user_id = ? ORDER BY name"#,
         ctx.user.id
     )
@@ -650,6 +662,7 @@ async fn calendar_sources(state: &AppState, ctx: &Ctx) -> AppResult<Vec<SourceRo
                 None => "Jamais synchronisé".into(),
             },
             error: s.last_error,
+            partagee: s.partagee,
         }
     })
     .collect();

@@ -43,7 +43,7 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
     let (nom, ecole, agenda, note, groupe): Fait = sqlx::query_as(
         "SELECT u.username,
                 (SELECT o.nom FROM organisations o WHERE o.id = u.organisation_id),
-                EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = u.id),
+                EXISTS (SELECT 1 FROM agendas_vus WHERE user_id = u.id),
                 EXISTS (SELECT 1 FROM notes WHERE user_id = u.id),
                 EXISTS (SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id
                          WHERE m.user_id = u.id OR s.user_id = u.id)

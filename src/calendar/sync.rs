@@ -20,6 +20,9 @@ use crate::time;
 /// Taille maximale d'un flux (un an d'emploi du temps pèse quelques centaines de Ko).
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const HOUR: Duration = Duration::from_secs(3600);
+/// « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq
+/// minutes : toute une classe peut appuyer en même temps.
+const PARTAGE_RELU: i64 = 5 * 60;
 
 /// Au plus 3 redirections (Hyperplanning et d'autres serveurs de campus en
 /// font une ou deux), suivies à la main par [`fetch`].
@@ -126,6 +129,56 @@ async fn sync_all(state: &AppState) {
     }
 }
 
+/// Un agenda que « Rafraîchir » relit.
+#[derive(sqlx::FromRow)]
+pub(crate) struct ARelire {
+    id: i64,
+    ical_url: String,
+    /// Partagé, et tenté il y a moins de [`PARTAGE_RELU`].
+    recent: bool,
+    en_echec: bool,
+}
+
+/// Les agendas que ce compte voit, à lui ou partagés : ceux de `espace`, ceux
+/// des espaces en service si `overview`, tous sans `espace`.
+pub(crate) async fn a_relire(
+    db: &SqlitePool,
+    user: i64,
+    espace: Option<i64>,
+    overview: bool,
+) -> sqlx::Result<Vec<ARelire>> {
+    sqlx::query_as(
+        "SELECT s.id, s.ical_url, s.last_error IS NOT NULL AS en_echec,
+                v.partagee AND COALESCE(s.last_attempt_at, 0) > ?4 AS recent
+           FROM agendas_vus v JOIN calendar_sources s ON s.id = v.source_id
+          WHERE v.user_id = ?1
+            AND (?2 IS NULL OR v.space_id = ?2
+                 OR ?3 AND v.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL))",
+    )
+    .bind(user)
+    .bind(espace)
+    .bind(overview)
+    .bind(time::now() - PARTAGE_RELU)
+    .fetch_all(db)
+    .await
+}
+
+/// Relit ces agendas ; rend combien sont en échec.
+pub(crate) async fn relire(state: &AppState, agendas: &[ARelire]) -> usize {
+    let mut echecs = 0;
+    for agenda in agendas {
+        let echec = if agenda.recent {
+            agenda.en_echec
+        } else {
+            sync_source(state, agenda.id, &agenda.ical_url)
+                .await
+                .is_err()
+        };
+        echecs += usize::from(echec);
+    }
+    echecs
+}
+
 /// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
 pub async fn lire(url: &str) -> Result<Flux, Echec> {
     let text = fetch(&ICAL_HTTP, url).await?;
@@ -217,6 +270,7 @@ pub async fn ranger(db: &SqlitePool, source_id: i64, flux: &Flux, now: i64) -> s
         .execute(&mut *tx)
         .await?;
     }
+    crate::dashboard::jour::moment::suivre_source(&mut tx, source_id, now).await?;
     sqlx::query!(
         "UPDATE calendar_sources SET last_fetched_at = ?, last_attempt_at = ?, last_error = NULL WHERE id = ?",
         now,

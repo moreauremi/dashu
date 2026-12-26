@@ -622,6 +622,7 @@
           <div class="source-main">
             <strong>{{ source.name }}</strong>
             <span class="pal-space" data-accent="{{ source.space_color }}"><span class="dot" aria-hidden="true"></span>{{ source.space_name }}</span>
+            {% if source.partagee %}<span class="space-tag">partagé avec le groupe</span>{% endif %}
           </div>
           {#- L'URL complète contient un jeton d'accès : seul le domaine est affiché. -#}
           <code class="source-url">{{ source.masked_url }}</code>
@@ -630,7 +631,7 @@
           {% else %}
           <span class="muted">{{ source.status }}</span>
           {% endif %}
-          <form method="post" action="/settings/calendars/{{ source.id }}/delete" hx-confirm="Supprimer l'agenda « {{ source.name }} » et ses événements ?">
+          <form method="post" action="/settings/calendars/{{ source.id }}/delete" hx-confirm="Supprimer l'agenda « {{ source.name }} » et ses événements ?{% if source.partagee %} Ils disparaissent chez tout le groupe.{% endif %}">
             <a class="icon-btn" href="/calendar/sources/{{ source.id }}" aria-label="Modifier l'agenda {{ source.name }}">{{ crate::assets::icon("pencil")|safe }}</a>
             <button class="icon-btn icon-btn-danger" type="submit" aria-label="Supprimer l'agenda {{ source.name }}">{{ crate::assets::icon("trash")|safe }}</button>
           </form>

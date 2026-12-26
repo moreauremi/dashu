@@ -121,7 +121,7 @@ async fn moment_space(db: &SqlitePool, ctx: &Ctx, fallback: i64) -> AppResult<i6
         r#"SELECT e.space_id AS "space_id!: i64"
            FROM agenda_items e
            JOIN spaces sp ON sp.id = e.space_id
-           WHERE e.user_id = ? AND sp.archived_at IS NULL AND e.all_day = 0
+           WHERE e.user_id = ? AND sp.archived_at IS NULL AND e.all_day = 0 AND NOT e.doublon
              AND e.ends_at > ? AND e.starts_at < ?
            ORDER BY e.starts_at
            LIMIT 1"#,
@@ -479,7 +479,7 @@ pub async fn courses(
                   CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END AS "tag_color!: String"
            FROM agenda_items e
            JOIN spaces sp ON sp.id = e.space_id
-           WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND (e.all_day = 0 OR e.starts_at >= ?6) AND e.ends_at > ?4
+           WHERE e.user_id = ?1 AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND (e.all_day = 0 OR e.starts_at >= ?6) AND e.ends_at > ?4
            ORDER BY e.starts_at
            LIMIT ?5"#,
         user,
@@ -512,7 +512,7 @@ pub async fn courses(
     let has_sources = sqlx::query_scalar!(
         // Un agenda iCal ou un événement de dashu : il y a quelque chose à montrer.
         r#"SELECT COUNT(*) AS "n!: i64" FROM (
-               SELECT space_id FROM calendar_sources WHERE user_id = ?1
+               SELECT space_id FROM agendas_vus WHERE user_id = ?1
                UNION ALL SELECT space_id FROM events WHERE user_id = ?1
            )
            WHERE (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
@@ -766,13 +766,7 @@ pub async fn toggle_task(
     Path(id): Path<i64>,
     Query(Vue { vue }): Query<Vue>,
 ) -> AppResult<Response> {
-    // Comme sur le Kanban : une tâche cochée quitte « En cours », et une
-    // tâche récurrente crée la suivante.
-    let done = crate::tasks::done_of(&state.db, ctx.user.id, id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let status = if done { "todo" } else { "done" };
-    crate::tasks::set_status(&state.db, ctx.user.id, id, status).await?;
+    basculer(&state.db, ctx.user.id, id).await?;
     if vue.as_deref() == Some("jour") {
         return jour::section_a_rendre(&state.db, &ctx).await;
     }
@@ -780,6 +774,17 @@ pub async fn toggle_task(
         return jour::rail::section(&state.db, &ctx, portee).await;
     }
     tasks_widget(&state.db, &ctx, None).await
+}
+
+/// Coche ou décoche une tâche du compte (404 sinon). Comme sur le Kanban : une
+/// tâche cochée quitte « En cours », et une tâche récurrente crée la suivante.
+async fn basculer(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
+    let done = crate::tasks::done_of(db, user, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let status = if done { "todo" } else { "done" };
+    crate::tasks::set_status(db, user, id, status).await?;
+    Ok(())
 }
 
 /// `DELETE /tasks/{id}`
@@ -1191,8 +1196,8 @@ pub async fn quick_settings(
 ) -> AppResult<Response> {
     let now = time::now();
     let sources = sqlx::query!(
-        r#"SELECT last_fetched_at, last_error IS NOT NULL AS "failed!: bool"
-           FROM calendar_sources WHERE user_id = ?"#,
+        r#"SELECT last_fetched_at AS "last_fetched_at?: i64", last_error IS NOT NULL AS "failed!: bool"
+           FROM agendas_vus WHERE user_id = ?"#,
         ctx.user.id
     )
     .fetch_all(&state.db)

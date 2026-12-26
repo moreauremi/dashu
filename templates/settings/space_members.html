@@ -73,6 +73,8 @@
     </ul>
     {% if !space.mine %}<p class="hint">Dans un espace partagé, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>{% endif %}
 
+    {% if let Some(agendas) = agendas %}{% include "settings/_agenda_groupe.html" %}{% endif %}
+
     {% if space.mine %}
     {% if !pending.is_empty() %}
     <h3 class="space-archived-title">Invitations en attente</h3>

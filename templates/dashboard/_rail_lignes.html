@@ -4,7 +4,7 @@
   <li class="rail-ligne">
     <span class="rail-heure">{{ l.heure }}</span>
     <div class="rail-nom">
-      <strong>{{ l.nom }}</strong>
+      <a href="{{ l.moment }}"><strong>{{ l.nom }}</strong></a>
       {% if l.journee || l.en_cours || (!l.lieu.is_empty() && !finie) || l.space.is_some() %}
       <span class="rail-detail">
         {%- if l.journee %}toute la journée{% else if l.en_cours %}en cours{% endif %}

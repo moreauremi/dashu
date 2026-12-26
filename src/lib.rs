@@ -451,7 +451,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/widgets/aujourdhui", get(dashboard::jour::page))
         .route(
             "/widgets/aujourdhui/note",
-            post(dashboard::jour::ouvrir_note),
+            post(dashboard::jour::moment::ouvrir_note),
         )
         .route("/widgets/courses", get(dashboard::courses))
         .route("/widgets/tasks", get(dashboard::tasks))
@@ -887,6 +887,11 @@ pub fn build_router(state: AppState) -> Router {
         // Agenda
         .route("/calendar", get(calendar::page))
         .route("/calendar/refresh", post(calendar::refresh))
+        // La page d'un moment de l'agenda : sa note, ses tâches, son sujet.
+        .route("/moment", get(dashboard::jour::moment::page))
+        .route("/moment/tache", post(dashboard::jour::moment::tache))
+        .route("/moment/coche", post(dashboard::jour::moment::coche))
+        .route("/moment/sujet", post(dashboard::jour::moment::sujet))
         // Coller le lien de son emploi du temps, puis son nom et son espace.
         .route(
             "/calendar/ajouter",
@@ -895,6 +900,15 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/calendar/sources/{id}",
             get(calendar::ajout::source).post(calendar::ajout::modifier),
+        )
+        // Le partager avec un espace, puis l'en retirer.
+        .route(
+            "/calendar/sources/{id}/partager",
+            post(calendar::groupe::partager),
+        )
+        .route(
+            "/calendar/sources/{id}/retirer",
+            post(calendar::groupe::retirer),
         )
         // Événements créés dans dashu, copiés dans Google Agenda si relié.
         .route("/calendar/events/new", get(calendar::events::new_page))

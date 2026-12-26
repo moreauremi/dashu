@@ -9,6 +9,28 @@
     <p class="hint">Allume les outils que tu veux utiliser. Éteindre un outil le retire de tous tes espaces ; rien n'est supprimé, tout revient quand tu le rallumes. Pour le cacher dans un seul espace, va dans <a href="/settings/espaces">Réglages › Espaces</a>. L'Accueil reste toujours affiché.</p>
     <div class="tool-switches">
       {% for l in lignes %}
+      {% if crate::registry::onglet_alternance(l.tool) %}
+      {#- Alternance : un interrupteur pour le Journal et Candidatures ; allumé,
+          chaque onglet garde le sien. -#}
+      {% if l.tool.id == "journal" %}
+      <form method="post" action="/settings/modules/alternance" hx-post="/settings/modules/alternance" hx-trigger="change" hx-target="#modules-compte" hx-swap="outerHTML">
+        <label class="switch-row">
+          <input class="switch" type="checkbox" role="switch" name="actif" value="1"{% if crate::settings::modules::alternance(lignes) %} checked{% endif %}>
+          {{ crate::assets::icon("work")|safe }}
+          <span>Alternance</span>
+        </label>
+        <p class="hint">Ton journal et tes candidatures, réunis. Pour qui est en alternance ou en stage, ou en cherche un. Tes données restent, outil éteint ou non ; elles sont à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
+      </form>
+      {% endif %}
+      {% if crate::settings::modules::alternance(lignes) %}
+      <form class="switch-sous" method="post" action="/settings/modules/{{ l.tool.id }}" hx-post="/settings/modules/{{ l.tool.id }}" hx-trigger="change" hx-target="#modules-compte" hx-swap="outerHTML">
+        <label class="switch-row">
+          <input class="switch" type="checkbox" role="switch" name="actif" value="1"{% match l.etat %}{% when EtatCompte::Actif %} checked{% else %}{% endmatch %}>
+          <span>Onglet {{ l.tool.name }}</span>
+        </label>
+      </form>
+      {% endif %}
+      {% else %}
       {% match l.etat %}
       {% when EtatCompte::Accorde %}
       <div class="switch-row">
@@ -23,14 +45,8 @@
           {{ crate::assets::icon(l.tool.icon)|safe }}
           <span>{% if l.tool.id == "notes" %}Note rapide{% else %}{{ l.tool.name }}{% endif %}</span>
         </label>
-        {% if l.tool.id == "journal" %}
-        <p class="hint">Tes données restent, outil éteint ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
-        {% endif %}
         {% if l.tool.id == "minuteur" %}
         <p class="hint">Tes séances restent à toi, outil éteint ou non : aucune IA ne les lit, l'école ne les voit pas. <a href="/confidentialite">Confidentialité</a></p>
-        {% endif %}
-        {% if l.tool.id == "candidatures" %}
-        <p class="hint">Tes candidatures restent à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
         {% if l.tool.id == "tableaux" %}
         <p class="hint">Tes tableaux restent, outil éteint ou non. Un tableau d'un espace partagé est lu et modifié par tous ses membres. Aucune IA ne les lit. <a href="/confidentialite">Confidentialité</a></p>
@@ -40,6 +56,7 @@
         {% endif %}
       </form>
       {% endmatch %}
+      {% endif %}
       {% endfor %}
       {#- Premium d'une école (src/abonnement.rs) : grisés, non cliquables. -#}
       {% for (nom, icone, niveau) in grises %}

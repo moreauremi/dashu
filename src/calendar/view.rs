@@ -45,8 +45,10 @@ pub struct EventRow {
     pub tag: String,
     /// Couleur de cet espace (`blue`, `green`…), vide avec `tag`.
     pub tag_color: String,
-    /// Événement créé dans dashu (modifiable), `None` pour un cours iCal.
+    /// Événement créé dans dashu, `None` pour un cours iCal.
     pub event_id: Option<i64>,
+    /// Ce que la case ouvre : la page du moment, ou celle du module.
+    pub href: String,
 }
 
 /// Élément du bandeau « journée entière ».
@@ -56,17 +58,9 @@ pub struct AllDayItem {
     /// Couleurs, comme [`EventBox`] : la teinte du titre, et celle de l'espace d'origine (vide sans lui).
     pub color: u8,
     pub tag_color: String,
-    /// Formulaire de l'événement s'il vient de dashu, vide sinon.
     pub href: String,
     /// Vue Jour : heures d'un événement long (voir [`long_hours`]), vide sinon.
     pub hours: String,
-}
-
-/// Adresse du formulaire d'un événement de dashu, vide pour un cours iCal.
-fn href_of(row: &EventRow) -> String {
-    row.event_id
-        .map(|id| format!("/calendar/events/{id}"))
-        .unwrap_or_default()
 }
 
 pub struct Grid {
@@ -80,30 +74,6 @@ pub struct Grid {
     /// laissés hors de la grille, et la page du samedi pour les voir.
     pub weekend_hidden: usize,
     pub weekend_href: String,
-}
-
-impl Grid {
-    /// Réécrit l'adresse de chaque événement de dashu (`/calendar/events/{id}`)
-    /// avec `to(id)` : la fiche d'un client de 1Life ouvre ainsi une journée
-    /// dans le formulaire du module, et la même grille sert aux deux.
-    pub fn relink(&mut self, to: impl Fn(i64) -> String) {
-        let swap = |href: &mut String| {
-            if let Some(id) = href
-                .strip_prefix("/calendar/events/")
-                .and_then(|n| n.parse::<i64>().ok())
-            {
-                *href = to(id);
-            }
-        };
-        for day in &mut self.days {
-            for item in &mut day.all_day {
-                swap(&mut item.href);
-            }
-            for event in &mut day.events {
-                swap(&mut event.href);
-            }
-        }
-    }
 }
 
 pub struct HourMark {
@@ -222,7 +192,7 @@ fn layout(
                     },
                     color: ical::subject_color(&row.title),
                     tag_color: row.tag_color.clone(),
-                    href: href_of(row),
+                    href: row.href.clone(),
                     hours: if day_view && !row.all_day {
                         long_hours(row, day_start, day_end)
                     } else {
@@ -310,7 +280,7 @@ fn layout(
                         past: p.row.ends_at <= now,
                         tag: p.row.tag.clone(),
                         tag_color: p.row.tag_color.clone(),
-                        href: href_of(p.row),
+                        href: p.row.href.clone(),
                     }
                 })
                 .collect();
@@ -476,6 +446,7 @@ mod tests {
             tag: String::new(),
             tag_color: String::new(),
             event_id: None,
+            href: String::new(),
         }
     }
 
@@ -557,6 +528,7 @@ mod tests {
             tag: String::new(),
             tag_color: String::new(),
             event_id: None,
+            href: String::new(),
         }];
         let grid = build(&[date], &events, 0);
         assert_eq!(
@@ -600,30 +572,6 @@ mod tests {
         assert_eq!(grid.days[1].events[0].columns, 1);
         // La grille commence toujours à 8 h, pas à minuit.
         assert_eq!(grid.first_hour, 8);
-    }
-
-    #[test]
-    fn les_adresses_des_evenements_se_reecrivent() {
-        let date = NaiveDate::from_ymd_opt(2026, 11, 18).unwrap();
-        let start = time::day_start(date);
-        let mut own = event(
-            "Paramétrage",
-            utc(2026, 11, 18, 8, 0),
-            utc(2026, 11, 18, 16, 0),
-        );
-        own.event_id = Some(7);
-        let mut long = event("Formation", start, start + 86_400);
-        long.all_day = true;
-        long.event_id = Some(8);
-        let course = event("MATHS", utc(2026, 11, 18, 7, 0), utc(2026, 11, 18, 8, 0));
-        let mut grid = build(&[date], &[own, long, course], 0);
-        grid.relink(|id| format!("/1life/clients/3/journees/{id}"));
-        let day = &grid.days[0];
-        assert_eq!(day.all_day[0].href, "/1life/clients/3/journees/8");
-        let hrefs: Vec<&str> = day.events.iter().map(|e| e.href.as_str()).collect();
-        assert!(hrefs.contains(&"/1life/clients/3/journees/7"));
-        // Un cours iCal n'a toujours pas de lien.
-        assert!(hrefs.contains(&""));
     }
 
     #[test]

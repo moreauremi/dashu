@@ -154,7 +154,7 @@ async fn un_compte_qui_n_a_pas_active_le_module_recoit_404_partout() {
     let page = bob.get("/settings/modules").await;
     let form = between(
         &page.body,
-        r#"action="/settings/modules/candidatures""#,
+        r#"action="/settings/modules/alternance""#,
         "</form>",
     )
     .unwrap();

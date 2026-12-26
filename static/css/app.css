@@ -2017,8 +2017,7 @@ select:focus-visible,
   gap: 8px;
 }
 
-/* Événement de dashu dans la grille de l'agenda : toute la case est un lien
-   vers son formulaire (les cours des flux iCal ne s'ouvrent pas). */
+/* Événement dans la grille de l'agenda : toute la case est un lien vers sa page. */
 .ev-link {
   position: absolute;
   inset: 0;
@@ -13191,9 +13190,35 @@ ol.month-grid {
     hyphens: auto;
   }}
 
+/* Alternance (_alternance.html) : les onglets Journal et Candidatures ; au téléphone, 44 px sous le doigt. */
+.alternance-onglets {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 860px) {
+  .main .alternance-onglets.segmented {
+    border-radius: 25px;
+  }
+
+  .main .alternance-onglets.segmented > a {
+    height: 44px;
+    border-radius: 22px;
+  }
+}
+
+/* Réglages › Outils : un onglet d'Alternance, sous l'interrupteur de l'outil. */
+.switch-sous {
+  padding-left: 26px;
+}
+
 /* Journal d'alternance (src/journal) : bandeau, formulaire du jour, semaine. */
 .journal-bandeau {
   margin-bottom: 24px;
+}
+
+/* Le bleu des liens passe sous 4,5:1 sur le fond d'avertissement. */
+.journal-bandeau a {
+  color: inherit;
 }
 
 .journal-bandeau p {
@@ -19015,5 +19040,299 @@ form.color-picks {
 
   .perso-pied {
     padding: 0 4px;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   La page d'un moment de l'agenda (templates/dashboard/moment.html).
+   --------------------------------------------------------------------- */
+.moment {
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.moment-quand,
+.moment-details,
+.moment-lieu {
+  color: var(--text-2);
+}
+
+.moment-quand {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-tete h1 {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+  font: 700 28px/34px var(--font-ui);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.moment-lieu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.moment-lieu > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.moment-lieu .i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.moment-sujet {
+  margin-top: 14px;
+}
+
+.moment-sujet > summary {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 44px;
+  height: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  list-style: none;
+}
+
+.moment-sujet > summary::-webkit-details-marker {
+  display: none;
+}
+
+.moment-sujet[open] > summary .i {
+  rotate: 180deg;
+}
+
+.moment-sujet > .card {
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.moment-sujet .card > p {
+  padding: 14px 16px 10px;
+  color: var(--text-2);
+}
+
+.moment-sujet li button,
+.moment-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.moment-note:first-child {
+  border-top: 0;
+}
+
+@media (hover: hover) {
+.moment-sujet li button:hover,
+.moment-note:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+}
+
+.moment-sujet li button:focus-visible,
+.moment-note:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.moment-sujet li span,
+.moment-note > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.moment-sujet li [aria-current] {
+  font-weight: 600;
+}
+
+.moment-sujet li small,
+.moment-note > span > :last-child {
+  display: block;
+  color: var(--text-2);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.moment-sujet li .i,
+.moment-note > .i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.moment-actes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.moment-actes .btn,
+.moment-ajout .btn {
+  min-height: 44px;
+}
+
+.moment h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin: 28px 0 10px;
+  font: 600 18px/24px var(--font-ui);
+}
+
+.moment h2 small {
+  color: var(--text-2);
+  font: 400 14px/20px var(--font-ui);
+}
+
+.moment section > .card {
+  overflow: hidden;
+}
+
+.moment-vide {
+  padding: 16px;
+  color: var(--text-2);
+}
+
+.moment-vide strong {
+  display: block;
+  color: var(--text);
+}
+
+.moment .task {
+  min-height: 52px;
+  padding-block: 8px;
+}
+
+.moment .task-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.moment .task-text {
+  color: inherit;
+  text-decoration: none;
+}
+
+.moment-date {
+  display: block;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.moment-date.is-late {
+  color: var(--danger);
+}
+
+.moment-ajout {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.moment .tasks + .moment-ajout,
+.moment-sujet .moment-ajout {
+  border-top: 1px solid var(--border);
+}
+
+.moment-ajout input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.moment .hint {
+  margin-top: 8px;
+}
+
+/* Sur la journée et le rail, le nom d'un moment mène à sa page. */
+.jour-tete h2 a,
+.rail-now h3 a,
+.rail-min h3 a,
+.rail-ligne .rail-nom > a,
+.jour-lien {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+:is(.rail-now, .rail-min) h3 a:hover,
+.rail-ligne .rail-nom > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+}
+
+/* Toute la ligne ouvre le moment ; le bouton de la note reste au-dessus. */
+.jour-ligne,
+.rail-ligne {
+  position: relative;
+}
+
+:is(.jour-lien, .rail-ligne .rail-nom > a)::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+:is(.jour-lien, .rail-ligne .rail-nom > a):focus-visible {
+  outline: 0;
+}
+
+:is(.jour-lien, .rail-ligne .rail-nom > a):focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.jour-ligne > :is(.jour-note, form),
+.rail-ligne > :is(.rail-lien, form) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 860px) {
+  .moment-tete h1 {
+    font-size: 30px;
+    line-height: 36px;
+  }
+
+  /* Les cartes de la journée, pas les groupes nus des pages à en-tête de verre. */
+  .moment .card {
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--group);
+  }
+
+  .moment-ajout input {
+    font-size: 16px;
   }
 }

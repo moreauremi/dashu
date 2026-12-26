@@ -7,6 +7,8 @@
 //! * `fichiers/<espace>/<dossier>/…/<nom>` : chaque fichier, tel quel ;
 //! * `taches.csv` (séparateur `;`, pour Excel en français) ;
 //! * `agenda.ics` : les événements créés dans dashu ;
+//! * `moments.csv` : les notes et les tâches rattachées à un événement, et les
+//!   sujets corrigés ;
 //! * `LISEZMOI.txt` : ce qu'il y a dedans, et ce qui n'y est pas.
 //!
 //! Seuls les espaces du compte (archivés compris) : ni les espaces rejoints,
@@ -462,6 +464,39 @@ async fn write<W: AsyncWrite + Unpin>(
         zip.add_bytes("minuteur.csv", stamp, csv.as_bytes()).await?;
     }
 
+    // Un moment et son fil : ce qui tient à un événement, puis les sujets corrigés.
+    use crate::dashboard::jour::moment;
+    let liens = moment::liens_du_compte(db, user).await?;
+    let corrections = moment::corrections_du_compte(db, user).await?;
+    if !liens.is_empty() || !corrections.is_empty() {
+        let mut csv = String::from("\u{feff}espace;événement;date;quoi;contenu\r\n");
+        let espace = |id: &i64| space_names.get(id).cloned().unwrap_or_default();
+        let mut lignes = Vec::new();
+        // Ni les espaces rejoints, comme pour les notes et les tâches.
+        let a_moi = liens.iter().filter(|l| space_names.contains_key(&l.0));
+        for (id, titre, debut, note, tache) in a_moi {
+            let (quoi, contenu) = match (note, tache) {
+                (Some(note), _) => {
+                    let lue = crate::notes::cle::lire_note(db, *note).await?;
+                    ("note", lue.unwrap_or_default().0)
+                }
+                (_, tache) => ("tâche", tache.clone().unwrap_or_default()),
+            };
+            let date = time::paris(*debut).format("%Y-%m-%d %H:%M").to_string();
+            lignes.push([espace(id), titre.clone(), date, quoi.into(), contenu]);
+        }
+        for (id, nom, sujet) in &corrections {
+            let sujet = if sujet.is_empty() { "aucun" } else { sujet };
+            let vide = String::new();
+            lignes.push([espace(id), nom.clone(), vide, "sujet".into(), sujet.into()]);
+        }
+        for ligne in lignes {
+            csv.push_str(&ligne.map(|v| csv_field(&v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("moments.csv", stamp, csv.as_bytes()).await?;
+    }
+
     // Révisions : les fiches des espaces du compte et sa progression, tant qu'il
     // en a, que le module soit allumé ou non.
     let fiches = crate::revisions::export_compte(db, user).await?;
@@ -546,6 +581,7 @@ fn readme(email: &str, now: i64) -> String {
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
+         moments.csv  tes notes et tes tâches rattachées à un événement, et les sujets que tu as corrigés, s'il y en a\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même outil éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
          annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
