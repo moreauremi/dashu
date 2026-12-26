@@ -364,6 +364,8 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
     alice.get("/e/ecole/").await;
     // Sans agenda ni tâche : pas de courbe plate au-dessus de « Ajoute ton emploi du temps ».
     assert!(!jour(&mut alice).await.contains(r#"class="courbe""#));
+    let semaine = "/e/ecole/calendar?view=week";
+    assert!(!alice.get(semaine).await.body.contains("cal-courbe"));
 
     tache(&app, "TP SQL", Some(0)).await;
     tache(&app, "QCM", Some(0)).await;
@@ -392,9 +394,8 @@ async fn la_courbe_de_la_semaine_dit_les_chiffres_de_chaque_jour() {
         assert!(!page.body.contains(r#"class="courbe""#), "{vue}");
     }
 
-    // Ordinateur : la courbe sur les colonnes de la Semaine, dès que l'espace a un agenda.
-    let semaine = "/e/ecole/calendar?view=week";
-    assert!(!alice.get(semaine).await.body.contains("cal-courbe"));
+    // Ordinateur : la courbe sur les colonnes de la Semaine, avec un agenda ou une tâche datée.
+    assert!(alice.get(semaine).await.body.contains("cal-courbe"));
     cours(&app, "ecole", "Oral blanc", 0, 3600).await;
     let page = alice.get(semaine).await.body;
     let colonnes = page.matches("class=\"cal-dayhead").count();
