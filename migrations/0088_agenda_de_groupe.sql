@@ -13,6 +13,13 @@ CREATE INDEX calendar_events_by_time ON calendar_events (source_id, starts_at, e
 -- L'agenda où un lien a été posé (0087) : lui seul le déplace, tant qu'on le
 -- voit. Sinon l'agenda partagé par un autre, avec le même `uid`, le pourrait.
 ALTER TABLE moment_liens ADD COLUMN source_id INTEGER;
+-- Les liens posés avant : l'agenda du compte qui a cet `uid`.
+UPDATE moment_liens SET source_id = (
+    SELECT c.source_id FROM calendar_sources s JOIN calendar_events c ON c.source_id = s.id
+     WHERE s.user_id = moment_liens.user_id AND c.uid = moment_liens.uid
+       AND c.starts_at = moment_liens.debut
+     LIMIT 1)
+ WHERE uid <> '';
 
 -- Les agendas que chaque compte voit : les siens, et ceux partagés dans ses
 -- espaces. Jamais l'adresse, qui est un secret.

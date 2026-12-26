@@ -323,7 +323,10 @@ pub async fn page(
     let prefs = Prefs::of(&ctx.user);
     let (dates, hidden) = if is_week {
         let samedi = monday + Duration::days(5);
-        let ce_week_end = taches.iter().filter(|t| t.jour >= samedi).count();
+        let ce_week_end = taches
+            .iter()
+            .filter(|t| t.jour >= samedi && !t.faite)
+            .count();
         week_days(monday, &events, ce_week_end, &prefs.week)
     } else {
         (vec![date], 0)
