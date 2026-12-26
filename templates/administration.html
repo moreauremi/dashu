@@ -26,7 +26,7 @@
         <div><dt>Comptes actifs</dt><dd><strong>{{ d.comptes_actifs }}</strong></dd></div>
         <div><dt>Notes ouvertes en direct</dt><dd><strong>{{ d.notes }}</strong></dd></div>
       </dl>
-      <p>{% if let Some((web, app)) = d.web_app %}Sessions sur le web : {{ web }}. Dans l'app iPhone : {{ app }}.{% else %}Le partage entre le web et l'app iPhone s'affiche à partir de 3 comptes de chaque côté.{% endif %}</p>
+      <p>{% if let Some((web, app)) = d.web_app %}Sessions sur le web : {{ web }}. Dans l'app iPhone : {{ app }}.{% else %}Le partage entre le web et l'app iPhone s'affiche à partir de 3 comptes de chaque côté.{% endif %}</p>
       <p class="hint">Le web compte les 10 dernières minutes. L'app iPhone compte la dernière heure, car elle ne se signale qu'une fois par heure.</p>
     </div>
   </section>
@@ -64,7 +64,7 @@
           </tbody>
         </table>
       </details>
-      <p class="hint">Un jour commence à minuit, heure UTC : 1 h du matin à Paris en hiver, 2 h en été.</p>
+      <p class="hint">Un jour commence à minuit, heure UTC : 1 h du matin à Paris en hiver, 2 h en été.</p>
       {% else %}
       <p>Le détail s'affiche à partir de {{ detail_min }} comptes, pour qu'on ne reconnaisse personne.</p>
       {% endif %}
@@ -106,7 +106,7 @@
         </tbody>
       </table>
       {% endif %}
-      <p class="hint">Un appareil ou un navigateur qui sert à moins de 3 comptes va dans « Autres ». Si « Autres » reste trop petit, un autre type le rejoint. Ces nombres sont arrondis à 5 près.</p>
+      <p class="hint">Un appareil ou un navigateur qui sert à moins de 3 comptes va dans « Autres ». Si « Autres » reste trop petit, un autre type le rejoint. Ces nombres sont arrondis à 5 près.</p>
     </div>
   </section>
   {% endif %}
