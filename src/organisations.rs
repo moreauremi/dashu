@@ -22,8 +22,8 @@ use crate::web::AppError;
 /// Plafond de stockage d'un compte d'organisation, écrit à sa création (C8).
 pub const QUOTA_OCTETS: i64 = 2 * 1024 * 1024 * 1024;
 /// Invitations dans un espace qu'un compte d'organisation peut tenter par
-/// 24 heures, réussies ou non (R4).
-pub const INVITATIONS_PAR_JOUR: i64 = 10;
+/// 24 heures, réussies ou non (R4) : une classe entière en une fois.
+pub const INVITATIONS_PAR_JOUR: i64 = 60;
 /// Jours gardés dans `activite_jour` (purge horaire).
 pub const ACTIVITE_JOURS: i64 = 90;
 
@@ -33,7 +33,7 @@ pub const INVITATION_NEUTRE: &str =
     "Si cette personne a un compte dans ton école, elle recevra l'invitation.";
 /// Refus au-delà de [`INVITATIONS_PAR_JOUR`].
 pub const INVITATIONS_EPUISEES: &str =
-    "Tu as déjà fait 10 invitations aujourd'hui : réessaie demain.";
+    "Tu as déjà fait 60 invitations aujourd'hui : réessaie demain.";
 
 /// Accès à un espace (propriétaire et membre) ou à une conversation (0070,
 /// 0073) qui croise deux organisations, ou une organisation et un compte

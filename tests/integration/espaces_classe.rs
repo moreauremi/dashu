@@ -278,7 +278,16 @@ async fn dans_une_ecole_la_liste_ne_dit_pas_qui_a_un_compte() {
     assert_eq!(pages[0], pages[1]);
     assert_eq!(invitations(&app).await, 2);
 
-    // Dix par jour : quatre sont comptées, six passent, deux restent.
+    // Soixante par jour : quatre sont comptées, cinquante posées dans la base ;
+    // six passent, deux restent.
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50)
+         INSERT INTO invitations_tentees (user_id, at) SELECT ?, unixepoch() FROM n",
+    )
+    .bind(app.user_id(A1).await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
     let liste: Vec<String> = (0..8).map(|i| format!("x{i}@ecole-a.test")).collect();
     let r = inviter(&mut a1, ecole, &[("membre", &liste.join(";"))]).await;
     assert!(r.body.contains("6 demandes prises en compte"));

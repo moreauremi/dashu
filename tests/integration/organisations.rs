@@ -516,8 +516,16 @@ async fn invitations_entre_ecoles_reponse_unique_et_plafond() {
     );
     assert_eq!(count(&app, invitations).await, 2);
 
-    // Plafond : 5 essais faits par A1, 4 de plus ; le 10e passe, le 11e
-    // est refusé.
+    // Plafond : 5 essais faits par A1, 50 posés dans la base, 4 de plus ; le
+    // 60e passe, le 61e est refusé.
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50)
+         INSERT INTO invitations_tentees (user_id, at) SELECT ?, unixepoch() FROM n",
+    )
+    .bind(app.user_id(A1).await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
     for _ in 0..4 {
         inviter(&app, &mut a1, A1, "x@ecole-a.test").await;
     }
