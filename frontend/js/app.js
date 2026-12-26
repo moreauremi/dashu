@@ -1980,11 +1980,11 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       return;
     }
 
-    // Raccourcis : jamais pendant une saisie ni avec Ctrl, Cmd ou Alt.
-    if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event)) return;
+    // Raccourcis : jamais pendant une saisie, avec Ctrl, Cmd ou Alt, ni sous une fenêtre ou un menu ouvert.
+    if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event) || $("dialog[open], [popover]:popover-open")) return;
 
-    // « / » ouvre la barre de commandes (sauf par-dessus une autre fenêtre).
-    if (event.key === "/" && !$("dialog[open]")) {
+    // « / » ouvre la barre de commandes.
+    if (event.key === "/") {
       event.preventDefault();
       return askBar();
     }
@@ -2002,7 +2002,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     } else if (key === "n") {
       event.preventDefault();
       go("n");
-    } else if (key === "j" && !$("dialog[open]")) {
+    } else if (key === "j") {
       basculerRail();
     }
   });
