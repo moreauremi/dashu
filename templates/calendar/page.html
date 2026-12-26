@@ -91,7 +91,7 @@
     quand on défile : le « aujourd'hui » et le « + » restent sous le pouce. -#}
 <div class="bar-search bar-seul bar-cal">
   <a class="gbtn gbtn-txt glass" href="{{ today_href }}">Aujourd'hui</a>
-  {% if !groupe_href.is_empty() %}<a class="gbtn gbtn-txt glass" href="{{ groupe_href }}">Agenda du groupe</a>{% endif %}
+  {% if !groupe_href.is_empty() %}<a class="gbtn gbtn-txt glass" href="{{ groupe_href }}" aria-label="Agenda du groupe">Groupe</a>{% endif %}
   <a class="gbtn gbtn-big glass" href="{{ new_href }}" aria-label="Nouvel événement">{{ crate::assets::icon("plus")|safe }}</a>
 </div>
 </div>

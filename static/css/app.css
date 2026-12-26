@@ -16166,6 +16166,11 @@ html {
     justify-content: space-between;
   }
 
+  /* « Aujourd'hui », « Groupe » et « + » : une ligne, même à la plus grande taille. */
+  .bar-cal:has(.gbtn-txt + .gbtn-txt) .gbtn-txt {
+    padding: 0 12px;
+  }
+
   /* Grille horaire d'une journée : sans cadre, 52 px de marge pour les heures, 60 px par heure. */
   .cal-page .cal {
     --gutter: 52px;
