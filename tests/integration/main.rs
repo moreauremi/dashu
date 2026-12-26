@@ -10,6 +10,7 @@ mod accueil_jour;
 mod adresse;
 mod agenda_ajout;
 mod agenda_evenements;
+mod agenda_groupe;
 mod aide;
 mod annonces;
 mod annuaire_ecole;

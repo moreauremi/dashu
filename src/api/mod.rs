@@ -39,7 +39,7 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::appli::Identite;
 use crate::auth::{ratelimit, tokens};
-use crate::calendar::ical;
+use crate::calendar::{ical, sync};
 use crate::notes::cle::cle;
 use crate::notes::{self, markdown};
 use crate::registry;
@@ -1864,7 +1864,7 @@ pub(crate) async fn calendar_events(
                   e.all_day AS "all_day!: bool", e.space_id AS "space_id!: i64",
                   e.event_id AS "event_id?: i64"
            FROM agenda_items e
-           WHERE e.user_id = ?1 AND (?2 IS NULL OR e.space_id = ?2)
+           WHERE e.user_id = ?1 AND (?2 IS NULL AND NOT e.doublon OR e.space_id = ?2)
              AND e.ends_at > ?3 AND e.starts_at < ?4
            ORDER BY e.starts_at, e.ends_at
            LIMIT 1000"#,
@@ -1906,27 +1906,13 @@ pub(crate) async fn refresh_calendar(
 }
 
 pub(crate) async fn calendar_refresh(state: &AppState, user: &ApiUser) -> ApiResult<RefreshOut> {
-    let sources = sqlx::query!(
-        r#"SELECT id AS "id!", ical_url FROM calendar_sources WHERE user_id = ?"#,
-        user.id
-    )
-    .fetch_all(&state.db)
-    .await?;
+    let sources = sync::a_relire(&state.db, user.id, None, false).await?;
     if !sources.is_empty() {
         ratelimit::passer(&state.debit_flux, &user.id).map_err(ApiError::trop_d_appels)?;
     }
-    let mut failures = 0;
-    for source in &sources {
-        if crate::calendar::sync::sync_source(state, source.id, &source.ical_url)
-            .await
-            .is_err()
-        {
-            failures += 1;
-        }
-    }
     Ok(RefreshOut {
         sources: sources.len(),
-        failures,
+        failures: sync::relire(state, &sources).await,
     })
 }
 

@@ -436,6 +436,8 @@ async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Opt
     )
     .execute(&mut *tx)
     .await?;
+    // Les agendas partagés avec un groupe lui restent aussi (dit avant de partager).
+    crate::calendar::groupe::confier(&mut tx, user, None).await?;
     // Temporaire (onglet Outils) reste à son auteur : effacé plus bas.
     sqlx::query!(
         "UPDATE files SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = files.space_id)

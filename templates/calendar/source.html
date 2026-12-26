@@ -13,6 +13,32 @@
   </div>
 </header>
 
+{% if let Some(c) = cible %}
+{#- Avant de partager : ce que le groupe verra, et ce que devient le lien. -#}
+<section class="card form-card" aria-labelledby="edt-bilan">
+  <div class="card-body">
+    <div class="edt-bilan">
+      <h2 id="edt-bilan">{{ bilan }}</h2>
+      {% if c.exemples.is_empty() %}
+      <p>Aucune date à venir pour l'instant.</p>
+      {% else %}
+      <p>Les prochaines :</p>
+      <ul>{% for exemple in c.exemples %}<li>{{ exemple }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+    <p><strong>Tout le groupe « {{ c.nom }} » verra ces dates</strong>, avec leur lieu. Vérifie que c'est bien l'agenda du groupe, pas ton agenda personnel.</p>
+    <p class="hint">{{ crate::calendar::groupe::APRES_DEPART }} Personne ne peut relire le lien. L'agenda passe dans l'espace « {{ c.nom }} » : tu l'y retrouves, et dans Perso.</p>
+    <div class="space-actions">
+      <form method="post" action="/calendar/sources/{{ id }}/partager">
+        <input type="hidden" name="espace" value="{{ c.id }}">
+        <button class="btn btn-primary" type="submit">{% if c.autres == 0 %}Partager avec le groupe{% else if c.autres == 1 %}Partager avec l'autre personne{% else %}Partager avec les {{ c.autres }} autres{% endif %}</button>
+      </form>
+      <a class="btn" href="/calendar/sources/{{ id }}">Garder pour moi</a>
+    </div>
+    <p class="hint">Mauvais lien ? Supprime cet agenda dans <a href="/settings/agenda">Réglages › Agenda et tâches</a>.</p>
+  </div>
+</section>
+{% else %}
 <section class="card form-card" aria-labelledby="edt-bilan">
   <div class="card-body">
     <div class="edt-bilan">
@@ -27,18 +53,28 @@
     </div>
     {% if let Some(e) = erreur %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}Dernière synchro en échec : {{ e }}.</p>{% endif %}
     <div><a class="btn btn-primary" href="{{ agenda_href }}">Voir mon agenda</a></div>
-    <p class="hint">Survol relit ton emploi du temps toutes les heures.</p>
+    {% if let Some(g) = partage %}
+    <p>Partagé avec « {{ g }} » : tous ses membres ont ces dates.</p>
+    <form method="post" action="/calendar/sources/{{ id }}/retirer" hx-confirm="Retirer « {{ nom }} » du groupe ? Ses dates disparaissent chez tout le monde, chez toi aussi. Rien d'autre n'est effacé.">
+      <button class="btn btn-danger-outline" type="submit">Retirer du groupe</button>
+    </form>
+    <p class="hint">{{ crate::calendar::groupe::APRES_DEPART }} Un agenda se partage avec un seul groupe.</p>
+    {% endif %}
+    <p class="hint">Survol relit {% if partage.is_some() %}cet agenda{% else %}ton emploi du temps{% endif %} toutes les heures.</p>
   </div>
 </section>
 
 <section class="card form-card" aria-labelledby="edt-regler">
-  <header class="card-head"><h2 id="edt-regler">Nom et espace</h2></header>
+  <header class="card-head"><h2 id="edt-regler">{% if partage.is_some() %}Nom{% else %}Nom et espace{% endif %}</h2></header>
   <div class="card-body">
     <form class="stack" method="post" action="/calendar/sources/{{ id }}">
       <label class="field">
         <span class="field-label">Nom</span>
         <input type="text" name="name" value="{{ nom }}" maxlength="60" required autocomplete="off">
       </label>
+      {% if partage.is_some() %}
+      <input type="hidden" name="space_id" value="{{ space_id }}">
+      {% else %}
       <label class="field">
         <span class="field-label">Espace</span>
         <select name="space_id">
@@ -48,8 +84,10 @@
         </select>
         <span class="hint">Tes cours prennent la couleur de cet espace. Toi seul les vois, même dans un espace partagé.</span>
       </label>
+      {% endif %}
       <div><button class="btn" type="submit">Enregistrer</button></div>
     </form>
   </div>
 </section>
+{% endif %}
 {% endblock %}

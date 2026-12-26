@@ -986,7 +986,7 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 **Ce qui reste à chacun**, même dans un espace partagé :
 
-- les **agendas** : un agenda iCal rattaché à un espace partagé n'est vu que par celui qui l'a ajouté, parce que son adresse est secrète ;
+- les **agendas** : un agenda iCal rattaché à un espace partagé n'est vu que par celui qui l'a ajouté, parce que son adresse est secrète, sauf s'il l'a partagé avec le groupe (« L'agenda d'un groupe », plus bas) ;
 - le dossier **Temporaire** et les envois en cours. La copie gardée, compressée ou convertie arrive dans l'espace pour tous.
 
 **Ce que seul le propriétaire fait** : renommer l'espace, changer sa couleur, son icône et ses règles automatiques, l'archiver, le supprimer, inviter et retirer des membres. Le serveur le vérifie, ce n'est pas seulement caché.
@@ -1001,6 +1001,16 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 - si l'espace était son espace « moment », ce réglage revient au défaut.
 
 **Archiver ou supprimer un espace partagé** (propriétaire seulement) : il est archivé ou supprimé pour tous. « Transférer le contenu » ne propose que les espaces du propriétaire. Les agendas des membres reviennent dans leur Perso.
+
+**L'agenda d'un groupe** (26 décembre 2026) : dans la page Membres (ou sa fenêtre), un membre colle le lien iCal de l'agenda commun. Le lien est lu et gardé **privé**, dans son École ou son Perso ; sa page montre combien de dates et les trois prochaines, puis « Partager avec les 26 autres ». Partagé (`calendar_sources.partagee`), l'agenda passe dans l'espace du groupe : tous les membres en ont les dates, dès qu'ils rejoignent et jusqu'à ce qu'ils partent, sur l'Accueil, l'Agenda, le rail, la recherche, l'API et les rappels de cours.
+
+- Un lien déjà dans Survol se partage tel quel, sans une deuxième lecture. Un agenda rangé dans un espace partagé sans avoir été partagé reste privé.
+- **Le lien ne se relit nulle part**, ni par celui qui l'a collé, ni par le propriétaire (Réglages et l'API n'en donnent que le domaine à qui le gère) ; les membres ne voient que le nom de l'agenda.
+- Cinq agendas partagés au plus par espace, jamais deux fois le même lien. La personne qui l'a collé et le propriétaire de l'espace le retirent ; ses dates disparaissent chez tous.
+- La personne part ou supprime son compte : l'agenda reste au groupe, confié au propriétaire de l'espace. C'est dit avant de partager. Contenu versé dans un autre espace : il redevient privé.
+- Une date que l'on a aussi dans un agenda à soi ne s'affiche et ne se rappelle qu'une fois ; l'espace du groupe la montre toujours (vue `agenda_items`, colonne `doublon`).
+- « Rafraîchir » ne relit pas un agenda partagé tenté depuis moins de cinq minutes.
+- L'invitation dit combien de dates a le groupe, sans les montrer.
 
 **Adresses.** Chaque membre a son propre identifiant d'adresse pour l'espace : celui du propriétaire (`/e/projet-bts/`), ou suffixé (`/e/projet-bts-2/`) s'il est déjà pris chez lui. Il n'est jamais `perso`.
 
@@ -1045,7 +1055,7 @@ La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de
 - [ ] Accepter au-delà de 8 espaces est refusé
 - [ ] Un membre voit, crée, modifie, range et supprime les notes, fichiers, dossiers et tâches de l'espace ; un compte qui n'en est pas membre reçoit 404
 - [ ] Les tags d'un espace partagé sont communs ; deux tags de même nom ne s'affichent qu'une fois
-- [ ] Les agendas et Temporaire d'un membre restent invisibles aux autres
+- [ ] Les agendas et Temporaire d'un membre restent invisibles aux autres, sauf un agenda partagé avec le groupe
 - [ ] Un membre ne renomme, n'archive, ne supprime l'espace ni n'invite (refus du serveur)
 - [ ] Quitter ou être retiré coupe l'accès, laisse le contenu, ramène ses agendas dans son Perso et révoque ses liens de partage
 - [ ] Deux membres dont l'un a déjà un espace du même identifiant ouvrent chacun le partagé à sa propre adresse

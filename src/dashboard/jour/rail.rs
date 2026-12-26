@@ -95,7 +95,7 @@ pub async fn compte_neuf(db: &SqlitePool, user: &crate::auth::session::User) -> 
         return Ok(false);
     }
     Ok(sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1)
+        "SELECT NOT EXISTS (SELECT 1 FROM agendas_vus WHERE user_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM events WHERE user_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM tasks
                              WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))",

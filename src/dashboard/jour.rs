@@ -154,7 +154,7 @@ async fn evenements(
                   e.event_id IS NULL AS cours
            FROM agenda_items e
            WHERE e.user_id = ?1
-             AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
+             AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
              AND e.ends_at > ?4 AND e.starts_at < ?5 AND (?6 OR e.all_day = 0)
            ORDER BY e.all_day DESC, e.starts_at, e.ends_at
            LIMIT ?7"#,
@@ -457,7 +457,7 @@ pub(crate) async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
     Ok(sqlx::query_scalar(
         r#"SELECT EXISTS (
                SELECT 1 FROM (
-                   SELECT space_id FROM calendar_sources WHERE user_id = ?1
+                   SELECT space_id FROM agendas_vus WHERE user_id = ?1
                    UNION ALL SELECT space_id FROM events WHERE user_id = ?1
                )
                WHERE ?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2

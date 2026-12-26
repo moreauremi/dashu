@@ -288,7 +288,7 @@ pub async fn semaine(
         r#"SELECT e.starts_at, e.ends_at, e.event_id IS NULL, NULL
            FROM agenda_items e
            WHERE e.user_id = ?1 AND e.all_day = 0 AND e.ends_at > ?3 AND e.starts_at < ?4
-             AND (?2 IS NULL AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
+             AND (?2 IS NULL AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
            UNION ALL
            SELECT 0, 0, 0, due_date
            FROM tasks

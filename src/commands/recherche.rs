@@ -259,12 +259,12 @@ async fn des_fichiers(
 
 /// Événements, par leur titre et leur lieu : ceux à venir d'abord, puis les
 /// derniers passés. Un événement reste à son auteur, même dans un espace
-/// partagé (`agenda_items.user_id`).
+/// partagé ; les dates d'un agenda de groupe sont à tous ses membres (`agenda_items`).
 async fn des_evenements(ctx: &Ctx, state: &AppState, mots: &[String]) -> AppResult<Vec<Trouve>> {
     let now = time::now();
     let lignes: Vec<(i64, String, String, i64, bool)> = sqlx::query_as(&format!(
         "SELECT space_id, title, location, starts_at, all_day FROM agenda_items
-          WHERE user_id = ?1 AND space_id IN {VISIBLES}
+          WHERE user_id = ?1 AND NOT doublon AND space_id IN {VISIBLES}
           ORDER BY ends_at <= ?2, abs(starts_at - ?2)
           LIMIT ?3"
     ))

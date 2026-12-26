@@ -1,0 +1,778 @@
+//! L'agenda d'un groupe (`src/calendar/groupe.rs`) : un lien collé une fois, les
+//! dates chez tous les membres, et chez eux seulement ; le lien nulle part.
+//!
+//! Alice possède l'espace, Bob colle le lien, Claire rejoint, David n'en est pas.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use axum::http::{Method, StatusCode};
+use axum::routing::get;
+use dashu::time;
+
+use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, device, fake_service, subscription};
+use crate::common::{between, token};
+use crate::export::read_zip;
+
+const CLAIRE: &str = "claire@example.test";
+const DAVID: &str = "david@example.test";
+/// Le jeton du lien : c'est lui qu'on cherche, l'adresse seule n'est pas un secret.
+const SECRET: &str = "jetondugroupetressecret";
+
+/// Un compte connecté une fois pour tout l'essai (cinq connexions d'affilée au
+/// plus par compte), et son jeton d'API.
+struct Compte {
+    nom: &'static str,
+    web: Client,
+    jeton: String,
+}
+
+struct Gens {
+    alice: Compte,
+    bob: Compte,
+    claire: Compte,
+    david: Compte,
+}
+
+async fn compte(app: &TestApp, nom: &'static str) -> Compte {
+    Compte {
+        nom,
+        web: app.logged_in(nom).await,
+        jeton: token(app, nom, "Essai").await,
+    }
+}
+
+/// Quatre comptes ; École d'Alice est partagée avec Bob. Rend l'espace.
+async fn groupe(app: &TestApp) -> (i64, Gens) {
+    app.add_user(CLAIRE).await;
+    app.add_user(DAVID).await;
+    let gens = Gens {
+        alice: compte(app, ALICE).await,
+        bob: compte(app, BOB).await,
+        claire: compte(app, CLAIRE).await,
+        david: compte(app, DAVID).await,
+    };
+    app.share_space(ALICE, "ecole", BOB).await;
+    (app.space_id(ALICE, "ecole").await, gens)
+}
+
+fn demain_midi() -> i64 {
+    time::day_start(time::paris_date(time::now()) + chrono::Days::new(1)) + 12 * 3600
+}
+
+/// Un agenda de `qui`, rangé dans `espace`, avec une date demain à midi.
+async fn agenda(app: &TestApp, qui: &str, espace: i64, lien: &str, titre: &str) -> i64 {
+    let source: i64 = sqlx::query_scalar(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, last_fetched_at, created_at)
+         VALUES (?, ?, 'Agenda commun', ?, ?, 0) RETURNING id",
+    )
+    .bind(app.user_id(qui).await)
+    .bind(espace)
+    .bind(lien)
+    .bind(time::now())
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at)
+         VALUES (?, 'uid-' || ?, ?, 'Salle A03', ?, ?)",
+    )
+    .bind(source)
+    .bind(source)
+    .bind(titre)
+    .bind(demain_midi())
+    .bind(demain_midi() + 3600)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    source
+}
+
+fn lien(n: u32) -> String {
+    format!("https://campus.example.test/{n}.ics?k={SECRET}")
+}
+
+/// L'agenda du groupe, collé et partagé par Bob comme sur le site.
+async fn partage(app: &TestApp, bob: &mut Compte, espace: i64) -> i64 {
+    let perso = app.space_id(BOB, "perso").await;
+    let source = agenda(app, BOB, perso, &lien(1), "ZOOLOGIE").await;
+    let r = partager(&mut bob.web, source, espace).await;
+    assert_eq!(r, StatusCode::SEE_OTHER);
+    assert_eq!(etat(app, source).await, Some((BOB.into(), espace, true)));
+    source
+}
+
+async fn partager(client: &mut Client, source: i64, espace: i64) -> StatusCode {
+    client
+        .post(
+            &format!("/calendar/sources/{source}/partager"),
+            &[("espace", &espace.to_string())],
+        )
+        .await
+        .status
+}
+
+/// (qui le gère, espace, partagé) ; `None` : effacé.
+async fn etat(app: &TestApp, source: i64) -> Option<(String, i64, bool)> {
+    sqlx::query_as(
+        "SELECT u.email, s.space_id, s.partagee FROM calendar_sources s JOIN users u ON u.id = s.user_id WHERE s.id = ?",
+    )
+    .bind(source)
+    .fetch_optional(&app.state.db)
+    .await
+    .unwrap()
+}
+
+/// Partout où `qui` lit des dates, depuis Perso : Agenda (jour et semaine),
+/// Accueil du téléphone, widget, recherche, API, et le rail de l'Accueil.
+async fn lectures(app: &TestApp, qui: &mut Compte) -> Vec<(String, String)> {
+    let jour = time::paris_date(demain_midi()).format("%Y-%m-%d");
+    let mut pages = Vec::new();
+    for vue in ["day", "week"] {
+        let page = format!("/e/perso/calendar?view={vue}&date={jour}");
+        let r = qui.web.get(&page).await;
+        assert_eq!(r.status, StatusCode::OK, "{page}");
+        pages.push((page, r.body));
+    }
+    // Le rail n'est pas là pour un compte tout neuf, qui n'a encore aucune date.
+    let accueil = qui.web.get("/e/perso/").await.body;
+    let rail = between(&accueil, r#"<div id="rail-corps" hx-get=""#, "\"")
+        .map(|adresse| adresse.replace("&#38;", "&").replace("&amp;", "&"));
+    let fragments = [
+        "/e/perso/widgets/aujourdhui".to_string(),
+        "/e/perso/widgets/courses".into(),
+        "/cmd/recherche?q=zoologie".into(),
+    ];
+    for page in fragments.into_iter().chain(rail) {
+        let r = qui.web.get_fragment(&page).await;
+        assert_eq!(r.status, StatusCode::OK, "{page}");
+        pages.push((page, r.body));
+    }
+    let (status, json) = app
+        .api(Method::GET, "/api/v1/calendar", None, Some(&qui.jeton))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    pages.push(("api".into(), json.to_string()));
+    pages
+}
+
+/// Les pages où `qui` voit la date du groupe.
+async fn voit(app: &TestApp, qui: &mut Compte) -> Vec<String> {
+    lectures(app, qui)
+        .await
+        .into_iter()
+        .filter(|(_, corps)| corps.to_uppercase().contains("ZOOLOGIE"))
+        .map(|(page, _)| page)
+        .collect()
+}
+
+async fn assert_voit(app: &TestApp, qui: &mut Compte) {
+    let vues = voit(app, qui).await;
+    assert_eq!(vues.len(), 7, "{} ne voit que {vues:?}", qui.nom);
+}
+
+async fn assert_ne_voit_rien(app: &TestApp, qui: &mut Compte) {
+    let vues = voit(app, qui).await;
+    assert!(vues.is_empty(), "{} voit {vues:?}", qui.nom);
+}
+
+#[tokio::test]
+async fn tous_les_membres_ont_les_dates_et_eux_seuls() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    // Rangé dans l'espace partagé sans être partagé, comme avant : privé.
+    agenda(&app, BOB, espace, &lien(9), "Secret de Bob").await;
+    for (_, corps) in lectures(&app, &mut g.alice).await {
+        assert!(!corps.contains("Secret de Bob"));
+    }
+
+    partage(&app, &mut g.bob, espace).await;
+    assert_voit(&app, &mut g.alice).await;
+    assert_voit(&app, &mut g.bob).await;
+    assert_ne_voit_rien(&app, &mut g.claire).await;
+    assert_ne_voit_rien(&app, &mut g.david).await;
+    for (_, corps) in lectures(&app, &mut g.alice).await {
+        assert!(!corps.contains("Secret de Bob"));
+    }
+
+    // Claire rejoint : tout de suite.
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    assert_voit(&app, &mut g.claire).await;
+    assert_ne_voit_rien(&app, &mut g.david).await;
+
+    // Retirée : plus rien, à la requête suivante.
+    let claire = app.user_id(CLAIRE).await;
+    let r = g
+        .alice
+        .web
+        .post(
+            &format!("/settings/spaces/{espace}/members/{claire}/remove"),
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_ne_voit_rien(&app, &mut g.claire).await;
+    assert_voit(&app, &mut g.bob).await;
+}
+
+/// Le jeton du lien n'est dans aucune page, adresse, archive ni réponse d'API.
+async fn lien_introuvable(app: &TestApp, g: &mut Gens, espace: i64, source: i64) {
+    for qui in [&mut g.alice, &mut g.bob, &mut g.david] {
+        for (page, corps) in lectures(app, qui).await {
+            assert!(!corps.contains(SECRET), "{} {page}", qui.nom);
+        }
+        for page in [
+            "/e/perso/".to_string(),
+            "/settings/agenda".into(),
+            "/settings/espaces".into(),
+            format!("/settings/spaces/{espace}/members"),
+            format!("/calendar/sources/{source}"),
+            format!("/calendar/sources/{source}?partager={espace}"),
+        ] {
+            let r = qui.web.get(&page).await;
+            assert!(!r.body.contains(SECRET), "{} {page}", qui.nom);
+            assert!(!r.location().contains(SECRET), "{} {page}", qui.nom);
+        }
+        let export = qui.web.get("/settings/donnees/export.zip").await;
+        assert_eq!(export.status, StatusCode::OK);
+        for (nom, octets) in read_zip(&export.bytes).expect("python3") {
+            let texte = String::from_utf8_lossy(&octets);
+            assert!(!texte.contains(SECRET), "{} {nom}", qui.nom);
+        }
+        for chemin in ["/api/v1/calendar/sources", "/api/v1/spaces"] {
+            let (_, json) = app.api(Method::GET, chemin, None, Some(&qui.jeton)).await;
+            assert!(!json.to_string().contains(SECRET), "{} {chemin}", qui.nom);
+        }
+    }
+}
+
+#[tokio::test]
+async fn le_lien_ne_se_relit_nulle_part() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    lien_introuvable(&app, &mut g, espace, source).await;
+    // L'agenda d'un autre membre n'est même pas dans la liste de l'API.
+    let jeton = g.alice.jeton.clone();
+    let liste = async || {
+        app.api(Method::GET, "/api/v1/calendar/sources", None, Some(&jeton))
+            .await
+            .1
+    };
+    assert_eq!(liste().await.as_array().unwrap().len(), 0);
+
+    // Bob part : Alice le gère, sans pouvoir lire son lien pour autant.
+    g.bob
+        .web
+        .post(&format!("/settings/spaces/{espace}/leave"), &[])
+        .await;
+    assert_eq!(liste().await.as_array().unwrap().len(), 1);
+    lien_introuvable(&app, &mut g, espace, source).await;
+}
+
+#[tokio::test]
+async fn la_personne_qui_part_laisse_l_agenda_au_groupe() {
+    // Il part, il est retiré, il supprime son compte.
+    for depart in 0..3 {
+        let app = TestApp::new().await;
+        let (espace, mut g) = groupe(&app).await;
+        app.share_space(ALICE, "ecole", CLAIRE).await;
+        let source = partage(&app, &mut g.bob, espace).await;
+        // Un agenda privé rangé là : il rentre chez Bob, ou part avec lui.
+        let prive = agenda(&app, BOB, espace, &lien(2), "Privé").await;
+        let bob_id = app.user_id(BOB).await;
+        let r = match depart {
+            0 => {
+                g.bob
+                    .web
+                    .post(&format!("/settings/spaces/{espace}/leave"), &[])
+                    .await
+            }
+            1 => {
+                g.alice
+                    .web
+                    .post(
+                        &format!("/settings/spaces/{espace}/members/{bob_id}/remove"),
+                        &[],
+                    )
+                    .await
+            }
+            _ => {
+                g.bob
+                    .web
+                    .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+                    .await
+            }
+        };
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "départ {depart}");
+        assert_eq!(
+            etat(&app, source).await,
+            Some((ALICE.into(), espace, true)),
+            "départ {depart}"
+        );
+        assert_voit(&app, &mut g.alice).await;
+        assert_voit(&app, &mut g.claire).await;
+        if depart == 2 {
+            assert_eq!(etat(&app, prive).await, None);
+            continue;
+        }
+        let perso = app.space_id(BOB, "perso").await;
+        assert_eq!(etat(&app, prive).await, Some((BOB.into(), perso, false)));
+        assert_ne_voit_rien(&app, &mut g.bob).await;
+        // Il ne peut plus ni l'ouvrir, ni le renommer, ni le retirer.
+        let chemin = format!("/calendar/sources/{source}");
+        assert_eq!(g.bob.web.get(&chemin).await.status, StatusCode::NOT_FOUND);
+        let retour = g.bob.web.post(&format!("{chemin}/retirer"), &[]).await;
+        assert_eq!(retour.status, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn seuls_la_personne_qui_l_a_colle_et_le_proprietaire_le_retirent() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    let chemin = format!("/calendar/sources/{source}");
+    let retirer = format!("{chemin}/retirer");
+    let membres = format!("/settings/spaces/{espace}/members");
+
+    // Claire le voit dans la page Membres, sans bouton ; David rien du tout.
+    let page = g.claire.web.get(&membres).await.body;
+    assert!(page.contains("Agenda commun") && page.contains("1 date · géré par"));
+    assert!(!page.contains(&retirer));
+    assert_eq!(
+        g.david.web.get(&membres).await.status,
+        StatusCode::NOT_FOUND
+    );
+    for client in [&mut g.claire.web, &mut g.david.web] {
+        assert_eq!(
+            client.post(&retirer, &[]).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(client.get(&chemin).await.status, StatusCode::NOT_FOUND);
+        let r = client
+            .post(&format!("/settings/calendars/{source}/delete"), &[])
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            partager(client, source, espace).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert!(etat(&app, source).await.is_some());
+
+    // La personne qui l'a collé.
+    assert!(g.bob.web.get(&membres).await.body.contains(&retirer));
+    assert_eq!(g.bob.web.post(&retirer, &[]).await.location(), membres);
+    assert_eq!(etat(&app, source).await, None);
+    assert_ne_voit_rien(&app, &mut g.claire).await;
+
+    // Le propriétaire de l'espace.
+    let source = partage(&app, &mut g.bob, espace).await;
+    let retirer = format!("/calendar/sources/{source}/retirer");
+    assert!(g.alice.web.get(&membres).await.body.contains(&retirer));
+    assert_eq!(g.alice.web.post(&retirer, &[]).await.location(), membres);
+    assert_eq!(etat(&app, source).await, None);
+
+    // Un agenda privé ne se retire pas par là, même par le propriétaire.
+    let prive = agenda(&app, BOB, espace, &lien(3), "Privé").await;
+    let r = g
+        .alice
+        .web
+        .post(&format!("/calendar/sources/{prive}/retirer"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(etat(&app, prive).await.is_some());
+}
+
+#[tokio::test]
+async fn partager_demande_d_etre_dans_l_espace_et_d_avoir_l_agenda() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let (perso, chez_david) = (
+        app.space_id(BOB, "perso").await,
+        app.space_id(DAVID, "ecole").await,
+    );
+    let source = agenda(&app, BOB, perso, &lien(1), "ZOOLOGIE").await;
+    // Perso ne se partage pas, l'espace d'un autre n'existe pas, un espace archivé
+    // non plus.
+    for ailleurs in [perso, chez_david, 999_999] {
+        assert_eq!(
+            partager(&mut g.bob.web, source, ailleurs).await,
+            StatusCode::NOT_FOUND
+        );
+        let r = g
+            .bob
+            .web
+            .get(&format!("/calendar/sources/{source}?partager={ailleurs}"))
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+        let r = g
+            .bob
+            .web
+            .post(
+                "/calendar/ajouter",
+                &[("lien", &lien(5)), ("espace", &ailleurs.to_string())],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+    }
+    let archive = async |quand: Option<i64>| {
+        sqlx::query("UPDATE spaces SET archived_at = ? WHERE id = ?")
+            .bind(quand)
+            .bind(espace)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    };
+    archive(Some(1)).await;
+    assert_eq!(
+        partager(&mut g.bob.web, source, espace).await,
+        StatusCode::NOT_FOUND
+    );
+    archive(None).await;
+    // L'agenda d'un autre.
+    let david = agenda(&app, DAVID, chez_david, &lien(2), "Chez David").await;
+    assert_eq!(
+        partager(&mut g.bob.web, david, espace).await,
+        StatusCode::NOT_FOUND
+    );
+    // Compte en lecture seule.
+    let essai = async |fin: Option<i64>| {
+        sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE email = ?")
+            .bind(fin)
+            .bind(BOB)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    };
+    essai(Some(time::now() - 86_400)).await;
+    partager(&mut g.bob.web, source, espace).await;
+    essai(None).await;
+    // Sans jeton CSRF.
+    let r = g
+        .bob
+        .web
+        .post_without_csrf(
+            &format!("/calendar/sources/{source}/partager"),
+            &[("espace", &espace.to_string())],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(etat(&app, source).await, Some((BOB.into(), perso, false)));
+    assert_eq!(etat(&app, david).await.unwrap().1, chez_david);
+}
+
+#[tokio::test]
+async fn coller_pour_un_groupe_montre_les_dates_avant_de_partager() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let membres = format!("/settings/spaces/{espace}/members");
+    assert!(
+        g.bob
+            .web
+            .get(&membres)
+            .await
+            .body
+            .contains("Pas d'agenda partagé.")
+    );
+
+    // Une adresse locale est refusée ; la page garde le groupe, pas le lien.
+    for local in [
+        format!("https://127.0.0.1/a.ics?k={SECRET}"),
+        format!("https://localhost/a.ics?k={SECRET}"),
+        format!("webcal://192.168.1.10/a.ics?k={SECRET}"),
+    ] {
+        let r = g
+            .bob
+            .web
+            .post(
+                "/calendar/ajouter",
+                &[("lien", &local), ("espace", &espace.to_string())],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(r.body.contains("réseau local") && !r.body.contains(SECRET));
+        assert!(
+            r.body
+                .contains(&format!(r#"name="espace" value="{espace}""#))
+        );
+    }
+    let gardes: i64 = sqlx::query_scalar("SELECT count(*) FROM calendar_sources")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(gardes, 0);
+
+    // Un lien déjà dans Survol : la même ligne est proposée au partage.
+    let perso = app.space_id(BOB, "perso").await;
+    let source = agenda(&app, BOB, perso, &lien(1), "ZOOLOGIE - MARTIN").await;
+    let r = g
+        .bob
+        .web
+        .post(
+            "/calendar/ajouter",
+            &[("lien", &lien(1)), ("espace", &espace.to_string())],
+        )
+        .await;
+    let apercu = format!("/calendar/sources/{source}?partager={espace}");
+    assert_eq!(r.location(), apercu);
+    let page = g.bob.web.get(&apercu).await.body;
+    assert!(page.contains("1 date trouvée"));
+    assert!(page.contains("ZOOLOGIE - MARTIN, demain à 12\u{a0}h, Salle A03"));
+    assert!(page.contains("Partager avec l'autre personne"));
+    assert!(page.contains("Le lien reste au groupe même si tu pars"));
+    // Rien n'est partagé tant qu'on n'a pas dit oui.
+    assert_ne_voit_rien(&app, &mut g.alice).await;
+
+    assert_eq!(
+        partager(&mut g.bob.web, source, espace).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_voit(&app, &mut g.alice).await;
+    let page = g
+        .bob
+        .web
+        .get(&format!("/calendar/sources/{source}"))
+        .await
+        .body;
+    assert!(page.contains("Partagé avec") && page.contains("Retirer du groupe"));
+
+    // Partagé, il se renomme mais ne change plus d'espace.
+    g.bob
+        .web
+        .post(
+            &format!("/calendar/sources/{source}"),
+            &[("name", "BTS SIO 2"), ("space_id", &perso.to_string())],
+        )
+        .await;
+    assert_eq!(etat(&app, source).await, Some((BOB.into(), espace, true)));
+    assert!(g.bob.web.get(&membres).await.body.contains("BTS SIO 2"));
+
+    // L'invitation dit combien de dates, sans les montrer.
+    sqlx::query(
+        "INSERT INTO space_invitations (space_id, user_id, invited_by, created_at) VALUES (?, ?, ?, 0)",
+    )
+    .bind(espace)
+    .bind(app.user_id(CLAIRE).await)
+    .bind(app.user_id(ALICE).await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let accueil = g.claire.web.get("/").await.body;
+    assert!(accueil.contains("1 date. Tu l'auras en acceptant."));
+    assert!(!accueil.contains("ZOOLOGIE"));
+}
+
+#[tokio::test]
+async fn cinq_agendas_au_plus_et_jamais_deux_fois_le_meme() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let (perso_bob, perso_alice) = (
+        app.space_id(BOB, "perso").await,
+        app.space_id(ALICE, "perso").await,
+    );
+    let membres = format!("/settings/spaces/{espace}/members");
+    let premier = agenda(&app, BOB, perso_bob, &lien(0), "Date").await;
+    partager(&mut g.bob.web, premier, espace).await;
+    // Le même lien, collé par Alice : refusé, et il reste chez elle.
+    let double = agenda(&app, ALICE, perso_alice, &lien(0), "Date").await;
+    partager(&mut g.alice.web, double, espace).await;
+    assert!(
+        g.alice
+            .web
+            .get(&membres)
+            .await
+            .body
+            .contains("a déjà cet agenda")
+    );
+    assert!(!etat(&app, double).await.unwrap().2);
+
+    for n in 1..5 {
+        let source = agenda(&app, BOB, perso_bob, &lien(n), "Date").await;
+        partager(&mut g.bob.web, source, espace).await;
+        assert!(etat(&app, source).await.unwrap().2, "{n}");
+    }
+    let sixieme = agenda(&app, ALICE, perso_alice, &lien(6), "Date").await;
+    partager(&mut g.alice.web, sixieme, espace).await;
+    let page = g.alice.web.get(&membres).await.body;
+    assert!(page.contains("Cinq agendas partagés au plus dans un groupe."));
+    assert!(!page.contains(r#"id="agenda-lien""#), "plus de champ");
+    assert_eq!(
+        etat(&app, sixieme).await,
+        Some((ALICE.into(), perso_alice, false))
+    );
+}
+
+#[tokio::test]
+async fn une_date_aussi_a_soi_ne_s_affiche_qu_une_fois() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    partage(&app, &mut g.bob, espace).await;
+    let chez_alice = app.space_id(ALICE, "entreprise").await;
+    let sien = agenda(&app, ALICE, chez_alice, &lien(7), "ZOOLOGIE").await;
+    let jeton = g.alice.jeton.clone();
+    let combien = async |espace: &str| {
+        let (_, json) = app
+            .api(
+                Method::GET,
+                &format!("/api/v1/calendar{espace}"),
+                None,
+                Some(&jeton),
+            )
+            .await;
+        json.as_array().unwrap().len()
+    };
+    let archive = async |quand: Option<i64>| {
+        sqlx::query("UPDATE spaces SET archived_at = ? WHERE id = ?")
+            .bind(quand)
+            .bind(chez_alice)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    };
+    assert_eq!(combien("").await, 1);
+    assert_eq!(combien("?space=perso").await, 1);
+    assert_eq!(combien("?space=ecole").await, 1);
+    assert_eq!(combien("?space=entreprise").await, 1);
+    // Le sien dans un espace archivé : celle du groupe reparaît.
+    archive(Some(1)).await;
+    let widget = g.alice.web.get("/e/perso/widgets/courses").await.body;
+    assert_eq!(widget.matches("ZOOLOGIE").count(), 1, "{widget}");
+    archive(None).await;
+    // Le sien rangé dans l'espace du groupe : une seule fois, là aussi.
+    sqlx::query("UPDATE calendar_sources SET space_id = ? WHERE id = ?")
+        .bind(espace)
+        .bind(sien)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(combien("?space=ecole").await, 1);
+    assert_eq!(combien("").await, 1);
+    // Bob, lui, n'a que celle du groupe.
+    assert_voit(&app, &mut g.bob).await;
+}
+
+#[tokio::test]
+async fn les_rappels_de_cours_suivent_le_groupe_une_seule_fois() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    partage(&app, &mut g.bob, espace).await;
+    let chez_alice = app.space_id(ALICE, "perso").await;
+    agenda(&app, ALICE, chez_alice, &lien(7), "ZOOLOGIE").await;
+    let (origine, recus) = fake_service(&app).await;
+    for (qui, cours) in [(ALICE, 15), (BOB, 15), (CLAIRE, 0), (DAVID, 15)] {
+        let mut client = app.logged_in(qui).await;
+        client
+            .post_json(
+                "/settings/notifications/abonnement",
+                &subscription(&format!("{origine}/{qui}"), &device()),
+            )
+            .await;
+        sqlx::query("UPDATE users SET remind_courses = ? WHERE email = ?")
+            .bind(cours)
+            .bind(qui)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    for minute in 0..3 {
+        dashu::push::remind(&app.state, demain_midi() - 600 + minute * 60)
+            .await
+            .unwrap();
+    }
+    let mut a_qui: Vec<String> = recus.lock().unwrap().iter().map(|r| r.0.clone()).collect();
+    a_qui.sort();
+    // Claire a coupé les cours ; David n'est pas du groupe.
+    assert_eq!(a_qui, [format!("/{ALICE}"), format!("/{BOB}")]);
+}
+
+#[tokio::test]
+async fn verser_supprimer_puis_restaurer_l_espace() {
+    // Contenu versé dans un autre espace d'Alice, lui aussi partagé.
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    app.share_space(ALICE, "entreprise", CLAIRE).await;
+    let arrivee = app.space_id(ALICE, "entreprise").await;
+    g.alice
+        .web
+        .post(
+            &format!("/settings/spaces/{espace}/delete"),
+            &[("content", "move"), ("target", &arrivee.to_string())],
+        )
+        .await;
+    assert_eq!(
+        etat(&app, source).await,
+        Some((ALICE.into(), arrivee, false))
+    );
+    assert_ne_voit_rien(&app, &mut g.claire).await;
+
+    // Corbeille, puis retour : Alice retrouve l'agenda, les membres sont partis.
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    g.alice
+        .web
+        .post(
+            &format!("/settings/spaces/{espace}/delete"),
+            &[("content", "delete")],
+        )
+        .await;
+    assert_ne_voit_rien(&app, &mut g.alice).await;
+    assert_ne_voit_rien(&app, &mut g.bob).await;
+    g.alice
+        .web
+        .post(&format!("/settings/trash/espace/{espace}/restore"), &[])
+        .await;
+    assert_eq!(etat(&app, source).await, Some((ALICE.into(), espace, true)));
+    assert_voit(&app, &mut g.alice).await;
+    assert_ne_voit_rien(&app, &mut g.bob).await;
+}
+
+#[tokio::test]
+async fn deux_membres_qui_rafraichissent_ne_font_qu_une_lecture() {
+    let app = TestApp::new().await;
+    let (espace, mut g) = groupe(&app).await;
+    let lectures = Arc::new(AtomicU32::new(0));
+    let vues = lectures.clone();
+    let router = axum::Router::new().route(
+        "/edt.ics",
+        get(move || {
+            vues.fetch_add(1, Ordering::SeqCst);
+            async { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//essai//FR\r\nEND:VCALENDAR\r\n" }
+        }),
+    );
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/edt.ics", ecoute.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(ecoute, router).await.unwrap() });
+    let perso = app.space_id(BOB, "perso").await;
+    let source = agenda(&app, BOB, perso, &url, "Date").await;
+    partager(&mut g.bob.web, source, espace).await;
+
+    // Le site pour l'une, l'API pour l'autre.
+    g.alice.web.post("/calendar/refresh", &[]).await;
+    assert_eq!(lectures.load(Ordering::SeqCst), 1);
+    let jeton = g.bob.jeton.clone();
+    let (status, json) = app
+        .api(Method::POST, "/api/v1/calendar/refresh", None, Some(&jeton))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (json["sources"].as_i64(), json["failures"].as_i64()),
+        (Some(1), Some(0))
+    );
+    assert_eq!(lectures.load(Ordering::SeqCst), 1);
+    // Cinq minutes plus tard, il est relu ; un compte hors du groupe ne lit rien.
+    sqlx::query("UPDATE calendar_sources SET last_attempt_at = ?")
+        .bind(time::now() - 301)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    g.david.web.post("/calendar/refresh", &[]).await;
+    assert_eq!(lectures.load(Ordering::SeqCst), 1);
+    g.bob.web.post("/calendar/refresh", &[]).await;
+    assert_eq!(lectures.load(Ordering::SeqCst), 2);
+}

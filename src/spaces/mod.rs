@@ -18,6 +18,7 @@ pub mod url;
 
 use crate::AppState;
 use crate::auth::session::{ACTIVE_SPACE, Ctx, Shell};
+use crate::calendar::groupe;
 use crate::files;
 use crate::noms;
 use crate::organisations::{self, INVITATION_NEUTRE};
@@ -939,8 +940,9 @@ async fn transfer_content(db: &SqlitePool, user_id: i64, id: i64, target: i64) -
     )
     .execute(&mut *tx)
     .await?;
+    // Un agenda du groupe redevient privé : l'espace d'arrivée a ses propres membres.
     sqlx::query!(
-        "UPDATE calendar_sources SET space_id = ? WHERE space_id = ? AND user_id = ?",
+        "UPDATE calendar_sources SET space_id = ?, partagee = 0 WHERE space_id = ? AND user_id = ?",
         target,
         id,
         user_id
@@ -1195,6 +1197,8 @@ impl Person {
 /// * sa ligne `space_members` disparaît (l'accès se coupe à la requête
 ///   suivante) ;
 /// * ses agendas et ses événements rattachés à l'espace rentrent dans son Perso ;
+///   un agenda partagé avec le groupe y reste, confié au propriétaire
+///   (voir `calendar::groupe`) ;
 /// * les liens de partage qu'il a créés vers des fichiers de l'espace sont
 ///   révoqués ;
 /// * si l'espace était son espace « moment », ce réglage revient au défaut.
@@ -1210,6 +1214,7 @@ pub(crate) async fn remove_member(db: &SqlitePool, space_id: i64, user_id: i64) 
     )
     .execute(&mut *tx)
     .await?;
+    groupe::confier(&mut tx, user_id, Some(space_id)).await?;
     sqlx::query!(
         "UPDATE calendar_sources
          SET space_id = (SELECT id FROM spaces WHERE user_id = ?1 AND slug = 'perso')
@@ -1269,6 +1274,9 @@ struct MembersPage {
     /// Encore nommé comme à sa création : le formulaire demande un nom.
     a_nommer: bool,
     essai: Essai,
+    /// Les agendas partagés avec le groupe (`calendar::groupe`) ; `None` :
+    /// l'Agenda est coupé, ou l'espace archivé.
+    agendas: Option<Vec<groupe::Partage>>,
 }
 
 /// Ce que le formulaire « Inviter » remontre quand tout n'est pas passé ; vide
@@ -1432,7 +1440,13 @@ async fn page_membres(
         members,
         pending,
     } = roster(db, &space, ctx.user.id).await?;
+    let agendas = if space.archived || ctx.tools.is_cut("calendar") {
+        None
+    } else {
+        Some(groupe::partages(db, &space, ctx.user.id).await?)
+    };
     let page = MembersPage {
+        agendas,
         a_nommer: a_nommer(db, &space).await?,
         essai,
         owner,

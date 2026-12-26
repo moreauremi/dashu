@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{Datelike, Timelike};
@@ -17,6 +17,7 @@ use serde::Deserialize;
 use url::Url;
 
 use super::events::calendar_url;
+use super::groupe;
 use super::ical;
 use super::sync::{self, Echec};
 use crate::AppState;
@@ -119,6 +120,8 @@ struct AjouterPage {
     shell: Shell,
     /// Nom de l'espace où iront les cours.
     espace: String,
+    /// Le lien vient de la page Membres, pour ce groupe : (espace, nom).
+    groupe: Option<(i64, String)>,
     refus: Option<Refus>,
 }
 
@@ -137,11 +140,33 @@ struct SourcePage {
     /// « Droit, lundi à 8 h 30 » ; `None` si aucun cours n'est à venir.
     prochain: Option<String>,
     agenda_href: String,
+    /// Le groupe avec qui il est partagé.
+    partage: Option<String>,
+    /// Le groupe avec qui il est proposé de le partager.
+    cible: Option<Cible>,
+}
+
+/// « Partager avec les 26 autres » : ce que le groupe verra, avant de décider.
+struct Cible {
+    id: i64,
+    nom: String,
+    /// Les personnes de l'espace, sans soi.
+    autres: i64,
+    /// Trois dates à venir, telles que le groupe les verra.
+    exemples: Vec<String>,
 }
 
 #[derive(Deserialize)]
 pub struct LienForm {
     lien: String,
+    /// L'espace avec qui le partager ensuite (page Membres) ; absent : pour soi.
+    espace: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct SourceQuery {
+    /// L'espace avec qui proposer de le partager.
+    partager: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -300,7 +325,7 @@ pub async fn ajouter(
 
 /// L'Agenda coupé (Réglages › Outils) : ces pages n'existent pas. Masqué dans
 /// l'espace ouvert seulement, on peut quand même ajouter ses cours.
-fn permis(ctx: &Ctx) -> AppResult<()> {
+pub(super) fn permis(ctx: &Ctx) -> AppResult<()> {
     if ctx.tools.is_cut("calendar") {
         return Err(AppError::NotFound);
     }
@@ -312,30 +337,44 @@ pub async fn page(ctx: Ctx) -> AppResult<Response> {
     permis(&ctx)?;
     Ok(web::html(AjouterPage {
         espace: espace(&ctx).name.clone(),
+        groupe: None,
         refus: None,
         shell: ctx.shell("calendar").await?,
     }))
 }
 
 /// `POST /calendar/ajouter` : le lien collé. Ajouté, il mène à sa page ;
-/// refusé, la même page dit pourquoi, sans le lien.
+/// refusé, la même page dit pourquoi, sans le lien. Collé pour un groupe, il
+/// reste privé, rangé chez soi : sa page montre les dates avant de le partager.
 pub async fn envoyer(
     ctx: Ctx,
     State(state): State<AppState>,
     axum::Form(form): axum::Form<LienForm>,
 ) -> AppResult<Response> {
     permis(&ctx)?;
+    let groupe = match form.espace {
+        Some(id) => Some(groupe::ouvert(&ctx, id)?),
+        None => None,
+    };
     let url = lien(&form.lien).and_then(|lien| sync::validate_url(&lien).map_err(Refus::Adresse));
     let ajout = match url {
         Ok(url) => ajouter(&state, ctx.user.id, espace(&ctx).id, &url).await?,
         Err(refus) => Err(refus),
     };
-    let refus = match ajout {
-        Ok(id) => return Ok(see_other(&format!("/calendar/sources/{id}"))),
-        Err(refus) => refus,
+    let refus = match (ajout, groupe) {
+        // Un lien déjà dans Survol se partage tel quel, sans une deuxième lecture.
+        (Ok(id) | Err(Refus::Deja(id)), Some(groupe)) => {
+            return Ok(see_other(&format!(
+                "/calendar/sources/{id}?partager={}",
+                groupe.id
+            )));
+        }
+        (Ok(id), None) => return Ok(see_other(&format!("/calendar/sources/{id}"))),
+        (Err(refus), _) => refus,
     };
     let page = AjouterPage {
         espace: espace(&ctx).name.clone(),
+        groupe: groupe.map(|g| (g.id, g.name.clone())),
         refus: Some(refus),
         shell: ctx.shell("calendar").await?,
     };
@@ -347,11 +386,12 @@ pub async fn source(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(query): Query<SourceQuery>,
 ) -> AppResult<Response> {
     permis(&ctx)?;
     let now = time::now();
-    let (nom, space_id, erreur, total): (String, i64, Option<String>, i64) = sqlx::query_as(
-        "SELECT name, space_id, last_error, (SELECT count(*) FROM calendar_events WHERE source_id = s.id)
+    let (nom, space_id, erreur, partagee, total): (String, i64, Option<String>, bool, i64) = sqlx::query_as(
+        "SELECT name, space_id, last_error, partagee, (SELECT count(*) FROM calendar_events WHERE source_id = s.id)
            FROM calendar_sources s WHERE s.id = ? AND s.user_id = ?",
     )
     .bind(id)
@@ -359,35 +399,68 @@ pub async fn source(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let prochain: Option<(String, i64, bool)> = sqlx::query_as(
-        "SELECT title, starts_at, all_day FROM calendar_events
-          WHERE source_id = ? AND starts_at > ? ORDER BY starts_at LIMIT 1",
+    let a_venir: Vec<(String, String, i64, bool)> = sqlx::query_as(
+        "SELECT title, location, starts_at, all_day FROM calendar_events
+          WHERE source_id = ? AND starts_at > ? ORDER BY starts_at LIMIT 3",
     )
     .bind(id)
     .bind(now)
-    .fetch_optional(&state.db)
+    .fetch_all(&state.db)
     .await?;
-    let jour = time::paris_date(prochain.as_ref().map_or(now, |(_, debut, _)| *debut));
+    let prochain = a_venir.first();
+    let jour = time::paris_date(prochain.map_or(now, |(_, _, debut, _)| *debut));
+    let cible = match query.partager {
+        Some(espace) if !partagee => {
+            let espace = groupe::ouvert(&ctx, espace)?;
+            Some(Cible {
+                id: espace.id,
+                nom: espace.name.clone(),
+                autres: groupe::personnes(&state.db, espace.id).await? - 1,
+                exemples: a_venir
+                    .iter()
+                    .map(|(titre, lieu, debut, journee)| {
+                        let quand = quand(*debut, *journee, now);
+                        match lieu.trim() {
+                            "" => format!("{titre}, {quand}"),
+                            lieu => format!("{titre}, {quand}, {lieu}"),
+                        }
+                    })
+                    .collect(),
+            })
+        }
+        _ => None,
+    };
+    let partage = partagee
+        .then(|| ctx.space_by_id(space_id).map(|s| s.name.clone()))
+        .flatten();
     Ok(web::html(SourcePage {
         id,
         nom,
         space_id,
         bilan: match total {
+            // Un groupe n'est pas toujours une classe : des dates, pas des cours.
+            1.. if partage.is_some() || cible.is_some() => {
+                let accord = if total == 1 { "trouvée" } else { "trouvées" };
+                format!("{} {accord}", groupe::dates(total))
+            }
             0 => "Ton agenda est ajouté".into(),
             1 => "1 cours trouvé".into(),
             n => format!("{n} cours trouvés"),
         },
         vide: total == 0,
         erreur,
-        prochain: prochain.map(|(titre, debut, journee)| {
-            format!("{}, {}", ical::subject(&titre), quand(debut, journee, now))
+        prochain: prochain.map(|(titre, _, debut, journee)| {
+            format!("{}, {}", ical::subject(titre), quand(*debut, *journee, now))
         }),
+        partage,
+        cible,
         agenda_href: calendar_url(&ctx, space_id, jour),
         shell: ctx.shell("calendar").await?,
     }))
 }
 
-/// `POST /calendar/sources/{id}` : son nom et son espace.
+/// `POST /calendar/sources/{id}` : son nom et son espace. Partagé avec un groupe,
+/// il n'en change pas : il passerait à un autre groupe sans confirmation.
 pub async fn modifier(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -408,7 +481,8 @@ pub async fn modifier(
         return Ok(retour);
     }
     let change = sqlx::query(
-        "UPDATE calendar_sources SET name = ?, space_id = ? WHERE id = ? AND user_id = ?",
+        "UPDATE calendar_sources SET name = ?, space_id = CASE WHEN partagee = 1 THEN space_id ELSE ? END
+          WHERE id = ? AND user_id = ?",
     )
     .bind(&nom)
     .bind(space.id)

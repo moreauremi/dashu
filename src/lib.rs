@@ -896,6 +896,15 @@ pub fn build_router(state: AppState) -> Router {
             "/calendar/sources/{id}",
             get(calendar::ajout::source).post(calendar::ajout::modifier),
         )
+        // Le partager avec un espace, puis l'en retirer.
+        .route(
+            "/calendar/sources/{id}/partager",
+            post(calendar::groupe::partager),
+        )
+        .route(
+            "/calendar/sources/{id}/retirer",
+            post(calendar::groupe::retirer),
+        )
         // Événements créés dans dashu, copiés dans Google Agenda si relié.
         .route("/calendar/events/new", get(calendar::events::new_page))
         .route("/calendar/events", post(calendar::events::create))

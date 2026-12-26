@@ -4,6 +4,7 @@ pub mod ajout;
 pub mod courbe;
 pub mod events;
 pub mod google;
+pub mod groupe;
 pub mod ical;
 pub mod rrule;
 pub mod sync;
@@ -364,7 +365,8 @@ pub async fn page(
     };
 
     let sources = sqlx::query!(
-        r#"SELECT name, last_fetched_at, last_error FROM calendar_sources
+        r#"SELECT name AS "name!: String", last_fetched_at AS "last_fetched_at?: i64",
+                  last_error AS "last_error?: String" FROM agendas_vus
            WHERE user_id = ?1 AND (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2) ORDER BY name"#,
         user,
         space,
@@ -469,7 +471,7 @@ pub(crate) async fn events_between(
                   CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END AS "tag_color!: String"
            FROM agenda_items e
            JOIN spaces sp ON sp.id = e.space_id
-           WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND e.ends_at > ?4 AND e.starts_at < ?5
+           WHERE e.user_id = ?1 AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND e.ends_at > ?4 AND e.starts_at < ?5
            ORDER BY e.starts_at, e.ends_at"#,
         user,
         space,
@@ -516,7 +518,7 @@ pub async fn widget_grid(
     let has_sources = sqlx::query_scalar!(
         // Un agenda iCal ou un événement de dashu : il y a quelque chose à montrer.
         r#"SELECT count(*) AS "n!: i64" FROM (
-               SELECT space_id FROM calendar_sources WHERE user_id = ?1
+               SELECT space_id FROM agendas_vus WHERE user_id = ?1
                UNION ALL SELECT space_id FROM events WHERE user_id = ?1
            )
            WHERE (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
@@ -544,15 +546,7 @@ pub async fn refresh(
 ) -> AppResult<Response> {
     // Depuis Perso (vue d'ensemble), on resynchronise toutes les sources.
     let overview = is_overview(&ctx.active);
-    let sources = sqlx::query!(
-        r#"SELECT id AS "id!", ical_url FROM calendar_sources
-           WHERE user_id = ?1 AND (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
-        ctx.user.id,
-        ctx.active.id,
-        overview
-    )
-    .fetch_all(&state.db)
-    .await?;
+    let sources = sync::a_relire(&state.db, ctx.user.id, Some(ctx.active.id), overview).await?;
 
     let next = local_path(form.next.as_deref());
     let retour = see_other(if next.starts_with("/calendar") {
@@ -570,16 +564,7 @@ pub async fn refresh(
         return Ok(retour);
     }
 
-    let mut failures = 0;
-    for source in &sources {
-        if sync::sync_source(&state, source.id, &source.ical_url)
-            .await
-            .is_err()
-        {
-            failures += 1;
-        }
-    }
-    match (sources.len(), failures) {
+    match (sources.len(), sync::relire(&state, &sources).await) {
         (0, _) => {}
         (_, 0) => ctx.flash_ok("Agenda à jour").await?,
         _ => {

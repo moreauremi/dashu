@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block title %}Ajouter mon emploi du temps · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block title %}{% if groupe.is_some() %}Agenda du groupe{% else %}Ajouter mon emploi du temps{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Un seul champ (src/calendar/ajout.rs) : le nom et l'espace se devinent, et se changent ensuite. Le lien
     est un secret : refusé, il n'est pas remis dans le champ. -#}
@@ -10,7 +10,7 @@
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
   <div>
-    <h1>Ajouter mon emploi du temps</h1>
+    <h1>{% if let Some((_, nom)) = groupe %}Agenda de « {{ nom }} »{% else %}Ajouter mon emploi du temps{% endif %}</h1>
   </div>
 </header>
 
@@ -21,14 +21,19 @@
     {% if let Some(id) = r.deja() %}<div><a class="btn" href="/calendar/sources/{{ id }}">Voir cet emploi du temps</a></div>{% endif %}
     {% endif %}
     <form id="edt-lien" class="stack" method="post" action="/calendar/ajouter" hx-disabled-elt="#edt-lien button">
+      {% if let Some((id, _)) = groupe %}<input type="hidden" name="espace" value="{{ id }}">{% endif %}
       <label class="field">
         <span class="field-label">Colle ton lien</span>
         <input type="text" inputmode="url" name="lien" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="https://… ou webcal://…" aria-describedby="edt-aide"{% if refus.is_some() %} aria-invalid="true" aria-errormessage="edt-refus"{% endif %}>
       </label>
+      {% if groupe.is_some() %}
+      <p id="edt-aide" class="hint">C'est le lien iCal de l'agenda du groupe. Tu verras d'abord ses dates, et rien n'est partagé avant ton accord.</p>
+      {% else %}
       <p id="edt-aide" class="hint">C'est le lien iCal de ton emploi du temps. Tes cours iront dans l'espace {{ espace }}, tu pourras changer après.</p>
+      {% endif %}
       <div class="edt-envoi">
-        <button class="btn btn-primary" type="submit">Ajouter mes cours</button>
-        <span class="edt-attente muted" role="status">Survol lit tes cours…</span>
+        <button class="btn btn-primary" type="submit">{% if groupe.is_some() %}Voir les dates{% else %}Ajouter mes cours{% endif %}</button>
+        <span class="edt-attente muted" role="status">{% if groupe.is_some() %}Survol lit l'agenda…{% else %}Survol lit tes cours…{% endif %}</span>
       </div>
     </form>
   </div>

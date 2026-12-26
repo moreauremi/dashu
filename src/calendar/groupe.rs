@@ -1,0 +1,222 @@
+//! L'agenda d'un groupe : une personne colle un lien iCal (`ajout`), vérifie
+//! trois dates, puis le partage avec un espace. Tous ses membres en ont les
+//! dates, par la vue `agendas_vus`, dès qu'ils y sont et tant qu'ils y sont.
+//!
+//! Le lien reste un secret : ni la page, ni l'API ne le rendent, à personne.
+
+use axum::extract::{Path, State};
+use axum::response::Response;
+use serde::Deserialize;
+use sqlx::{Sqlite, SqlitePool, Transaction};
+
+use super::ajout::permis;
+use crate::AppState;
+use crate::auth::session::Ctx;
+use crate::spaces::{Space, nom_vu_par_un_autre};
+use crate::time;
+use crate::web::{AppError, AppResult, see_other};
+
+/// Agendas partagés au plus dans un espace.
+pub(crate) const PARTAGES_MAX: usize = 5;
+
+/// Ce qui arrive au lien quand la personne qui l'a collé s'en va : dit avant de
+/// partager, et fait par [`confier`]. Les deux se changent ensemble.
+pub(crate) const APRES_DEPART: &str = "Le lien reste au groupe même si tu pars ou si tu supprimes ton compte\u{a0}; tu peux le retirer avant.";
+
+/// Un départ (d'un espace, ou de tous : `None`) : les agendas partagés restent au
+/// groupe, confiés au propriétaire de l'espace.
+pub(crate) async fn confier(
+    tx: &mut Transaction<'_, Sqlite>,
+    user: i64,
+    espace: Option<i64>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE calendar_sources
+            SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = calendar_sources.space_id)
+          WHERE user_id = ?1 AND partagee = 1 AND (?2 IS NULL OR space_id = ?2)",
+    )
+    .bind(user)
+    .bind(espace)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// L'espace avec lequel un agenda peut être partagé : un des siens ou un espace
+/// rejoint, en service, jamais Perso. Tout autre : 404.
+pub(super) fn ouvert(ctx: &Ctx, espace: i64) -> AppResult<&Space> {
+    ctx.space_by_id(espace)
+        .filter(|s| !s.is_overview() && !s.archived)
+        .ok_or(AppError::NotFound)
+}
+
+/// Combien de personnes ont accès à l'espace.
+pub(super) async fn personnes(db: &SqlitePool, espace: i64) -> AppResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM space_access WHERE space_id = ?")
+            .bind(espace)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+/// « 1 date », « 212 dates ».
+pub(crate) fn dates(n: i64) -> String {
+    match n {
+        0 | 1 => format!("{n} date"),
+        n => format!("{n} dates"),
+    }
+}
+
+/// Un agenda partagé, vu par un membre.
+pub(crate) struct Partage {
+    pub(crate) id: i64,
+    pub(crate) nom: String,
+    /// « 212 dates · géré par Inès · mis à jour il y a 12 min »
+    pub(crate) detail: String,
+    /// La dernière lecture a échoué : ce qu'il faut savoir et faire.
+    pub(crate) panne: Option<String>,
+    /// La personne qui a collé le lien, et le propriétaire de l'espace.
+    pub(crate) retirable: bool,
+}
+
+type Ligne = (
+    i64,
+    String,
+    i64,
+    Option<i64>,
+    bool,
+    i64,
+    String,
+    String,
+    Option<String>,
+);
+
+/// Les agendas partagés d'un espace où `moi` a accès.
+pub(crate) async fn partages(db: &SqlitePool, espace: &Space, moi: i64) -> AppResult<Vec<Partage>> {
+    let lignes: Vec<Ligne> = sqlx::query_as(
+        "SELECT s.id, s.name, (SELECT count(*) FROM calendar_events WHERE source_id = s.id),
+                s.last_fetched_at, s.last_error IS NOT NULL, u.id, u.first_name, u.last_name, u.username
+           FROM calendar_sources s JOIN users u ON u.id = s.user_id
+          WHERE s.space_id = ? AND s.partagee = 1 ORDER BY s.name, s.id",
+    )
+    .bind(espace.id)
+    .fetch_all(db)
+    .await?;
+    let now = time::now();
+    Ok(lignes
+        .into_iter()
+        .map(
+            |(id, nom, total, lu, en_echec, qui, prenom, famille, username)| {
+                let a_moi = qui == moi;
+                let qui = nom_vu_par_un_autre(&prenom, &famille, username.as_deref());
+                let detail = format!(
+                    "{} · géré par {}{}",
+                    dates(total),
+                    if a_moi { "toi" } else { qui.as_str() },
+                    lu.map(|t| format!(" · mis à jour {}", time::ago(t, now)))
+                        .unwrap_or_default(),
+                );
+                let panne = en_echec.then(|| {
+                    format!(
+                        "Survol n'arrive plus à lire ce lien. Les dernières dates restent affichées. {}",
+                        if a_moi {
+                            "S'il ne remarche pas, retire-le, puis colle un lien neuf.".to_string()
+                        } else {
+                            format!("S'il ne remarche pas, demande à {qui} d'en coller un neuf.")
+                        }
+                    )
+                });
+                Partage {
+                    id,
+                    nom,
+                    detail,
+                    panne,
+                    retirable: a_moi || espace.mine,
+                }
+            },
+        )
+        .collect())
+}
+
+#[derive(Deserialize)]
+pub struct PartagerForm {
+    espace: i64,
+}
+
+/// `POST /calendar/sources/{id}/partager` : cet agenda, à soi, passe au groupe.
+pub async fn partager(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    axum::Form(form): axum::Form<PartagerForm>,
+) -> AppResult<Response> {
+    permis(&ctx)?;
+    let espace = ouvert(&ctx, form.espace)?;
+    // Une seule requête : l'accès, le plafond et le doublon tiennent même si
+    // deux membres partagent en même temps.
+    let fait = sqlx::query(
+        "UPDATE calendar_sources SET partagee = 1, space_id = ?2
+          WHERE id = ?1 AND user_id = ?3 AND partagee = 0
+            AND EXISTS (SELECT 1 FROM space_access WHERE user_id = ?3 AND space_id = ?2)
+            AND (SELECT count(*) FROM calendar_sources g WHERE g.space_id = ?2 AND g.partagee = 1) < ?4
+            AND NOT EXISTS (SELECT 1 FROM calendar_sources g
+                             WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = calendar_sources.ical_url)",
+    )
+    .bind(id)
+    .bind(espace.id)
+    .bind(ctx.user.id)
+    .bind(PARTAGES_MAX as i64)
+    .execute(&state.db)
+    .await?
+    .rows_affected()
+        == 1;
+    let membres = format!("/settings/spaces/{}/members", espace.id);
+    if fait {
+        tracing::info!("agenda partagé avec un espace");
+        ctx.flash_ok(format!("Agenda partagé avec « {} »", espace.name))
+            .await?;
+        return Ok(see_other(&membres));
+    }
+    let deja: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT s.partagee, EXISTS (SELECT 1 FROM calendar_sources g
+                                     WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = s.ical_url)
+           FROM calendar_sources s WHERE s.id = ?1 AND s.user_id = ?3",
+    )
+    .bind(id)
+    .bind(espace.id)
+    .bind(ctx.user.id)
+    .fetch_optional(&state.db)
+    .await?;
+    let refus = match deja.ok_or(AppError::NotFound)? {
+        (true, _) => "Cet agenda est déjà partagé avec un groupe.",
+        (_, true) => "Le groupe a déjà cet agenda\u{a0}: quelqu'un a partagé le même lien.",
+        _ => "Cinq agendas partagés au plus dans un groupe. Retires-en un d'abord.",
+    };
+    ctx.flash_error(refus).await?;
+    Ok(see_other(&membres))
+}
+
+/// `POST /calendar/sources/{id}/retirer` : l'agenda du groupe disparaît chez tout
+/// le monde. Seulement la personne qui le gère et le propriétaire de l'espace.
+pub async fn retirer(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    permis(&ctx)?;
+    let espace: i64 = sqlx::query_scalar(
+        "DELETE FROM calendar_sources
+          WHERE id = ?1 AND partagee = 1
+            AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2)
+            AND (user_id = ?2 OR space_id IN (SELECT id FROM spaces WHERE user_id = ?2))
+          RETURNING space_id",
+    )
+    .bind(id)
+    .bind(ctx.user.id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    ctx.flash_ok("Agenda retiré du groupe").await?;
+    Ok(see_other(&format!("/settings/spaces/{espace}/members")))
+}
