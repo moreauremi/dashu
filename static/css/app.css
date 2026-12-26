@@ -18521,6 +18521,12 @@ form.color-picks {
   }
 
   /* Sous le nom de l'espace, pas sous son icône. */
+  /* « Automatique » en gras a besoin de plus de place que « Clair ». */
+  .settings .perso .segmented > button {
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+
   .espace-couleur .color-picks {
     margin-left: 40px;
   }

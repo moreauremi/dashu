@@ -1,7 +1,7 @@
 <div id="w-settings" class="widget-body quick-settings">
   <form class="segmented" method="post" action="/settings/theme" role="group" aria-label="Thème">
     <input type="hidden" name="next" value="/">
-    <button name="theme" value="system" aria-pressed="{{ theme.is_empty() }}" title="Thème du système">{{ crate::assets::icon("monitor")|safe }}<span>Système</span></button>
+    <button name="theme" value="system" aria-pressed="{{ theme.is_empty() }}" title="Thème automatique">{{ crate::assets::icon("monitor")|safe }}<span>Auto</span></button>
     <button name="theme" value="dark" aria-pressed="{{ theme == "dark" }}" title="Thème sombre">{{ crate::assets::icon("moon")|safe }}<span>Sombre</span></button>
     <button name="theme" value="light" aria-pressed="{{ theme == "light" }}" title="Thème clair">{{ crate::assets::icon("sun")|safe }}<span>Clair</span></button>
   </form>
