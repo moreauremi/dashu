@@ -624,6 +624,9 @@ async fn fermee_pendant_qu_un_autre_ecrit() {
     recv(&mut b).await;
     send(&mut b, etape(0, "b", "Écrit par Bob")).await;
     assert_eq!(recv_type(&mut a, "steps").await["type"], "steps");
+    // L'enregistrement en direct d'abord fini : croisé avec l'envoi classique,
+    // l'un des deux serait refusé (409).
+    assert_eq!(recv_type(&mut a, "saved").await["type"], "saved");
     let r = ecrire(&mut c.bob, c.note, "Écrit par Bob").await;
     assert_eq!(r.status, StatusCode::OK);
 
