@@ -18,7 +18,7 @@ En ouvrant Survol, on doit savoir en un regard : où j'en suis maintenant, ce qu
 
 ## Ce que Survol fait
 
-- **Le cœur, allumé pour tous** : Accueil, Notes, Agenda, Tâches, Fichiers, Convertir. Rangé par espaces (Perso, École, Entreprise au départ ; Perso et École pour un compte d'école).
+- **Le cœur, allumé pour tous** : Accueil, Notes, Agenda, Tâches, Fichiers (avec Convertir, dans les actions de chaque fichier). Rangé par espaces (Perso, École, Entreprise au départ ; Perso et École pour un compte d'école).
 - **Les outils au choix, éteints au départ** : Journal d'alternance, Candidatures, Minuteur, Révisions, Tableaux. Chacun les allume dans Réglages › Outils.
 - **À plusieurs** : espaces partagés sur invitation, notes et tableaux en direct, messagerie.
 - **Partir avec ses données** : un export ZIP, les notes en Markdown.

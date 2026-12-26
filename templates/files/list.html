@@ -293,6 +293,7 @@
     {%- endfor %}
   </div>
   {% endif %}
+  {% if convertir %}<p><a href="/tools">Convertir un fichier sans le ranger</a></p>{% endif %}
 </div>
 {% endif %}
 
@@ -328,6 +329,9 @@
     {% endif %}
     {% if new_folder.is_some() %}
     <button class="ios-row has-icon" type="button" data-sheet-open="sheet-dossier" aria-haspopup="dialog">{{ crate::assets::icon("folder")|safe }}<span class="ios-t"><span class="ios-n">Nouveau dossier</span></span></button>
+    {% endif %}
+    {% if convertir %}
+    <a class="ios-row has-icon" href="/tools" data-sheet-close>{{ crate::assets::icon("convert")|safe }}<span class="ios-t"><span class="ios-n">Convertir un fichier sans le ranger</span></span></a>
     {% endif %}
   </div>
   <div class="sheet-group">

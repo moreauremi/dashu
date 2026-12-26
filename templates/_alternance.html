@@ -1,0 +1,9 @@
+{#- Les deux onglets d'Alternance (registry::ALTERNANCE), sous le titre du Journal
+    et de Candidatures. Un onglet coupé ou masqué n'y est pas ; seul, l'autre
+    n'a pas besoin d'onglets. -#}
+{% if shell.has_tool("journal") && shell.has_tool("candidatures") %}
+<nav class="segmented alternance-onglets" aria-label="Alternance">
+  <a href="/journal"{% if shell.nav == "journal" %} aria-current="true"{% endif %}>Journal</a>
+  <a href="/candidatures"{% if shell.nav == "candidatures" %} aria-current="true"{% endif %}>Candidatures</a>
+</nav>
+{% endif %}

@@ -2787,7 +2787,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     },
     {
       title: "Tes notes et tes fichiers",
-      text: (t, c) => `Tout est rangé ici, dans l'espace actif.${t || !$(".new-note") ? "" : " La touche N écrit une note."}${c.menu ? inMenu(t) : ""}`,
+      text: (t, c) => `Tout est rangé ici, dans l'espace actif.${t || !$(".new-note") ? "" : " La touche N écrit une note."}${c.menu ? inMenu(t) : ""} Le menu «\u00a0…\u00a0» d'un fichier le convertit, le partage ou le déplace.`,
       find: () => toolTarget("files", "/files")() || toolTarget("notes", "/notes")(),
     },
     {
@@ -2799,11 +2799,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       title: "Ton agenda",
       text: (t, c) => `Ton emploi du temps et tes événements, d'un coup d'œil.${c.menu ? inMenu(t) : ""}`,
       find: toolTarget("calendar", "/calendar"),
-    },
-    {
-      title: "Convertir",
-      text: (t, c) => `Change le format d'un fichier\u00a0: image, PDF, audio, vidéo.${c.menu ? inMenu(t) : ""}`,
-      find: toolTarget("tools", "/tools"),
     },
     {
       title: "Les réglages",

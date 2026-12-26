@@ -71,7 +71,7 @@ async fn masquer_puis_reafficher_un_outil_sans_rien_perdre() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "tasks", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "files", "calendar"]
     );
 
     let hidden = toggle(&mut alice, ecole, "files", false).await;
@@ -170,10 +170,14 @@ async fn adresse_d_un_outil_masque_ramene_a_l_accueil() {
     let back = alice.get("/e/ecole/calendar?view=week").await;
     assert_eq!(back.location(), "/e/ecole/");
 
-    // L'onglet Outils (adresse sans espace) suit l'espace actif.
+    // Convertir n'a plus de ligne à masquer : un ancien « masqué » ne ferme
+    // plus son adresse, sauf là où Fichiers est masqué aussi.
     alice.get("/e/perso/").await;
-    assert_eq!(alice.get("/tools").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(alice.get("/tools").await.status, StatusCode::OK);
+    toggle(&mut alice, ecole, "tools", false).await;
     alice.get("/e/ecole/").await;
+    assert_eq!(alice.get("/tools").await.status, StatusCode::SEE_OTHER);
+    toggle(&mut alice, ecole, "tools", true).await;
     assert_eq!(alice.get("/tools").await.status, StatusCode::OK);
 
     // Dans les autres espaces, les pages s'ouvrent.
@@ -203,14 +207,14 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
         let page = alice.get(&format!("/e/{other}/")).await;
         assert_eq!(
             sidebar(&page.body),
-            ["dashboard", "tasks", "files", "calendar", "tools"],
+            ["dashboard", "tasks", "files", "calendar"],
             "{other}"
         );
     }
     // Bob, son propre École : rien de masqué. Et il ne règle pas l'espace
     // d'Alice.
     let page = bob.get("/e/ecole/").await;
-    assert_eq!(sidebar(&page.body).len(), 5);
+    assert_eq!(sidebar(&page.body).len(), 4);
     assert_eq!(
         toggle(&mut bob, ecole, "notes", false).await.status,
         StatusCode::NOT_FOUND
@@ -219,7 +223,7 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
     // Espace partagé : chaque membre a son réglage.
     let slug = app.share_space(ALICE, "ecole", BOB).await;
     let page = bob.get(&format!("/e/{slug}/")).await;
-    assert_eq!(sidebar(&page.body).len(), 5, "Bob garde tout");
+    assert_eq!(sidebar(&page.body).len(), 4, "Bob garde tout");
     assert_eq!(
         toggle(&mut bob, ecole, "notes", false).await.status,
         StatusCode::SEE_OTHER
@@ -227,7 +231,7 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
     let page = bob.get(&format!("/e/{slug}/")).await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "tasks", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "files", "calendar"]
     );
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
@@ -324,7 +328,8 @@ async fn chaque_outil_du_registre_apparait_partout() {
             "/go : {}",
             tool.id
         );
-        if tool.maskable {
+        // Convertir n'a d'interrupteur que là où Fichiers est masqué.
+        if tool.maskable && tool.id != "tools" {
             assert!(
                 settings
                     .body
@@ -333,8 +338,8 @@ async fn chaque_outil_du_registre_apparait_partout() {
                 tool.id
             );
         }
-        // Notes n'a pas de ligne : sa liste est dans Fichiers.
-        if tool.id == "notes" {
+        // Notes et Convertir n'ont pas de ligne : ils sont dans Fichiers.
+        if ["notes", "tools"].contains(&tool.id) {
             continue;
         }
         assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
@@ -360,7 +365,7 @@ async fn la_migration_ne_masque_rien() {
         let page = alice.get(&format!("/e/{space}/")).await;
         assert_eq!(
             sidebar(&page.body),
-            ["dashboard", "tasks", "files", "calendar", "tools"]
+            ["dashboard", "tasks", "files", "calendar"]
         );
     }
 }
@@ -477,10 +482,7 @@ async fn le_connecteur_claude_lit_et_regle_les_outils() {
     .await;
     assert_eq!(result["isError"], false, "{result}");
     let page = alice.get("/e/ecole/").await;
-    assert_eq!(
-        sidebar(&page.body),
-        ["dashboard", "tasks", "files", "tools"]
-    );
+    assert_eq!(sidebar(&page.body), ["dashboard", "tasks", "files"]);
 
     let result = call("lire_outils_espace", json!({ "space": "ecole" })).await;
     let read: serde_json::Value =
@@ -499,4 +501,62 @@ async fn le_connecteur_claude_lit_et_regle_les_outils() {
     )
     .await;
     assert_eq!(refused["isError"], true);
+}
+
+/// Convertir a quitté le menu sans perdre de chemin : son lien est dans
+/// Fichiers (bureau et téléphone), l'action sur chaque fichier. Coupé pour tout
+/// le compte, le lien part.
+#[tokio::test]
+async fn convertir_s_ouvre_depuis_fichiers() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    alice.get("/e/ecole/").await;
+    alice.upload("cours.txt", b"# VLAN").await;
+    let page = alice.get("/e/ecole/files?dossier=espace").await;
+    assert!(!sidebar(&page.body).contains(&"tools".to_string()));
+    let pied = between(&page.body, "dropzone-pied", "\n</div>").expect("pied");
+    assert!(pied.contains(r#"href="/tools""#), "{pied}");
+    let feuille = between(&page.body, r#"id="sheet-fichiers""#, "</dialog>").expect("feuille");
+    assert!(feuille.contains(r#"href="/tools""#), "{feuille}");
+    assert!(
+        page.body.contains("Convertir…</button>"),
+        "action du fichier"
+    );
+    // La touche G puis O marche toujours ; dans le menu, Fichiers est allumé.
+    assert!(
+        page.body
+            .contains(r#"<a href="/tools" data-key="g o" hidden>"#)
+    );
+    let tools = alice.get("/tools").await;
+    assert_eq!(tools.status, StatusCode::OK);
+    assert!(
+        tools
+            .body
+            .contains(r#"aria-current="page" data-tool="files""#)
+    );
+
+    // L'interrupteur par espace n'existe que là où Fichiers est masqué.
+    let interrupteur = format!("/settings/spaces/{ecole}/tools/tools");
+    assert!(
+        !alice
+            .get("/settings/espaces")
+            .await
+            .body
+            .contains(&interrupteur)
+    );
+    toggle(&mut alice, ecole, "files", false).await;
+    assert!(
+        alice
+            .get("/settings/espaces")
+            .await
+            .body
+            .contains(&interrupteur)
+    );
+    toggle(&mut alice, ecole, "files", true).await;
+
+    alice.post("/settings/modules/tools", &[]).await;
+    let page = alice.get("/e/ecole/files?dossier=espace").await;
+    assert!(!page.body.contains(r#"href="/tools""#));
+    assert_eq!(alice.get("/tools").await.status, StatusCode::NOT_FOUND);
 }

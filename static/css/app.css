@@ -13191,6 +13191,27 @@ ol.month-grid {
     hyphens: auto;
   }}
 
+/* Alternance (_alternance.html) : les onglets Journal et Candidatures ; au téléphone, 44 px sous le doigt. */
+.alternance-onglets {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 860px) {
+  .main .alternance-onglets.segmented {
+    border-radius: 25px;
+  }
+
+  .main .alternance-onglets.segmented > a {
+    height: 44px;
+    border-radius: 22px;
+  }
+}
+
+/* Réglages › Outils : un onglet d'Alternance, sous l'interrupteur de l'outil. */
+.switch-sous {
+  padding-left: 26px;
+}
+
 /* Journal d'alternance (src/journal) : bandeau, formulaire du jour, semaine. */
 .journal-bandeau {
   margin-bottom: 24px;
