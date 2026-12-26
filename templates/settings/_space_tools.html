@@ -12,7 +12,7 @@
       <label class="switch-row">
         <input class="switch" type="checkbox" role="switch" name="shown" value="1"{% if shown %} checked{% endif %}>
         {{ crate::assets::icon(tool.icon)|safe }}
-        <span>{{ tool.name }}{% if tool.id == "notes" %} et Note rapide{% endif %}</span>
+        <span>{% if tool.id == "notes" %}Note rapide{% else %}{{ tool.name }}{% endif %}</span>
       </label>
     </form>
     {% endif %}

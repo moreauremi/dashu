@@ -172,7 +172,7 @@ async fn chacun_son_accueil_dans_un_espace_partage() {
     bob.post("/dashboard/layout", &[("layout", "")]).await;
     assert_eq!(
         ordre(&bob.get(&chez_bob).await.body),
-        ["notes", "month", "files", "quick-note"]
+        ["notes", "month", "files"]
     );
     let retour = [("layout", ""), ("ecran", "tel")];
     bob.post("/dashboard/layout", &retour).await;
@@ -203,7 +203,11 @@ async fn chacun_son_accueil_dans_un_espace_partage() {
             .fetch_one(&app.state.db)
             .await
             .unwrap();
-    assert_eq!(lu, (None, None));
+    // La grille de l'espace d'Alice, posée à sa création : celle de Bob n'y touche pas.
+    assert_eq!(
+        lu,
+        (Some("notes:2x2,month:2x2,files:4x1".to_string()), None)
+    );
 }
 
 #[tokio::test]
@@ -493,7 +497,7 @@ async fn une_grille_reglee_replie_le_rail_sauf_choix_du_compte() {
     let etat = |page: &str| between(page, r#"data-rail=""#, "\"").map(str::to_string);
     let page = alice.get("/e/ecole/").await.body;
     assert_eq!(etat(&page).as_deref(), Some("ouvert"));
-    assert_eq!(ordre(&page), ["notes", "month", "files", "quick-note"]);
+    assert_eq!(ordre(&page), ["notes", "month", "files"]);
 
     // Réglée : elle ne bouge pas, et le rail arrive replié sur l'Accueil seulement.
     let regle = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
@@ -668,4 +672,16 @@ async fn un_cours_aujourd_hui_passe_avant_pour_commencer() {
     cours(&app, "ecole", "RESEAUX", -60, 3600).await;
     let (jour, depart) = ordre(&alice.get("/e/ecole/").await.body);
     assert!(jour < depart);
+}
+
+#[tokio::test]
+async fn sans_emploi_du_temps_la_semaine_ne_se_dit_pas_libre() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/e/ecole/").await.body.replace("&#39;", "'");
+    assert!(page.contains("Pas encore d'emploi du temps") && !page.contains("Semaine libre"));
+    // Un agenda, mais rien cette semaine : la semaine est vraiment libre.
+    cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
+    let page = alice.get("/e/ecole/").await.body.replace("&#39;", "'");
+    assert!(page.contains("Semaine libre, rien de prévu") && !page.contains("Pas encore d'emploi"));
 }

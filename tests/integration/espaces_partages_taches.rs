@@ -165,8 +165,9 @@ async fn un_membre_modifie_son_tableau_de_bord_pas_celui_du_proprietaire() {
         }
     };
     // Les colonnes de l'espace sont celles d'Alice.
-    assert_eq!(layout(ecole).await, None);
-    assert_eq!(layout(entreprise).await, None);
+    let neuve = Some("notes:2x2,month:2x2,files:4x1".to_string());
+    assert_eq!(layout(ecole).await, neuve);
+    assert_eq!(layout(entreprise).await, neuve);
     let chez_bob: Vec<(i64, Option<String>)> =
         sqlx::query_as("SELECT space_id, dashboard FROM space_members WHERE user_id = ?")
             .bind(app.user_id(BOB).await)

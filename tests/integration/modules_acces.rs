@@ -450,7 +450,7 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
     // widgets coupés.
     alice.post("/dashboard/layout", &[("layout", "")]).await;
     let page = alice.get("/").await;
-    assert_eq!(widget_kinds(&page.body), ["notes", "files", "quick-note"]);
+    assert_eq!(widget_kinds(&page.body), ["notes", "files"]);
     alice.post("/dashboard/layout", &[("layout", tout)]).await;
     alice
         .post("/dashboard/layout", &[("layout", "files:1x1,notes:2x1")])

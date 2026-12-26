@@ -27,15 +27,10 @@ async fn disposition_par_espace() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    // Par défaut : notes, mois, fichiers, note rapide (le jour est dans le rail).
+    // Compte neuf : notes, mois, fichiers (le jour est dans le rail ; « Note rapide » est un bouton).
     let page = alice.get("/").await;
     assert_eq!(page.status, StatusCode::OK);
-    let default = layout(&[
-        ("notes", "w2 h2"),
-        ("month", "w2 h2"),
-        ("files", "w2 h1"),
-        ("quick-note", "w2 h1"),
-    ]);
+    let default = layout(&[("notes", "w2 h2"), ("month", "w2 h2"), ("files", "w4 h1")]);
     assert_eq!(widgets(&page.body), default);
     // Le catalogue propose tous les widgets, en trois tailles.
     for kind in ["calendar", "courses", "tasks", "notes", "files", "settings"] {
@@ -240,11 +235,7 @@ async fn sans_fichiers_le_widget_disparait() {
     assert!(!page.body.contains("data-kind=\"files\""));
     assert_eq!(
         widgets(&page.body),
-        layout(&[
-            ("notes", "w2 h2"),
-            ("month", "w2 h2"),
-            ("quick-note", "w2 h1")
-        ])
+        layout(&[("notes", "w2 h2"), ("month", "w2 h2")])
     );
     let widget = alice.get_fragment("/widgets/files").await;
     assert!(widget.body.contains("pas activés"));
@@ -540,7 +531,8 @@ async fn l_entete_montre_la_date_puis_la_semaine() {
     let page = alice.get("/").await.body;
     let tete = between(&page, "dash-head\">", "</header>").expect("en-tête");
     assert!(
-        tete.contains("Semaine libre, rien de prévu")
+        tete.replace("&#39;", "'")
+            .contains("Pas encore d'emploi du temps")
             && !tete.contains("<svg class=\"courbe-dessin")
     );
 
@@ -691,8 +683,9 @@ async fn widget_taches_vue_d_ensemble_suit_le_module_taches() {
 
     // Au catalogue seulement : la disposition par défaut ne change pas.
     let page = alice.get("/").await;
+    // Absent de la grille d'un compte neuf, mais toujours proposé.
     assert!(proposed(&page.body));
-    assert_eq!(widgets(&page.body).len(), 4);
+    assert_eq!(widgets(&page.body).len(), 3);
     alice
         .post(
             "/dashboard/layout",

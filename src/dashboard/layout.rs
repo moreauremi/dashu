@@ -73,12 +73,12 @@ pub const KINDS: [Kind; 12] = [
     },
     Kind {
         key: "notes",
-        title: "Notes",
+        title: "Dernières notes",
         tool: "Notes",
         module: Some("notes"),
         icon: "notes",
         min_h: 1,
-        link: Some((crate::notes::LISTE, "Toutes les notes")),
+        link: Some((crate::notes::LISTE, "Voir dans Fichiers")),
     },
     Kind {
         key: "files",
@@ -105,7 +105,7 @@ pub const KINDS: [Kind; 12] = [
         module: Some("notes"),
         icon: "pencil",
         min_h: 1,
-        link: Some((crate::notes::LISTE, "Toutes les notes")),
+        link: Some((crate::notes::LISTE, "Voir dans Fichiers")),
     },
     Kind {
         key: "settings",
@@ -166,6 +166,25 @@ pub const MAX_SPAN: u8 = 4;
 /// mois, les fichiers, une note rapide. Le jour même est dans le rail
 /// ([`super::jour::rail`]) : agenda et tâches ne le répètent pas ici.
 pub const DEFAULT: &str = "notes:2x2,month:2x2,files:2x1,quick-note:2x1";
+
+/// Disposition des espaces créés depuis le 26 décembre 2026 : sans « Note rapide », que le
+/// bouton de l'Accueil fait déjà. `DEFAULT` ne change pas : NULL, en base, reste lu comme
+/// elle, et un compte qui n'a rien réglé garde son bloc. Écrite à la création de l'espace
+/// ([`poser_la_neuve`]) ; une grille ainsi posée n'est pas « réglée » (voir `page`).
+pub const NEUVE: &str = "notes:2x2,month:2x2,files:4x1";
+
+/// Pose [`NEUVE`] sur l'espace `slug` qui vient d'être créé pour ce compte.
+pub async fn poser_la_neuve(db: &SqlitePool, user_id: i64, slug: &str) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE spaces SET dashboard = ?1 WHERE user_id = ?2 AND slug = ?3 AND dashboard IS NULL",
+    )
+    .bind(NEUVE)
+    .bind(user_id)
+    .bind(slug)
+    .execute(db)
+    .await?;
+    Ok(())
+}
 
 #[derive(Clone, Copy)]
 pub struct Widget {
@@ -362,7 +381,8 @@ pub async fn load_ecran(
 
 /// Enregistre la disposition de ce compte dans cet espace, pour cet écran :
 /// sur l'espace pour son propriétaire, sur sa ligne pour un membre. `None`
-/// revient à celle par défaut (ordinateur) ou à « Aujourd'hui » (téléphone).
+/// revient à celle d'un espace neuf (ordinateur, [`NEUVE`]) ou à « Aujourd'hui »
+/// (téléphone).
 pub async fn save(
     db: &SqlitePool,
     user_id: i64,
@@ -370,13 +390,14 @@ pub async fn save(
     ecran: Ecran,
     widgets: Option<&[Widget]>,
 ) -> AppResult<()> {
-    let text = widgets.map(encode);
-    // Chez un membre, NULL suit la disposition de l'espace : celle par défaut
-    // s'écrit donc en toutes lettres.
-    let du_membre = match ecran {
-        Ecran::Ordi => Some(text.clone().unwrap_or_else(|| DEFAULT.to_string())),
-        Ecran::Tel => text.clone(),
+    // Ordinateur : « par défaut » est la disposition d'un espace neuf, écrite en toutes
+    // lettres (chez un membre, NULL suit la disposition de l'espace).
+    let text = match (widgets, ecran) {
+        (Some(widgets), _) => Some(encode(widgets)),
+        (None, Ecran::Ordi) => Some(NEUVE.to_string()),
+        (None, Ecran::Tel) => None,
     };
+    let du_membre = text.clone();
     let (espace, membre) = match ecran {
         Ecran::Ordi => (
             "UPDATE spaces SET dashboard = ?1 WHERE id = ?2 AND user_id = ?3
@@ -447,6 +468,7 @@ mod tests {
         assert_eq!(encode(&widgets), "courses:2x2,notes:1x3");
         assert!(parse("").unwrap().is_empty());
         assert_eq!(encode(&par_defaut()), DEFAULT);
+        assert_eq!(encode(&parse(NEUVE).unwrap()), NEUVE);
     }
 
     #[test]

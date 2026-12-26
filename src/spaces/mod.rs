@@ -175,6 +175,7 @@ pub async fn ensure_defaults(db: &SqlitePool, user_id: i64) -> AppResult<()> {
         )
         .execute(db)
         .await?;
+        crate::dashboard::layout::poser_la_neuve(db, user_id, slug).await?;
     }
     Ok(())
 }
@@ -495,6 +496,7 @@ pub(crate) async fn create_space(
     )
     .execute(db)
     .await?;
+    crate::dashboard::layout::poser_la_neuve(db, user_id, &slug).await?;
     Ok(Ok((slug, valid.name)))
 }
 

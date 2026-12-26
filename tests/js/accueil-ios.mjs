@@ -62,7 +62,7 @@ try {
   await p.goto(`${s.base}/e/perso/`);
   await p.addStyleTag({ content: calme });
   await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
-  assert.deepEqual(await titres(p), ["Notes", "Tâches du jour", "Prochain événement"], "l'ordre du compte");
+  assert.deepEqual(await titres(p), ["Dernières notes", "Tâches du jour", "Prochain événement"], "l'ordre du compte");
   // Empilées l'une sous l'autre, chacune dans un bloc arrondi (et plus dans la grille).
   assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "block");
   const boites = await p.locator(".dw").evaluateAll((l) => l.map((e) => e.getBoundingClientRect()));

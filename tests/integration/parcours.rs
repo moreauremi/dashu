@@ -690,13 +690,13 @@ async fn un_widget_ne_mene_pas_a_un_outil_masque() {
         .post(&format!("/settings/spaces/{entreprise}/tools/notes"), &[])
         .await;
     let dashboard = alice.get("/e/entreprise/").await;
-    assert!(!dashboard.body.contains("Toutes les notes"));
+    assert!(!dashboard.body.contains("Voir dans Fichiers"));
     assert!(
         alice
             .get("/e/ecole/")
             .await
             .body
-            .contains("Toutes les notes")
+            .contains("Voir dans Fichiers")
     );
     let widget = alice.get("/e/entreprise/widgets/notes").await;
     assert!(!widget.body.contains("Écrire la première"));

@@ -53,7 +53,7 @@ async fn les_sections_viennent_des_memes_fragments_et_le_cochage_garde_son_csrf(
         .skip(1)
         .map(|w| between(w, r#"data-kind=""#, "\"").expect("type"))
         .collect();
-    assert_eq!(ordre, ["notes", "month", "files", "quick-note"]);
+    assert_eq!(ordre, ["notes", "month", "files"]);
     for kind in &ordre {
         assert!(
             page.body

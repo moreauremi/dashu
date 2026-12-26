@@ -81,14 +81,14 @@ struct GridFragment {
 }
 
 /// Les liens d'en-tête des widgets qui mènent à un outil masqué dans
-/// l'espace (« Toutes les notes » avec Notes masqué) : on ne les montre pas,
+/// l'espace (« Voir dans Fichiers » avec Notes masqué) : on ne les montre pas,
 /// ils ramèneraient sur ce dashboard avec un message d'erreur.
 fn masked_links(ctx: &Ctx) -> Vec<&'static str> {
     layout::KINDS
         .iter()
         .filter_map(|kind| kind.link.map(|(href, _)| href))
         .filter(|href| {
-            // « Toutes les notes » mène à Fichiers, mais suit l'outil Notes.
+            // « Voir dans Fichiers » mène à Fichiers, mais suit l'outil Notes.
             let tool = if *href == crate::notes::LISTE {
                 Some("notes")
             } else {
@@ -169,7 +169,11 @@ pub async fn rendre(
     let mut shell = ctx.shell("dashboard").await?;
     // Une grille réglée garde sa largeur : le rail arrive replié, sauf choix du compte.
     if let Some(rail) = &mut shell.rail {
-        rail.replie = ctx.user.rail_replie.unwrap_or(reglee.is_some());
+        // La grille posée à la création (`layout::NEUVE`) n'est pas un réglage du compte.
+        let reglee = reglee
+            .as_ref()
+            .is_some_and(|w| layout::encode(w) != layout::NEUVE);
+        rail.replie = ctx.user.rail_replie.unwrap_or(reglee);
     }
     let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
     widgets.retain(|w| !hidden.contains(&w.kind.key));
