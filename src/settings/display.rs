@@ -120,9 +120,10 @@ pub async fn animations(
     Ok(see_other(PERSONNALISER))
 }
 
-/// `POST /settings/display/origine` : thème automatique, taille normale,
-/// animations du système. Rien d'autre ne change.
+/// `POST /settings/display/origine` : thème Atelier, clair ou sombre selon le
+/// système, taille normale, animations du système. Rien d'autre ne change.
 pub async fn origine(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    super::palette::store(&state.db, ctx.user.id, &super::palette::PALETTES[0]).await?;
     super::store_theme(&state.db, ctx.user.id, None).await?;
     super::profile::store_size(&state.db, ctx.user.id, None).await?;
     let changes = Changes {

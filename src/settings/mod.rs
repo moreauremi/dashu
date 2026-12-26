@@ -12,6 +12,7 @@ pub mod display;
 pub mod donnees;
 pub mod instance;
 pub mod modules;
+pub mod palette;
 pub mod profile;
 pub mod space_tools;
 pub mod suppression;

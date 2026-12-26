@@ -162,19 +162,27 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // ------------------------------------------------- À chaque nouvelle page
 
+  // Clair ou sombre et le thème sont portés par #app (remplacé à chaque navigation) ; on les recopie sur <html>,
+  // que htmx ne touche pas. Sans #app (connexion), c'est Atelier.
+  function suivreTheme() {
+    const app = $("#app");
+    const { dataset } = document.documentElement;
+    if (app) {
+      if (app.dataset.theme) dataset.theme = app.dataset.theme;
+      else delete dataset.theme;
+    }
+    if (app?.dataset.couleurs) dataset.palette = app.dataset.couleurs;
+    else delete dataset.palette;
+    syncThemeColor();
+  }
+
   function onPage() {
     const app = $("#app");
     if ((app || location.pathname === "/login") && tenirLeStockage(app) && location.href.endsWith("/login"))
       location.replace(SORTI);
     if (location.pathname === "/login") oublierLeCompte();
 
-    // Le thème choisi est porté par #app (remplacé à chaque navigation) ; on
-    // le recopie sur <html>, que htmx ne touche pas.
-    if (app) {
-      if (app.dataset.theme) document.documentElement.dataset.theme = app.dataset.theme;
-      else delete document.documentElement.dataset.theme;
-    }
-    syncThemeColor();
+    suivreTheme();
     initVerre();
     initRail();
 
@@ -396,6 +404,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   });
 
   document.addEventListener("DOMContentLoaded", onPage);
+  // Dès que la page est remplacée, sans attendre la suite : aucune image dans les couleurs d'avant.
+  document.addEventListener("htmx:afterSwap", (event) => {
+    if (event.detail.target === document.body) suivreTheme();
+  });
   document.addEventListener("htmx:afterSettle", (event) => {
     if (event.detail.target !== document.body) return;
     onPage();
@@ -410,14 +422,15 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // ------------------------------------------- App sur l'écran d'accueil
 
-  // Barre d'état de l'app : couleur de la barre du haut (--surface) dans le
-  // thème imposé par les réglages, sinon dans celui du système (les deux
-  // balises theme-color de base.html, une par thème).
-  const BAR_COLOR = { light: "#f3f1ec", dark: "#131312" };
-  const BAR_COLOR_VERRE = { light: "#efede8", dark: "#000000" }; // téléphone, en-tête de verre : --bg
-
+  // Barre d'état de l'app : couleur de la barre du haut (--surface ; --bg au
+  // téléphone, sous un en-tête de verre), en clair ou en sombre si les réglages
+  // l'imposent, sinon selon le système (les deux balises theme-color de
+  // base.html). La couleur vient du thème : « light-dark(#clair, #sombre) ».
   function syncThemeColor() {
-    const couleurs = $(".mnav") && matchMedia(PHONE).matches ? BAR_COLOR_VERRE : BAR_COLOR;
+    const jeton = $(".mnav") && matchMedia(PHONE).matches ? "--bg" : "--surface";
+    const [light, dark] = getComputedStyle(document.documentElement).getPropertyValue(jeton).match(/#[0-9a-f]{6}/g) || [];
+    if (!dark) return;
+    const couleurs = { light, dark };
     const forced = couleurs[document.documentElement.dataset.theme];
     $$('meta[name="theme-color"]').forEach((meta) => {
       meta.content = forced || couleurs[meta.media.includes("dark") ? "dark" : "light"];

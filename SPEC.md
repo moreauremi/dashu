@@ -2504,7 +2504,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 
 ## Lot 1 — Menus
 
-- **Huit menus, dans cet ordre** : Compte (profil, mot de passe, compte Google, plus tard les appareils), Personnaliser (« Apparence » jusqu'au 25 décembre 2026, d'où son adresse : thème, taille, « Ta couleur », couleur des espaces, puis les réglages du lot 2), Espaces (invitations reçues, espaces et leurs outils, ouverture de l'app), Agenda et tâches (agendas iCal, Google Agenda, puis le lot 3), Notifications (lot 7, absent avant), Connexions (jetons pour Claude et l'API), Données (corbeille, puis le lot 4 et l'export), Instance (administrateur seulement).
+- **Huit menus, dans cet ordre** : Compte (profil, mot de passe, compte Google, plus tard les appareils), Personnaliser (« Apparence » jusqu'au 25 décembre 2026, d'où son adresse : thème, clair ou sombre, taille, « Ta couleur », couleur des espaces, puis les réglages du lot 2), Espaces (invitations reçues, espaces et leurs outils, ouverture de l'app), Agenda et tâches (agendas iCal, Google Agenda, puis le lot 3), Notifications (lot 7, absent avant), Connexions (jetons pour Claude et l'API), Données (corbeille, puis le lot 4 et l'export), Instance (administrateur seulement).
 - Chaque menu a son adresse : `/settings/compte`, `/settings/apparence`, `/settings/espaces`, `/settings/agenda`, `/settings/notifications`, `/settings/connexions`, `/settings/donnees`, `/settings/instance`. Une page ne charge que ce qu'elle montre.
 - **`/settings`** : sur téléphone, la liste des menus (icône, nom, ce qu'on y trouve), chacun mène à sa page, qui a un retour « Réglages ». Sur ordinateur, le menu à gauche et Compte à droite. Sur une sous-page, le menu reste à gauche sur ordinateur, avec le menu courant marqué.
 - Les invitations en attente se signalent par un nombre sur « Espaces ».
@@ -2514,6 +2514,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 
 ## Lot 2 — Affichage (menu Personnaliser)
 
+- **Thème** (26 décembre 2026) : un choix parmi six, Atelier (d'office, l'habillage d'avant), Nuit, Forêt, Prune, Pêche et Lagon, chacun en clair et en sombre. Colonne `users.palette` (migration 0085), validée contre la liste de `src/settings/palette.rs` ; `POST /settings/palette`, enregistré au toucher. La page arrive du serveur dans ses couleurs (`data-palette` sur `<html>`, `theme-color`). « Clair ou sombre » (`users.theme`) reste un réglage à part. « Revenir aux réglages d'origine » remet Atelier. L'API et l'app iPhone ne changent pas ; les pages sans compte restent en Atelier.
 - **Réduire les animations** : un interrupteur du compte. Allumé, il fait comme `prefers-reduced-motion` : ni écran de lancement, ni glissement entre espaces, ni transition de page, ni vague de l'IA. Éteint, la préférence du système compte toujours.
 - **Écran de lancement** : garder ou couper le logo animé à l'ouverture de l'app.
 - **Notes** : largeur du texte (normale ou large) et police (sans empattement, celle de l'app ; avec empattement, celle du système ; à chasse fixe, IBM Plex Mono). Aucun fichier de police en plus.

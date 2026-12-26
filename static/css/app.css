@@ -43,8 +43,12 @@
 
 :root {
   color-scheme: dark light;
+}
 
-  /* Palette « Atelier » (celle du portfolio) : noirs chauds et papier crème. */
+/* Thème « Atelier » (la palette du portfolio) : noirs chauds et papier crème. C'est le thème d'office : <html> ne
+   porte data-palette que pour un autre (« Les autres thèmes » plus bas) ; sa vignette de Personnaliser le porte. */
+:root,
+[data-palette="atelier"] {
   --bg: light-dark(#fbfaf7, #0b0b0a);
   --surface: light-dark(#f3f1ec, #131312);
   --surface-2: light-dark(#ebe8e1, #1b1a18);
@@ -59,6 +63,22 @@
   --text: light-dark(#141413, #f2efe9);
   --text-2: light-dark(#5f5b55, #a39d94);
   --text-3: light-dark(#6c675f, #8a847b);
+  /* Fond de la page sur téléphone, et de l'écran de lancement ; verre opaque du téléphone. */
+  --tel-bg: light-dark(#efede8, #000000);
+  --glass-solid: light-dark(#ffffff, #2c2c2c);
+  /* Le bouton principal. */
+  --btn: var(--text);
+  --btn-texte: var(--bg);
+  /* Ce qu'Atelier laisse aux couleurs de la page et de l'espace, et qu'un autre thème règle : le bouton principal
+     survolé, la barre latérale, la carte « En cours » et son trait, la courbe, et « dark » pour une barre et une
+     carte foncées même en clair. « initial » : la règle qui lit le jeton prend sa valeur de secours. */
+  --btn-survol: initial;
+  --cote: initial;
+  --now: initial;
+  --trait: 0px;
+  --courbe: initial;
+  --courbe-fond: 0.12;
+  --fonce: initial;
 
   /* Un accent par espace, à utiliser rarement : sélection, action principale
      au survol, élément actif. */
@@ -75,7 +95,7 @@
 
   --danger: light-dark(#b3261e, #ff8a80);
   --warn: light-dark(#8a5600, #e0a43a);
-  --ok: light-dark(#1d7634, #4fd16b);
+  --ok: var(--green);
 
   /* Coloration du code dans les notes. */
   --syn-keyword: light-dark(#7a3eb8, #c4a2f5);
@@ -83,7 +103,9 @@
   --syn-number: light-dark(#a1470a, #f0a873);
   --syn-function: light-dark(#1e56c4, #8db4f9);
   --syn-type: light-dark(#0e6a77, #7ccbd6);
+}
 
+:root {
   --font-ui: "Inter", "Helvetica Neue", "Segoe UI", Helvetica, Arial, sans-serif;
   --font-mono: var(--font-ui); /* chasse fixe : le code seulement, voir « code, kbd, pre » plus bas */
   /* Métadonnées et libellés. */
@@ -120,6 +142,173 @@ pre,
 
 [data-theme="dark"] { color-scheme: dark; }
 [data-theme="light"] { color-scheme: light; }
+
+/* ---------- Les autres thèmes ----------
+
+   Choisis dans Réglages › Personnaliser (src/settings/palette.rs, qui en vérifie les contrastes) et posés par
+   data-palette sur <html>. Un thème ne règle que des jetons : une couleur qui doit le suivre passe par l'un d'eux.
+   Clair ou sombre reste à part (data-theme). */
+
+/* La vignette d'un thème n'hérite pas de la barre foncée de la page. */
+[data-palette] {
+  --fonce: initial;
+}
+
+/* Nuit : blanc bleuté, et en bleu nuit la barre latérale et la carte « En cours » ; bleu nuit franc en sombre. */
+[data-palette="nuit"] {
+  --bg: light-dark(#f4f8ff, #0e1f45);
+  --surface: light-dark(#e6effe, #1b2e58);
+  --surface-2: light-dark(#dae6f6, #1f3567);
+  --group: light-dark(#ffffff, #1b2e58);
+  --elev: light-dark(#ffffff, #263a65);
+  --border: light-dark(#d9e1ed, #193062);
+  --border-strong: light-dark(#bec7d5, #2a457f);
+  --field-border: light-dark(#7a8492, #647eb3);
+  --text: light-dark(#121f37, #ebf3fc);
+  --text-2: light-dark(#4c586e, #bac2cc);
+  --text-3: light-dark(#59657b, #aab2bc);
+  --tel-bg: light-dark(#ecf2fa, #061740);
+  --btn: light-dark(#1649ae, #96c9fe);
+  --btn-texte: light-dark(#ffffff, #0e1f45);
+  --cote: light-dark(#f4f8ff, #061335);
+  --now: light-dark(#dde8fd, #223e7f);
+  --courbe: light-dark(#4b88e2, #2470b5);
+  --orange: light-dark(#b43c22, #fb9462);
+  --blue: light-dark(#2060c7, #82afff);
+  --green: light-dark(#2e732f, #5bc45c);
+  --violet: light-dark(#7e42d1, #c39cff);
+  --rose: light-dark(#b1326b, #f092bf);
+  --teal: light-dark(#1b6f74, #58bfc3);
+  --glass-solid: light-dark(#ffffff, #2f4470);
+  --fonce: dark;
+}
+
+/* Forêt : ivoire, et en vert sapin la barre latérale et la carte « En cours » ; sous-bois en sombre. */
+[data-palette="foret"] {
+  --bg: light-dark(#f8f7ed, #092917);
+  --surface: light-dark(#ecefde, #163824);
+  --surface-2: light-dark(#e2e5d2, #184129);
+  --group: light-dark(#ffffff, #163824);
+  --elev: light-dark(#ffffff, #22442f);
+  --border: light-dark(#e1e1d1, #123c24);
+  --border-strong: light-dark(#c8c7b5, #245336);
+  --field-border: light-dark(#848371, #5f896d);
+  --text: light-dark(#112418, #edf1de);
+  --text-2: light-dark(#495a4e, #c2c5b4);
+  --text-3: light-dark(#55675b, #b0b3a3);
+  --tel-bg: light-dark(#f1f1e5, #01210f);
+  --btn: light-dark(#085630, #8fe1a1);
+  --btn-texte: light-dark(#ffffff, #092917);
+  --cote: light-dark(#f8f7ed, #021c0d);
+  --now: light-dark(#d9eedf, #144c2d);
+  --courbe: light-dark(#46975b, #218041);
+  --orange: light-dark(#af3f17, #f99961);
+  --blue: light-dark(#325ec5, #8caffe);
+  --green: light-dark(#247236, #53c76a);
+  --violet: light-dark(#8240c8, #cc9dff);
+  --rose: light-dark(#b13464, #f394ba);
+  --teal: light-dark(#206e76, #5dbfc7);
+  --glass-solid: light-dark(#ffffff, #2b4e38);
+  --fonce: dark;
+}
+
+/* Prune : rose poudré, cartes blanches et bouton bordeaux ; prune profonde en sombre. */
+[data-palette="prune"] {
+  --bg: light-dark(#ffebf3, #3d162e);
+  --surface: light-dark(#fff9fc, #50243e);
+  --surface-2: light-dark(#f8f0f4, #5c2847);
+  --group: light-dark(#ffffff, #50243e);
+  --elev: light-dark(#ffffff, #5d2f4a);
+  --border: light-dark(#edd1dd, #562242);
+  --border-strong: light-dark(#d5b6c4, #713559);
+  --field-border: light-dark(#997d89, #a87190);
+  --text: light-dark(#351525, #f7ebf0);
+  --text-2: light-dark(#694d5a, #d1c3c9);
+  --text-3: light-dark(#765a66, #bfb2b7);
+  --tel-bg: light-dark(#fbe3ed, #370c27);
+  --btn: light-dark(#871f3e, #faa9c1);
+  --btn-texte: light-dark(#ffffff, #3d162e);
+  --cote: light-dark(#fddfec, #2e0b21);
+  --now: light-dark(#ffd6e4, #6e2e4f);
+  --courbe: light-dark(#cf5d85, #ad5078);
+  --orange: light-dark(#ad3c29, #fe9b60);
+  --blue: light-dark(#2e5cc6, #91b3fe);
+  --green: light-dark(#1f7133, #52cb6b);
+  --violet: light-dark(#823cc9, #cca0fd);
+  --rose: light-dark(#b12f62, #f896be);
+  --teal: light-dark(#176b74, #5dc3cc);
+  --glass-solid: light-dark(#ffffff, #673954);
+  --danger: light-dark(#b3261e, #ff978d);
+  --warn: light-dark(#8a5600, #e2a844);
+}
+
+/* Pêche : pêche doux, cartes blanches et bouton corail foncé ; cacao en sombre. */
+[data-palette="peche"] {
+  --bg: light-dark(#ffece0, #462b1f);
+  --surface: light-dark(#fffcf9, #593a2c);
+  --surface-2: light-dark(#fbf2ed, #654030);
+  --group: light-dark(#ffffff, #593a2c);
+  --elev: light-dark(#ffffff, #664637);
+  --border: light-dark(#f2d2bd, #5f3b2a);
+  --border-strong: light-dark(#dab7a0, #794f3c);
+  --field-border: light-dark(#9c7e6a, #b28977);
+  --text: light-dark(#3e1f17, #ffeee2);
+  --text-2: light-dark(#664b44, #ecdacd);
+  --text-3: light-dark(#735851, #d8c7ba);
+  --tel-bg: light-dark(#ffe3d2, #402316);
+  --btn: light-dark(#a7391e, #ffb891);
+  --btn-texte: light-dark(#ffffff, #462b1f);
+  --cote: light-dark(#ffe1ce, #372016);
+  --now: light-dark(#ffd2b5, #764834);
+  --courbe: light-dark(#c56a3e, #b86838);
+  --orange: light-dark(#b02f21, #ffbb95);
+  --blue: light-dark(#2857c8, #b2cafe);
+  --green: light-dark(#0f6d2c, #63e37c);
+  --violet: light-dark(#8033cb, #dbbcff);
+  --rose: light-dark(#af235d, #feb5d1);
+  --teal: light-dark(#046972, #6cd9e2);
+  --glass-solid: light-dark(#ffffff, #704f41);
+  --danger: light-dark(#b3261e, #ffbab1);
+  --warn: light-dark(#8a5600, #f9c269);
+}
+
+/* Lagon : eau claire, cartes blanches et bouton turquoise profond ; pétrole moyen en sombre, jamais noir. */
+[data-palette="lagon"] {
+  --bg: light-dark(#d6f8f7, #033d43);
+  --surface: light-dark(#f8fefe, #114e54);
+  --surface-2: light-dark(#edf4f4, #09585f);
+  --group: light-dark(#ffffff, #114e54);
+  --elev: light-dark(#ffffff, #215b61);
+  --border: light-dark(#b7e3e2, #035259);
+  --border-strong: light-dark(#99cac9, #116a72);
+  --field-border: light-dark(#618c8c, #62a3aa);
+  --text: light-dark(#04262e, #e6fafa);
+  --text-2: light-dark(#3f595f, #d9eced);
+  --text-3: light-dark(#4c656c, #c6d8d9);
+  --tel-bg: light-dark(#cdf2f1, #03353a);
+  --btn: light-dark(#066169, #82ede6);
+  --btn-texte: light-dark(#ffffff, #033d43);
+  --cote: light-dark(#c6f2f1, #022f34);
+  --now: light-dark(#a5eceb, #0c6468);
+  --courbe: light-dark(#119399, #0a9191);
+  --orange: light-dark(#ae3909, #ffc9ab);
+  --blue: light-dark(#2b5acb, #c0d4ff);
+  --green: light-dark(#15702f, #6eed86);
+  --violet: light-dark(#8337ce, #e1cafe);
+  --rose: light-dark(#b32760, #ffc5da);
+  --teal: light-dark(#0c6c75, #77e3ec);
+  --glass-solid: light-dark(#ffffff, #2c656b);
+  --danger: light-dark(#b3261e, #ffbfb7);
+  --warn: light-dark(#8a5600, #ffc465);
+}
+
+/* Ce que les cinq ont en commun, déduit de leurs jetons. */
+[data-palette]:where(:not([data-palette="atelier"])) {
+  --field: var(--bg);
+  --btn-survol: color-mix(in oklab, var(--btn) 88%, var(--text));
+  --trait: 3px;
+  --courbe-fond: 0.22;
+}
 
 [data-accent="orange"] { --accent: var(--orange); }
 [data-accent="blue"] { --accent: var(--blue); }
@@ -415,8 +604,11 @@ html.app-android {
   height: calc(100dvh / var(--zoom, 1));
   padding: 16px 12px 12px;
   overflow-y: auto;
-  /* Fond plat : la trame de points est réservée à l'en-tête du dashboard. */
-  background: var(--bg);
+  /* Fond plat : la trame de points est réservée à l'en-tête du dashboard. Foncée même en clair dans Nuit et Forêt :
+     tous ses jetons suivent alors, d'où la couleur du texte redite ici. */
+  color-scheme: var(--fonce);
+  background: var(--cote, var(--bg));
+  color: var(--text);
   border-right: 1px solid var(--border);
 }
 
@@ -1323,15 +1515,15 @@ html.app-android {
 
 /* Bouton principal : plein, couleur du texte, puis l'accent au survol. */
 .btn-primary {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--bg);
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btn-texte);
 }
 
 @media (hover: hover) {
 .btn-primary:hover {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--btn-survol, var(--accent));
+  background: var(--btn-survol, var(--accent));
   color: var(--on-accent);
 }
 }
@@ -4387,15 +4579,15 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 /* Le bouton d'ajout est le bouton principal : plein, l'accent au survol. */
 .task-add .btn[type="submit"] {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--bg);
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btn-texte);
 }
 
 @media (hover: hover) {
 .task-add .btn[type="submit"]:hover {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--btn-survol, var(--accent));
+  background: var(--btn-survol, var(--accent));
   color: var(--on-accent);
 }
 }
@@ -8745,7 +8937,7 @@ a.cal-allday.is-own:hover {
 }
 
 .btn-primary:active:not(:disabled) {
-  background: color-mix(in oklab, var(--accent) 80%, var(--text));
+  background: color-mix(in oklab, var(--btn-survol, var(--accent)) 80%, var(--text));
 }
 
 .btn-danger:active:not(:disabled) {
@@ -9250,7 +9442,7 @@ ol.setup-hint {
 }
 
 /* Écran de lancement (layout.html, au chargement complet seulement) : fond
-   noir, logo qui apparaît en fondu, puis l'écran s'efface. 1,2 s en tout.
+   noir (ou le sombre du thème), logo qui apparaît en fondu, puis l'écran s'efface. 1,2 s en tout.
    Retiré par app.js à la fin ; caché si l'utilisateur réduit les animations. */
 .splash {
   position: fixed;
@@ -9258,7 +9450,8 @@ ol.setup-hint {
   z-index: 1000;
   display: grid;
   place-items: center;
-  background: #000;
+  color-scheme: dark;
+  background: var(--tel-bg);
   color: #f0eee6;
   animation: splash-out 0.35s ease-in 0.85s forwards;
 }
@@ -9610,7 +9803,6 @@ ol.setup-hint {
 
   --glass: light-dark(rgb(255 255 255 / 0.72), rgb(46 46 46 / 0.68));
   --glass-o: light-dark(rgb(255 255 255 / 0.94), rgb(42 42 42 / 0.94));
-  --glass-solid: light-dark(#ffffff, #2c2c2c);
   --glass-hi: light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.2));
   --glass-rim: light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.12));
   --glass-sh: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.55));
@@ -9624,6 +9816,17 @@ ol.setup-hint {
   --morph: cubic-bezier(0.32, 0.72, 0, 1);
   --morph-t: 360ms;
   --bounce: cubic-bezier(0.34, 1.4, 0.5, 1);
+  /* Le choix en relief d'un segmenté. */
+  --relief: light-dark(#ffffff, #48484a);
+}
+
+:root[data-palette] {
+  --glass: light-dark(rgb(255 255 255 / 0.72), color-mix(in srgb, var(--glass-solid) 70%, transparent));
+  --glass-o: color-mix(in srgb, var(--glass-solid) 94%, transparent);
+  --chev: color-mix(in oklab, var(--text-3) 60%, var(--group));
+  --sep: light-dark(var(--border), var(--border-strong));
+  --relief: light-dark(#ffffff, color-mix(in oklab, var(--text) 22%, var(--group)));
+  --pill: light-dark(color-mix(in srgb, var(--text) 8%, transparent), color-mix(in srgb, var(--tel-bg) 75%, transparent));
 }
 
 @supports (font: -apple-system-body) {
@@ -9642,9 +9845,17 @@ ol.setup-hint {
 
 @media (max-width: 860px) {
   /* Fonds de la maquette : noir pur et cartes #1c1c1e en sombre, papier et cartes blanches en clair. */
-  :root {
-    --bg: light-dark(#efede8, #000000);
+  :root,
+  [data-palette] {
+    --bg: var(--tel-bg);
+  }
+
+  :root:not([data-palette]),
+  [data-palette="atelier"] {
     --group: light-dark(#ffffff, #1c1c1e);
+  }
+
+  :root {
     --font-mono: var(--font-sys); /* boutons, étiquettes, compteurs : police du système */
   }
 
@@ -9661,7 +9872,8 @@ ol.setup-hint {
 }
 
 @media (max-width: 860px) and (prefers-reduced-transparency: reduce), (max-width: 860px) and (prefers-contrast: more) {
-  :root {
+  :root,
+  :root[data-palette] {
     --glass: var(--glass-solid);
     --glass-o: var(--glass-solid);
   }
@@ -12888,15 +13100,15 @@ ol.month-grid {
 }
 
 .note-add .btn[type="submit"] {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--bg);
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btn-texte);
 }
 
 @media (hover: hover) {
 .note-add .btn[type="submit"]:hover {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--btn-survol, var(--accent));
+  background: var(--btn-survol, var(--accent));
   color: var(--on-accent);
 }
 }
@@ -13632,7 +13844,7 @@ html {
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) .segmented > :is([aria-pressed="true"], [aria-current]) {
-    background: light-dark(#ffffff, #48484a);
+    background: var(--relief);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
     font-weight: 600;
   }
@@ -15036,7 +15248,7 @@ html {
     z-index: -1;
     width: calc((100% - 6px) / 3);
     border-radius: 18px;
-    background: light-dark(#ffffff, #48484a);
+    background: var(--relief);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
   }
 
@@ -15496,8 +15708,8 @@ html {
 
 /* Le dessin de la courbe (_courbe_dessin.html), le même partout. */
 .courbe-aire {
-  fill: var(--accent);
-  opacity: 0.12;
+  fill: var(--courbe, var(--accent));
+  opacity: var(--courbe-fond);
 }
 
 .courbe-passe {
@@ -15506,9 +15718,19 @@ html {
 
 .courbe-trait {
   fill: none;
-  stroke: var(--text);
+  stroke: var(--courbe, var(--text));
   stroke-width: 2;
   stroke-linejoin: round;
+}
+
+/* À deux tons dans un thème qui a sa courbe : jusqu'à maintenant, la couleur de l'espace. */
+.courbe-trait-passe {
+  display: none;
+}
+
+:root[data-palette] .courbe-trait-passe {
+  display: inline;
+  stroke: var(--accent);
 }
 
 .courbe-aile {
@@ -17315,6 +17537,13 @@ li > .msg-boutons {
     font-variant-numeric: tabular-nums;
   }
 
+  .jour-tete.is-now {
+    position: relative;
+    color-scheme: var(--fonce);
+    background: var(--now, var(--group));
+    color: var(--text);
+  }
+
   .jour-tete.is-now .jour-quand {
     color: var(--accent-text);
   }
@@ -18041,7 +18270,22 @@ li > .msg-boutons {
 }
 
 :is(.rail-now, .rail-min).is-now {
-  background: var(--accent-soft);
+  position: relative;
+  color-scheme: var(--fonce);
+  background: var(--now, var(--accent-soft));
+  color: var(--text);
+}
+
+/* Le trait de la couleur de l'espace, sur une carte qui prend celle du thème. */
+:is(.rail-now, .rail-min, .jour-tete).is-now::before {
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  left: 0;
+  width: var(--trait);
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  content: "";
 }
 
 .rail-quand {
@@ -18386,6 +18630,153 @@ li > .msg-boutons {
   line-height: 18px;
 }
 
+/* Le choix du thème : une page de Survol en petit, dans les couleurs de chacun (data-palette sur le dessin). Six de
+   front sur ordinateur, trois au téléphone, deux en grande taille. */
+.vignettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 14px 10px;
+  margin-bottom: 10px;
+}
+
+.vignette {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text-2);
+  font: 400 13px/18px var(--font-ui);
+  text-align: center;
+}
+
+.vignette[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.vignette:focus-visible {
+  outline-offset: 6px;
+}
+
+.vig {
+  display: flex;
+  aspect-ratio: 5 / 4;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+@media (hover: hover) {
+  .vignette:hover {
+    color: var(--text);
+  }
+
+  .vignette:hover .vig {
+    border-color: var(--text-2);
+  }
+}
+
+.vignette[aria-pressed="true"] .vig-cadre {
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 2px var(--pastille-fond, var(--surface)),
+    0 0 0 4px var(--text);
+}
+
+.vig-cote {
+  width: 17%;
+  border-right: 1px solid var(--border);
+  color-scheme: var(--fonce);
+  background: var(--cote, var(--bg));
+}
+
+.vig-page {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 8px 0;
+}
+
+.vig-titre {
+  width: 44%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text);
+}
+
+.vig-courbe {
+  width: 100%;
+  height: 12px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--courbe, var(--accent));
+  stroke-width: 2;
+}
+
+.vig-courbe path + path {
+  stroke: var(--accent);
+}
+
+.vig-now {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color-scheme: var(--fonce);
+  background: var(--now, var(--accent-soft));
+}
+
+.vig-now::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(var(--trait), 2px);
+  background: var(--accent);
+  content: "";
+}
+
+.vig-now i {
+  width: 64%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text);
+}
+
+.vig-now i + i {
+  width: 42%;
+  background: var(--text-2);
+}
+
+.vig-now i:last-child {
+  width: 48%;
+  height: 9px;
+  margin-top: 2px;
+  border-radius: 5px;
+  background: var(--btn);
+}
+
+@media (max-width: 860px) {
+  .vignette {
+    font: var(--f-sub);
+  }
+
+  .vig-cote {
+    display: none;
+  }
+
+  .vig-now {
+    background: var(--now, var(--group));
+  }
+}
+
 /* Une pastille qui enregistre au toucher : 28 px, 44 px sous le doigt. */
 button.color-pick {
   padding: 0;
@@ -18415,6 +18806,7 @@ form.color-picks {
 }
 
 @media (forced-colors: active) {
+  .vig,
   button.color-pick {
     forced-color-adjust: none;
   }

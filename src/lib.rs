@@ -917,6 +917,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/settings/{menu}", get(settings::menu_page))
         .route("/settings/modules/{id}", post(settings::modules::set))
         .route("/settings/theme", post(settings::set_theme))
+        .route("/settings/palette", post(settings::palette::set_palette))
         .route("/settings/profile", post(settings::profile::save_profile))
         .route(
             "/settings/profil/nom",

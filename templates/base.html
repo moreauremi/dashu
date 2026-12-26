@@ -20,12 +20,12 @@
 <link rel="icon" href="{{ crate::assets::url("favicon.svg") }}" type="image/svg+xml">
 {#- Ajoutée à l'écran d'accueil, dashu s'ouvre comme une app (manifeste :
     plein écran, icône). La couleur de la barre d'état suit le thème du
-    système ; app.js la corrige si un thème est imposé dans les réglages. -#}
+    système ; layout.html et app.js la corrigent selon les réglages du compte. -#}
 <link rel="manifest" href="{{ crate::assets::url("manifest.webmanifest") }}">
 <link rel="apple-touch-icon" href="{{ crate::assets::url("icons/apple-touch-icon.png") }}">
 <meta name="apple-mobile-web-app-title" content="{{ crate::assets::APP_NAME }}">
-<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#131312" media="(prefers-color-scheme: dark)">
+{% block theme_color %}<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131312" media="(prefers-color-scheme: dark)">{% endblock %}
 {#- Démo statique (feature `demo`) : la page est un fichier, servi sans
     en-têtes ; la même CSP qu'en production arrive donc par une balise.
     demo.js passe avant htmx et app.js (sans defer). -#}

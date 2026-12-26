@@ -2,7 +2,9 @@
 {#- Habillage commun aux pages connectées : barre latérale, barre de commandes, zone de contenu.
     Variable attendue : `shell` (voir src/auth/session.rs). -#}
 
-{% block html_attrs %}{% if !shell.theme.is_empty() %} data-theme="{{ shell.theme }}"{% endif %}{% endblock %}
+{% block html_attrs %}{% if !shell.theme.is_empty() %} data-theme="{{ shell.theme }}"{% endif %}{% if let Some(palette) = shell.palette.attribut() %} data-palette="{{ palette }}"{% endif %}{% endblock %}
+{% block theme_color %}{% let (clair, sombre) = shell.palette.barre(shell.theme.as_str()) %}<meta name="theme-color" content="{{ clair }}" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{{ sombre }}" media="(prefers-color-scheme: dark)">{% endblock %}
 
 {% block body %}
 {#- Écran de lancement : au chargement complet de la page (pas pendant une
@@ -19,7 +21,8 @@
     contenu de <body> à chaque navigation, donc ces attributs suivent :
       data-accent  couleur de l'espace actif ; « neutral » dans Réglages,
                    communs à tous les espaces (texte : blanc ou noir)
-      data-theme   thème choisi (recopié sur <html> par app.js)
+      data-theme   clair ou sombre, s'il est imposé (recopié sur <html> par app.js)
+      data-couleurs  le thème, sauf Atelier (recopié sur <html>, en data-palette)
       hx-headers   jeton CSRF joint à toutes les requêtes htmx
       hx-swap      les changements de page passent par une View Transition
                    (fondu court, sans écran vide) là où le navigateur la gère ;
@@ -32,7 +35,7 @@
     « reduced » coupe les animations (et la View Transition des changements
     de page) ; data-note-width et data-note-font, la largeur et la police
     des notes. -#}
-<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-compte="{{ shell.compte }}"{% if shell.partage %} data-partage{% endif %} data-espace="{{ shell.active.color }}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if let Some(rail) = shell.rail %} data-rail="{% if rail.replie %}replie{% else %}ouvert{% endif %}"{% if rail.large %} data-rail-large{% endif %}{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.messages.unwrap_or(0) > 0 %} data-messages{% endif %}{% if shell.invitations > 0 %} data-invitations{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
+<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-compte="{{ shell.compte }}"{% if shell.partage %} data-partage{% endif %} data-espace="{{ shell.active.color }}" data-theme="{{ shell.theme }}"{% if let Some(palette) = shell.palette.attribut() %} data-couleurs="{{ palette }}"{% endif %}{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if let Some(rail) = shell.rail %} data-rail="{% if rail.replie %}replie{% else %}ouvert{% endif %}"{% if rail.large %} data-rail-large{% endif %}{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.messages.unwrap_or(0) > 0 %} data-messages{% endif %}{% if shell.invitations > 0 %} data-invitations{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
   <a class="skip-link" href="#main">Aller au contenu</a>
   {#- Démo statique de survol.dev/demo (feature `demo`, src/demo) : rappel
       permanent que rien n'est réel, retour au site, remise à zéro (demo.js). -#}

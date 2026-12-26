@@ -48,6 +48,62 @@ async fn la_page_dit_automatique_et_a_qui_sont_ces_choix() {
 }
 
 #[tokio::test]
+async fn le_theme_est_un_des_six_et_la_page_arrive_dans_ses_couleurs() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let adresse = "/settings/palette";
+    let lire = || async {
+        sqlx::query_scalar::<_, String>("SELECT palette FROM users WHERE email = ?")
+            .bind(ALICE)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+
+    // Un compte sans choix : le Survol d'avant, rien de plus dans la page.
+    assert_eq!(lire().await, "atelier");
+    let accueil = alice.get("/").await.body;
+    assert!(accueil.contains("<html lang=\"fr\">"));
+    assert!(!accueil.contains("data-palette") && !accueil.contains("data-couleurs"));
+    assert!(accueil.contains("content=\"#f3f1ec\" media=\"(prefers-color-scheme: light)\""));
+    let choisi = |corps: &str| {
+        let bouton = between(
+            corps,
+            "name=\"palette\" value=\"",
+            "\" aria-pressed=\"true\"",
+        );
+        bouton
+            .unwrap()
+            .rsplit("value=\"")
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(choisi(&page(&mut alice).await), "atelier");
+
+    let r = alice.post(adresse, &[("palette", "nuit")]).await;
+    assert_eq!(r.location(), PAGE);
+    assert_eq!(choisi(&page(&mut alice).await), "nuit");
+    let accueil = alice.get("/").await.body;
+    assert!(accueil.contains("<html lang=\"fr\" data-palette=\"nuit\">"));
+    assert!(accueil.contains("data-couleurs=\"nuit\""));
+    assert!(accueil.contains("content=\"#ecf2fa\" media=\"(prefers-color-scheme: light)\""));
+    // « Clair ou sombre » reste à part, et la barre d'état suit les deux.
+    alice.post("/settings/theme", &[("theme", "dark")]).await;
+    let accueil = alice.get("/").await.body;
+    assert!(accueil.contains("<html lang=\"fr\" data-theme=\"dark\" data-palette=\"nuit\">"));
+    assert_eq!(accueil.matches("content=\"#061740\"").count(), 2);
+
+    let r = alice.post(adresse, &[("palette", "fluo")]).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = alice
+        .post_without_csrf(adresse, &[("palette", "lagon")])
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(lire().await, "nuit");
+}
+
+#[tokio::test]
 async fn ta_couleur_est_une_des_six() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
@@ -140,10 +196,13 @@ async fn la_couleur_d_un_espace_rejoint_ne_se_change_pas() {
 }
 
 #[tokio::test]
-async fn revenir_a_l_origine_ne_touche_que_trois_reglages() {
+async fn revenir_a_l_origine_ne_touche_que_quatre_reglages() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let perso = app.space_id(ALICE, "perso").await;
+    alice
+        .post("/settings/palette", &[("palette", "prune")])
+        .await;
     alice.post("/settings/theme", &[("theme", "dark")]).await;
     alice.post("/settings/size", &[("size", "large")]).await;
     alice
@@ -173,6 +232,7 @@ async fn revenir_a_l_origine_ne_touche_que_trois_reglages() {
     assert!(page(&mut alice).await.contains("Réglages d'origine remis"));
 
     type Ligne = (
+        String,
         Option<String>,
         Option<String>,
         bool,
@@ -182,7 +242,7 @@ async fn revenir_a_l_origine_ne_touche_que_trois_reglages() {
         String,
     );
     let lu: Ligne = sqlx::query_as(
-        "SELECT theme, ui_size, reduce_motion, launch_screen, note_width, note_font, avatar_color
+        "SELECT palette, theme, ui_size, reduce_motion, launch_screen, note_width, note_font, avatar_color
            FROM users WHERE email = ?",
     )
     .bind(ALICE)
@@ -192,6 +252,7 @@ async fn revenir_a_l_origine_ne_touche_que_trois_reglages() {
     assert_eq!(
         lu,
         (
+            "atelier".into(),
             None,
             None,
             false,

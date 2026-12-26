@@ -259,7 +259,26 @@
     <div class="card-body perso">
       <div>
         <h3>Thème</h3>
-        <form class="segmented perso-theme" method="post" action="/settings/theme" role="group" aria-label="Thème">
+        <form class="vignettes" method="post" action="/settings/palette" role="group" aria-label="Thème" aria-describedby="palette-aide">
+          {% for p in crate::settings::palette::PALETTES.iter() %}
+          <button class="vignette" id="palette-{{ p.cle }}" name="palette" value="{{ p.cle }}" aria-pressed="{{ p.cle == shell.palette.cle }}">
+            <span class="vig-cadre" aria-hidden="true"><span class="vig" data-palette="{{ p.cle }}" data-accent="{{ shell.active.color }}">
+              <span class="vig-cote"></span>
+              <span class="vig-page">
+                <span class="vig-titre"></span>
+                <svg class="vig-courbe" viewBox="0 0 100 20" preserveAspectRatio="none" focusable="false"><path vector-effect="non-scaling-stroke" d="M0 8C12 8 14 14 26 14S40 3 52 3S68 15 80 15S92 17 100 17"/><path vector-effect="non-scaling-stroke" d="M0 8C12 8 14 14 26 14"/></svg>
+                <span class="vig-now"><i></i><i></i><i></i></span>
+              </span>
+            </span></span>
+            {{ p.nom }}
+          </button>
+          {% endfor %}
+        </form>
+        <p class="hint" id="palette-aide">Chaque thème existe en clair et en sombre. La couleur de tes espaces garde son sens partout.</p>
+      </div>
+      <div>
+        <h3>Clair ou sombre</h3>
+        <form class="segmented perso-theme" method="post" action="/settings/theme" role="group" aria-label="Clair ou sombre">
           <input type="hidden" name="next" value="/settings/apparence">
           <button id="theme-system" name="theme" value="system" aria-pressed="{{ shell.theme.is_empty() }}">{{ crate::assets::icon("monitor")|safe }}Automatique</button>
           <button id="theme-light" name="theme" value="light" aria-pressed="{{ shell.theme == "light" }}">{{ crate::assets::icon("sun")|safe }}Clair</button>

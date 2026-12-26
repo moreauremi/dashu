@@ -20,6 +20,7 @@ use crate::auth::partage;
 use crate::dashboard::jour::rail;
 use crate::messagerie::accord::Ouverture;
 use crate::registry::{self, Tool};
+use crate::settings::palette::Palette;
 use crate::spaces::{self, Space, SpaceTag, url};
 use crate::tabbar::{self, Tab};
 use crate::web::{self, AppError, AppResult, csrf};
@@ -53,6 +54,8 @@ pub struct User {
     pub email: String,
     /// `dark`, `light`, ou `None` pour suivre le réglage du système.
     pub theme: Option<String>,
+    /// Clé du thème (`settings::palette::PALETTES`).
+    pub palette: String,
     pub has_password: bool,
     pub google_linked: bool,
     /// Raccourcis du téléphone (voir [`crate::tabbar`]), `None` = par défaut.
@@ -213,6 +216,7 @@ pub struct Shell {
     pub sidebar_floating: bool,
     /// `dark`, `light` ou chaîne vide (suivre le système).
     pub theme: String,
+    pub palette: &'static Palette,
     pub spaces: Vec<Space>,
     /// Espaces archivés (Réglages).
     pub archived: Vec<Space>,
@@ -319,6 +323,7 @@ impl Ctx {
             ui_size: self.user.ui_size.clone().unwrap_or_default(),
             sidebar_floating: self.user.sidebar_floating,
             theme: self.user.theme.clone().unwrap_or_default(),
+            palette: Palette::du_compte(&self.user.palette),
             spaces: self.spaces.clone(),
             archived: self.archived.clone(),
             base: format!("/e/{}", self.active.slug),
@@ -598,7 +603,7 @@ async fn regles(
 ) -> AppResult<Option<Compte>> {
     let Some(user) = sqlx::query_as!(
         User,
-        r#"SELECT id AS "id!", email, theme,
+        r#"SELECT id AS "id!", email, theme, palette,
                       password_hash IS NOT NULL AS "has_password!: bool",
                       google_sub IS NOT NULL AS "google_linked!: bool",
                       mobile_tabs, first_name, last_name, avatar_color,

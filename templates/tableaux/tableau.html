@@ -3,7 +3,7 @@
     du site ni htmx : Excalidraw (frontend/tableau) ne se charge qu'ici. Son
     contenu n'est pas dans la page : il arrive par le direct, ou par « export »
     pour un compte en lecture seule. -#}
-<html lang="fr"{% if !shell.theme.is_empty() %} data-theme="{{ shell.theme }}"{% endif %}>
+<html lang="fr"{% if !shell.theme.is_empty() %} data-theme="{{ shell.theme }}"{% endif %}{% if let Some(palette) = shell.palette.attribut() %} data-palette="{{ palette }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">

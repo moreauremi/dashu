@@ -75,6 +75,7 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/display/animations",
         "/settings/display/origine",
         "/settings/theme",
+        "/settings/palette",
         "/settings/size",
         "/settings/sidebar",
         "/settings/rail",

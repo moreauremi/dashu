@@ -10,6 +10,7 @@
       <path class="courbe-aire courbe-passe" clip-path="url(#{{ d.id }})" d="{{ c.trace }}V100H0Z"/>
     </g>
     <path class="courbe-trait" vector-effect="non-scaling-stroke" d="{{ c.trace }}"/>
+    <path class="courbe-trait courbe-trait-passe" vector-effect="non-scaling-stroke" clip-path="url(#{{ d.id }})" d="{{ c.trace }}"/>
   </svg>
   {% if let Some((x, y)) = d.aile %}
   <svg class="courbe-aile" x="{{ x }}" y="{{ y }}" width="{{ d.taille }}" height="{{ d.taille }}" viewBox="0 0 256 256" overflow="visible"><use href="{{ crate::assets::url("logo.svg") }}#symbole" x="-128" y="-236" width="256" height="256"/></svg>

@@ -108,11 +108,29 @@ try {
   assert.equal(await inter.isChecked(), true, "enregistré au toucher");
   await p.tap(".check-row:has([name=reduce_motion])");
   await p.waitForFunction(() => document.querySelector("#app").dataset.motion !== "reduced");
-  // Les mots du thème tiennent, même à la plus grande taille.
+  // Le thème : trois vignettes par ligne (deux en grande taille), enregistré au toucher ou au clavier ; <html> et la
+  // barre d'état suivent dès l'échange de la page, sans une image dans les couleurs d'avant.
+  const parLigne = () => p.locator(".vignette").evaluateAll((l) => l.filter((b) => b.offsetTop === l[0].offsetTop).length);
+  const couleurs = () => p.evaluate(() => [document.documentElement.dataset.palette, getComputedStyle(document.body).backgroundColor, document.querySelector("meta[name=theme-color]").content]);
+  assert.equal(await parLigne(), 3, "trois thèmes par ligne");
+  const atelier = await couleurs();
+  await p.evaluate(() => document.addEventListener("htmx:afterSwap", () => (window.apresEchange = document.documentElement.dataset.palette)));
+  await p.tap("#palette-foret");
+  await p.waitForFunction(() => document.documentElement.dataset.palette === "foret");
+  assert.equal(await p.evaluate(() => window.apresEchange), "foret", "avant la première image");
+  assert.deepEqual(await couleurs(), ["foret", "rgb(241, 241, 229)", "#f1f1e5"]);
+  assert.equal(await p.locator("#palette-foret").getAttribute("aria-pressed"), "true");
+  await p.focus("#palette-atelier");
+  await p.keyboard.press("Enter");
+  await p.waitForFunction(() => !document.documentElement.dataset.palette);
+  await p.waitForFunction(() => document.activeElement?.id === "palette-atelier");
+  assert.deepEqual(await couleurs(), atelier, "retour à Atelier");
+  // Les mots de « Clair ou sombre » tiennent, même à la plus grande taille.
   await p.tap("#taille-large");
   await p.waitForFunction(() => document.querySelector("#app").dataset.size === "large");
   assert.deepEqual(await p.locator(".perso .segmented button").evaluateAll((l) => l.map((b) => [b.textContent.trim(), b.scrollWidth <= b.clientWidth])),
     ["Automatique", "Clair", "Sombre", "Petite", "Normale", "Grande"].map((t) => [t, true]));
+  assert.equal(await parLigne(), 2, "deux thèmes par ligne en grande taille");
   await tient(p, "Personnaliser à 112 %");
   await p.tap("#taille-normal");
   await p.waitForFunction(() => !document.querySelector("#app").dataset.size);

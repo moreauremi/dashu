@@ -177,6 +177,7 @@
       if (action === "/space") return changeSpace(form);
       if (action === "/settings/size" && button) return setSize(button.value);
       if (action === "/settings/theme" && button) return setTheme(button.value);
+      if (action === "/settings/palette" && button) return setPalette(button.value);
       refused();
     },
     true,
@@ -214,12 +215,25 @@
     applyLook();
   }
 
-  /** Thème et taille choisis dans ce navigateur, sur la page affichée. */
+  function setPalette(value) {
+    store("palette", value === "atelier" ? null : value);
+    applyLook();
+  }
+
+  /** Thème, clair ou sombre et taille choisis dans ce navigateur, sur la page affichée. */
   function applyLook() {
     const app = $("#app");
     if (!app) return;
     const size = stored("size");
     const theme = stored("theme");
+    const palette = stored("palette");
+    if (palette) {
+      app.dataset.couleurs = palette;
+      document.documentElement.dataset.palette = palette;
+    } else {
+      delete app.dataset.couleurs;
+      delete document.documentElement.dataset.palette;
+    }
     if (size) app.dataset.size = size;
     else delete app.dataset.size;
     if (theme) {
@@ -234,6 +248,9 @@
     });
     document.querySelectorAll('form[action="/settings/theme"] button').forEach((b) => {
       b.setAttribute("aria-pressed", String(b.value === (theme || "system")));
+    });
+    document.querySelectorAll('form[action="/settings/palette"] button').forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.value === (palette || "atelier")));
     });
     // L'envoi de fichiers reste visible mais ne s'ouvre pas.
     document.querySelectorAll('input[type="file"]').forEach((input) => {

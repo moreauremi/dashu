@@ -55,7 +55,12 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 ## Couleurs
 
 - Une couleur s'écrit une fois, en variable, avec `light-dark(clair, sombre)`, en tête de `static/css/app.css`. Jamais de code couleur dans une règle ou un gabarit.
-- Palette « Atelier » : noirs chauds et papier crème. Sur téléphone, noir pur et cartes en thème sombre.
+- Thème d'office, « Atelier » : noirs chauds et papier crème. Sur téléphone, noir pur et cartes en sombre.
+- **Six thèmes au choix** (Rémi, 26 décembre 2026), chacun en clair et en sombre : Atelier, Nuit, Forêt, Prune, Pêche, Lagon. Francs, reconnaissables d'un coup d'œil. Pas de thème libre, pas de fond d'écran.
+  - Un thème **ne règle que des jetons** (« Les autres thèmes » dans `static/css/app.css`) : fonds, textes, barre latérale (`--cote`), bouton principal (`--btn`), carte « En cours » (`--now`), courbe (`--courbe`) et les six couleurs d'espace, accordées. Un écran nouveau suit s'il n'écrit aucune couleur en dur.
+  - **La couleur de l'espace garde son sens** : sur la carte « En cours », elle reste le trait, l'aile et l'heure ; sur la courbe, ce qui est passé.
+  - Nuit et Forêt ont une barre latérale et une carte « En cours » **foncées même en clair** (`--fonce`, lu par `color-scheme`) : ce qu'on y pose passe tout seul aux jetons sombres.
+  - Ce qui ne suit pas : la connexion et les pages sans compte (Atelier), le code, le tableau blanc, les PDF, les teintes des cours dans l'Agenda.
 - **L'accent est celui de l'espace** (`--accent`), rare : sélection, action principale, élément actif. Dans Réglages, il est neutre.
 - **Le rouge (`--danger`) veut dire** retard, erreur ou suppression. « Aujourd'hui » s'écrit en gras, pas en couleur : dans Perso, l'orange se confondrait avec le rouge.
 
@@ -93,7 +98,7 @@ Un mouvement dit d'où vient une chose et où elle va. Une seule courbe (`--ease
 
 ## Accessibilité : fait partie du dessin
 
-- Contraste WCAG AA dans les deux thèmes ; contour des champs à 3 pour 1.
+- Contraste WCAG AA dans les six thèmes, clair et sombre (vérifié sur les valeurs du CSS par `src/settings/palette.rs`) ; contour des champs à 3 pour 1.
 - Tout se fait au clavier, le focus se voit, Échap ferme et rend le focus au bouton d'origine.
 - Une couleur ou l'aile ne porte jamais seule une information : le texte la dit aussi.
 - La taille d'interface va jusqu'à 112 % : une largeur en `vw` se divise par `var(--zoom, 1)`.

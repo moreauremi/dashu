@@ -1368,6 +1368,7 @@ SPEC : « Un fichier Markdown devient une note ». Sans migration.
 
 ## Personnaliser (25 décembre 2026)
 
-Sans migration. Adresse gardée : `/settings/apparence`.
+Migration 0085 (`users.palette`, pour les thèmes). Adresse gardée : `/settings/apparence`.
 
 - [x] « À toi » (thème, taille, « Ta couleur », animations, enregistrés au toucher), couleur de chaque espace à soi en un geste (la couleur seule est écrite), « Le reste se règle sur place », retour aux réglages d'origine, étape « Mets Survol à ta main », prénom dans la phrase du jour. Tests `tests/integration/personnaliser.rs`, `visite.rs`, `notes_direct.rs`, `tests/js/reglages-ios.mjs`. Compilé et joué sur le PC le 26 décembre : tests, clippy, démo, essais navigateur `reglages-ios`, `accueil-ios`, `rail`, `verre-ios` ; pages vues en 390 (100 % et 112 %) et 1 280 px, clair et sombre.
+- [ ] Six thèmes (Atelier, Nuit, Forêt, Prune, Pêche, Lagon), chacun en clair et en sombre (26 décembre). Tests `src/settings/palette.rs` (contrastes lus dans `app.css`, barre d'état), `tests/integration/personnaliser.rs`, `tests/js/reglages-ios.mjs`. Joué sur le PC le 26 décembre, avant les dernières retouches (alertes éclaircies en Prune, Pêche et Lagon sombres, barre d'état suivie dès l'échange de la page) : tests, clippy, essais `accueil-ios`, `rail`, `verre-ios`, `fichiers-ios`, `agenda-ios`, `notes-ios`. À rejouer sur la version finale, avec `reglages-ios`, la démo et `sqlx prepare --check`.
