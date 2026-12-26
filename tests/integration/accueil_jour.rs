@@ -618,7 +618,7 @@ async fn la_note_d_un_autre_compte_ne_dit_rien_au_rail() {
     assert_eq!(interdite, lire("987654321".into()).await);
 
     // Paramètres refusés ; sans `page`, l'Accueil du téléphone comme avant.
-    for faux in ["page=autre", "page=note&note=abc"] {
+    for faux in ["page=inconnue", "page=note&note=abc"] {
         let r = alice
             .get_fragment(&format!("/widgets/aujourdhui?{faux}"))
             .await;

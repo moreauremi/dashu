@@ -79,12 +79,14 @@ pub const INCOMPLET: &str = "l'agenda reçu est incomplet";
 /// espaces et fins de ligne varient d'un site à l'autre, et un calendrier jamais
 /// fermé se lirait comme un calendrier vide. `None` : il est coupé.
 fn entier(text: &str) -> Option<String> {
-    // Des lignes finies par un seul `\r`.
+    // Toutes finies par `\r\n` : la bibliothèque cherche d'abord ce signe, et un
+    // seul, plus loin, lui ferait prendre toutes les lignes d'avant pour une.
     let lignes = if text.contains('\n') {
-        text.to_string()
+        text.replace("\r\n", "\n")
     } else {
         text.replace('\r', "\n")
-    };
+    }
+    .replace('\n', "\r\n");
     let mut bout = lignes.len();
     loop {
         let debut = lignes[..bout].rfind('\n').map_or(0, |n| n + 1);
@@ -560,8 +562,13 @@ END:VCALENDAR\r\n",
             let lu = analyser(&format!("{corps}{fin}"), now).unwrap();
             assert_eq!(lu.events.len(), 2, "{fin:?}");
         }
-        let vieux = entier.replace("\r\n", "\r");
-        assert_eq!(analyser(&vieux, now).unwrap().events.len(), 2);
+        for autres_lignes in [
+            entier.replace("\r\n", "\r"),
+            entier.replace("\r\n", "\n"),
+            entier.replacen("\r\n", "\n", 4),
+        ] {
+            assert_eq!(analyser(&autres_lignes, now).unwrap().events.len(), 2);
+        }
         let second = format!("{entier}BEGIN:VCALENDAR\r\nVERSION:2.0\r\n");
         assert_eq!(analyser(&second, now).unwrap_err(), INCOMPLET);
 

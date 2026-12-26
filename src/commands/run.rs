@@ -259,7 +259,9 @@ pub async fn run(
             )
         }
         Action::Refresh => {
-            let form = calendar::RefreshForm { next: Some(page) };
+            // De l'Accueil aussi, la commande mène à l'Agenda.
+            let next = Some(page).filter(|page| page != "/");
+            let form = calendar::RefreshForm { next };
             follow(
                 calendar::refresh(ctx, State(state), axum::Form(form)).await?,
                 &here,

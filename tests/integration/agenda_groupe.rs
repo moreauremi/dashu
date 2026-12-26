@@ -179,7 +179,7 @@ async fn assert_ne_voit_rien(app: &TestApp, qui: &mut Compte) {
 
 #[tokio::test]
 async fn tous_les_membres_ont_les_dates_et_eux_seuls() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     // Rangé dans l'espace partagé sans être partagé, comme avant : privé.
     agenda(&app, BOB, espace, &lien(9), "Secret de Bob").await;
@@ -249,7 +249,7 @@ async fn lien_introuvable(app: &TestApp, g: &mut Gens, espace: i64, source: i64)
 
 #[tokio::test]
 async fn le_lien_ne_se_relit_nulle_part() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let source = partage(&app, &mut g.bob, espace).await;
     lien_introuvable(&app, &mut g, espace, source).await;
@@ -275,7 +275,7 @@ async fn le_lien_ne_se_relit_nulle_part() {
 async fn la_personne_qui_part_laisse_l_agenda_au_groupe() {
     // Il part, il est retiré, il supprime son compte.
     for depart in 0..3 {
-        let app = TestApp::new().await;
+        let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
         let (espace, mut g) = groupe(&app).await;
         app.share_space(ALICE, "ecole", CLAIRE).await;
         let source = partage(&app, &mut g.bob, espace).await;
@@ -330,7 +330,7 @@ async fn la_personne_qui_part_laisse_l_agenda_au_groupe() {
 
 #[tokio::test]
 async fn seuls_la_personne_qui_l_a_colle_et_le_proprietaire_le_retirent() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     app.share_space(ALICE, "ecole", CLAIRE).await;
     let source = partage(&app, &mut g.bob, espace).await;
@@ -389,7 +389,7 @@ async fn seuls_la_personne_qui_l_a_colle_et_le_proprietaire_le_retirent() {
 
 #[tokio::test]
 async fn partager_demande_d_etre_dans_l_espace_et_d_avoir_l_agenda() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let (perso, chez_david) = (
         app.space_id(BOB, "perso").await,
@@ -467,7 +467,7 @@ async fn partager_demande_d_etre_dans_l_espace_et_d_avoir_l_agenda() {
 
 #[tokio::test]
 async fn coller_pour_un_groupe_montre_les_dates_avant_de_partager() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let membres = format!("/settings/spaces/{espace}/members");
     assert!(
@@ -568,7 +568,7 @@ async fn coller_pour_un_groupe_montre_les_dates_avant_de_partager() {
 
 #[tokio::test]
 async fn cinq_agendas_au_plus_et_jamais_deux_fois_le_meme() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let (perso_bob, perso_alice) = (
         app.space_id(BOB, "perso").await,
@@ -608,7 +608,7 @@ async fn cinq_agendas_au_plus_et_jamais_deux_fois_le_meme() {
 
 #[tokio::test]
 async fn une_date_aussi_a_soi_ne_s_affiche_qu_une_fois() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     partage(&app, &mut g.bob, espace).await;
     let chez_alice = app.space_id(ALICE, "entreprise").await;
@@ -657,7 +657,7 @@ async fn une_date_aussi_a_soi_ne_s_affiche_qu_une_fois() {
 
 #[tokio::test]
 async fn les_rappels_de_cours_suivent_le_groupe_une_seule_fois() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     app.share_space(ALICE, "ecole", CLAIRE).await;
     partage(&app, &mut g.bob, espace).await;
@@ -693,7 +693,7 @@ async fn les_rappels_de_cours_suivent_le_groupe_une_seule_fois() {
 #[tokio::test]
 async fn verser_supprimer_puis_restaurer_l_espace() {
     // Contenu versé dans un autre espace d'Alice, lui aussi partagé.
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let source = partage(&app, &mut g.bob, espace).await;
     app.share_space(ALICE, "entreprise", CLAIRE).await;
@@ -714,7 +714,7 @@ async fn verser_supprimer_puis_restaurer_l_espace() {
 
     // Corbeille, puis retour : l'espace revient à Alice sans les membres, et sans
     // leur agenda.
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let source = partage(&app, &mut g.bob, espace).await;
     g.alice
@@ -738,7 +738,7 @@ async fn verser_supprimer_puis_restaurer_l_espace() {
 
 #[tokio::test]
 async fn le_proprietaire_supprime_son_compte_chacun_reprend_ses_agendas() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (_, mut g) = groupe(&app).await;
     app.share_space(BOB, "entreprise", CLAIRE).await;
     let espace = app.space_id(BOB, "entreprise").await;
@@ -787,7 +787,7 @@ async fn le_proprietaire_supprime_son_compte_chacun_reprend_ses_agendas() {
 
 #[tokio::test]
 async fn un_agenda_de_plus_de_5000_dates_ne_se_partage_pas() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let perso = app.space_id(BOB, "perso").await;
     // La date d'`agenda`, et cinq mille autres.
@@ -819,7 +819,7 @@ async fn un_agenda_de_plus_de_5000_dates_ne_se_partage_pas() {
 
 #[tokio::test]
 async fn deux_membres_qui_rafraichissent_ne_font_qu_une_lecture() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let lectures = Arc::new(AtomicU32::new(0));
     let vues = lectures.clone();
@@ -875,7 +875,7 @@ const CEJM: &str = "CEJM - MARTIN P.";
 
 #[tokio::test]
 async fn chacun_prend_sa_note_chez_soi_et_personne_ne_lit_celle_de_l_autre() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let source = partage(&app, &mut g.bob, espace).await;
     let (ici, apres) = (moment::a_14h(0), moment::a_14h(7));
@@ -963,7 +963,7 @@ async fn chacun_prend_sa_note_chez_soi_et_personne_ne_lit_celle_de_l_autre() {
 
 #[tokio::test]
 async fn la_note_de_chaque_membre_suit_la_date_du_groupe() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     app.share_space(ALICE, "ecole", CLAIRE).await;
     let source = partage(&app, &mut g.bob, espace).await;
@@ -1003,7 +1003,7 @@ async fn la_note_de_chaque_membre_suit_la_date_du_groupe() {
 
 #[tokio::test]
 async fn l_agenda_d_un_autre_ne_deplace_pas_ma_note() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
     let ecole = app.space_id(BOB, "ecole").await;
     let (ici, ailleurs, plus_tard) = (moment::a_14h(1), moment::a_14h(5), moment::a_14h(3));

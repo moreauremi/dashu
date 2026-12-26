@@ -27,6 +27,9 @@ impl Essai {
         let mut app = TestApp::new().await;
         Arc::make_mut(&mut app.state.config).changements = true;
         app.refaire_le_routeur();
+        // Les espaces naissent à la première connexion.
+        app.logged_in(ALICE).await;
+        app.logged_in(BOB).await;
         Self {
             app,
             now: time::now(),
