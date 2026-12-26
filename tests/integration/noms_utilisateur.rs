@@ -60,7 +60,7 @@ async fn inviter(
     let response = client
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("membre", membre)],
+            &[("membre", membre), ("nom", "BTS SIO 2")],
         )
         .await;
     let status = response.status;
@@ -399,7 +399,7 @@ async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
     let envoi = alice
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("email", carole)],
+            &[("email", carole), ("nom", "BTS SIO 2")],
         )
         .await;
     assert_eq!(envoi.status, StatusCode::SEE_OTHER);
@@ -418,7 +418,7 @@ async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
     alice
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("membre", denis)],
+            &[("membre", denis), ("nom", "BTS SIO 2")],
         )
         .await;
     alice.get(&url).await;

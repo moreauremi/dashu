@@ -145,6 +145,12 @@ async fn revue_inviter_non_trouvable_ou_autre_ecole() {
     .await;
     let mut eleve = app.logged_in(A1).await;
     let espace = app.space_id(A1, "ecole").await.to_string();
+    // Un vrai nom : « École » serait refusé avant l'invitation.
+    sql(
+        &app,
+        "UPDATE spaces SET name = 'BTS SIO 2' WHERE slug = 'ecole'",
+    )
+    .await;
     for membre in ["@bruno.deux", "@zelie.bee", B1] {
         let r = eleve
             .post(

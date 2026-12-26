@@ -482,7 +482,7 @@ async fn refuser_une_invitation_ramene_aux_espaces() {
     alice
         .post(
             &format!("/settings/spaces/{ecole}/invitations"),
-            &[("email", BOB)],
+            &[("email", BOB), ("nom", "BTS SIO 2")],
         )
         .await;
     let invitation: i64 = sqlx::query_scalar("SELECT id FROM space_invitations")

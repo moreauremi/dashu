@@ -60,9 +60,9 @@
     <form method="post" action="/space">
       <input type="hidden" name="slug" value="{{ space.slug }}">
       <input type="hidden" name="next" value="{{ shell.path }}">
-      <button class="isl-btn" type="submit" data-accent="{{ space.color }}" title="{{ space.name }}"{% if space.id == shell.active.id %} aria-current="true"{% endif %}>
+      <button class="isl-btn" type="submit" data-accent="{{ space.color }}" title="{{ space.nom_complet() }}"{% if space.id == shell.active.id %} aria-current="true"{% endif %}>
         {{ crate::assets::icon(space.icon())|safe }}
-        <span class="isl-label">{{ space.name }}</span>
+        <span class="isl-label">{{ space.nom_complet() }}</span>
       </button>
     </form>
     {% endfor %}
@@ -212,7 +212,7 @@
         <input type="hidden" name="next" value="{{ shell.path }}">
         <button class="ios-row" type="submit"{% if space.id == shell.active.id %} aria-current="true"{% endif %}>
           <i class="dot" data-accent="{{ space.color }}" aria-hidden="true"></i>
-          <span class="ios-t"><span class="ios-n">{{ space.name }}</span></span>
+          <span class="ios-t"><span class="ios-n">{{ space.nom_complet() }}</span></span>
           {% if space.id == shell.active.id %}{{ crate::assets::icon("check")|safe }}<span class="sr-only">(espace actif)</span>{% endif %}
         </button>
       </form>

@@ -58,7 +58,7 @@
         <span class="field-label">Espace</span>
         <select name="space_id">
           {% for space in spaces %}
-          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.nom_complet() }}</option>
           {% endfor %}
         </select>
         <span class="hint">Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui.</span>

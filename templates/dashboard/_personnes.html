@@ -2,7 +2,7 @@
     layout.html). Rien dans Perso. Variables : personnes (spaces::Personnes), shell. -#}
 {% if let Some(p) = personnes %}
 <div class="personnes">
-  <span>{% if !p.avec.is_empty() %}Avec {{ p.avec }}{% else if p.attente > 0 %}{{ p.attente }} invitation{% if p.attente > 1 %}s{% endif %} en attente{% else %}Personne d'autre ici{% endif %}</span>
+  <span>{% if !p.avec.is_empty() %}Avec {{ p.avec }}{% else if p.attente > 0 %}{{ p.attente }} invitation{% if p.attente > 1 %}s{% endif %} en attente{% else %}Espace à toi seul{% endif %}</span>
   <button type="button" popovertarget="picker" hx-get="/settings/spaces/{{ shell.active.id }}/members" hx-select="#membres" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{% if shell.peut_inviter() %}Inviter{% else %}Voir{% endif %}<span class="sr-only"> {% if shell.peut_inviter() %}dans{% else %}les membres de{% endif %} « {{ shell.active.name }} »</span></button>
 </div>
 {% endif %}

@@ -1019,6 +1019,7 @@ mod tests {
             auto_heic_jpeg: false,
             owner_id: 1,
             mine: true,
+            proprietaire: None,
         }
     }
 

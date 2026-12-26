@@ -1021,7 +1021,13 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de l'accès : elle garde l'**auteur**. Les tags gardent le compte qui les a créés, mais s'affichent et se filtrent par nom. Les agendas, Temporaire, les envois en cours et les conversions restent filtrés par compte.
 
-**Créer et inviter sans passer par les Réglages** (24 décembre 2026) : l'île (ordinateur) et la feuille des espaces (téléphone) portent « Nouvel espace » et, dans l'espace ouvert, « Inviter dans « … » » (« Membres de « … » » pour qui n'en est pas propriétaire). L'Accueil d'un espace dit avec qui il est partagé, ou « Personne d'autre ici », avec « Inviter ». Mêmes formulaires, routes et droits que Réglages › Espaces et la page Membres ; après l'invitation, on reste sur la page ouverte. Perso et un espace archivé ne proposent rien.
+**Créer et inviter sans passer par les Réglages** (24 décembre 2026) : l'île (ordinateur) et la feuille des espaces (téléphone) portent « Nouvel espace » et, dans l'espace ouvert, « Inviter dans « … » » (« Membres de « … » » pour qui n'en est pas propriétaire). L'Accueil d'un espace dit avec qui il est partagé, ou « Espace à toi seul », avec « Inviter ». Mêmes formulaires, routes et droits que Réglages › Espaces et la page Membres ; après l'invitation, on reste sur la page ouverte. Perso et un espace archivé ne proposent rien.
+
+**Réunir une classe** (26 décembre 2026) :
+
+- **Un vrai nom d'abord** : inviter depuis le site dans un espace encore nommé comme à sa création (« École », « Entreprise ») et que personne d'autre ne voit demande un nom, dans le même formulaire. L'API et l'app iPhone ne le demandent pas : leur contrat ne change pas.
+- **À qui est l'espace** : là où l'on choisit un espace (île, feuille du téléphone, tuiles de Fichiers, « Envoyer dans », fenêtre « Ranger », listes), un espace rejoint s'écrit toujours « École · @nom », avec le nom d'utilisateur de son propriétaire, sinon son prénom, jamais son adresse. L'API garde le nom seul.
+- **Une liste** : le champ « Inviter » accepte jusqu'à 60 adresses ou @noms, un par ligne ou séparés par une virgule, un point-virgule ou un espace ; de « Nom <adresse> », seule l'adresse est gardée. Chaque personne passe par l'invitation à l'unité, avec ses droits, ses réponses neutres et ses plafonds, et compte une fois (10 invitations par jour dans une école, 60 recherches par heure ; hors d'une école, une adresse d'une liste compte aussi comme une recherche). La page dit combien d'invitations sont parties, sans jamais les compter là où la réponse à l'unité est neutre, et garde dans le champ ce qui reste à corriger ou à inviter plus tard.
 
 ## Sécurité
 

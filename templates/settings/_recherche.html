@@ -7,10 +7,8 @@
   {% for nom in noms %}
   <li class="space-archived-row">
     <span class="space-name">@{{ nom }}</span>
-    <form method="post" action="/settings/spaces/{{ space_id }}/invitations">
-      <input type="hidden" name="membre" value="@{{ nom }}">
-      <button class="btn" type="submit">Inviter</button>
-    </form>
+    {#- Envoie le formulaire de la page, avec le nom de l'espace s'il le demande. -#}
+    <button class="btn" type="submit" form="inviter" name="choisi" value="@{{ nom }}" aria-label="Inviter @{{ nom }}">Inviter</button>
   </li>
   {% endfor %}
 </ul>

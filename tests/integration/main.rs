@@ -37,6 +37,7 @@ mod documents;
 mod dossiers;
 mod ecole;
 mod empreintes;
+mod espaces_classe;
 mod espaces_partages_fichiers;
 mod espaces_partages_membres;
 mod espaces_partages_notes;

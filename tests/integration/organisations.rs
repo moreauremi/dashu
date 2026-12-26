@@ -462,7 +462,7 @@ async fn inviter(
     let response = client
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("email", email)],
+            &[("email", email), ("nom", "BTS SIO 2")],
         )
         .await;
     let status = response.status;

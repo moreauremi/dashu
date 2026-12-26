@@ -138,7 +138,7 @@
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
     <label class="field"><span class="field-label">Espace de la tâche de relance</span>
       <select name="space_id">
-        {%- for s in spaces %}<option value="{{ s.id }}"{% if s.id == espace_defaut %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        {%- for s in spaces %}<option value="{{ s.id }}"{% if s.id == espace_defaut %} selected{% endif %}>{{ s.nom_complet() }}</option>{% endfor %}
       </select>
     </label>
     <button class="btn" type="submit">{{ crate::assets::icon("tasks")|safe }}<span>Créer la tâche</span></button>
@@ -149,7 +149,7 @@
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
     <label class="field"><span class="field-label">Espace de l'entretien</span>
       <select name="space_id">
-        {%- for s in spaces %}<option value="{{ s.id }}"{% if s.id == espace_defaut %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        {%- for s in spaces %}<option value="{{ s.id }}"{% if s.id == espace_defaut %} selected{% endif %}>{{ s.nom_complet() }}</option>{% endfor %}
       </select>
     </label>
     <button class="btn" type="submit">{{ crate::assets::icon("calendar")|safe }}<span>Ajouter à l'agenda</span></button>

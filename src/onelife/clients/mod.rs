@@ -95,7 +95,7 @@ pub(crate) enum Place {
     Unset,
     /// Choisi, mais plus accessible : en corbeille, espace quitté.
     Gone,
-    Ready(Book),
+    Ready(Box<Book>),
 }
 
 /// L'identifiant du dossier des clients choisi par le compte, accessible ou
@@ -123,7 +123,7 @@ pub(crate) async fn place(state: &AppState, ctx: &Ctx) -> AppResult<Place> {
     let Some(space) = ctx.space_by_id(folder.space_id).cloned() else {
         return Ok(Place::Gone);
     };
-    Ok(Place::Ready(Book { folder, space, all }))
+    Ok(Place::Ready(Box::new(Book { folder, space, all })))
 }
 
 /// Le dossier des clients et le client demandé par l'adresse ; 404 sinon
@@ -135,7 +135,7 @@ pub(crate) async fn client_of(state: &AppState, ctx: &Ctx, raw: &str) -> AppResu
         return Err(AppError::NotFound);
     };
     let client = book.client(id).cloned().ok_or(AppError::NotFound)?;
-    Ok((book, client))
+    Ok((*book, client))
 }
 
 /// Adresse d'une page de Clients dans l'espace actif.

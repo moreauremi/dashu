@@ -1157,7 +1157,7 @@ async fn root_rows(
             let content = counts.get(&space.id).copied().unwrap_or_default();
             FolderRow {
                 id: None,
-                name: space.name.clone(),
+                name: space.nom_complet(),
                 href: view_url(&space.slug, None),
                 summary: content.describe(),
                 count: compte(&content),

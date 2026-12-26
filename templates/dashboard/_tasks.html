@@ -22,7 +22,7 @@
       <div id="pm-task-{{ task.id }}" class="pop-menu" popover>
         <p class="pop-title">Déplacer vers</p>
         {%- for space in spaces %}{% if space.id != task.space_id %}
-        <button type="button" data-accent="{{ space.color }}" hx-post="/tasks/{{ task.id }}/move" hx-vals='{"space_id": "{{ space.id }}"}' hx-target="#w-tasks" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+        <button type="button" data-accent="{{ space.color }}" hx-post="/tasks/{{ task.id }}/move" hx-vals='{"space_id": "{{ space.id }}"}' hx-target="#w-tasks" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ space.nom_complet() }}</button>
         {%- endif %}{% endfor %}
       </div>
       <button class="icon-btn icon-btn-sm task-delete" type="button" aria-label="Supprimer la tâche « {{ task.title }} »"
@@ -48,7 +48,7 @@
     <div id="pm-task-space" class="pop-menu" popover>
       <p class="pop-title">Ajouter dans</p>
       {%- for space in spaces %}
-      <button type="button" data-set-space="{{ space.id }}" data-name="{{ space.name }}" data-color="{{ space.color }}" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+      <button type="button" data-set-space="{{ space.id }}" data-name="{{ space.nom_complet() }}" data-color="{{ space.color }}" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.nom_complet() }}</button>
       {%- endfor %}
     </div>
     {#- L'id permet à htmx de rendre le focus au champ après l'ajout. -#}

@@ -612,12 +612,12 @@ async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
     alice
         .post(
             &format!("/settings/spaces/{ecole}/invitations"),
-            &[("email", BOB)],
+            &[("email", BOB), ("nom", "BTS SIO 2")],
         )
         .await;
     wait_for(&got, 1).await;
     let message = decrypt(&mut bob_phone, &body_of(&got, "/bob"));
-    assert_eq!(message["title"], "Invitation dans « École »");
+    assert_eq!(message["title"], "Invitation dans « BTS SIO 2 »");
     assert_eq!(message["body"], "@alice.m t'invite à rejoindre cet espace.");
     assert!(!message.to_string().contains(ALICE), "{message}");
     assert_eq!(message["url"], "/settings/espaces#invitations");
@@ -631,7 +631,7 @@ async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
         .await;
     wait_for(&got, 2).await;
     let message = decrypt(&mut alice_phone, &body_of(&got, "/alice"));
-    assert_eq!(message["title"], "@bobby a rejoint « École »");
+    assert_eq!(message["title"], "@bobby a rejoint « BTS SIO 2 »");
     assert!(!message.to_string().contains(BOB), "{message}");
     assert_eq!(message["url"], format!("/settings/spaces/{ecole}/members"));
 }
@@ -658,7 +658,7 @@ async fn l_interrupteur_des_invitations_les_coupe() {
     alice
         .post(
             &format!("/settings/spaces/{ecole}/invitations"),
-            &[("email", BOB)],
+            &[("email", BOB), ("nom", "BTS SIO 2")],
         )
         .await;
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;

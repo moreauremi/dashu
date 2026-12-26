@@ -774,7 +774,9 @@ html.app-android {
 }
 
 .isl-btn[aria-current="true"] .isl-label {
-  max-width: 9em;
+  /* « BTS SIO 2 · @prof.garnier » : le nom entier reste dans `title`. */
+  max-width: min(20em, calc(22vw / var(--zoom, 1)));
+  text-overflow: ellipsis;
   color: var(--bg);
   opacity: 1;
 }

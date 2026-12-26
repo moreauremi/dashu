@@ -23,7 +23,7 @@ use crate::noms;
 use crate::organisations::{self, INVITATION_NEUTRE};
 use crate::web::{self, AppError, AppResult, local_path, see_other};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Space {
     pub id: i64,
     /// Identifiant court : `perso`, `ecole`, `entreprise`, ou tiré du nom à la
@@ -46,6 +46,9 @@ pub struct Space {
     /// Vrai si le compte connecté en est le propriétaire ; faux pour un
     /// espace partagé qu'il a rejoint (voir SPEC, « Espaces partagés »).
     pub mine: bool,
+    /// Son propriétaire (« @nom », sinon son prénom), seulement pour un
+    /// espace rejoint. Jamais une adresse.
+    pub proprietaire: Option<String>,
 }
 
 /// Slug de Perso, l'espace « vue d'ensemble » : son agenda (page Agenda,
@@ -69,6 +72,15 @@ impl Space {
             &self.icon
         } else {
             "home"
+        }
+    }
+
+    /// Le nom là où l'on choisit un espace : « École · @prof.garnier » pour un
+    /// espace rejoint, qui porte souvent le même nom qu'un des siens.
+    pub fn nom_complet(&self) -> String {
+        match &self.proprietaire {
+            Some(qui) => format!("{} · {qui}", self.name),
+            None => self.name.clone(),
         }
     }
 
@@ -211,28 +223,29 @@ impl Retour {
 /// puis les espaces partagés qu'il a rejoints, sous le slug et à la place
 /// qu'ils ont chez lui (`space_members`).
 pub async fn list(db: &SqlitePool, user_id: i64) -> AppResult<Vec<Space>> {
-    let spaces = sqlx::query_as!(
-        Space,
-        r#"SELECT id AS "id!", slug AS "slug!", name AS "name!", color AS "color!",
-                  icon AS "icon!", archived AS "archived!: bool",
-                  auto_mp4 AS "auto_mp4!: bool", auto_heic_jpeg AS "auto_heic_jpeg!: bool",
-                  owner_id AS "owner_id!: i64", mine AS "mine!: bool"
+    let spaces = sqlx::query_as(
+        "SELECT id, slug, name, color, icon, archived, auto_mp4, auto_heic_jpeg,
+                owner_id, mine, proprietaire
            FROM (
                SELECT s.id, s.slug, s.name, s.color, s.icon,
                       s.archived_at IS NOT NULL AS archived, s.auto_mp4, s.auto_heic_jpeg,
-                      s.user_id AS owner_id, 1 AS mine, s.position AS place
+                      s.user_id AS owner_id, 1 AS mine, NULL AS proprietaire,
+                      s.position AS place
                FROM spaces s
                WHERE s.user_id = ?1 AND s.trash_of IS NULL AND s.deleted_at IS NULL
                UNION ALL
                SELECT s.id, m.slug, s.name, s.color, s.icon,
                       s.archived_at IS NOT NULL, s.auto_mp4, s.auto_heic_jpeg,
-                      s.user_id, 0, m.position
+                      s.user_id, 0,
+                      coalesce('@' || o.username, nullif(o.first_name, '')),
+                      m.position
                FROM space_members m JOIN spaces s ON s.id = m.space_id
+                                    JOIN users o ON o.id = s.user_id
                WHERE m.user_id = ?1 AND s.deleted_at IS NULL
            )
-           ORDER BY place, id"#,
-        user_id
+           ORDER BY place, id",
     )
+    .bind(user_id)
     .fetch_all(db)
     .await?;
     Ok(spaces)
@@ -522,6 +535,17 @@ pub async fn create(
     }
 }
 
+/// L'espace a un autre membre, ou une invitation en attente.
+async fn vu_par_d_autres(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM space_members WHERE space_id = ?1)
+             OR EXISTS (SELECT 1 FROM space_invitations WHERE space_id = ?1)",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 /// Change le nom, la couleur, l'icône et, si le formulaire les porte, les
 /// règles d'un espace (propriétaire seulement). Rend le message à montrer,
 /// ou le refus. Aussi pour l'API.
@@ -540,17 +564,8 @@ pub(crate) async fn update_space(
     };
     // Un nom que d'autres voient (membres, invités) ; un espace à soi s'appelle
     // comme on veut, jusqu'à la première invitation (`invite_to`).
-    if crate::mots::interdit(&valid.name) {
-        let vu: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM space_members WHERE space_id = ?1)
-                 OR EXISTS (SELECT 1 FROM space_invitations WHERE space_id = ?1)",
-        )
-        .bind(id)
-        .fetch_one(db)
-        .await?;
-        if vu {
-            return Ok(Err(crate::mots::REFUS.into()));
-        }
+    if crate::mots::interdit(&valid.name) && vu_par_d_autres(db, id).await? {
+        return Ok(Err(crate::mots::REFUS.into()));
     }
     sqlx::query!(
         "UPDATE spaces SET name = ?, color = ?, icon = ? WHERE id = ? AND user_id = ?",
@@ -1251,6 +1266,22 @@ struct MembersPage {
     members: Vec<Person>,
     /// Invitations en attente : (identifiant de l'invitation, invité).
     pending: Vec<(i64, Person)>,
+    /// Encore nommé comme à sa création : le formulaire demande un nom.
+    a_nommer: bool,
+    essai: Essai,
+}
+
+/// Ce que le formulaire « Inviter » remontre quand tout n'est pas passé ; vide
+/// à la première ouverture.
+#[derive(Default)]
+struct Essai {
+    /// Le nom proposé pour l'espace.
+    nom: String,
+    /// Le contenu du champ : seulement ce qui reste à inviter.
+    membre: String,
+    message: String,
+    /// (saisie, ce qui ne va pas).
+    a_corriger: Vec<(String, String)>,
 }
 
 /// Qui a accès à un espace.
@@ -1387,12 +1418,23 @@ pub async fn members_page(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).cloned().ok_or(AppError::NotFound)?;
+    page_membres(&ctx, &state.db, space, Essai::default()).await
+}
+
+async fn page_membres(
+    ctx: &Ctx,
+    db: &SqlitePool,
+    space: Space,
+    essai: Essai,
+) -> AppResult<Response> {
     let Roster {
         owner,
         members,
         pending,
-    } = roster(&state.db, &space, ctx.user.id).await?;
+    } = roster(db, &space, ctx.user.id).await?;
     let page = MembersPage {
+        a_nommer: a_nommer(db, &space).await?,
+        essai,
         owner,
         members,
         pending,
@@ -1405,7 +1447,6 @@ pub async fn members_page(
 #[derive(Template)]
 #[template(path = "settings/_recherche.html")]
 struct SearchFragment {
-    space_id: i64,
     /// `None` : la limite de recherches est atteinte.
     noms: Option<Vec<String>>,
 }
@@ -1448,21 +1489,67 @@ pub async fn search(
     } else {
         None
     };
-    Ok(web::html(SearchFragment {
-        space_id: id,
-        noms: found,
-    }))
+    Ok(web::html(SearchFragment { noms: found }))
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct InviteForm {
-    /// Une adresse ou un `@nom` (le champ s'appelait `email`).
+    /// Une adresse ou un `@nom` (le champ s'appelait `email`), ou une liste
+    /// (voir [`decouper`]).
     #[serde(alias = "email")]
     pub membre: String,
+    /// Le `@nom` choisi dans les résultats de la recherche : lui seul est
+    /// invité.
+    #[serde(default)]
+    pub choisi: Option<String>,
+    /// Le nom à donner à l'espace, s'il porte encore celui de sa création.
+    #[serde(default)]
+    pub nom: Option<String>,
     /// La page ouverte derrière la fenêtre « Inviter », pour y revenir ; la
     /// page Membres sans précision.
     #[serde(default)]
     pub page: Option<String>,
+}
+
+/// Une invitation refusée ; `Display` donne le texte à montrer.
+#[derive(Debug)]
+pub(crate) enum Refus {
+    /// Ne dit pas si la personne a un compte.
+    Neutre(&'static str),
+    /// Plafond d'invitations ou de recherches atteint.
+    Epuise(&'static str),
+    /// Déjà propriétaire, membre ou invitée.
+    Deja(String),
+    Autre(String),
+}
+
+impl std::fmt::Display for Refus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Neutre(texte) | Self::Epuise(texte) => texte,
+            Self::Deja(texte) | Self::Autre(texte) => texte,
+        })
+    }
+}
+
+/// Pourquoi personne ne peut être invité dans cet espace, s'il y a une raison.
+fn ferme_aux_invitations(space: &Space) -> Option<String> {
+    if space.is_overview() {
+        return Some(format!(
+            "{} reste privé : il ne se partage pas.",
+            space.name
+        ));
+    }
+    if space.archived {
+        return Some(format!(
+            "{} est archivé : restaure-le avant d'inviter quelqu'un.",
+            space.name
+        ));
+    }
+    crate::mots::interdit(&space.name).then(|| {
+        "Le nom de cet espace contient un mot interdit : renomme-le avant d'inviter quelqu'un."
+            .into()
+    })
 }
 
 /// Le propriétaire invite un compte existant, par son adresse ou par son
@@ -1482,26 +1569,11 @@ pub(crate) async fn invite_to(
     user_id: i64,
     space: &Space,
     saisie: &str,
-) -> AppResult<Result<(i64, String), String>> {
+) -> AppResult<Result<(i64, String), Refus>> {
     owner_only(space)?;
     let id = space.id;
-    if space.is_overview() {
-        return Ok(Err(format!(
-            "{} reste privé : il ne se partage pas.",
-            space.name
-        )));
-    }
-    if space.archived {
-        return Ok(Err(format!(
-            "{} est archivé : restaure-le avant d'inviter quelqu'un.",
-            space.name
-        )));
-    }
-    if crate::mots::interdit(&space.name) {
-        return Ok(Err(
-            "Le nom de cet espace contient un mot interdit : renomme-le avant d'inviter quelqu'un."
-                .into(),
-        ));
+    if let Some(raison) = ferme_aux_invitations(space) {
+        return Ok(Err(Refus::Autre(raison)));
     }
     let mut saisie = saisie.trim().to_lowercase();
     // Sans « @ », ce n'est pas une adresse : c'est un nom d'utilisateur tapé sans l'arobase.
@@ -1510,28 +1582,28 @@ pub(crate) async fn invite_to(
     }
     let par_nom = saisie.starts_with('@');
     if saisie.is_empty() || saisie == "@" {
-        return Ok(Err(
+        return Ok(Err(Refus::Autre(
             "Saisis l'adresse e-mail ou le nom d'utilisateur de la personne à inviter.".into(),
-        ));
+        )));
     }
     let organisation = organisations::du_compte(&state.db, user_id).await?;
     if organisation.is_some() && !organisations::invitation_permise(&state.db, user_id).await? {
-        return Ok(Err(organisations::INVITATIONS_EPUISEES.into()));
+        return Ok(Err(Refus::Epuise(organisations::INVITATIONS_EPUISEES)));
     }
     if par_nom && !noms::recherche_permise(&state.db, user_id).await? {
-        return Ok(Err(noms::RECHERCHES_EPUISEES.into()));
+        return Ok(Err(Refus::Epuise(noms::RECHERCHES_EPUISEES)));
     }
     // Refus qui dirait si la personne a un compte : neutre dans une école et
     // pour une invitation par nom ; sinon le refus dit ce qui manque.
-    let reponse = |precis: String| match (par_nom, organisation) {
-        (true, _) => noms::INVITATION_PAR_NOM.to_string(),
-        (false, Some(_)) => INVITATION_NEUTRE.to_string(),
+    let reponse = |precis: Refus| match (par_nom, organisation) {
+        (true, _) => Refus::Neutre(noms::INVITATION_PAR_NOM),
+        (false, Some(_)) => Refus::Neutre(INVITATION_NEUTRE),
         (false, None) => precis,
     };
     let unknown = || {
-        reponse(format!(
+        reponse(Refus::Autre(format!(
             "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord se connecter une fois."
-        ))
+        )))
     };
     // Un compte, c'est quelqu'un qui s'est déjà connecté une fois ; son
     // adresse doit aussi être encore autorisée. Et il est de la même
@@ -1557,9 +1629,9 @@ pub(crate) async fn invite_to(
     };
     if invited == user_id {
         return Ok(Err(if par_nom {
-            noms::INVITATION_PAR_NOM.into()
+            Refus::Neutre(noms::INVITATION_PAR_NOM)
         } else {
-            "Tu es déjà le propriétaire de cet espace.".into()
+            Refus::Deja("Tu es déjà le propriétaire de cet espace.".into())
         }));
     }
     let member = sqlx::query_scalar!(
@@ -1570,9 +1642,9 @@ pub(crate) async fn invite_to(
     .fetch_optional(&state.db)
     .await?;
     if member.is_some() {
-        return Ok(Err(reponse(format!(
+        return Ok(Err(reponse(Refus::Deja(format!(
             "{saisie} est déjà membre de cet espace."
-        ))));
+        )))));
     }
     let pending = sqlx::query_scalar!(
         r#"SELECT id AS "id!: i64" FROM space_invitations WHERE space_id = ? AND user_id = ?"#,
@@ -1582,9 +1654,9 @@ pub(crate) async fn invite_to(
     .fetch_optional(&state.db)
     .await?;
     if pending.is_some() {
-        return Ok(Err(reponse(format!(
+        return Ok(Err(reponse(Refus::Deja(format!(
             "{saisie} a déjà une invitation en attente."
-        ))));
+        )))));
     }
 
     let now = crate::time::now();
@@ -1605,53 +1677,259 @@ pub(crate) async fn invite_to(
     }
 }
 
+/// Personnes au plus dans une liste d'invitations.
+const LISTE_MAX: usize = 60;
+
+/// Vrai si l'espace porte encore un nom de [`DEFAULTS`] et que personne
+/// d'autre ne le voit : tout le monde a une « École », l'invité ne saurait pas
+/// laquelle est la bonne.
+async fn a_nommer(db: &SqlitePool, space: &Space) -> sqlx::Result<bool> {
+    Ok(space.mine
+        && !space.is_overview()
+        && !space.archived
+        && nom_d_office(&space.name)
+        && !vu_par_d_autres(db, space.id).await?)
+}
+
+fn nom_d_office(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    DEFAULTS
+        .iter()
+        .any(|(_, nom, ..)| nom.to_lowercase() == name)
+}
+
+/// Les personnes d'une saisie, sans doublon : une par ligne, ou séparées par
+/// une virgule, un point-virgule ou un espace. De « Nom <adresse> », copié d'un
+/// courriel, seule l'adresse est gardée. S'arrête après [`LISTE_MAX`] + 1.
+fn decouper(saisie: &str) -> Vec<String> {
+    let mut personnes: Vec<String> = Vec::new();
+    for morceau in saisie.split(['\n', '\r', ',', ';']) {
+        let adresse = morceau
+            .split_once('<')
+            .and_then(|(_, suite)| suite.split_once('>'))
+            .map(|(adresse, _)| adresse);
+        for mot in adresse.unwrap_or(morceau).split_whitespace() {
+            let mot = mot.to_lowercase();
+            if !personnes.contains(&mot) {
+                personnes.push(mot);
+            }
+            if personnes.len() > LISTE_MAX {
+                return personnes;
+            }
+        }
+    }
+    personnes
+}
+
+/// Prévient la personne invitée, si elle veut l'être.
+async fn prevenir(state: &AppState, ctx: &Ctx, space: &Space, invitation: i64) -> AppResult<()> {
+    let invited = sqlx::query_scalar!(
+        "SELECT user_id FROM space_invitations WHERE id = ?",
+        invitation
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some(invited) = invited {
+        let inviter = nom_du_compte(
+            &state.db,
+            ctx.user.id,
+            &ctx.user.first_name,
+            &ctx.user.last_name,
+        )
+        .await?;
+        crate::push::send_later(
+            state,
+            invited,
+            crate::push::Kind::Invitations,
+            crate::push::Payload {
+                title: format!("Invitation dans « {} »", space.name),
+                body: format!("{inviter} t'invite à rejoindre cet espace."),
+                url: "/settings/espaces#invitations".into(),
+                tag: format!("invitation-{invitation}"),
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Invite chaque personne de la liste par [`invite_to`], avec ses droits et
+/// ses plafonds : chacune compte. Rend le bilan et ce qui reste à inviter.
+///
+/// Rien ne dit qui a un compte au-delà de l'invitation d'une seule personne :
+/// ses réponses neutres sont comptées ensemble, invitation faite ou non. Une
+/// adresse, dont la réponse est précise hors d'une école, compte ici comme une
+/// recherche.
+async fn inviter_liste(
+    state: &AppState,
+    ctx: &Ctx,
+    space: &Space,
+    liste: &[String],
+) -> AppResult<Essai> {
+    let (mut envoyees, mut neutres, mut deja) = (0, 0, 0);
+    let mut a_corriger: Vec<(String, String)> = Vec::new();
+    let mut arret = None;
+    for (rang, qui) in liste.iter().enumerate() {
+        let par_nom = qui.starts_with('@');
+        let bien_ecrit = if par_nom {
+            noms::normaliser(qui).is_some()
+        } else {
+            crate::instance::valid_email(qui)
+        };
+        if !bien_ecrit {
+            a_corriger.push((qui.clone(), "ni une adresse, ni un @nom".into()));
+            continue;
+        }
+        let ecole = ctx.user.organisation_id.is_some();
+        let reponse = if par_nom || ecole || noms::recherche_permise(&state.db, ctx.user.id).await?
+        {
+            invite_to(state, ctx.user.id, space, qui).await?
+        } else {
+            Err(Refus::Epuise(noms::RECHERCHES_EPUISEES))
+        };
+        match reponse {
+            Ok((invitation, _)) => {
+                prevenir(state, ctx, space, invitation).await?;
+                if par_nom || ecole {
+                    neutres += 1;
+                } else {
+                    envoyees += 1;
+                }
+            }
+            Err(Refus::Neutre(_)) => neutres += 1,
+            Err(Refus::Deja(_)) => deja += 1,
+            Err(Refus::Autre(_)) => a_corriger.push((
+                qui.clone(),
+                "aucun compte à cette adresse : la personne doit d'abord se connecter une fois"
+                    .into(),
+            )),
+            Err(Refus::Epuise(raison)) => {
+                arret = Some((raison, &liste[rang..]));
+                break;
+            }
+        }
+    }
+    let s = |n: usize| if n > 1 { "s" } else { "" };
+    let mut bilan = Vec::new();
+    if envoyees > 0 {
+        bilan.push(format!("{envoyees} invitation{0} envoyée{0}.", s(envoyees)));
+    }
+    if neutres > 0 {
+        bilan.push(format!(
+            "{neutres} demande{0} prise{0} en compte : chaque personne qui peut être invitée reçoit une invitation.",
+            s(neutres)
+        ));
+    }
+    if deja > 0 {
+        bilan.push(format!(
+            "{deja} personne{0} déjà membre{0} ou invitée{0}.",
+            s(deja)
+        ));
+    }
+    if !a_corriger.is_empty() {
+        bilan.push(format!(
+            "{} ligne{} à corriger.",
+            a_corriger.len(),
+            s(a_corriger.len())
+        ));
+    }
+    let mut reste: Vec<&str> = a_corriger.iter().map(|(qui, _)| qui.as_str()).collect();
+    if let Some((raison, suite)) = arret {
+        bilan.push(format!(
+            "{raison} Pas encore invitée{0} : {1} personne{0}, gardée{0} dans le champ.",
+            s(suite.len()),
+            suite.len()
+        ));
+        reste.extend(suite.iter().map(String::as_str));
+    }
+    Ok(Essai {
+        nom: String::new(),
+        membre: reste.join("\n"),
+        message: bilan.join(" "),
+        a_corriger,
+    })
+}
+
 /// `POST /settings/spaces/{id}/invitations` : le propriétaire invite un
-/// compte existant, par son adresse. Un refus le dit et ne crée rien.
+/// compte existant, par son adresse ou son `@nom`, ou toute une liste. Un
+/// espace encore nommé comme à sa création reçoit d'abord un vrai nom. Un
+/// refus le dit et ne crée rien.
 pub async fn invite(
-    ctx: Ctx,
+    mut ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     axum::Form(form): axum::Form<InviteForm>,
 ) -> AppResult<Response> {
-    let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
+    let mut space = ctx.space_by_id(id).cloned().ok_or(AppError::NotFound)?;
+    owner_only(&space)?;
     let retour = match form.page.as_deref() {
         Some(page) => local_path(Some(page)).to_string(),
         None => members_url(id),
     };
-    match invite_to(&state, ctx.user.id, space, &form.membre).await? {
+    let saisie = form.choisi.unwrap_or(form.membre);
+    let nom = form.nom.unwrap_or_default();
+    let liste = decouper(&saisie);
+    let refaire = |message: String| Essai {
+        nom: nom.clone(),
+        membre: saisie.clone(),
+        message,
+        ..Default::default()
+    };
+
+    if liste.len() > LISTE_MAX {
+        let essai = refaire(format!(
+            "{LISTE_MAX} personnes au plus à la fois : personne n'a été invité. Coupe ta liste en deux."
+        ));
+        return a_refaire(&ctx, &state.db, space, essai).await;
+    }
+    if a_nommer(&state.db, &space).await? {
+        let renomme = if nom.trim().is_empty() || nom_d_office(&nom) {
+            Err(format!(
+                "Tout le monde a un espace « {} » : donne d'abord un vrai nom au tien, par exemple « BTS SIO 2 ».",
+                space.name
+            ))
+        } else if crate::mots::interdit(&nom) {
+            Err(crate::mots::REFUS.to_string())
+        } else {
+            let form = SpaceForm {
+                name: nom.clone(),
+                color: space.color.clone(),
+                icon: space.icon.clone(),
+                rules: None,
+                auto_mp4: None,
+                auto_heic_jpeg: None,
+            };
+            update_space(&state.db, ctx.user.id, &ctx.all_spaces(), &space, &form).await?
+        };
+        if let Err(message) = renomme {
+            return a_refaire(&ctx, &state.db, space, refaire(message)).await;
+        }
+        // La suite, page comprise, avec le nouveau nom.
+        space.name = nom.split_whitespace().collect::<Vec<_>>().join(" ");
+        for s in ctx.spaces.iter_mut().chain([&mut ctx.active]) {
+            if s.id == id {
+                s.name.clone_from(&space.name);
+            }
+        }
+    }
+
+    if liste.len() > 1 && ferme_aux_invitations(&space).is_none() {
+        let essai = inviter_liste(&state, &ctx, &space, &liste).await?;
+        if !essai.membre.is_empty() {
+            return a_refaire(&ctx, &state.db, space, essai).await;
+        }
+        ctx.flash_ok(essai.message).await?;
+        return Ok(see_other(&retour));
+    }
+    let qui = liste.first().map_or("", String::as_str);
+    match invite_to(&state, ctx.user.id, &space, qui).await? {
         // Compte d'organisation, ou invitation par nom : la même réponse,
         // invitation faite ou non.
-        Err(message) if message == INVITATION_NEUTRE || message == noms::INVITATION_PAR_NOM => {
+        Err(Refus::Neutre(message)) => {
             ctx.flash_ok(message).await?;
             Ok(see_other(&retour))
         }
         Ok((invitation, email)) => {
-            let invited = sqlx::query_scalar!(
-                "SELECT user_id FROM space_invitations WHERE id = ?",
-                invitation
-            )
-            .fetch_optional(&state.db)
-            .await?;
-            if let Some(invited) = invited {
-                let inviter = nom_du_compte(
-                    &state.db,
-                    ctx.user.id,
-                    &ctx.user.first_name,
-                    &ctx.user.last_name,
-                )
-                .await?;
-                crate::push::send_later(
-                    &state,
-                    invited,
-                    crate::push::Kind::Invitations,
-                    crate::push::Payload {
-                        title: format!("Invitation dans « {} »", space.name),
-                        body: format!("{inviter} t'invite à rejoindre cet espace."),
-                        url: "/settings/espaces#invitations".into(),
-                        tag: format!("invitation-{invitation}"),
-                    },
-                );
-            }
+            prevenir(&state, &ctx, &space, invitation).await?;
             if email.starts_with('@') {
                 ctx.flash_ok(noms::INVITATION_PAR_NOM).await?;
             } else if ctx.user.organisation_id.is_some() {
@@ -1663,15 +1941,19 @@ pub async fn invite(
             Ok(see_other(&retour))
         }
         // Perso n'a pas de page Membres : le message s'affiche dans les réglages.
-        Err(message) if space.is_overview() => {
-            ctx.flash_error(message).await?;
-            Ok(see_other(BACK))
-        }
-        Err(message) => {
-            ctx.flash_error(message).await?;
-            Ok(see_other(&retour))
+        Err(refus) => {
+            ctx.flash_error(refus.to_string()).await?;
+            Ok(see_other(if space.is_overview() { BACK } else { &retour }))
         }
     }
+}
+
+/// La page Membres, avec ce qui reste à inviter ou à corriger dans le champ.
+/// Son adresse remplace celle du formulaire dans l'historique (htmx).
+async fn a_refaire(ctx: &Ctx, db: &SqlitePool, space: Space, essai: Essai) -> AppResult<Response> {
+    let url = members_url(space.id);
+    let page = page_membres(ctx, db, space, essai).await?;
+    Ok(([("hx-push-url", url)], page).into_response())
 }
 
 /// Annule une invitation en attente (propriétaire seulement). Aussi pour l'API.

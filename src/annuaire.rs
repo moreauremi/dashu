@@ -290,7 +290,7 @@ pub async fn inviter(
         Path(form.space),
         axum::Form(crate::spaces::InviteForm {
             membre: form.membre,
-            page: None,
+            ..Default::default()
         }),
     )
     .await

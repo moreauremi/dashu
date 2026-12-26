@@ -12,7 +12,7 @@
     <span id="note-ou-t">Où ranger cette note ?</span>
     <button class="chip" type="button" aria-current="true" data-accent="{{ folder.space_color }}" hx-post="/notes/{{ id }}/folder" hx-vals='{"folder_id":""}' hx-target="#note-folder" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ folder.space_name }}{{ crate::assets::icon("check")|safe }}</button>
     {%- for space in folder.ailleurs %}
-    <button class="chip" type="button" data-accent="{{ space.color }}" hx-post="/notes/{{ id }}/folder" hx-vals='{"space_id":"{{ space.id }}","folder_id":""}' hx-target="#note-folder" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+    <button class="chip" type="button" data-accent="{{ space.color }}" hx-post="/notes/{{ id }}/folder" hx-vals='{"space_id":"{{ space.id }}","folder_id":""}' hx-target="#note-folder" hx-swap="outerHTML"><span class="dot" aria-hidden="true"></span>{{ space.nom_complet() }}</button>
     {%- endfor %}
     <button class="chip" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("folder")|safe }}Autre dossier…</button>
   </div>

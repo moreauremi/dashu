@@ -17,13 +17,31 @@
     <div id="membres" class="stack">
     <p class="pop-dialog-title" id="picker-title">Personnes de « {{ space.name }} »</p>
     {% if space.mine %}
-    <form class="stack form-narrow" method="post" action="/settings/spaces/{{ space.id }}/invitations">
+    <form class="stack form-narrow" id="inviter" method="post" action="/settings/spaces/{{ space.id }}/invitations">
+      {% if !essai.message.is_empty() %}
+      <div class="stack" id="invite-bilan" role="status">
+        <p class="status-warn">{{ essai.message }}</p>
+        {% if !essai.a_corriger.is_empty() %}
+        <ul>
+          {% for (qui, raison) in essai.a_corriger %}<li>{{ qui }} : {{ raison }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if a_nommer %}
+      <label class="field">
+        <span class="field-label">Donne d'abord un nom à cet espace</span>
+        <input type="text" name="nom" value="{{ essai.nom }}" required maxlength="{{ crate::spaces::NAME_MAX_CHARS }}" autocomplete="off" placeholder="BTS SIO 2" aria-describedby="nom-hint{% if !essai.message.is_empty() %} invite-bilan{% endif %}"{% if !essai.message.is_empty() %} autofocus{% endif %}>
+        <span id="nom-hint" class="hint">Tout le monde a un espace « {{ space.name }} » : avec un vrai nom, chacun reconnaît le tien.</span>
+      </label>
+      {% endif %}
       <label class="field">
         <span class="field-label">Inviter dans cet espace</span>
-        <input type="text" name="membre" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@nom ou adresse@exemple.fr" aria-describedby="invite-hint"
-               hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">
-        <span id="invite-hint" class="hint">Tape le nom d'utilisateur de la personne (3 signes au moins) ou son adresse. Elle doit déjà s'être connectée une fois, et accepte l'invitation depuis son Accueil.</span>
+        <textarea name="membre" rows="3" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@nom ou adresse@exemple.fr" aria-describedby="invite-hint{% if !essai.message.is_empty() %} invite-bilan{% endif %}"{% if !essai.message.is_empty() && !a_nommer %} autofocus{% endif %}
+                  hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">{{ essai.membre }}</textarea>
+        <span id="invite-hint" class="hint">Par @nom ou par adresse, une personne par ligne (60 au plus à la fois). Chacune doit déjà s'être connectée une fois, et accepte l'invitation depuis son Accueil.</span>
       </label>
+      <p class="hint">Dans un espace partagé, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>
       <div><button class="btn btn-primary" type="submit">Inviter</button></div>
     </form>
     <div id="invite-results" aria-live="polite"></div>
@@ -53,7 +71,7 @@
       </li>
       {% endfor %}
     </ul>
-    <p class="hint">Dans un espace partagé, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>
+    {% if !space.mine %}<p class="hint">Dans un espace partagé, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>{% endif %}
 
     {% if space.mine %}
     {% if !pending.is_empty() %}

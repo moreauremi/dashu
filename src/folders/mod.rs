@@ -895,7 +895,7 @@ pub fn destinations(spaces: &[Space], folders: &[Folder], reach: &Reach) -> Vec<
         out.push(Dest {
             space_id: space.id,
             folder_id: None,
-            name: space.name.clone(),
+            name: space.nom_complet(),
             depth: 0,
             color: space.color.clone(),
             current: reach.here == Some((space.id, None)),

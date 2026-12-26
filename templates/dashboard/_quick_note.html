@@ -10,7 +10,7 @@
     <div id="pm-note-space" class="pop-menu" popover>
       <p class="pop-title">Écrire dans</p>
       {%- for space in spaces %}
-      <button type="button" data-set-space="{{ space.id }}" data-name="{{ space.name }}" data-color="{{ space.color }}" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+      <button type="button" data-set-space="{{ space.id }}" data-name="{{ space.nom_complet() }}" data-color="{{ space.color }}" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.nom_complet() }}</button>
       {%- endfor %}
     </div>
     {% endif %}

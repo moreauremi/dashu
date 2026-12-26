@@ -418,6 +418,21 @@ async fn inviter_depuis_l_annuaire() {
     let page = eleve.get("/mon-ecole").await.body;
     assert!(page.contains("Inviter à un espace") && page.contains(r#"name="space""#));
     let espace = app.space_id(A1, "ecole").await;
+    // Encore nommé « École » : la page Membres demande un nom, la personne
+    // choisie reste dans le champ.
+    let page = eleve
+        .post(
+            "/mon-ecole/inviter",
+            &[("space", &espace.to_string()), ("membre", "@bruno.deux")],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(r#"name="nom""#) && page.body.contains(">@bruno.deux</textarea>"));
+    sqlx::query("UPDATE spaces SET name = 'BTS SIO 2' WHERE id = ?")
+        .bind(espace)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let response = eleve
         .post(
             "/mon-ecole/inviter",

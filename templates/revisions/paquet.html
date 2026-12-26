@@ -86,7 +86,7 @@
       <label class="field">
         <select name="space_id" aria-label="Espace du paquet">
           {% for space in spaces %}
-          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.nom_complet() }}</option>
           {% endfor %}
         </select>
         <span class="hint">Changer d'espace, c'est partager le paquet avec ses membres (ou cesser de le partager). Chacun garde sa propre progression, que personne d'autre ne lit.</span>

@@ -589,7 +589,7 @@ pub(crate) async fn member_invite(
     let space = user.space_at(slug)?;
     let (id, email) = spaces::invite_to(state, user.id, space, email)
         .await?
-        .map_err(ApiError::bad_request)?;
+        .map_err(|refus| ApiError::bad_request(refus.to_string()))?;
     tracing::info!("invitation envoyée");
     Ok(InvitationOut { id, email })
 }

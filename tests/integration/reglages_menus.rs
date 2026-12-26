@@ -179,7 +179,7 @@ async fn les_invitations_se_signalent_sur_espaces() {
     let response = alice
         .post(
             &format!("/settings/spaces/{ecole}/invitations"),
-            &[("email", BOB)],
+            &[("email", BOB), ("nom", "BTS SIO 2")],
         )
         .await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);

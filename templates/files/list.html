@@ -288,7 +288,7 @@
     {%- for space in spaces %}
     <label class="space-choice" data-accent="{{ space.color }}">
       <input class="sr-only" type="radio" name="upload-space" value="{{ space.id }}" data-upload-space{% if space.id == upload_space %} checked{% endif %}>
-      <span class="dot" aria-hidden="true"></span>{{ space.name }}
+      <span class="dot" aria-hidden="true"></span>{{ space.nom_complet() }}
     </label>
     {%- endfor %}
   </div>
@@ -315,7 +315,7 @@
     <label class="ios-row"><span class="ios-n">Envoyer dans</span>
       <select data-upload-select autocomplete="off">
         {%- for space in spaces %}
-        <option value="{{ space.id }}"{% if space.id == upload_space %} selected{% endif %}>{{ space.name }}</option>
+        <option value="{{ space.id }}"{% if space.id == upload_space %} selected{% endif %}>{{ space.nom_complet() }}</option>
         {%- endfor %}
       </select>
     </label>

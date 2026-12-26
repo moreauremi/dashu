@@ -18,7 +18,7 @@ async fn invite(app: &TestApp, alice: &mut Client, slug: &str, email: &str) -> S
     let response = alice
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("email", email)],
+            &[("email", email), ("nom", "BTS SIO 2")],
         )
         .await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
@@ -108,7 +108,7 @@ async fn refus_d_invitation_sans_rien_creer() {
     let response = alice
         .post(
             &format!("/settings/spaces/{perso}/invitations"),
-            &[("email", BOB)],
+            &[("email", BOB), ("nom", "BTS SIO 2")],
         )
         .await;
     let page = alice.follow(response).await;
@@ -269,7 +269,7 @@ async fn un_membre_ne_gere_pas_l_espace() {
     let invite = bob
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("email", ALICE)],
+            &[("email", ALICE), ("nom", "BTS SIO 2")],
         )
         .await;
     assert_eq!(invite.status, StatusCode::FORBIDDEN);
@@ -567,7 +567,7 @@ async fn une_invitation_en_attente_ne_montre_que_le_nom_d_utilisateur() {
     alice
         .post(
             &format!("/settings/spaces/{space}/invitations"),
-            &[("membre", "@bob.test")],
+            &[("membre", "@bob.test"), ("nom", "BTS SIO 2")],
         )
         .await;
     let vues = async |alice: &mut Client| {
@@ -606,10 +606,10 @@ async fn inviter_et_creer_depuis_l_espace_ouvert() {
     let page = alice.get("/e/perso/").await.body;
     assert!(page.contains(r#"action="/settings/spaces?next=/""#));
     assert!(page.contains(r#"popovertarget="nouvel-espace""#));
-    assert!(!page.contains("/members\"") && !page.contains("Personne d'autre ici"));
+    assert!(!page.contains("/members\"") && !page.contains("Espace à toi seul"));
 
     let page = alice.get("/e/ecole/").await.body;
-    assert!(page.contains("Personne d'autre ici"));
+    assert!(page.contains("Espace à toi seul"));
     // L'île, la feuille du téléphone, l'Accueil (ordinateur et téléphone).
     assert_eq!(page.matches(&membres).count(), 4);
     assert_eq!(
@@ -634,7 +634,10 @@ async fn inviter_et_creer_depuis_l_espace_ouvert() {
         ("//mal.test", "/"),
     ] {
         let r = alice
-            .post(&inviter, &[("membre", BOB), ("page", page)])
+            .post(
+                &inviter,
+                &[("membre", BOB), ("nom", "BTS SIO 2"), ("page", page)],
+            )
             .await;
         assert_eq!(r.status, StatusCode::SEE_OTHER);
         assert_eq!(r.location(), retour);

@@ -367,7 +367,9 @@ async fn un_blocage_vaut_dans_les_deux_sens() {
         // Invitation par nom ou par adresse : aucune n'est créée.
         for membre in [arobase, email] {
             let url = format!("/settings/spaces/{mien}/invitations");
-            let reponse = client.post(&url, &[("membre", membre)]).await;
+            let reponse = client
+                .post(&url, &[("membre", membre), ("nom", "BTS SIO 2")])
+                .await;
             assert_eq!(reponse.status, StatusCode::SEE_OTHER);
         }
     }
@@ -382,7 +384,7 @@ async fn un_blocage_vaut_dans_les_deux_sens() {
     let mien = app.space_id(A1, "ecole").await;
     a1.post(
         &format!("/settings/spaces/{mien}/invitations"),
-        &[("membre", "@bruno.deux")],
+        &[("membre", "@bruno.deux"), ("nom", "BTS SIO 2")],
     )
     .await;
     assert_eq!(compter(&app, "space_invitations").await, 1);
