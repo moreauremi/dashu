@@ -1377,3 +1377,11 @@ Migration 0085 (`users.palette`, pour les thèmes). Adresse gardée : `/settings
 
 - [x] L'auteur d'une note ou d'un fichier d'un espace partagé choisit si les autres peuvent le modifier ; le serveur le fait respecter sur chaque chemin d'écriture (SPEC « Lecture seule ») — `lecture_seule::*`, `tests/js/direct.mjs`, `tests/js/lecture-seule.mjs` (deux comptes, à lancer à la main). Compilé et joué sur le PC le 26 décembre ; pages vues en 390 (100 % et 112 %) et 1 280 px, clair et sombre, et dans les thèmes Nuit clair et Lagon sombre.
 - [ ] Sur l'iPhone de Rémi : passer une note partagée en lecture seule pendant qu'un autre compte l'a ouverte dans l'app.
+
+## Se repérer à plusieurs et sur l'Accueil (26 décembre 2026)
+
+Suite de l'avis d'ergonomie du 26 décembre. Sans migration.
+
+- [x] Réunir une classe : un vrai nom avant la première invitation, « École · @nom » pour un espace rejoint, invitation par liste de 60 au plus, chaque personne comptée. Tests `tests/integration/espaces_classe.rs`.
+- [x] Accueil et Fichiers : la journée avant « Pour commencer » quand il y a un cours, « Partager… » et « Déplacer vers… » dans le menu d'un fichier, « Dernières notes », grille d'un espace neuf sans « Note rapide » (les autres ne changent pas), page ouverte marquée par un fond, « Pas encore d'emploi du temps ». Tests `accueil_jour.rs`, `partage.rs`, `dashboard.rs`.
+- [x] Une très longue note reste vive à la frappe (80 pages : environ 160 ms, puis 36 ms). Test `tests/js/editeur-vitesse.mjs`.
