@@ -8,6 +8,7 @@
   if (window.IntersectionObserver) html.dataset.vivant = "";
 }
 addEventListener("DOMContentLoaded", () => {
+  if (!document.querySelector(".visite")) return; // pages intérieures : seulement le ciel
   if (window.IntersectionObserver) {
     const vue = new IntersectionObserver((es) => es.forEach(({ target, isIntersecting, intersectionRatio }) => {
       for (const a of target.getAnimations({ subtree: true })) {

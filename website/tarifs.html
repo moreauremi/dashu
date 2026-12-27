@@ -22,58 +22,36 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<script src="accueil.js"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
-  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
-  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
-  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
-  <symbol id="note" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
-  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
-  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
-  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
-  <symbol id="bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01M2 13v3M22 13v3"/></symbol>
-  <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
-  <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
-  <symbol id="sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
-  <symbol id="cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
-  <symbol id="pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/></symbol>
   <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-  <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
-  <symbol id="todo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
-  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></symbol>
-  <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
 </svg>
 
-<header class="bar">
-  <div class="wrap bar-in">
-    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
-    <nav class="nav" aria-label="Navigation principale">
-      <a class="link" href="./#fonctions">Fonctionnalités</a>
-      <a class="link" href="ecoles">Écoles</a>
-      <a class="link" href="tarifs" aria-current="page">Tarifs</a>
-      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
-      <a class="link" href="./#developpeurs">Développeurs</a>
-      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
-      <a class="btn nav-demo" href="/demo/e/perso/">Essayer la démo</a>
-      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
-    </nav>
-  </div>
-</header>
-
 <main class="tarifs">
-  <section class="wrap hero hero-small">
-    <span class="pilote">Ouverture bientôt</span>
-    <h1>Choisis ce qu'il te faut pour réviser, ranger et retrouver</h1>
-    <p class="lead">Basic suffit pour commencer. Premium branche ton Claude sur tes cours. Ultra lui donne de la mémoire. Rien n'est encore à acheter.</p>
-  </section>
+  <div class="ciel bande">
+    <header class="haut">
+      <a class="marque" href="./" aria-label="Survol, accueil"><span></span></a>
+      <nav aria-label="Navigation principale">
+        <a class="lien" href="ecoles">Écoles</a>
+        <a class="lien" href="tarifs" aria-current="page">Tarifs</a>
+        <a class="lien" href="captures.html">Captures</a>
+        <a class="ouvrir" href="https://app.survol.dev">Se connecter</a>
+      </nav>
+    </header>
+    <div class="dire">
+      <p class="eyebrow">Ouverture bientôt</p>
+      <h1>Choisis ce qu'il te faut pour réviser, ranger et retrouver</h1>
+      <p class="lead">Basic suffit pour commencer. Premium branche ton Claude sur tes cours. Ultra lui donne de la mémoire. Rien n'est encore à acheter.</p>
+    </div>
+  </div>
 
-  <section class="block compact" aria-label="Formules">
-    <div class="wrap">
+  <section class="formules" aria-label="Formules">
+    <div>
       <div class="plans">
       <article class="plan" aria-labelledby="p-basic">
-        <div class="plan-tete"><span class="plan-ico" aria-hidden="true"><svg class="i"><use href="#note"/></svg></span><h2 id="p-basic">Basic</h2></div>
+        <div class="plan-tete"><h2 id="p-basic">Basic</h2></div>
         <p class="plan-for">Tu veux t'organiser, c'est tout.</p>
         <p class="plan-acces">Offert par ton école, ou sur invitation</p>
         <div class="plan-corps">
@@ -81,32 +59,30 @@
           <p class="manque-titre">Avec Premium et Ultra</p>
           <ul class="puces manque"><li><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
         </div>
-        <p class="plan-lien"><a href="ecoles">Voir la page Écoles</a></p>
-        <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
+        <p><a href="ecoles">Voir la page Écoles</a></p>
+        <button type="button" class="gros" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
       <article class="plan plan-fort" aria-labelledby="p-premium">
-        <span class="plan-badge">Recommandé</span>
-        <div class="plan-tete"><span class="plan-ico" aria-hidden="true"><svg class="i"><use href="#bot"/></svg></span><h2 id="p-premium">Premium</h2></div>
+        <div class="plan-tete"><h2 id="p-premium">Premium</h2><span class="plan-badge">Recommandé</span></div>
         <p class="plan-for">Tu révises avec Claude et tu veux qu'il connaisse tes notes.</p>
         <p class="plan-acces">Abonnement personnel</p>
         <div class="plan-corps">
-          <p class="herite">Tout Basic, et en plus :</p>
-          <ul class="puces"><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li></ul>
+          <p class="herite">Tout Basic, et en plus :</p>
+          <ul class="puces"><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li></ul>
           <p class="manque-titre">Avec Ultra</p>
           <ul class="puces manque"><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
         </div>
-        <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
+        <button type="button" class="gros" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
-      <article class="plan plan-ultra" aria-labelledby="p-ultra">
-        <span class="plan-badge">Pour aller plus loin</span>
-        <div class="plan-tete"><span class="plan-ico" aria-hidden="true"><svg class="i"><use href="#layers"/></svg></span><h2 id="p-ultra">Ultra</h2></div>
+      <article class="plan" aria-labelledby="p-ultra">
+        <div class="plan-tete"><h2 id="p-ultra">Ultra</h2><span class="plan-badge">Pour aller plus loin</span></div>
         <p class="plan-for">Tu enchaînes cours, alternance et projets, et tu veux que Claude suive.</p>
         <p class="plan-acces">Abonnement personnel</p>
         <div class="plan-corps">
-          <p class="herite">Tout Premium, et en plus :</p>
-          <ul class="puces"><li>Mémoire RAG pour Claude, par MCP : recherche vectorielle et plein texte. Ce que tu lui expliques une fois, il le retrouve</li><li>Encore plus de conversions de fichiers</li><li>10 Go</li><li>Les nouveaux modules en avant-première</li></ul>
+          <p class="herite">Tout Premium, et en plus :</p>
+          <ul class="puces"><li>Mémoire RAG pour Claude, par MCP : recherche vectorielle et plein texte. Ce que tu lui expliques une fois, il le retrouve</li><li>Encore plus de conversions de fichiers</li><li>10 Go</li><li>Les nouveaux modules en avant-première</li></ul>
         </div>
-        <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
+        <button type="button" class="gros" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
       </div>
       <p class="plans-note">L'abonnement ouvre bientôt. Aucun paiement n'est demandé aujourd'hui. Les prix seront affichés ici avant l'ouverture.</p>
@@ -117,62 +93,72 @@
     </div>
   </section>
 
-  <section class="block compact" id="comparer" aria-labelledby="titre-comp">
-    <div class="wrap">
-      <h2 id="titre-comp">Comparer les formules</h2>
-      <div class="table-wrap"><table class="comp">
+  <section class="partie" id="comparer" aria-labelledby="titre-comp">
+    <h2 id="titre-comp">Comparer les formules</h2>
+    <div>
+      <div><table class="comp">
         <caption class="sr-only">Comparaison des formules Basic, Premium et Ultra</caption>
-        <thead><tr><th scope="col"><span class="sr-only">Fonction</span></th><th scope="col">Basic</th><th scope="col" class="col-fort">Premium</th><th scope="col" class="col-ultra">Ultra</th></tr></thead>
+        <thead><tr><th scope="col"><span class="sr-only">Fonction</span></th><th scope="col">Basic</th><th scope="col">Premium</th><th scope="col">Ultra</th></tr></thead>
         <tbody>
           <tr><th colspan="4" scope="rowgroup" class="groupe">Pour t'organiser</th></tr>
-          <tr><th scope="row">Notes, tâches, agenda</th><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td class="col-fort"><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
-          <tr><th scope="row">Stockage</th><td>2 Go</td><td class="col-fort">5 Go</td><td>10 Go</td></tr>
+          <tr><th scope="row">Notes, tâches, agenda</th><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Stockage</th><td>2 Go</td><td>5 Go</td><td>10 Go</td></tr>
         </tbody>
         <tbody>
           <tr><th colspan="4" scope="rowgroup" class="groupe">Avec ton Claude</th></tr>
-          <tr><th scope="row">Connecteur Claude</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="col-fort"><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
-          <tr><th scope="row">Conversions de fichiers</th><td>De base</td><td class="col-fort">Plus</td><td>Encore plus</td></tr>
-          <tr><th scope="row">Mémoire RAG (vectorielle + plein texte)</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non col-fort"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Connecteur Claude</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Conversions de fichiers</th><td>De base</td><td>Plus</td><td>Encore plus</td></tr>
+          <tr><th scope="row">Mémoire RAG (vectorielle + plein texte)</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
         </tbody>
         <tbody>
           <tr><th colspan="4" scope="rowgroup" class="groupe">En avance</th></tr>
-          <tr><th scope="row">Modules en avant-première</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non col-fort"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Modules en avant-première</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
         </tbody>
         <tbody>
           <tr><th colspan="4" scope="rowgroup" class="groupe">Accès</th></tr>
-          <tr class="acces"><th scope="row">Comment l'avoir</th><td>Par ton école ou sur <a href="./#invitation">invitation</a></td><td class="col-fort">Abonnement</td><td>Abonnement</td></tr>
+          <tr class="acces"><th scope="row">Comment l'avoir</th><td>Par ton école ou sur <a href="./#invitation">invitation</a></td><td>Abonne&shy;ment</td><td>Abonne&shy;ment</td></tr>
         </tbody>
       </table></div>
     </div>
   </section>
 
-  <section class="block compact" aria-labelledby="titre-faq">
-    <div class="wrap">
-      <h2 id="titre-faq">Questions fréquentes</h2>
+  <section class="partie" aria-labelledby="titre-faq">
+    <h2 id="titre-faq">Questions fréquentes</h2>
+    <div>
       <div class="faq">
-        <details><summary>Quand puis-je m'abonner ?</summary><p>Bientôt. Aujourd'hui rien n'est à acheter et aucun paiement n'est demandé. Les prix seront affichés ici avant l'ouverture.</p></details>
-        <details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas.</p></details>
-        <details><summary>Mon école paie-t-elle Premium ou Ultra ?</summary><p>Non. Basic est offert avec ton école, ou sur invitation. Premium et Ultra sont des abonnements personnels, que tu choisis toi-même.</p></details>
-        <details><summary>C'est quoi, la mémoire RAG ?</summary><p>Une base de notes que ton Claude lit et complète par MCP. Chaque note est découpée en morceaux et transformée en vecteurs (modèle multilingual-e5-small, calculé sur le serveur de Survol, sans service extérieur). Claude la consulte par recherche hybride : par le sens (vecteurs) et par les mots exacts (plein texte), les deux résultats étant fusionnés. Concrètement, ce que tu lui expliques une fois (ta formation, ton alternance, tes projets), il le retrouve dans les conversations suivantes, et tu peux relire ces notes à tout moment.</p></details>
-        <details><summary>Que se passera-t-il si j'arrête ?</summary><p>Tu reviendras en Basic, et rien ne sera supprimé. Tu pourras exporter tes données à tout moment.</p></details>
-        <details><summary>Pourrai-je résilier quand je veux ?</summary><p>Oui, en ligne.</p></details>
+        <details><summary>Quand puis-je m'abonner ?</summary><p>Bientôt. Aujourd'hui rien n'est à acheter et aucun paiement n'est demandé. Les prix seront affichés ici avant l'ouverture.</p></details>
+        <details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas.</p></details>
+        <details><summary>Mon école paie-t-elle Premium ou Ultra ?</summary><p>Non. Basic est offert avec ton école, ou sur invitation. Premium et Ultra sont des abonnements personnels, que tu choisis toi-même.</p></details>
+        <details><summary>C'est quoi, la mémoire RAG ?</summary><p>Une base de notes que ton Claude lit et complète par MCP. Chaque note est découpée en morceaux et transformée en vecteurs (modèle multilingual-e5-small, calculé sur le serveur de Survol, sans service extérieur). Claude la consulte par recherche hybride : par le sens (vecteurs) et par les mots exacts (plein texte), les deux résultats étant fusionnés. Concrètement, ce que tu lui expliques une fois (ta formation, ton alternance, tes projets), il le retrouve dans les conversations suivantes, et tu peux relire ces notes à tout moment.</p></details>
+        <details><summary>Que se passera-t-il si j'arrête ?</summary><p>Tu reviendras en Basic, et rien ne sera supprimé. Tu pourras exporter tes données à tout moment.</p></details>
+        <details><summary>Pourrai-je résilier quand je veux ?</summary><p>Oui, en ligne.</p></details>
       </div>
     </div>
   </section>
 
-  <section class="final compact" aria-labelledby="titre-fin">
-    <div class="wrap">
-      <h2 id="titre-fin">En attendant l'ouverture, essaie Survol</h2>
-      <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a><a class="btn btn-lg" href="ecoles">Voir la page Écoles</a></div>
-    </div>
+  <section class="final colline" aria-labelledby="titre-fin">
+    <h2 id="titre-fin">En attendant l'ouverture, essaie Survol</h2>
+    <p class="suite"><a class="gros" href="/demo/e/perso/">Essayer la démo</a> <span><a href="ecoles">Voir la page Écoles</a></span></p>
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <span>Survol · en développement</span>
-    <span><a href="emploi-du-temps.html">Emploi du temps</a> · <a href="alternance.html">Alternance</a> · <a href="notes-de-cours.html">Notes de cours</a> · <a href="ecoles">Écoles</a> · <a href="tarifs" aria-current="page">Tarifs</a> · <a href="captures.html">Captures</a> · <a href="etat">État</a> · <a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="https://app.survol.dev/mentions-legales">Mentions légales</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
-  </div>
+<footer class="pied">
+  <nav aria-label="Pied de page">
+    <a href="emploi-du-temps.html">Emploi du temps</a>
+    <a href="notes-de-cours.html">Notes de cours</a>
+    <a href="alternance.html">Alternance</a>
+    <a href="ecoles">Écoles</a>
+    <a href="tarifs" aria-current="page">Tarifs</a>
+    <a href="captures.html">Captures</a>
+    <a href="etat">État</a>
+    <a href="https://app.survol.dev/aide">Aide</a>
+    <a href="https://app.survol.dev/confidentialite">Confidentialité</a>
+    <a href="https://app.survol.dev/mentions-legales">Mentions légales</a>
+    <a href="https://github.com/moreauremi/dashu">Code source</a>
+    <a href="mailto:support@survol.dev">support@survol.dev</a>
+    <a href="https://app.survol.dev">app.survol.dev</a>
+  </nav>
+  <p class="petit">Survol, en développement. Données des écrans fictives.</p>
 </footer>
 </body>
 </html>

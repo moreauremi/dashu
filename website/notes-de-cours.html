@@ -20,6 +20,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<script src="accueil.js"></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -70,92 +71,104 @@
 </script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
-  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
-</svg>
-
-<header class="bar">
-  <div class="wrap bar-in">
-    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
-    <nav class="nav" aria-label="Navigation principale">
-      <a class="link" href="./#fonctions">Fonctionnalités</a>
-      <a class="link" href="ecoles">Écoles</a>
-      <a class="link" href="tarifs">Tarifs</a>
-      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
-      <a class="link" href="./#developpeurs">Développeurs</a>
-      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
-      <a class="btn nav-demo" href="/demo/e/perso/">Essayer la démo</a>
-      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
-    </nav>
-  </div>
-</header>
-
 <main>
-  <section class="wrap hero hero-small">
-    <p class="eyebrow">Notes de cours · Markdown</p>
-    <h1>Prendre ses notes de cours : Markdown, à plusieurs, export PDF</h1>
-    <p class="lead">Un éditeur qui se met en forme pendant que tu écris, des notes rangées par matière, et un PDF quand il faut rendre ou réviser. Tes notes restent du Markdown, un format que n'importe quel éditeur de texte sait ouvrir.</p>
-    <div class="cta">
-      <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
-      <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+  <div class="ciel bande">
+    <header class="haut">
+      <a class="marque" href="./" aria-label="Survol, accueil"><span></span></a>
+      <nav aria-label="Navigation principale">
+        <a class="lien" href="ecoles">Écoles</a>
+        <a class="lien" href="tarifs">Tarifs</a>
+        <a class="lien" href="captures.html">Captures</a>
+        <a class="ouvrir" href="https://app.survol.dev">Se connecter</a>
+      </nav>
+    </header>
+    <div class="dire">
+      <p class="eyebrow">Notes de cours · Markdown</p>
+      <h1>Prendre ses notes de cours : Markdown, à plusieurs, export PDF</h1>
+      <p class="lead">Un éditeur qui se met en forme pendant que tu écris, des notes rangées par matière, et un PDF quand il faut rendre ou réviser. Tes notes restent du Markdown, un format que n'importe quel éditeur de texte sait ouvrir.</p>
+      <p class="suite"><a class="gros" href="/demo/e/perso/">Essayer la démo</a> <span><a href="https://app.survol.dev">Ouvrir l'app</a></span></p>
     </div>
-  </section>
+  </div>
 
-  <article class="wrap page">
-    <h2>Écrire vite, sans lâcher le clavier</h2>
-    <p>Dans Survol, une note est du Markdown : titres, listes, tableaux, cases à cocher, blocs de code. L'éditeur met en forme pendant que tu tapes, tu n'as donc pas à connaître la syntaxe par cœur. Tu écris un titre, il ressemble à un titre.</p>
-    <p>Pour partir sur une bonne base, il y a des modèles : Cours, Réunion et Fiche E5. Le modèle Cours crée une note avec la date du jour et la matière du cours en cours (grâce à ton emploi du temps), et les rubriques Notions, À retenir et Questions. Tu peux aussi créer tes propres modèles.</p>
-
-    <p>Les tableaux, les cases à cocher et les blocs de code (colorés selon le langage) fonctionnent aussi. Et une note supprimée par erreur va d'abord à la corbeille, où tu peux la restaurer.</p>
-    <p>Tu peux aussi mettre une photo dans une note : colle-la, dépose-la, ou choisis « Image » dans le menu « / ». Elle est rangée dans les fichiers de l'espace, avec une légende si tu en écris une. Une photo JPEG perd sa position GPS avant d'être envoyée.</p>
-
-    <h2>Retrouver une note le jour du partiel</h2>
-    <p>Les notes se rangent dans des dossiers, par matière, à côté des fichiers du même cours. Tu ajoutes des tags, tu épingles celles dont tu as besoin tout le temps, et la barre de commandes (la touche « / ») ouvre une note en tapant quelques lettres de son nom.</p>
-
-    <h2>Écrire à plusieurs, en direct</h2>
-    <p>Un groupe de projet, une fiche de révision commune : si plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Pour cela, invite d'abord ton camarade dans un espace partagé avec son @nom, pas besoin de son adresse e-mail.</p>
-    <p>Chaque participant garde la note dans le même espace : personne n'a de « version finale numéro 3 » envoyée par message.</p>
-
-    <h2>Exporter en Markdown ou en PDF</h2>
-    <p>Depuis une note, le bouton Télécharger propose le Markdown (.md) et le PDF. Pour le PDF, tu règles la taille du texte, et tu peux demander qu'un titre ne soit jamais séparé de son paragraphe, ce qui évite un titre seul en bas de page. Sur téléphone, le menu « … » de la note propose aussi « Exporter en Word ». Les photos de la note sont dans le PDF et dans le Word (20 au plus par document).</p>
-    <p>Le Markdown, lui, s'ouvre dans n'importe quel éditeur de texte : tes notes ne sont pas enfermées dans une appli. Un export en archive ZIP rassemble d'ailleurs toutes tes notes, tes fichiers, tes tâches et ton agenda, quand tu veux.</p>
-
-    <h2>Sur téléphone</h2>
-    <p>Survol s'installe sur l'écran d'accueil de ton iPhone ou de ton Android. L'éditeur se manie au doigt, pratique pour ajouter une idée dans le bus ou corriger une note juste avant le cours.</p>
-    <p>Pour que le modèle Cours retrouve tout seul la matière du moment, importe ton emploi du temps : la marche à suivre est dans <a href="emploi-du-temps.html">la page sur l'emploi du temps</a>.</p>
-    <div class="phones">
-    <figure class="cap">
-      <a href="captures/iphone-note.webp"><img src="captures/iphone-note.webp" width="390" height="844" loading="lazy" decoding="async" alt="Note « Cours — VLAN » sur iPhone en thème clair, avec ses tags et un bloc de configuration."></a>
-      <figcaption><h3>Une note de cours sur iPhone</h3><p>La note sur les VLAN de l'exemple de démonstration, avec ses tags et un bloc de configuration.</p></figcaption>
-    </figure>
-    </div>
+  <article>
+    <section class="partie">
+      <h2>Écrire vite, sans lâcher le clavier</h2>
+      <div>
+        <p>Dans Survol, une note est du Markdown : titres, listes, tableaux, cases à cocher, blocs de code. L'éditeur met en forme pendant que tu tapes, tu n'as donc pas à connaître la syntaxe par cœur. Tu écris un titre, il ressemble à un titre.</p>
+        <p>Pour partir sur une bonne base, il y a des modèles : Cours, Réunion et Fiche E5. Le modèle Cours crée une note avec la date du jour et la matière du cours en cours (grâce à ton emploi du temps), et les rubriques Notions, À retenir et Questions. Tu peux aussi créer tes propres modèles.</p>
+  
+        <p>Les tableaux, les cases à cocher et les blocs de code (colorés selon le langage) fonctionnent aussi. Et une note supprimée par erreur va d'abord à la corbeille, où tu peux la restaurer.</p>
+        <p>Tu peux aussi mettre une photo dans une note : colle-la, dépose-la, ou choisis « Image » dans le menu « / ». Elle est rangée dans les fichiers de l'espace, avec une légende si tu en écris une. Une photo JPEG perd sa position GPS avant d'être envoyée.</p>
+      </div>
+    </section>
+    <section class="partie">
+      <h2>Retrouver une note le jour du partiel</h2>
+      <div>
+        <p>Les notes se rangent dans des dossiers, par matière, à côté des fichiers du même cours. Tu ajoutes des tags, tu épingles celles dont tu as besoin tout le temps, et la barre de commandes (la touche « / ») ouvre une note en tapant quelques lettres de son nom.</p>
+      </div>
+    </section>
+    <section class="partie">
+      <h2>Écrire à plusieurs, en direct</h2>
+      <div>
+        <p>Un groupe de projet, une fiche de révision commune : si plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Pour cela, invite d'abord ton camarade dans un espace partagé avec son @nom, pas besoin de son adresse e-mail.</p>
+        <p>Chaque participant garde la note dans le même espace : personne n'a de « version finale numéro 3 » envoyée par message.</p>
+      </div>
+    </section>
+    <section class="partie">
+      <h2>Exporter en Markdown ou en PDF</h2>
+      <div>
+        <p>Depuis une note, le bouton Télécharger propose le Markdown (.md) et le PDF. Pour le PDF, tu règles la taille du texte, et tu peux demander qu'un titre ne soit jamais séparé de son paragraphe, ce qui évite un titre seul en bas de page. Sur téléphone, le menu « … » de la note propose aussi « Exporter en Word ». Les photos de la note sont dans le PDF et dans le Word (20 au plus par document).</p>
+        <p>Le Markdown, lui, s'ouvre dans n'importe quel éditeur de texte : tes notes ne sont pas enfermées dans une appli. Un export en archive ZIP rassemble d'ailleurs toutes tes notes, tes fichiers, tes tâches et ton agenda, quand tu veux.</p>
+      </div>
+    </section>
+    <section class="partie">
+      <h2>Sur téléphone</h2>
+      <div>
+        <p>Survol s'installe sur l'écran d'accueil de ton iPhone ou de ton Android. L'éditeur se manie au doigt, pratique pour ajouter une idée dans le bus ou corriger une note juste avant le cours.</p>
+        <p>Pour que le modèle Cours retrouve tout seul la matière du moment, importe ton emploi du temps : la marche à suivre est dans <a href="emploi-du-temps.html">la page sur l'emploi du temps</a>.</p>
+        <div class="phones">
+        <figure class="cap">
+          <a href="captures/iphone-note.webp"><img src="captures/iphone-note.webp" width="390" height="844" loading="lazy" decoding="async" alt="Note « Cours — VLAN » sur iPhone en thème clair, avec ses tags et un bloc de configuration."></a>
+          <figcaption><h3>Une note de cours sur iPhone</h3><p>La note sur les VLAN de l'exemple de démonstration, avec ses tags et un bloc de configuration.</p></figcaption>
+        </figure>
+        </div>
+      </div>
+    </section>
   </article>
 
-  <section class="block" id="faq" aria-labelledby="titre-faq">
-    <div class="wrap page">
-      <h2 id="titre-faq">Questions fréquentes</h2>
+  <section class="partie" id="faq" aria-labelledby="titre-faq">
+    <h2 id="titre-faq">Questions fréquentes</h2>
+    <div>
       <div class="faq">
-      <details><summary>Faut-il connaître le Markdown pour utiliser les notes ?</summary><p>Non. L'éditeur se met en forme pendant que tu écris : un titre ressemble à un titre, une liste à une liste. Le Markdown reste le format dans lequel la note est enregistrée.</p></details>
-      <details><summary>Peut-on écrire à plusieurs dans la même note ?</summary><p>Oui. Quand plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Il faut d'abord inviter la personne dans un espace partagé, avec son @nom.</p></details>
-      <details><summary>Comment exporter une note en PDF ?</summary><p>Ouvre la note, clique sur le bouton Télécharger puis sur PDF. Tu choisis la taille du texte et si les titres doivent rester avec leur paragraphe.</p></details>
-      <details><summary>Mes notes restent-elles lisibles si j'arrête d'utiliser Survol ?</summary><p>Oui. Chaque note se télécharge en Markdown (.md), un format qui s'ouvre dans n'importe quel éditeur de texte, et un export ZIP rassemble tout le compte.</p></details>
-      <details><summary>Puis-je prendre des notes depuis mon téléphone ?</summary><p>Oui. Installe Survol sur l'écran d'accueil de ton iPhone ou de ton Android : l'éditeur fonctionne au doigt.</p></details>
+      <details><summary>Faut-il connaître le Markdown pour utiliser les notes ?</summary><p>Non. L'éditeur se met en forme pendant que tu écris : un titre ressemble à un titre, une liste à une liste. Le Markdown reste le format dans lequel la note est enregistrée.</p></details>
+      <details><summary>Peut-on écrire à plusieurs dans la même note ?</summary><p>Oui. Quand plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Il faut d'abord inviter la personne dans un espace partagé, avec son @nom.</p></details>
+      <details><summary>Comment exporter une note en PDF ?</summary><p>Ouvre la note, clique sur le bouton Télécharger puis sur PDF. Tu choisis la taille du texte et si les titres doivent rester avec leur paragraphe.</p></details>
+      <details><summary>Mes notes restent-elles lisibles si j'arrête d'utiliser Survol ?</summary><p>Oui. Chaque note se télécharge en Markdown (.md), un format qui s'ouvre dans n'importe quel éditeur de texte, et un export ZIP rassemble tout le compte.</p></details>
+      <details><summary>Puis-je prendre des notes depuis mon téléphone ?</summary><p>Oui. Installe Survol sur l'écran d'accueil de ton iPhone ou de ton Android : l'éditeur fonctionne au doigt.</p></details>
       </div>
-      <div class="cta">
-        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
-        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
-      </div>
-      <p class="voir-aussi">À lire aussi : <a href="emploi-du-temps.html">Emploi du temps sur téléphone</a> · <a href="alternance.html">Appli pour alternants</a> · <a href="captures.html">Toutes les captures</a></p>
+      <p class="suite"><a class="gros" href="/demo/e/perso/">Essayer la démo</a> <span><a href="https://app.survol.dev">Ouvrir l'app</a></span></p>
+      <p>À lire aussi : <a href="emploi-du-temps.html">Emploi du temps sur téléphone</a> · <a href="alternance.html">Appli pour alternants</a> · <a href="captures.html">Toutes les captures</a></p>
     </div>
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <span>Survol · en développement</span>
-    <span><a href="emploi-du-temps.html">Emploi du temps</a> · <a href="alternance.html">Alternance</a> · <a href="notes-de-cours.html" aria-current="page">Notes de cours</a> · <a href="ecoles">Écoles</a> · <a href="tarifs">Tarifs</a> · <a href="captures.html">Captures</a> · <a href="etat">État</a> · <a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="https://app.survol.dev/mentions-legales">Mentions légales</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
-  </div>
+<footer class="pied colline">
+  <nav aria-label="Pied de page">
+    <a href="emploi-du-temps.html">Emploi du temps</a>
+    <a href="notes-de-cours.html" aria-current="page">Notes de cours</a>
+    <a href="alternance.html">Alternance</a>
+    <a href="ecoles">Écoles</a>
+    <a href="tarifs">Tarifs</a>
+    <a href="captures.html">Captures</a>
+    <a href="etat">État</a>
+    <a href="https://app.survol.dev/aide">Aide</a>
+    <a href="https://app.survol.dev/confidentialite">Confidentialité</a>
+    <a href="https://app.survol.dev/mentions-legales">Mentions légales</a>
+    <a href="https://github.com/moreauremi/dashu">Code source</a>
+    <a href="mailto:support@survol.dev">support@survol.dev</a>
+    <a href="https://app.survol.dev">app.survol.dev</a>
+  </nav>
+  <p class="petit">Survol, en développement. Données des écrans fictives.</p>
 </footer>
 </body>
 </html>
