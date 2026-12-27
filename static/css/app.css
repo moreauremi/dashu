@@ -8967,11 +8967,11 @@ html:has(.cal-rendre) {
   }
 
   @container ev-quoi (max-width: 87px) and (max-height: 31px) {
-    .ev-h { max-height: 16px; }
+    .ev-h { max-width: 5ch; max-height: 16px; }
   }
 
   @container ev-quoi (max-width: 48px) {
-    .ev-h { max-height: 16px; }
+    .ev-h { max-width: 5ch; max-height: 16px; }
   }
 
   @container ev-quoi (max-width: 38px) {
@@ -8986,6 +8986,7 @@ html:has(.cal-rendre) {
 
   /* Moins de 50 minutes : le nom sur une ligne, au milieu ; l'heure dessous si elle tient. */
   .cal-page[data-vue="semaine"] .ev.is-compact {
+    container: ev-court / size;
     align-items: stretch;
     justify-content: center;
     gap: 0 8px;
@@ -8996,6 +8997,11 @@ html:has(.cal-rendre) {
     display: block;
     max-width: none;
     white-space: nowrap;
+  }
+
+  /* Un quart d'heure : 12 px de haut. */
+  @container ev-court (max-height: 15px) {
+    .cal-page[data-vue="semaine"] .ev strong { font-size: 10px; line-height: 10px; }
   }}
 
 /* Cours terminé : désaturé, le contraste du texte ne change pas. */
