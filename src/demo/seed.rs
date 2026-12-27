@@ -435,8 +435,8 @@ pub async fn load(
     // Une adresse en .invalid : elle ne peut mener nulle part, et la démo ne
     // la demande jamais (aucune synchro n'est lancée).
     let source_id: i64 = sqlx::query_scalar(
-        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, last_fetched_at, last_attempt_at, created_at)
-         VALUES (?1, ?2, ?3, 'https://emploi-du-temps.invalid/demo.ics', ?4, ?4, ?4) RETURNING id",
+        "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, last_fetched_at, last_attempt_at, created_at)
+         VALUES ((SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, 'https://emploi-du-temps.invalid/demo.ics', ?4, ?4, ?4) RETURNING id",
     )
     .bind(user_id)
     .bind(space_id)

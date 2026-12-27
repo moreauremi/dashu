@@ -1039,8 +1039,8 @@ pub(crate) async fn add_source(
     let now = time::now();
     // Compté dans la même requête : deux ajouts en même temps tiennent le plafond.
     let ajout = sqlx::query(
-        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
-         SELECT ?1, ?2, ?3, ?4, ?5
+        "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at)
+         SELECT (SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, ?4, ?5
           WHERE (SELECT count(*) FROM calendar_sources WHERE user_id = ?1) < ?6",
     )
     .bind(user)

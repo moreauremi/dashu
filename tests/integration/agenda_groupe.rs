@@ -3,12 +3,17 @@
 //!
 //! Alice possède l'espace, Bob colle le lien, Claire rejoint, David n'en est pas.
 
+use std::borrow::Cow;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use axum::http::{Method, StatusCode};
 use axum::routing::get;
+use dashu::calendar::ajout;
 use dashu::time;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{ConnectOptions, Connection};
 
 use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, device, fake_service, subscription};
 use crate::common::{between, token};
@@ -64,8 +69,8 @@ fn demain_midi() -> i64 {
 /// Un agenda de `qui`, rangé dans `espace`, avec une date demain à midi.
 async fn agenda(app: &TestApp, qui: &str, espace: i64, lien: &str, titre: &str) -> i64 {
     let source: i64 = sqlx::query_scalar(
-        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, last_fetched_at, created_at)
-         VALUES (?, ?, 'Agenda commun', ?, ?, 0) RETURNING id",
+        "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, last_fetched_at, created_at)
+         VALUES ((SELECT dernier + 1 FROM calendar_numero), ?, ?, 'Agenda commun', ?, ?, 0) RETURNING id",
     )
     .bind(app.user_id(qui).await)
     .bind(espace)
@@ -1261,6 +1266,12 @@ async fn une_lecture_ne_range_rien_dans_l_agenda_suivant() {
             let adresse = format!("/api/v1/calendar/sources/{source}");
             let (status, _) = app.api(Method::DELETE, &adresse, None, Some(&jeton)).await;
             assert_eq!(status, StatusCode::NO_CONTENT);
+            // Comme avant 0090 : le numéro ressert.
+            sqlx::query("UPDATE calendar_numero SET dernier = ? - 1")
+                .bind(source)
+                .execute(&app.state.db)
+                .await
+                .unwrap();
             agenda(&app, DAVID, chez_david, &lien(7), "DATEDEDAVID").await
         }
     );
@@ -1306,4 +1317,200 @@ async fn un_agenda_partage_qui_grossit_garde_ses_anciennes_dates() {
         .unwrap();
     g.bob.web.post("/calendar/refresh", &[]).await;
     assert_eq!(etat().await, (5_001, None));
+}
+
+/// Une date demain à midi, servie en local.
+async fn une_date() -> String {
+    let date = format!(
+        "BEGIN:VEVENT\r\nUID:a\r\nDTSTART:{}\r\nSUMMARY:Cours\r\nEND:VEVENT\r\n",
+        heure()
+    );
+    site(calendrier(&date), 0).await
+}
+
+#[tokio::test]
+async fn un_numero_d_agenda_ne_ressert_jamais() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (_, g) = groupe(&app).await;
+    let (bob, perso) = (app.user_id(BOB).await, app.space_id(BOB, "perso").await);
+    let url = une_date().await;
+    let corps = serde_json::json!({
+        "name": "Cours", "url": "https://campus.example.test/a.ics", "space": "perso"
+    });
+    let mut dernier = 0;
+    for tour in 0..4 {
+        // Par le site, puis par l'API.
+        let id = if tour % 2 == 0 {
+            let ajout = ajout::ajouter(&app.state, bob, perso, &url).await.unwrap();
+            ajout.expect("agenda lu")
+        } else {
+            let (status, rendu) = app
+                .api(
+                    Method::POST,
+                    "/api/v1/calendar/sources",
+                    Some(corps.clone()),
+                    Some(&g.bob.jeton),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{rendu}");
+            rendu["id"].as_i64().unwrap()
+        };
+        assert!(id > dernier, "tour {tour} : {id} après {dernier}");
+        dernier = id;
+        let adresse = format!("/api/v1/calendar/sources/{id}");
+        let (status, _) = app
+            .api(Method::DELETE, &adresse, None, Some(&g.bob.jeton))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    // La base le refuse aussi, d'où que vienne l'ajout.
+    let repris = sqlx::query(
+        "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at)
+         VALUES (?, ?, ?, 'Repris', 'x', 0)",
+    )
+    .bind(dernier)
+    .bind(bob)
+    .bind(perso)
+    .execute(&app.state.db)
+    .await;
+    assert!(repris.unwrap_err().to_string().contains("déjà donné"));
+}
+
+#[tokio::test]
+async fn un_second_agenda_signale_a_son_propre_signalement() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID])
+        .await
+        .avec_signalement();
+    let (espace, mut g) = groupe(&app).await;
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    let motif = [("motif", "indesirable")];
+    let (bob, perso) = (app.user_id(BOB).await, app.space_id(BOB, "perso").await);
+    let mut signales = Vec::new();
+    for _ in 0..2 {
+        let url = une_date().await;
+        let ajout = ajout::ajouter(&app.state, bob, perso, &url).await.unwrap();
+        let source = ajout.expect("agenda lu");
+        partager(&mut g.bob.web, source, espace).await;
+        let page = format!("/signaler/agenda/{source}");
+        let r = g.claire.web.post(&page, &motif).await;
+        assert_eq!(r.location(), "/settings/signalements");
+        g.bob
+            .web
+            .post(&format!("/calendar/sources/{source}/retirer"), &[])
+            .await;
+        signales.push(source);
+    }
+    let gardes: Vec<i64> =
+        sqlx::query_scalar("SELECT cible_id FROM signalements WHERE traite_at IS NULL ORDER BY id")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(gardes, signales);
+}
+
+/// Les tables autour des agendas, telles qu'avant 0090.
+const AUTOUR: [&str; 9] = [
+    "users",
+    "spaces",
+    "space_members",
+    "calendar_sources",
+    "calendar_events",
+    "calendar_changes",
+    "calendar_changes_vus",
+    "moment_liens",
+    "signalements",
+];
+
+/// Chaque ligne de `table`, en JSON, avec ces colonnes.
+async fn lignes(conn: &mut sqlx::SqliteConnection, table: &str, colonnes: &str) -> Vec<String> {
+    sqlx::query_scalar(&format!(
+        "SELECT json_array({colonnes}) AS ligne FROM {table} ORDER BY ligne"
+    ))
+    .fetch_all(conn)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn la_migration_0090_garde_chaque_ligne() {
+    let path = std::env::temp_dir().join(format!("dashu-0090-{}.db", std::process::id()));
+    let menage = || {
+        for suffixe in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffixe}", path.display()));
+        }
+    };
+    menage();
+    let url = format!("sqlite://{}", path.display());
+    let options = SqliteConnectOptions::from_str(&url)
+        .unwrap()
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let mut conn = options.clone().connect().await.unwrap();
+    let mut avant = sqlx::migrate!();
+    let anciennes = avant.migrations.iter().filter(|m| m.version < 90);
+    avant.migrations = Cow::Owned(anciennes.cloned().collect());
+    avant.run(&mut conn).await.unwrap();
+    // 1 et 4 privés, 2 et 3 partagés ; le 7 a été signalé puis effacé, et une
+    // note garde le numéro 6 d'un autre, effacé aussi.
+    sqlx::raw_sql(
+        "INSERT INTO users (id, email, created_at) VALUES (1, 'a@example.test', 0), (2, 'b@example.test', 0);
+         INSERT INTO spaces (id, user_id, slug, name, color, icon, position) VALUES
+           (1, 1, 'perso', 'Perso', 'orange', 'home', 0), (2, 1, 'ecole', 'École', 'blue', 'school', 1), (3, 2, 'perso', 'Perso', 'orange', 'home', 0);
+         INSERT INTO space_members (space_id, user_id, slug, position, joined_at) VALUES (2, 2, 'ecole', 5, 0);
+         INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, last_fetched_at, last_error, created_at, partagee) VALUES
+           (1, 1, 1, 'Privé', 'https://e.test/1', 5, NULL, 1, 0), (2, 1, 2, 'Commun', 'https://e.test/2', NULL, 'panne', 2, 1),
+           (3, 2, 2, 'De B', 'https://e.test/3', 6, NULL, 3, 1), (4, 2, 3, 'Chez B', 'https://e.test/4', 7, NULL, 4, 0);
+         INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at, all_day)
+           SELECT s.id, 'u' || n.value, 'Cours ' || n.value, 'B1', n.value * 100, n.value * 100 + 50, n.value % 2
+             FROM calendar_sources s, json_each('[1,2,3,4,5]') n;
+         INSERT INTO calendar_changes (id, source_id, uid, etat, avant_title, avant_location, avant_starts_at, avant_ends_at, avant_all_day, title, lu_avant, lu_a) VALUES
+           (1, 1, 'u1', 'change', 'Cours', '', 100, 150, 0, 'Cours 1', 1, 2), (2, 3, 'u2', 'annule', 'Cours', '', 200, 250, 0, NULL, 1, 2);
+         INSERT INTO calendar_changes_vus (change_id, user_id) VALUES (1, 1), (2, 1), (2, 2);
+         INSERT INTO tasks (id, user_id, space_id, title, created_at) VALUES (1, 1, 1, 'Lire', 0), (2, 2, 3, 'Rendre', 0);
+         INSERT INTO moment_liens (user_id, task_id, uid, titre, debut, source_id) VALUES
+           (1, 1, 'u1', 'Cours 1', 100, 1), (2, 2, 'u9', 'Cours 9', 900, 6);
+         INSERT INTO signalements (created_at, auteur_id, cible_type, cible_id, space_id, vise_id, motif) VALUES
+           (9, 1, 'agenda', 7, 2, 2, 'indesirable'), (9, 1, 'espace', 900, 2, 2, 'indesirable');",
+    )
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    let mut attendu = Vec::new();
+    for table in AUTOUR {
+        let colonnes: String = sqlx::query_scalar(
+            "SELECT group_concat('\"' || name || '\"') FROM pragma_table_info(?)",
+        )
+        .bind(table)
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+        let toutes = lignes(&mut conn, table, &colonnes).await;
+        assert!(!toutes.is_empty(), "{table}");
+        attendu.push((table, colonnes, toutes));
+    }
+    conn.close().await.unwrap();
+
+    dashu::db::connect(&url).await.unwrap().close().await;
+    let mut conn = options.connect().await.unwrap();
+    for (table, colonnes, toutes) in attendu {
+        assert_eq!(lignes(&mut conn, table, &colonnes).await, toutes, "{table}");
+    }
+    let casses = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    assert!(casses.is_empty());
+    let sain: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(sain, "ok");
+    // Le prochain numéro passe après tous ceux dont il reste une trace.
+    let dernier: i64 = sqlx::query_scalar("SELECT dernier FROM calendar_numero")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(dernier, 7);
+    conn.close().await.unwrap();
+    menage();
 }

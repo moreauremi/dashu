@@ -1413,7 +1413,7 @@ async fn retirer_note(db: &SqlitePool, note: i64, space: i64, signale_le: i64) -
 /// L'agenda du groupe disparaît chez tout le monde, comme par « Ne plus
 /// partager » (`calendar::groupe::retirer`) : le rendre à qui le gère lui
 /// donnerait parfois le lien d'un membre parti. Plus récent que le signalement,
-/// il a repris le numéro d'un agenda effacé : on n'y touche pas.
+/// il a repris, avant 0090, le numéro d'un agenda effacé : on n'y touche pas.
 async fn retirer_agenda(
     db: &SqlitePool,
     agenda: i64,

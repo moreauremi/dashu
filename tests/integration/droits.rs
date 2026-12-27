@@ -17,6 +17,7 @@ const NUMERO: i64 = 987_654_321;
 /// empreintes ou des numéros qui ne sont reliés à personne.
 const SANS_PERSONNE: &[&str] = &[
     "_sqlx_migrations",
+    "calendar_numero",
     "courrier_envois",
     "empreintes_suspension",
     "instance_settings",

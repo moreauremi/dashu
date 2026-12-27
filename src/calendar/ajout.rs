@@ -340,8 +340,8 @@ pub async fn ajouter(
     let now = time::now();
     // Deux envois en même temps : un seul entre, et le plafond tient.
     let ajout = sqlx::query(
-        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
-         SELECT ?1, ?2, ?3, ?4, ?5
+        "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at)
+         SELECT (SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, ?4, ?5
           WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_url = ?4)
             AND (SELECT count(*) FROM calendar_sources WHERE user_id = ?1) < ?6",
     )
