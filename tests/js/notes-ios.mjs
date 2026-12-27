@@ -174,7 +174,7 @@ try {
   const bureau = await contexte(1280);
   const b = await ouvrir(bureau, "/e/perso/files?type=notes");
   assert.equal(await visible(b, ".ios-head"), false);
-  assert.ok(await visible(b, ".page-head"));
+  assert.ok(await visible(b, ".page-head h1"));
   await b.click(".note-file-name >> nth=0");
   await b.waitForSelector(".editor-page");
   assert.equal(await visible(b, ".ios-nav"), false);

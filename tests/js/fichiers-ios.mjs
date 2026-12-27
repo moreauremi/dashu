@@ -186,6 +186,16 @@ try {
   p = await ouvrir(bureau, "/e/perso/files");
   assert.equal(await visible(p, ".mnav"), false, "pas d'en-tête de verre sur le bureau");
   assert.equal(await visible(p, ".page-head h1"), true, "le grand titre du bureau");
+  assert.equal(await visible(p, ".space-kicker"), false, "l'île dit déjà l'espace");
+
+  // La recherche est entre le nom et les boutons ; quand la place manque, elle passe dessous, au bord gauche.
+  const tete = () => p.evaluate(() => [".page-head h1", ".searchbar", ".files-actions"].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.left, d: r.right, y: r.top, b: r.bottom }; }));
+  let [nom, rech, boutons] = await tete();
+  assert.ok(rech.x >= nom.d && rech.d <= boutons.x && rech.y < nom.b, `une ligne : ${JSON.stringify([nom, rech, boutons])}`);
+  await p.setViewportSize({ width: 870, height: 800 });
+  [nom, rech, boutons] = await tete();
+  assert.ok(rech.y >= boutons.b && Math.abs(rech.x - nom.x) < 1, `dessous : ${JSON.stringify([nom, rech, boutons])}`);
+  await p.setViewportSize({ width: 1280, height: 800 });
 
   // Le nombre d'une tuile est au bord ; le menu prend sa place sans bouger le nom.
   assert.equal(await visible(p, ".file-tel"), false, "« Trier » du bureau n'a que le tri");

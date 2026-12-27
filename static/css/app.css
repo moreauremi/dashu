@@ -1234,6 +1234,12 @@ html.app-android {
   height: 6px;
 }
 
+/* Ordinateur : pas de rappel quand l'île dit déjà l'espace. Il reste pour un espace archivé, absent de l'île. */
+@media (min-width: 861px) {
+  .app:has(> .island [aria-current="true"]) > .main > .space-kicker {
+    display: none;
+  }}
+
 .page-head {
   display: flex;
   flex-wrap: wrap;
@@ -1270,6 +1276,16 @@ html.app-android {
 .page-head h1 + p {
   margin-top: 4px;
 }
+
+/* Agenda et Journal, ordinateur : la phrase à droite du titre, dessous si la place manque. */
+@media (min-width: 861px) {
+  :is(.cal-head, .journal-head) > :first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 16px;
+    min-width: 0;
+  }}
 
 /* Message flash : confirme une action après une redirection, puis s'efface (app.js). */
 .toast {
@@ -7009,6 +7025,63 @@ input.note-title[type="text"],
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Ordinateur : le nom, la recherche, les boutons sur une ligne. La recherche prend ce que les deux autres laissent ;
+   à moins de 180 px, elle descend sous le nom (d'où les flottants : flex ferait descendre les boutons).
+   Téléphone : l'en-tête est caché, la recherche garde sa place, juste avant la liste. */
+.files-filet {
+  display: none;
+}
+
+@media (min-width: 861px) {
+  .files-tete > .page-head {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .files-tete .page-head h1 {
+    float: left;
+    max-width: 100%;
+    margin: 2px 24px 12px 0; /* haut, hauteur et bas des boutons : la recherche qui descend repart du bord gauche */
+    line-height: var(--control);
+    overflow-wrap: anywhere;
+  }
+
+  .files-tete .files-actions {
+    float: right;
+    margin: 2px 0 12px 16px;
+  }
+
+  .files-tete > .searchbar {
+    min-width: 180px;
+    margin-bottom: 8px;
+  }
+
+  .files-filet {
+    display: block;
+    clear: both;
+    margin-bottom: 24px;
+    padding-top: 16px;
+    border-bottom: 1px solid var(--border);
+  }}
+
+@media (max-width: 860px) {
+  .main:has(> .files-tete) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .files-tete {
+    display: contents;
+  }
+
+  .files-tete > .searchbar,
+  .main > #file-results,
+  .main > #file-results ~ * {
+    order: 1;
+  }}
 
 .files-hint {
   margin-bottom: 16px;
@@ -13749,6 +13822,17 @@ ol.month-grid {
   min-height: 96px;
 }
 
+/* La largeur d'une note (.note-sheet), pas celle de l'écran. */
+@media (min-width: 861px) {
+  .journal-form .field {
+    max-width: 568px;
+  }}
+
+@media (min-width: 1680px) {
+  .journal-form .field {
+    max-width: 604px;
+  }}
+
 .journal-save {
   position: sticky;
   bottom: 0;
@@ -15026,7 +15110,7 @@ html {
   }
 
   .main > .quota {
-    order: 1;
+    order: 2;
     justify-content: center;
     margin: 18px 4px 0;
     font: var(--f-foot);
