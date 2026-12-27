@@ -4857,6 +4857,12 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 @media (min-width: 861px) {
+  /* Fenêtre étroite : les colonnes gardent 240 px et défilent de côté (tasks.js rend le défilement accessible au clavier). */
+  .board:not(.board-4) {
+    grid-template-columns: repeat(3, minmax(240px, 1fr));
+    overflow-x: auto;
+  }
+
   /* Le « + » vit dans le champ ; l'espace passe au-dessus quand la colonne est étroite. */
   .board-add {
     position: relative;
@@ -19803,7 +19809,6 @@ form.color-picks {
 .rail-ligne .rail-nom > a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
 }
 }
 

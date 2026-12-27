@@ -33,7 +33,7 @@
   {%- endfor %}
 </nav>
 
-<div class="board" data-column="{{ column }}">
+<div class="board" data-column="{{ column }}" role="region" aria-label="Tableau des tâches">
   {%- for col in columns %}
   <section class="board-col" data-status="{{ col.key }}" data-drop-status="{{ col.key }}" aria-labelledby="col-{{ col.key }}">
     <header class="board-col-head">

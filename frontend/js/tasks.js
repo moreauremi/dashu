@@ -98,18 +98,32 @@
   armer();
   for (const type of ["htmx:afterSettle", "htmx:historyRestore"]) document.addEventListener(type, armer);
 
+  /** Un tableau plus large que la page défile aussi avec les flèches : il prend le focus, seulement dans ce cas. */
+  function defilable() {
+    const tableau = document.querySelector(".board");
+    if (tableau && tableau.scrollWidth > tableau.clientWidth) tableau.tabIndex = 0;
+    else tableau?.removeAttribute("tabindex");
+  }
+  defilable();
+  window.addEventListener("resize", defilable);
+  for (const type of ["htmx:afterSettle", "htmx:historyRestore"]) document.addEventListener(type, defilable);
+
   // Ajout : la page est remplacée, mais on enchaîne les tâches. Le champ reprend le focus avant que app.js ne le donne
-  // au contenu, et l'ajout est dit au lecteur d'écran.
+  // au contenu, et l'ajout est dit au lecteur d'écran. Le défilement de côté est gardé d'une action à l'autre.
   let ajoute = "";
+  let decale = 0;
   document.addEventListener("htmx:beforeSwap", (event) => {
     if (event.detail.target !== document.body) return;
     const form = event.detail.requestConfig?.elt;
+    decale = document.querySelector(".board")?.scrollLeft ?? 0;
     ajoute = event.detail.xhr?.status < 400 && form instanceof Element && form.matches(".board-add")
       ? form.querySelector("input[type=text]").value.trim()
       : "";
   });
   document.addEventListener("htmx:afterSwap", (event) => {
     if (event.detail.target !== document.body) return;
+    const tableau = document.querySelector(".board");
+    if (tableau && decale) tableau.scrollLeft = decale;
     const champ = document.querySelector(".board-add input[type=text]");
     if (!ajoute || !champ) return;
     champ.focus({ preventScroll: true });
@@ -187,6 +201,11 @@
     }
     event.preventDefault();
     place(event.clientX, event.clientY);
+    // Fenêtre étroite : près d'un bord, le tableau défile vers la colonne cachée.
+    const tableau = press.card.closest(".board");
+    const bord = tableau.getBoundingClientRect();
+    if (event.clientX > bord.right - 40) tableau.scrollLeft += 12;
+    else if (event.clientX < bord.left + 40) tableau.scrollLeft -= 12;
     press.target = dropTarget(event.clientX, event.clientY);
     mark(press.target);
   });
