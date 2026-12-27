@@ -1084,8 +1084,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return (spec.values || []).filter((c) => matches(c, typed)).map((c) => ({ ...c, mode: spec.mode }));
   }
 
-  /** /aide : toutes les commandes disponibles, avec leur usage. */
-  function helpList() {
+  /** /aide : toutes les commandes disponibles, avec leur usage (celles d'un niveau, pour la fenêtre d'aide). */
+  function helpList(level = cmd.tree || [], prefix = "") {
     const out = [];
     const walk = (level, prefix) => {
       for (const node of level) {
@@ -1097,7 +1097,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         if (node.children) walk(node.children, `${name} `);
       }
     };
-    walk(cmd.tree || [], "");
+    walk(level, prefix);
     return out;
   }
 
@@ -1357,9 +1357,14 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return { "HX-Request": "true", "X-Espace": tab };
   }
 
-  async function loadTree() {
+  let treeLoad = null; // la demande en cours : la fenêtre d'aide l'attend
+  function loadTree() {
     const page = $("#cmd-page")?.value || "/";
-    if ((cmd.tree && cmd.treeFor === page) || cmd.loading) return;
+    if (cmd.tree && cmd.treeFor === page) return Promise.resolve();
+    return (cmd.loading && treeLoad) || (treeLoad = fetchTree(page));
+  }
+
+  async function fetchTree(page) {
     cmd.loading = true;
     cmd.failed = false;
     try {
@@ -1383,7 +1388,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // --- Ouvrir, fermer
 
-  function openBar() {
+  /** Ouvre la barre ; `line` (une commande de la fenêtre d'aide) y est déjà écrite, sans être lancée. */
+  function openBar(line = "") {
     const dialog = bar();
     if (!dialog || dialog.open) return;
     Object.assign(cmd, { cycle: null, history: null, help: false, chosen: false, index: -1, list: [] });
@@ -1396,6 +1402,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     $("#cmd-msg").replaceChildren();
     cmd.pendingEnter = false;
     cmd.confirm = "";
+    if (line) setValue(line);
     update();
     loadTree();
   }
@@ -1790,6 +1797,170 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     $$("dialog.sheet[open]").forEach((dialog) => dialog.close());
   });
 
+  // -------------------------------------------------------- Aide en fenêtre
+  //
+  // « ? », le lien Aide du menu et la ligne Aide de Plus (a[data-aide], de vrais liens vers /aide) ouvrent #aide
+  // par-dessus la page : pas de navigation, la saisie en cours, le défilement et la note ouverte restent comme ils sont.
+  // C'est une feuille (dialog.sheet : focus rendu, Échap, pas d'historique), centrée sur ordinateur. Le contenu est celui
+  // de la page /aide (requête htmx : le fragment sans la page autour), demandé une fois ; les commandes viennent du
+  // catalogue de la barre (loadTree), déjà filtré selon la page, l'espace et les droits. Toucher une commande ferme l'aide
+  // et l'écrit dans la barre sans la lancer : c'est la personne qui valide. Dans le contenu, data-g est un bloc qui
+  // se cache quand le filtre ne laisse rien dedans, data-u ce que le filtre trie.
+
+  const aide = () => $("#aide");
+  let aideHtml = ""; // le texte de /aide ne change pas d'une page à l'autre
+  let aideAnnonce = 0;
+  const GROUPE_LONG = 6; // au-delà, un groupe de commandes se replie
+
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const lien = target?.closest("a[data-aide]");
+    // Ctrl, Cmd, Maj ou clic du milieu : le lien fait ce qu'il dit, une vraie page /aide.
+    if (lien && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      if (!aide() || aide().open) return;
+      // Ouverte par « ? » (lien caché) : le focus revient où il était.
+      sheetOpener = lien.hidden ? document.activeElement : lien;
+      aide().showModal();
+      aide().focus({ preventScroll: true }); // la fenêtre, pas la croix ni le champ : « ? » la referme, Tab entre dedans
+      $("#aide-q").value = "";
+      return aideCharger();
+    }
+    if (!target || !aide()?.contains(target)) return;
+    if (target.closest("[data-aide-reessayer]")) return aideCharger();
+    const ligne = target.closest("[data-aide-ligne]")?.dataset.aideLigne;
+    if (ligne) return aideVersBarre(ligne);
+    if (target.closest("[data-aide-partout]")) aideVersBarre($("#aide-q").value.trim());
+  });
+
+  document.addEventListener("input", (event) => {
+    if (event.target.id === "aide-q") aideFiltrer();
+  });
+
+  /** L'aide se ferme, la barre s'ouvre avec `ligne` : une commande à valider, ou des mots à chercher partout. */
+  function aideVersBarre(ligne) {
+    sheetOpener = null; // la barre prend le focus
+    aide().close();
+    openBar(ligne);
+  }
+
+  async function aideCharger() {
+    const [charge, echec, contenu] = ["charge", "echec", "contenu"].map((id) => $(`#aide-${id}`));
+    echec.hidden = true;
+    try {
+      if (!contenu.firstElementChild) {
+        charge.hidden = false;
+        if (!aideHtml) {
+          const reponse = await fetch("/aide", { headers: { "HX-Request": "true" } });
+          if (!reponse.ok) throw new Error(String(reponse.status));
+          aideHtml = await reponse.text();
+        }
+        contenu.innerHTML = aideHtml;
+      }
+    } catch {
+      charge.hidden = true;
+      echec.hidden = false;
+      return;
+    }
+    charge.hidden = true;
+    contenu.hidden = false;
+    await aideCommandes(contenu);
+    contenu.dataset.pret = "";
+    aideFiltrer();
+  }
+
+  /** Les commandes de cette page, de cet espace et de ce compte : celles du catalogue de la barre, sans les coupées. */
+  async function aideCommandes(contenu) {
+    const section = $("[data-aide-commandes]", contenu);
+    await loadTree();
+    if (cmd.failed || !cmd.tree) {
+      const phrase = document.createElement("p");
+      phrase.textContent = "Les commandes ne se sont pas chargées.";
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "btn";
+      bouton.dataset.aideReessayer = "";
+      bouton.textContent = "Réessayer";
+      $("[data-aide-liste]", section).replaceChildren(phrase, bouton);
+    } else {
+      $("[data-aide-liste]", section).replaceChildren(...aideGroupes().map(aideGroupe));
+    }
+    section.hidden = false;
+  }
+
+  /** Les commandes seules d'abord, puis un groupe par commande à suite (/aller, /ajouter…). */
+  function aideGroupes() {
+    const seules = [];
+    const groupes = [];
+    for (const node of cmd.tree) {
+      if (node.off || node.client === "help") continue;
+      if (node.children && !node.run) {
+        const items = helpList(node.children, `${node.name} `);
+        if (items.length) groupes.push({ titre: node.help, items });
+      } else seules.push(...helpList([node]));
+    }
+    return seules.length ? [{ titre: "Les commandes de base", items: seules }, ...groupes] : groupes;
+  }
+
+  /** Un groupe : un titre et ses commandes ; replié s'il est long. Une commande est un bouton, sa forme puis sa phrase. */
+  function aideGroupe({ titre, items }) {
+    const long = items.length > GROUPE_LONG;
+    const groupe = document.createElement(long ? "details" : "div");
+    groupe.className = "aide-groupe";
+    groupe.dataset.g = "";
+    const nom = document.createElement("h3");
+    nom.textContent = titre;
+    const liste = document.createElement("ul");
+    liste.setAttribute("role", "list");
+    for (const item of items) {
+      const forme = document.createElement("code");
+      forme.textContent = item.v;
+      const phrase = document.createElement("span");
+      phrase.textContent = item.help;
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "aide-cmd";
+      bouton.dataset.aideLigne = `${item.insert} `;
+      bouton.append(forme, phrase);
+      const ligne = document.createElement("li");
+      ligne.dataset.u = "";
+      ligne.append(bouton);
+      liste.append(ligne);
+    }
+    if (long) {
+      const resume = document.createElement("summary");
+      const nombre = document.createElement("span");
+      nombre.textContent = `${items.length}\u00a0commandes`;
+      resume.append(nom, nombre);
+      groupe.dataset.long = "";
+      groupe.append(resume, liste);
+    } else groupe.append(nom, liste);
+    return groupe;
+  }
+
+  /** Trie à la frappe : tous les mots tapés dans le texte d'une ligne, sans tenir compte des accents ni des majuscules. */
+  function aideFiltrer() {
+    const contenu = $("#aide-contenu");
+    if (!contenu || !("pret" in contenu.dataset)) return;
+    const saisie = $("#aide-q").value.trim();
+    const mots = fold(saisie).split(/\s+/).filter(Boolean);
+    const unites = $$("[data-u]", contenu);
+    for (const u of unites) u.hidden = mots.length > 0 && !mots.every((mot) => fold(u.textContent).includes(mot));
+    // Les blocs du plus profond au plus haut ; les groupes de commandes pliés s'ouvrent pour montrer ce qu'ils gardent.
+    for (const g of $$("[data-g]", contenu).reverse()) g.hidden = mots.length > 0 && !$("[data-u]:not([hidden])", g);
+    for (const d of $$("details[data-long]", contenu)) d.open = mots.length > 0 && !d.hidden;
+    // Au téléphone les touches sont cachées : elles ne comptent pas.
+    const tel = matchMedia("(max-width: 860px)").matches;
+    const n = unites.filter((u) => !u.hidden && !(tel && u.closest(".ios-masque"))).length;
+    $("[data-aide-rien]", contenu).hidden = !mots.length || n > 0;
+    $("[data-aide-q]", contenu).textContent = saisie;
+    // Le nombre de résultats s'annonce une fois la frappe posée.
+    clearTimeout(aideAnnonce);
+    const live = $("#aide-live");
+    if (!mots.length) live.textContent = "";
+    else aideAnnonce = setTimeout(() => (live.textContent = n ? `${n}\u00a0résultat${n > 1 ? "s" : ""}.` : "Rien trouvé."), 300);
+  }
+
   // ------------------------------------------- Notes : retour, partage, épingle
   //
   // Téléphone : « < » d'une note (ou d'un dossier) est un vrai retour
@@ -1987,6 +2158,15 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   document.addEventListener("keydown", (event) => {
     if (bar()?.open) return cmdKey(event);
 
+    // L'aide ouverte : « ? » la ferme, sauf dans son champ de recherche ; Échap la ferme déjà (fenêtre modale).
+    if (aide()?.open) {
+      if (event.key === "?" && !isTyping(event) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        aide().close();
+      }
+      return;
+    }
+
     if (event.key === "Escape") {
       $$("details.menu[open]").forEach((menu) => {
         // Le focus était dans le menu : il revient au bouton qui l'a ouvert.
@@ -2026,7 +2206,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       event.preventDefault();
       go("n");
     } else if (key === "?") {
-      go("?");
+      go("?"); // le lien caché de layout.html : il ouvre la fenêtre d'aide
     } else if (key === "j") {
       basculerRail();
     }

@@ -373,6 +373,9 @@ const OUVERTURES = [
   ["feuille-note", `/notes/${ids[0]}`, "[data-sheet-open=sheet-note]", 390],
   ["feuille-espaces", "/", "[data-sheet-open=sheet-espaces]", 390],
   ["menu-fichier-tel", "/e/ecole/files?dossier=espace", "button.icon-btn[popovertarget^=pm-actions-file]", 390],
+  // L'Aide en fenêtre : le lien du menu (ordinateur), la ligne de Plus (téléphone). Contenu chargé avant l'audit.
+  ["aide-fenetre", "/e/ecole/files?dossier=espace", ".sidebar a[data-aide]", 1280],
+  ["aide-feuille", "/plus", ".ios-list a[data-aide]", 390],
 ];
 if (!SEUL || process.env.OUVERTURES) {
   for (const [nom, chemin, selecteur, largeur] of OUVERTURES) {
@@ -389,7 +392,7 @@ if (!SEUL || process.env.OUVERTURES) {
         if (!(await bouton.count())) throw new Error(`bouton introuvable (${selecteur})`);
         await bouton.focus();
         await bouton.evaluate((b) => b.setAttribute("data-essai-bouton", ""));
-        cible = await bouton.evaluate((b) => b.getAttribute("popovertarget") || b.dataset.sheetOpen);
+        cible = await bouton.evaluate((b) => b.getAttribute("popovertarget") || b.dataset.sheetOpen || (b.hasAttribute("data-aide") ? "aide" : null));
         await page.keyboard.press("Enter");
       } else {
         cible = "cmdbar";

@@ -11471,6 +11471,263 @@ ol.setup-hint {
   transition: none;
 }
 
+/* Aide en fenêtre (layout.html #aide, app.js « Aide en fenêtre ») : la feuille du téléphone ; sur ordinateur, une fenêtre
+   centrée comme la barre de commandes (fondu, voile). L'en-tête reste, le contenu défile dedans. */
+.aide[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.aide-in {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.aide-tete {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 20px;
+}
+
+.aide-titre {
+  margin: 0;
+  font: 500 15px/1.3 var(--font-ui);
+}
+
+.aide-q {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: 400 15px/24px var(--font-ui);
+}
+
+.aide-q::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.aide-corps {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.aide-corps:focus-visible {
+  outline-offset: -2px;
+}
+
+.aide-corps h2 {
+  font-size: 1.1em;
+}
+
+.prose :is([data-g], [data-u]) > * + * {
+  margin-top: 0.85em;
+}
+
+.aide-corps summary {
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+.aide-groupe + .aide-groupe {
+  margin-top: 4px;
+}
+
+.aide-groupe h3 {
+  margin: 12px 0 2px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* Un groupe long se replie : titre, nombre de commandes, chevron (le triangle du navigateur est retiré avec display: flex). */
+.aide-groupe summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding-block: 0;
+}
+
+.aide-groupe summary h3 {
+  margin: 0 auto 0 0;
+}
+
+.aide-groupe summary span {
+  flex: none;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.aide-groupe summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 2px solid var(--text-3);
+  border-bottom: 2px solid var(--text-3);
+  transform: rotate(45deg);
+}
+
+.aide-groupe[open] > summary::after {
+  margin-top: 6px;
+  transform: rotate(225deg);
+}
+
+.aide-groupe summary::-webkit-details-marker {
+  display: none;
+}
+
+.aide-groupe ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aide-groupe li + li {
+  margin-top: 0;
+}
+
+.aide-cmd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.aide-cmd code {
+  color: var(--text);
+  font: 500 13px/18px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.aide-cmd span {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+@media (hover: hover) {
+  .aide-cmd:hover {
+    background: color-mix(in oklab, var(--text) 6%, transparent);
+  }
+}
+
+@media (min-width: 861px) {
+  .aide {
+    inset: 0;
+    width: min(640px, calc((100vw - 32px) / var(--zoom, 1)));
+    max-height: min(720px, calc((100dvh - 48px) / var(--zoom, 1)));
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--shadow-modal);
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+    transition:
+      opacity 160ms var(--ease),
+      transform 160ms var(--ease),
+      overlay 160ms allow-discrete,
+      display 160ms allow-discrete;
+  }
+
+  .aide[open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: 240ms;
+  }
+
+  @starting-style {
+    .aide[open] {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+
+  .aide-in {
+    flex: 1 1 auto;
+    margin: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .aide-tete {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .aide-corps {
+    border-top: 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .aide-tete {
+    padding: 8px 8px 12px 20px;
+  }
+
+  .aide-titre {
+    font: 700 20px/26px var(--font-sys);
+  }
+
+  .aide .aide-x {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+  }
+
+  .aide-q {
+    height: 44px;
+    border-radius: 22px;
+    font: 400 16px/24px var(--font-sys);
+  }
+
+  .aide-corps {
+    padding-inline: 16px;
+    font: var(--f-body);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aide,
+  .aide::backdrop {
+    transition: none;
+  }
+}
+
+.app[data-motion="reduced"] .aide,
+.app[data-motion="reduced"] .aide::backdrop {
+  transition: none;
+}
+
 /* Coque du téléphone (moins de 861 px) : en-tête, barre d'onglets, barre repliée. */
 @media (max-width: 860px) {
   /* En-tête de verre, posé sur la page (elle défile dessous). Chaque page qui

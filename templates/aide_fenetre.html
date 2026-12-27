@@ -1,0 +1,15 @@
+{#- Le contenu de la fenêtre d'aide : ce que `GET /aide` rend à une requête htmx (web::help), inséré dans #aide-contenu de
+    layout.html par app.js (« Aide en fenêtre »). Les commandes viennent du catalogue (/cmd/catalogue), app.js les range dans
+    [data-aide-liste] ; les touches et les questions sont celles de la page /aide. -#}
+<section data-g data-aide-commandes aria-labelledby="aide-commandes" hidden>
+  <h2 id="aide-commandes">Commandes</h2>
+  <p>Touche une commande : elle s'écrit dans la barre, sans partir. C'est toi qui valides avec Entrée.</p>
+  <div data-aide-liste></div>
+</section>
+{% include "_aide_touches.html" %}
+{% include "_aide_questions.html" %}
+<div data-aide-rien hidden>
+  <p>Rien trouvé pour «&nbsp;<span data-aide-q></span>&nbsp;».</p>
+  <p>Tu peux chercher ces mots dans toutes tes notes, tes fichiers et tes tâches.</p>
+  <button class="btn" type="button" data-aide-partout>Chercher partout</button>
+</div>

@@ -80,10 +80,12 @@
       {{ crate::assets::icon("chevron-right")|safe }}
     </a>
     {% endif %}
-    {% let row_href = "/aide" %}
-    {% let row_icon = "info" %}
-    {% let row_title = "Aide" %}
-    {% include "_ios_ligne.html" %}
+    {#- Comme _ios_ligne.html : l'Aide s'ouvre en feuille (app.js, « Aide en fenêtre »), le lien reste la page /aide. -#}
+    <a class="ios-row has-icon" href="/aide" data-aide hx-boost="false">
+      {{ crate::assets::icon("info")|safe }}
+      <span class="ios-t"><span class="ios-n">Aide</span></span>
+      {{ crate::assets::icon("chevron-right")|safe }}
+    </a>
   </div>
   <p class="ios-foot">Les raccourcis de la barre du bas se choisissent dans Réglages › Personnaliser › Barre du bas.</p>
 

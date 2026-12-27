@@ -8,6 +8,13 @@ Mis à jour le 19 décembre 2026, branche `v1`. La version en service sur l'inst
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 
+## Aide en fenêtre (27 décembre 2026)
+
+- [x] « ? », le lien Aide du menu et la ligne Aide de Plus ouvrent l'Aide par-dessus la page, sans navigation (feuille sur téléphone, fenêtre centrée sur ordinateur) ; Échap, la croix, un clic dehors et « ? » (hors du champ de recherche) la ferment, le focus revient où il était, rien n'entre dans l'historique — `tests/js/recherche.mjs`.
+- [x] `/aide` reste une page publique, sans JavaScript ; la page et la fenêtre partagent les mêmes blocs (`_aide_touches.html`, `_aide_questions.html`) — `aide::la_fenetre_et_la_page_partagent_le_contenu`. Réseau coupé : la fenêtre le dit, avec « Réessayer » — `recherche.mjs`.
+- [x] En haut, un champ filtre à la frappe commandes, touches et questions (sans accents ni majuscules), annonce le nombre de résultats, renvoie vers la recherche générale quand rien ne va. Les commandes sont celles du catalogue de la barre (page, espace et droits) : une commande coupée n'y est pas. En toucher une l'écrit dans la barre sans la lancer — `recherche.mjs` vérifie qu'aucune tâche n'est créée ni note épinglée.
+- [ ] Audit axe de la fenêtre (`accessibilite.mjs`, entrées `aide-fenetre` et `aide-feuille`) : écrit, à lancer à la main (axe n'est pas dans la CI). Non vu sur un iPhone.
+
 ## Export complet, agendas et CI (27 décembre 2026)
 
 - [x] Export du compte : étiquettes et ce qu'elles marquent, profil, photo et réglages du compte, réactions (sans le message) — `droits::*`.
