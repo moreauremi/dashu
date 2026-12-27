@@ -12,6 +12,8 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 
 - [x] Export du compte : étiquettes et ce qu'elles marquent, profil, photo et réglages du compte, réactions (sans le message) — `droits::*`.
 - [x] Relecture horaire des agendas quatre à la fois, 30 s au plus chacun — `calendar::sync::tests::quatre_agendas_a_la_fois_et_chacun_une_fois` ; le délai de 30 s n'a pas d'essai.
+- [x] Invitations arrêtées à 100 courriels sur 250 (mot de passe oublié jusqu'à 150) ; inviter une adresse hors école compte dans les 60 recherches par heure.
+- [x] L'agenda partagé d'un groupe se signale depuis la page Membres ; son lien n'est jamais montré ni gardé dans le signalement.
 - [x] CI chez GitHub, tous les jobs ensemble : 16 min 30 publication comprise (run 536).
 
 ## Ordinateur partagé (25 décembre 2026)
