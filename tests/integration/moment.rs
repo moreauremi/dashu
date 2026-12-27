@@ -157,7 +157,11 @@ async fn la_note_suit_son_moment_renomme_relu_deplace_annule() {
     relire(&app, s, &trois(ici)).await;
     assert!(ouvre(&page(&mut alice, ecole, RESEAUX, ici).await, note));
     let jour = alice.get_fragment("/widgets/aujourdhui").await.body;
-    assert!(jour.contains(&format!(r#"href="/notes/{note}""#)));
+    // Avant 16 h, le cours est en tête et sa note s'ouvre prête à écrire ; après, il est dans les cours terminés.
+    assert!(
+        jour.contains(&format!(r#"href="/notes/{note}""#))
+            || jour.contains(&format!(r#"href="/notes/{note}?ecrire=1""#))
+    );
     assert!(jour.contains(r#"href="/moment?espace="#));
 
     // Déplacée à demain : la note suit, et n'est plus à l'ancienne heure.
