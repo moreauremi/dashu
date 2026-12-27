@@ -164,7 +164,6 @@
 .fil-court{margin-top:20px;display:grid;gap:16px}
 .fil-court li{padding-left:16px;border-left:1px solid var(--border-strong)}
 .fil-court .date{font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
-.fil-court h3{font-size:16px;font-weight:500}
 .fil-court p{font-size:14px;color:var(--text-2)}
 .fil-court p+p{margin-top:8px}
 .plus{margin-top:16px}

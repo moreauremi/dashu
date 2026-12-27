@@ -113,7 +113,7 @@ h1,h2{text-wrap:balance}
 
 /* Une partie : son titre à gauche, ce qu'il annonce à droite. */
 .partie,.formules,.galerie,.message{padding:clamp(52px,5vw,84px) var(--marge) 0}
-.bande+*,.bande+article>:first-child{padding-top:clamp(28px,2.4vw,40px)}
+.ciel.bande+*,.bande+article>:first-child{padding-top:clamp(28px,2.4vw,40px)}
 .bande+article{padding-top:0}
 .partie{display:grid;grid-template-columns:30% minmax(0,1fr);gap:16px 24px}
 .partie h2,.galerie h2,.final h2,.formules h2{font-size:clamp(26px,2.4vw,38px);font-weight:600;line-height:1.1;letter-spacing:-.04em}
