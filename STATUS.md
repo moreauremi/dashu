@@ -1461,3 +1461,14 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Deux envois rapprochés : la jauge ne prend plus la place de la liste (cause de l'essai `fichiers-ios` instable).
 - [x] La page d'export dit que les fiches 1Life n'y sont pas, à qui a cet outil.
 - [ ] Non essayé : Safari, Firefox, vrai iPhone, lecteur d'écran.
+
+## Écrire, dater, supprimer à plusieurs (27 décembre 2026)
+
+- [x] Une tâche se date dès sa création ; la note d'un moment s'ouvre prête à écrire, dit son moment, et « À faire » donne une tâche.
+- [x] La fin d'un événement suit son début. Supprimer une tâche ou un événement : la feuille de l'app.
+- [x] Espace partagé : seuls l'auteur et le créateur suppriment, effacent ou sortent du groupe un élément (`src/verrou.rs`).
+- [x] Plus dit les messages à lire ; Révisions de tous les espaces ; « Pour commencer » (étape iPhone, journal pour l'école) ; avertissement du journal en une ligne après la première entrée.
+- [x] « Inviter sur Survol » fermé aux comptes d'école pendant le pilote.
+- [x] Très grands écrans : ×1,1 dès 1680 px, ×1,15 dès 1920, ×1,5 dès 2400 ; rien ne change en dessous.
+- [ ] Non essayé sur un vrai iPhone : clavier à l'arrivée dans la note, étape iPhone.
+- [ ] Polices du tableau blanc : cache long écarté, leur nom ne suit pas leur contenu.
