@@ -1,4 +1,4 @@
-/* Page d'accueil « l'app dans le ciel » : une seule courbe (le bord supérieur de l'aile du logo), l'app posée dessus, la matière de l'heure à la fin.
+/* Page d'accueil « l'app dans le ciel » : une seule courbe (le bord supérieur de l'aile du logo), l'app posée dessus, puis une visite au défilement.
    Les tracés sont dans index.html (#bord, #sol, #aile), en largeur 1080 ; 1 vw = 10,8 unités. Jetons et polices : site.css. */
 .accueil{--bg:light-dark(#fff,#0b0b0a);--encre:#0b0b0f;--papier:#fbfaf7;--marge:max(5vw,20px);font-size:17px;line-height:1.5;overflow-x:clip}
 .defs{position:absolute}
@@ -6,51 +6,36 @@
 .gros{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;background:var(--bouton,var(--encre));color:var(--sur-bouton,#fff);font-weight:600;font-size:18px;letter-spacing:-.02em;text-decoration:none;transition:scale 160ms var(--ease)}
 .gros:hover{scale:1.03}
 
-/* Le ciel de l'heure : au premier écran (couleur seule) et à la fin (avec la matière). --haut : les mots du haut ; --contre : ce qui s'écrit dessus. */
+/* Le ciel de l'heure : au premier écran et à la fin. --haut : les mots du haut ; --contre : ce qui s'écrit dessus. */
 .ciel{--mots:var(--encre);--haut:#fff;--contre:var(--encre);--ciel:#42598c,#596c9c 18%,#a293b2 34%,#b39aae 47%,#caa09b 78%;--halo:#ecd2c6;
-  --large:url(courbe/couette-large.webp);--tel:url(courbe/couette-tel.webp);
   position:relative;isolation:isolate;background:linear-gradient(var(--ciel));color:var(--haut)}
 .ciel :focus-visible{outline-color:currentColor}
 :is([data-heure="7"],[data-heure="8"],[data-heure="9"],[data-heure="11"],[data-heure="12"],[data-heure="13"],[data-heure="15"],[data-heure="16"],[data-heure="17"],[data-heure="18"],[data-heure="20"]) .ciel{--haut:var(--encre);--contre:#fff}
 [data-ciel="jour"] .ciel{--halo:color-mix(in oklab,#66aee1 45%,#fff)}
 [data-ciel="soir"] .ciel{--halo:color-mix(in oklab,#f6bfa0 70%,#fff)}
 [data-ciel="nuit"] .ciel{--halo:color-mix(in oklab,#1d2350 55%,#3273ac)}
-/* Une matière par heure : quinze photos ; la nuit et le soir, neuf heures en reprennent une sous un autre ciel. Sans règle (6 h) ou sans JavaScript : la couette à l'aube. */
-:is([data-heure="1"],[data-heure="3"],[data-heure="5"],[data-heure="23"]) .ciel{--large:url(courbe/ville-large.webp);--tel:url(courbe/ville-tel.webp)}
-:is([data-heure="2"],[data-heure="10"]) .ciel{--large:url(courbe/tranche-large.webp);--tel:url(courbe/tranche-tel.webp)}
-[data-heure="7"] .ciel{--large:url(courbe/tasse-large.webp);--tel:url(courbe/tasse-tel.webp)}
-:is([data-heure="8"],[data-heure="18"]) .ciel{--large:url(courbe/sac-large.webp);--tel:url(courbe/sac-tel.webp)}
-[data-heure="9"] .ciel{--large:url(courbe/ardoise-large.webp);--tel:url(courbe/ardoise-tel.webp)}
-:is([data-heure="11"],[data-heure="20"]) .ciel{--large:url(courbe/encre-large.webp);--tel:url(courbe/encre-tel.webp)}
-[data-heure="12"] .ciel{--large:url(courbe/rapporteur-large.webp);--tel:url(courbe/rapporteur-tel.webp)}
-[data-heure="13"] .ciel{--large:url(courbe/crayons-large.webp);--tel:url(courbe/crayons-tel.webp)}
-[data-heure="14"] .ciel{--large:url(courbe/postit-large.webp);--tel:url(courbe/postit-tel.webp)}
-[data-heure="15"] .ciel{--large:url(courbe/gomme-large.webp);--tel:url(courbe/gomme-tel.webp)}
-:is([data-heure="16"],[data-heure="21"]) .ciel{--large:url(courbe/liege-large.webp);--tel:url(courbe/liege-tel.webp)}
-[data-heure="17"] .ciel{--large:url(courbe/feuilles-large.webp);--tel:url(courbe/feuilles-tel.webp)}
-:is([data-heure="19"],[data-heure="22"]) .ciel{--large:url(courbe/casque-large.webp);--tel:url(courbe/casque-tel.webp)}
 [data-heure="0"] .ciel{--ciel:#080b1f,#1d2350;--mots:#fff}
-[data-heure="1"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="1"] .ciel{--ciel:#000207,#0a101d;--mots:#fff}
 [data-heure="2"] .ciel{--ciel:#01081c,#032350;--mots:#fff}
-[data-heure="3"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="3"] .ciel{--ciel:#000207,#0a101d;--mots:#fff}
 [data-heure="4"] .ciel{--ciel:#0e1330,#343a70;--mots:#fff}
-[data-heure="5"] .ciel{--ciel:#010615,#0f1c38;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="5"] .ciel{--ciel:#010615,#0f1c38;--mots:#fff}
 [data-heure="7"] .ciel{--ciel:#cf8f68,#c98058}
-:is([data-heure="8"],[data-heure="18"]) .ciel{--ciel:#b3d2f0,#c3ddf4;--bouton:#fff;--sur-bouton:var(--encre)}
-[data-heure="9"] .ciel{--ciel:#cfccc7,#dad7d2;--bouton:#fff;--sur-bouton:var(--encre)}
+:is([data-heure="8"],[data-heure="18"]) .ciel{--ciel:#b3d2f0,#c3ddf4}
+[data-heure="9"] .ciel{--ciel:#cfccc7,#dad7d2}
 [data-heure="10"] .ciel{--halo:#24609f;--ciel:#003272,#003372;--mots:#fff}
-[data-heure="11"] .ciel{--ciel:#f5efe1,#f3ede0;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="11"] .ciel{--ciel:#f5efe1,#f3ede0}
 [data-heure="12"] .ciel{--ciel:#f3eeeb,#f1edea}
 [data-heure="13"] .ciel{--ciel:#f2ecd8,#f4efdb}
 [data-heure="14"] .ciel{--ciel:#2c6aa2,#3273ac 20%,#5aa3db 37%,#66aee1}
 [data-heure="15"] .ciel{--ciel:#9bcdab,#a0d1ac}
 [data-heure="16"] .ciel{--ciel:#e3cedf,#e3d1dd}
 [data-heure="17"] .ciel{--ciel:#f07400,#fc7f08}
-[data-heure="19"] .ciel{--halo:#1c70ea;--ciel:#005fe0,#0063e6;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
-[data-heure="20"] .ciel{--ciel:#f0a48c,#f6bfa0;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="19"] .ciel{--halo:#1c70ea;--ciel:#005fe0,#0063e6;--mots:#fff}
+[data-heure="20"] .ciel{--ciel:#f0a48c,#f6bfa0}
 [data-heure="21"] .ciel{--ciel:#22183f,#3a2a5e;--mots:#fff}
-[data-heure="22"] .ciel{--ciel:#050a1c,#0c1a44;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
-[data-heure="23"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="22"] .ciel{--ciel:#050a1c,#0c1a44;--mots:#fff}
+[data-heure="23"] .ciel{--ciel:#000207,#0a101d;--mots:#fff}
 /* Au premier écran, le haut du ciel reste uni sous les mots : à 6 h et à 14 h, il ne s'éclaircit qu'au niveau de la capture. */
 .tete{overflow-x:clip;--ciel:#42598c,#596c9c 560px,#a293b2 900px}
 .fin-page{--ciel:#596c9c,#a293b2 18%,#b39aae 40%,#caa09b 78%}
@@ -89,6 +74,10 @@
 @media (min-width:1300px){.scene::after{left:60%;top:-260px;height:600px;width:56%}}
 @keyframes derive-g{from{transform:translate(-5%,3%)}to{transform:translate(12%,-2%) scale(1.04)}}
 @keyframes derive-d{from{transform:translate(8%,-2%) scale(1.04)}to{transform:translate(-6%,6%)}}
+@media (prefers-reduced-motion:no-preference){
+  [data-vivant] .scene::before{animation:derive-g 28s ease-in-out infinite alternate paused}
+  [data-vivant] .scene::after{animation:derive-d 36s ease-in-out infinite alternate paused}
+}
 @keyframes redresse{from{transform:perspective(1200px) rotateX(20deg) scale(.96)}to{transform:perspective(1200px) rotateX(0) scale(1)}}
 @keyframes file{to{transform:translate(46vw,-130%) rotate(8deg)}}
 @media (prefers-reduced-motion:no-preference){
@@ -102,107 +91,33 @@
 .tour{padding:clamp(72px,8vw,128px) var(--marge) 0}
 .tour>h2{margin:0 0 clamp(24px,2.6vw,40px)}
 .chapo{max-width:640px;margin:-8px 0 clamp(24px,2.6vw,40px);color:var(--text-2);font-size:clamp(18px,1.5vw,21px)}
-/* Les blocs. L'état écrit ici est l'état final : c'est lui qu'on voit sans JavaScript ou avec moins d'animations. */
-.blocs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,1.4vw,20px)}
-.blocs li{--carte:light-dark(#fff,#1f1e1c);display:flex;flex-direction:column;overflow:hidden;border-radius:clamp(18px,1.6vw,26px);background:var(--surface)}
-.blocs .large{grid-column:span 2}
-.blocs h3{padding:0 24px 24px;font-size:clamp(22px,1.8vw,30px);font-weight:600;line-height:1.2;letter-spacing:-.035em}
-.demo{position:relative;flex:1;display:flex;flex-direction:column;justify-content:center;min-height:300px;padding:28px 24px;font-size:16px;line-height:1.35;letter-spacing:-.01em}
-.fiche{width:100%;max-width:460px;margin-inline:auto;padding:18px;border-radius:14px;background:var(--carte);box-shadow:0 1px 2px rgb(0 0 0/.06),0 10px 24px -14px rgb(0 0 0/.25)}
-.titre{margin-bottom:12px;font-size:19px;font-weight:600;letter-spacing:-.025em}
-.large .fiche,.large .large .fiche{padding:24px 28px;font-size:20px}
-.large .titre{font-size:26px}
-.demo small{font-size:14px;color:var(--text-2);white-space:nowrap}
-.demo use{fill:currentColor}
-
-/* La semaine : le ciel de l'heure, la colline des sept jours, l'aile sur le jour le plus rempli. */
-.semaine{--c:#42598c,#a293b2 55%,#caa09b;--voile:light-dark(transparent,rgb(0 0 0/.35));justify-content:flex-end;padding:0;background:linear-gradient(var(--voile) 0 0),linear-gradient(var(--c));color:light-dark(var(--encre),#fff);margin-bottom:24px}
-[data-ciel="jour"] .semaine{--c:#3273ac,#66aee1;--voile:light-dark(transparent,rgb(0 0 0/.15))}
-[data-ciel="soir"] .semaine{--c:#f0a48c,#f6bfa0}
-[data-ciel="nuit"] .semaine{--c:#080b1f,#1d2350;color:#fff}
-.puce{position:absolute;left:20px;top:20px;padding:6px 14px;border-radius:999px;background:var(--carte);color:var(--text);font-size:15px;font-weight:500}
-.puce+.puce{left:auto;right:20px}
-.piste{position:relative;height:190px;margin-bottom:-1px}
-.piste>svg{display:block;width:calc(100% + 2px);margin-left:-1px;height:100%;fill:var(--surface)}
-.pos{position:absolute;inset:0;transform:translate(50%,24%)}
-.pos svg{position:absolute;left:-26px;top:-60px;width:52px;height:52px}
-.jours{display:grid;grid-template-columns:repeat(7,1fr);padding-top:4px;background:var(--surface);color:var(--text-2);font-size:14px;text-align:center}
-.jours b{display:block;font-size:17px;font-weight:600;color:var(--text)}
-.jours .auj{color:var(--text);font-weight:600}
-.semaine+h3{padding-top:0}
-
-/* Une ligne qui s'écrit : un cache de la couleur de la fiche recule, son bord est le curseur. */
-.tape{position:relative;width:fit-content;max-width:100%;overflow-x:clip;white-space:nowrap;line-height:1.75}
-.tape::after,.tape i{content:"";position:absolute;inset:3px 0;border-left:2px solid;background:var(--carte);transform:translateX(101%)}
-.duo .tape{padding-right:64px;margin-top:22px}
-.duo .titre{margin:0}
-.duo .tape::after{content:none}
-.tape i{border-color:var(--qui);transform:translateX(calc(100% - 60px))}
-.tape b{position:absolute;left:-2px;bottom:100%;padding:0 7px;border-radius:6px 6px 6px 0;background:var(--qui);color:light-dark(#fff,#0b0b0a);font:600 13px/20px var(--font);letter-spacing:0}
-.ines{--qui:var(--blue)}.karim{--qui:var(--green)}
-
-.tache{display:flex;align-items:center;gap:12px;padding:9px 0}
-.tache i{position:relative;flex:none;width:22px;height:22px;border:2px solid var(--text-3);border-radius:50%}
-.tache i svg{position:absolute;inset:-2px;width:22px;height:22px;border-radius:50%;background:var(--green);padding:3px;fill:none;stroke:light-dark(#fff,#0b0b0a);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.tache span{position:relative;opacity:.68}
-.tache span::after{content:"";position:absolute;left:0;right:0;top:54%;height:1.5px;background:currentColor;transform-origin:0 50%}
-.fini{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:18px;font-weight:600}
-.fini svg{width:30px;height:30px}
-
-.liste-f{display:grid;gap:10px}
-.liste-f p{font-weight:500}
-
-/* Les démos jouent une fois, moins de 5 s, quand le bloc arrive à l'écran ; accueil.js les lance et les remet au début hors de l'écran. */
-@keyframes survole{0%{transform:translate(-10.0%,96.0%)}8.333%{transform:translate(0.5%,81.4%)}16.67%{transform:translate(9.8%,69.5%)}25%{transform:translate(18.1%,63.2%)}33.33%{transform:translate(25.4%,54.0%)}41.67%{transform:translate(31.7%,42.1%)}50%{transform:translate(36.9%,34.6%)}58.33%{transform:translate(41.3%,29.7%)}66.67%{transform:translate(44.6%,26.4%)}75%{transform:translate(47.2%,24.7%)}83.33%{transform:translate(48.8%,24.1%)}91.67%{transform:translate(49.7%,24.0%)}100%{transform:translate(50.0%,24.0%)}}
-@keyframes aplat{from{transform:rotate(-16deg)}}
-@keyframes parait{from{opacity:0}}
-@keyframes monte{from{opacity:0;transform:translateY(8px)}}
-@keyframes ecrit{from{transform:translateX(0)}}
-@keyframes coche{from{opacity:0;transform:scale(.4)}}
-@keyframes eteint{from{opacity:1}}
-@keyframes raye{from{transform:scaleX(0)}}
-@keyframes pose{from{opacity:0;transform:translate(-110px,-46px) rotate(-22deg)}40%{opacity:1}}
-@keyframes arrive{from{opacity:0;transform:translate(30%,-120px) rotate(9deg)}35%{opacity:1}}
-@keyframes pousse{from{transform:translateY(-68px)}}
-@media (prefers-reduced-motion:no-preference){
-  [data-vivant]{
-    .scene::before{animation:derive-g 28s ease-in-out infinite alternate paused}
-    .scene::after{animation:derive-d 36s ease-in-out infinite alternate paused}
-    .pos{animation:survole 3.4s linear both paused}
-    .pos svg{animation:aplat 3.4s ease-in both paused}
-    .puce{animation:monte .5s .9s var(--ease) both paused}
-    .puce+.puce{animation-delay:2.7s}
-    .tape::after{animation:ecrit 1.1s .3s steps(27) both paused}
-    .p2::after{animation-delay:1.6s}
-    .p3::after{animation-delay:2.9s}
-    .p2,.p3{animation:parait 1ms 1.6s both paused}
-    .p3{animation-delay:2.9s}
-    .tape i{animation:ecrit 2.6s .3s steps(18) both paused}
-    .karim i{animation:ecrit 2.2s 1s steps(19) both paused}
-    .tache i svg{animation:coche .3s .5s var(--ease) both paused}
-    .tache span{animation:eteint .35s .6s both paused}
-    .t2 span{animation-delay:1.5s}.t3 span{animation-delay:2.4s}
-    .tache span::after{animation:raye .35s .6s var(--ease) both paused}
-    .t2 i svg{animation-delay:1.4s}.t2 span::after{animation-delay:1.5s}
-    .t3 i svg{animation-delay:2.3s}.t3 span::after{animation-delay:2.4s}
-    .fini svg{animation:pose 1.1s 2.8s var(--ease) both paused}
-    .fini span{animation:parait .4s 3.4s both paused}
-    .neuf{animation:arrive .9s .7s var(--ease) both paused}
-    .neuf~.fiche{animation:pousse .6s .7s var(--ease) both paused}
-  }
+/* La visite : cinq phrases, une capture qui reste en place. Sans JavaScript, sur un écran très bas ou avec moins d'animations : une simple suite. */
+.visite{padding:clamp(72px,9vw,140px) var(--marge) 0}
+.visite ol{display:grid;gap:64px;max-width:920px;margin:auto}
+.visite h3{font-size:clamp(24px,2.15vw,40px);font-weight:600;line-height:1.2;letter-spacing:-.04em}
+.visite li h3{margin-bottom:20px}
+.visite img{display:block;width:100%;height:auto;border-radius:clamp(12px,1.1vw,18px);border:1px solid var(--border)}
+@media (min-height:480px) and (prefers-reduced-motion:no-preference){
+  /* Une étape : trois quarts d'écran, jamais moins qu'un coup de pouce (620 px). */
+  [data-heure] .visite{height:calc(100svh + 5*max(75svh,620px));padding-block:0}
+  [data-heure] .visite ol{--rang:clamp(46px,4.2vw,76px);position:sticky;top:0;display:block;height:100svh;max-width:none;margin:0;padding-top:calc(50svh - 2.5*var(--rang))}
+  /* L'aile montre la phrase du moment et glisse d'une ligne à l'autre. */
+  [data-heure] .visite ol::before{content:"";position:absolute;left:0;top:calc(50svh - 2.5*var(--rang));width:clamp(22px,1.9vw,34px);height:var(--rang);background:var(--text);-webkit-mask:url(symbole-noir.svg) center/contain no-repeat;mask:url(symbole-noir.svg) center/contain no-repeat;transform:translateY(calc(var(--n,0)*var(--rang)));transition:transform 420ms var(--ease)}
+  [data-heure] .visite h3{display:flex;align-items:center;height:var(--rang);margin:0;padding-left:clamp(36px,3.1vw,56px);color:light-dark(#737373,#8a8a88);white-space:nowrap;transition:color 260ms}
+  [data-heure] .visite .vu h3{color:var(--text)}
+  [data-heure] .visite picture{position:absolute;right:0;top:50%;width:min(62%,calc(80svh*1.6));transform:translateY(-50%);opacity:0;transition:opacity 0s 260ms}
+  /* La nouvelle capture se pose sur l'ancienne, qui ne s'efface qu'ensuite : jamais de blanc entre deux. */
+  [data-heure] .visite .vu picture{opacity:1;z-index:1;transition:opacity 260ms}
 }
-
-.blocs h3{padding-bottom:6px}
-.blocs li>p{padding:0 24px 24px;color:var(--text-2)}
 
 /* Pour qui : trois vies, trois espaces. */
 .scenes,.atoi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px clamp(20px,2.4vw,36px)}
 .scenes li{--carte:light-dark(#fff,#1f1e1c)}
-.scenes .fiche{max-width:none;border:1px solid var(--border);border-left:5px solid var(--blue)}
+.fiche{padding:18px;border-radius:14px;background:var(--carte);box-shadow:0 1px 2px rgb(0 0 0/.06),0 10px 24px -14px rgb(0 0 0/.25);line-height:1.35;border:1px solid var(--border);border-left:5px solid var(--blue)}
 .scenes .maison{border-left-color:var(--orange)}
 .scenes .asso{border-left-color:var(--green)}
-.scenes .fiche p,.liste-f p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:500}
-.scenes .fiche p{padding:6px 0}
+.fiche p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:500}
+.fiche p{padding:6px 0}
 .scenes small{font-size:14px;color:var(--text-2);white-space:nowrap}
 .scenes h3,.atoi h3{font-size:clamp(20px,1.6vw,24px);font-weight:600;letter-spacing:-.03em;line-height:1.25}
 .scenes h3{margin-top:20px}
@@ -239,18 +154,19 @@
 .invitation .secours{margin:0;color:var(--text-2);font-size:17px}
 .adresse{color:var(--text);font-weight:600;white-space:nowrap;-webkit-user-select:all;user-select:all}
 
-/* La fin : la matière de l'heure en grand. Sa courbe prend toute la largeur, son sommet est à 60 unités du haut. */
-.fin-page{padding-top:clamp(120px,19vw,300px);overflow:hidden}
-.matiere{aspect-ratio:1080/390;background:var(--large) 50% 0/100% auto no-repeat}
-[data-vivant] .fin-page:not(.proche) .matiere{background-image:none}
-.matiere h2{margin:0;max-width:none;font-size:inherit;line-height:0}
+/* La fin : le ciel de l'heure, puis la courbe, qui est le haut du pied de page. */
+.fin-page{padding-top:clamp(64px,7vw,112px);overflow:hidden}
+.fin-page h2{line-height:0}
+.sol{fill:var(--text)}
 .courbe{display:block;width:100%;overflow:visible}
 .courbe text{fill:var(--mots);font:650 72px/1 var(--font);letter-spacing:-.045em}
 .l2{transform:translateY(-.34em)}
 .vol{--pose:74%;--place:translate(868.7px,945.3px) rotate(7.2deg);fill:var(--mots);transform:var(--place)}
 .vol use{transform:translate(0,-42px) scale(.62)}
-.essai{position:absolute;left:var(--marge);right:var(--marge);bottom:clamp(28px,5vh,56px);display:flex;flex-wrap:wrap;gap:12px}
-.essai .gros+.gros{background:var(--sur-bouton,#fff);color:var(--bouton,var(--encre))}
+.essai{display:flex;flex-wrap:wrap;gap:12px;margin-top:-1px;padding:16px var(--marge) 0;background:var(--text)}
+.essai .gros{background:var(--bg);color:var(--text)}
+.essai .gros+.gros{background:none;color:var(--bg);box-shadow:inset 0 0 0 1.5px}
+.essai :focus-visible{outline-color:var(--bg)}
 /* L'aile avance le long de la courbe pendant qu'on défile. Sans cette fonction, ou si on préfère moins d'animations, elle reste posée. */
 @keyframes vole{from{offset-distance:var(--pose)}to{offset-distance:96%}}
 @media (prefers-reduced-motion:no-preference){
@@ -266,9 +182,8 @@
 .pied .petit{margin-top:20px;font-size:14px;opacity:.75}
 .pied :focus-visible{outline-color:currentColor}
 
-/* Écran debout : mots plus grands, photo plus haute. */
+/* Écran debout : mots plus grands. */
 @media (max-aspect-ratio:1/1){
-  .matiere{aspect-ratio:1080/1000;background-image:var(--tel)}
   .courbe text{font-size:88px}
   .vol{--pose:80%;--place:translate(944.4px,960.8px) rotate(16.6deg)}
   .vol use{transform:translate(0,-58px) scale(.95)}
@@ -276,24 +191,20 @@
 @media (max-width:999px){
   .haut .lien{display:none}
   .ligne,.invitation{grid-template-columns:1fr}
-  .blocs{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .blocs li:last-child{order:-1}
-  .blocs li:first-child{order:-2}
+  .visite ol{max-width:420px}
   .scene>picture{max-width:440px}
   .horizon{height:38%}
   .atoi{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:699px){
-  .blocs,.scenes,.atoi{grid-template-columns:minmax(0,1fr)}
-  .blocs li{grid-column:auto!important;order:0!important}
-  .demo{min-height:250px;padding:24px 18px}
-  .blocs h3{padding:0 20px 6px;font-size:min(22px,6.2vw)}
-  .blocs li>p{padding:0 20px 22px}
-  .semaine{min-height:330px;padding:0}
-  .large .fiche{padding:18px;font-size:16px}
-  .large .titre{font-size:19px}
-  .pos svg{left:-22px;top:-50px;width:44px;height:44px}
-  .puce,.puce+.puce{left:16px;right:auto;top:16px;font-size:14px}
-  .puce+.puce{top:54px}
-  .piste{height:150px}
+  .scenes,.atoi{grid-template-columns:minmax(0,1fr)}
+}
+/* Téléphone et tablette : une phrase à la fois, la capture dessous ; si l'écran est bas, elle passe sous son bord. */
+@media (max-width:999px) and (min-height:480px) and (prefers-reduced-motion:no-preference){
+  [data-heure] .visite ol{--rang:44px;overflow:clip;padding-top:24px}
+  [data-heure] .visite ol::before{top:24px;left:var(--bord);width:24px;transform:none}
+  [data-heure] .visite ol{--large:min(100%,max(312px,calc((100svh - 108px)*.488)));--bord:calc((100% - var(--large))/2)}
+  [data-heure] .visite h3{position:absolute;left:var(--bord);top:24px;padding-left:36px;font-size:min(24px,6.3vw);opacity:0;transition:opacity 260ms}
+  [data-heure] .visite .vu h3{opacity:1}
+  [data-heure] .visite picture{top:84px;right:auto;left:var(--bord);width:var(--large);transform:none}
 }

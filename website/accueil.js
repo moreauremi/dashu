@@ -1,6 +1,5 @@
-/* 1. Le ciel et la matière de la fin suivent l'heure du visiteur (accueil.css) ; la photo est téléchargée seulement près de l'écran.
-      La lumière et le bloc de la semaine suivent les quatre moments de l'application.
-   2. La lumière et les petites démos bougent seulement à l'écran. Sans JavaScript : une couette, et des blocs immobiles, complets.
+/* 1. Le ciel suit l'heure du visiteur (accueil.css) ; la lumière, les quatre moments de l'application. Elle bouge seulement à l'écran.
+   2. La visite : la phrase et la capture du moment suivent le défilement. Sans JavaScript : une simple suite.
    3. Un lien vers une partie repliée (#developpeurs, #acces…) l'ouvre. */
 {
   const h = new Date().getHours(), html = document.documentElement;
@@ -17,12 +16,18 @@ addEventListener("DOMContentLoaded", () => {
         else if (!isIntersecting) { a.pause(); a.currentTime = 0; }
       }
     }), { threshold: [0, .35] });
-    document.querySelectorAll(".scene, .blocs li").forEach((e) => vue.observe(e));
-    const fin = document.querySelector(".fin-page");
-    new IntersectionObserver(([e], o) => {
-      if (e.isIntersecting) { fin.classList.add("proche"); o.disconnect(); }
-    }, { rootMargin: "100% 0px" }).observe(fin);
+    vue.observe(document.querySelector(".scene"));
   }
+  const visite = document.querySelector(".visite"), cadre = visite.querySelector("ol"), vues = [...cadre.children];
+  const regle = () => {
+    const { top, height } = visite.getBoundingClientRect(), part = -top / Math.max(1, height - cadre.offsetHeight);
+    const n = Math.min(vues.length - 1, Math.max(0, Math.floor(part * vues.length)));
+    cadre.style.setProperty("--n", n);
+    vues.forEach((v, i) => v.classList.toggle("vu", i === n));
+  };
+  addEventListener("scroll", regle, { passive: true });
+  addEventListener("resize", regle);
+  regle();
   const ouvrir = () => {
     const cible = document.getElementById(location.hash.slice(1)), pli = cible?.closest("details");
     if (pli) { pli.open = true; cible.scrollIntoView(); }

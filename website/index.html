@@ -60,14 +60,15 @@
       <picture class="grande"><source media="(max-width:999px)" srcset="courbe/ecran-agenda-tel.webp" width="804" height="1648"><img src="courbe/ecran-agenda.webp" width="1840" height="1150" fetchpriority="high" alt="L'emploi du temps dans Survol, un cours par case, avec l'heure et la salle"></picture>
     </div>
   </div>
-  <section class="tour" id="fonctions" aria-labelledby="titre-tour">
-    <h2 id="titre-tour">Ce que tu fais dans Survol</h2>
-    <ul class="blocs">
-      <li class="large"><div class="demo semaine" role="img" aria-label="Une semaine en courbe : l'aile monte jusqu'à jeudi, le jour le plus rempli."><p class="puce">10:10 Anglais, salle B12</p><p class="puce">18:30 Réunion de l'asso</p><div class="piste"><svg viewBox="0 0 700 100" preserveAspectRatio="none"><path d="M0 82C17 78.7 33 74.5 50 72C83 67.0 117 65.3 150 60C183 54.7 217 41.3 250 36C283 30.7 317 24.0 350 24C383 24.0 417 38.4 450 48C483 57.6 517 84.0 550 84C583 84.0 617 84.0 650 84C667 84.0 683 86.7 700 88V100H0Z"/></svg><div class="pos"><svg viewBox="-60 -58 106 108"><use href="#aile"/></svg></div></div><div class="jours"><span>lun.<b>2</b></span><span>mar.<b>3</b></span><span>mer.<b>5</b></span><span class=auj>jeu.<b>6</b></span><span>ven.<b>4</b></span><span>sam.<b>1</b></span><span>dim.<b>1</b></span></div></div><h3>Tes cours, toujours à jour.</h3><p>Ton lien Pronote ou Hyperplanning, et tes propres rendez-vous.</p></li>
-      <li><div class="demo" role="img" aria-label="Trois tâches cochées l'une après l'autre ; l'aile se pose quand tout est fait."><div class="fiche"><p class="tache t1"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Appeler le plombier</span></p><p class="tache t2"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Relire l'exposé</span></p><p class="tache t3"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Réserver la salle</span></p></div><p class="fini"><svg viewBox="-60 -58 106 108"><use href="#aile"/></svg><span>Tout est fait.</span></p></div><h3>Tes tâches, une par une.</h3><p>Avec une date, et un rappel sur ton téléphone.</p></li>
-      <li class="f"><div class="demo" role="img" aria-label="Un fichier arrive en haut de la liste ; les autres lui laissent la place."><div class="liste-f"><p class="fiche neuf">Statuts de l'asso<small>PDF</small></p><p class="fiche">Exposé, plan<small>DOCX</small></p><p class="fiche">Bail de l'appartement<small>PDF</small></p></div></div><h3>Tes fichiers, à leur place.</h3><p>Par matière, à côté de tes notes.</p></li>
-      <li class="large"><div class="demo" role="img" aria-label="Une note partagée : Inès et Karim écrivent chacun leur ligne en même temps."><div class="fiche duo"><p class="titre">Fête du quartier</p><p class="tape ines"><span>Tables : la mairie</span><i><b>Inès</b></i></p><p class="tape karim"><span>Gâteaux : la classe</span><i><b>Karim</b></i></p></div></div><h3>La même note, à deux.</h3><p>Tes notes, au propre. À plusieurs, tu vois qui écrit.</p></li>
-    </ul>
+  <section class="visite" id="fonctions" aria-labelledby="titre-tour">
+    <h2 class="sr-only" id="titre-tour">Ce que tu fais dans Survol</h2>
+    <ol>
+      <li><h3>Tes notes, au propre.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-note-tel.webp" width="804" height="1648"><img src="courbe/ecran-note.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="Une note de cours dans Survol : un titre, une définition et la photo d'un graphique"></picture></li>
+      <li><h3>Tes tâches, une par une.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-taches-tel.webp" width="804" height="1648"><img src="courbe/ecran-taches.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="La liste des tâches dans Survol, chacune avec sa date"></picture></li>
+      <li><h3>Tes cours, toujours à jour.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-agenda-tel.webp" width="804" height="1648"><img src="courbe/ecran-agenda.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="L'emploi du temps dans Survol, un cours par case, avec l'heure et la salle"></picture></li>
+      <li><h3>La même note, à deux.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-duo-tel.webp" width="804" height="1648"><img src="courbe/ecran-duo.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="La même note, partagée : le curseur vert d'Alexis écrit une ligne"></picture></li>
+      <li><h3>École, entreprise, perso.</h3><picture><source media="(max-width:999px)" srcset="courbe/ecran-espaces-tel.webp" width="804" height="1648"><img src="courbe/ecran-espaces.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="L'accueil d'un espace dans Survol : ses tâches et ses notes"></picture></li>
+    </ol>
   </section>
 
   <section class="tour" aria-labelledby="titre-pour">
@@ -144,9 +145,7 @@ docker run -d --name dashu -p 3000:3000 -v dashu:/data ghcr.io/moreauremi/dashu<
   </section>
 
   <section class="ciel fin-page" aria-labelledby="titre-fin">
-    <div class="matiere">
-      <h2 id="titre-fin"><span class="sr-only">Prends de la hauteur.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><text class="l2"><textPath href="#bord" startOffset="134">Prends de la hauteur.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h2>
-    </div>
+    <h2 id="titre-fin"><span class="sr-only">Prends de la hauteur.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><use class="sol" href="#sol"/><text class="l2"><textPath href="#bord" startOffset="134">Prends de la hauteur.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h2>
     <p class="essai"><a class="gros" href="/demo/e/perso/">Essayer la démo, sans compte</a> <a class="gros" href="#invitation">Demander une invitation</a></p>
   </section>
 </main>
@@ -167,7 +166,7 @@ docker run -d --name dashu -p 3000:3000 -v dashu:/data ghcr.io/moreauremi/dashu<
     <a href="mailto:support@survol.dev">support@survol.dev</a>
     <a href="https://app.survol.dev">app.survol.dev</a>
   </nav>
-  <p class="petit">Survol, en développement. Données des écrans fictives. Photos créées par IA.</p>
+  <p class="petit">Survol, en développement. Données des écrans fictives.</p>
 </footer>
 </body>
 </html>
