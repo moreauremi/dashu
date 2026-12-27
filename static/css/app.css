@@ -9288,10 +9288,31 @@ html:has(.cal-rendre) {
   display: none;
 }
 
-/* Connexion sur téléphone : le ciel de l'heure et la courbe (_ciel.html), puis
-   le formulaire sans cadre. L'ordinateur garde sa carte. */
-.auth-porte > .erreur-ciel {
-  display: none;
+/* Porte d'entrée (connexion, lien d'école, inscription, mot de passe oublié) : le ciel
+   de l'heure et la courbe (_ciel.html). Sur ordinateur, la carte passe devant le ciel et
+   l'aile vole à sa droite ; sur téléphone, le formulaire suit, sans cadre. */
+.auth-porte .btn {
+  font-size: 15px;
+}
+
+@media (min-width: 861px) {
+  .auth-porte {
+    position: relative;
+  }
+
+  .auth-porte > .erreur-ciel {
+    position: absolute;
+    inset: 0 0 auto;
+    min-height: 56dvh;
+  }
+
+  .auth-porte > .erreur-ciel use {
+    transform: translate(850px, 872px) rotate(-3.6deg) scale(0.36) translate(-116px, -110px);
+  }
+
+  .auth-porte > .auth-card {
+    position: relative;
+  }
 }
 
 @media (max-width: 860px) {
@@ -9302,7 +9323,6 @@ html:has(.cal-rendre) {
   }
 
   .auth-porte > .erreur-ciel {
-    display: flex;
     width: 100%;
     min-height: 30dvh;
   }

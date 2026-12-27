@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Créer ton compte · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
-<main class="auth">
+<main class="auth auth-porte">
+  {% include "_ciel.html" %}
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <p class="muted auth-lead">Créer ton compte Survol · {{ ecole }}</p>
@@ -10,7 +11,7 @@
     {% endif %}
     <form class="stack" method="post" action="/auth/microsoft/creer">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <p class="muted setup-hint">Compte Microsoft de l'école : <strong>{{ email }}</strong>. Tu te connecteras toujours avec ce compte, sans mot de passe Survol.</p>
+      <p class="muted setup-hint">Compte Microsoft de l'école : <strong>{{ email }}</strong></p>
       <label class="field">
         <span class="field-label">Nom d'utilisateur</span>
         <input type="text" name="username" value="{{ username }}" required minlength="3" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">
@@ -20,6 +21,7 @@
       <label class="check-row"><input type="checkbox" name="adulte" required><span>J'ai 18 ans ou plus</span></label>
       <label class="check-row"><input type="checkbox" name="cgu" required><span>J'ai lu la <a href="/confidentialite#ecole">note d'information</a> et j'accepte les <a href="/cgu">CGU de Survol</a></span></label>
       {% include "_partage.html" %}
+      <p class="muted setup-hint">Tu te connecteras toujours avec ton compte Microsoft, sans mot de passe Survol.</p>
       <button class="btn btn-primary btn-block" type="submit">Créer mon compte</button>
     </form>
   </div>

@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Rejoindre · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
-<main class="auth">
+<main class="auth auth-porte">
+  {% include "_ciel.html" %}
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
-    <p class="muted auth-lead">Essai facultatif de Survol proposé par {{ ecole }}</p>
+    <p class="muted auth-lead">{{ ecole }} te propose d'essayer Survol. C'est facultatif.</p>
     {% if microsoft %}
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}/microsoft">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -14,7 +15,6 @@
     </form>
     <p class="divider"><span>Pas de compte Microsoft d'école ? Inscris-toi par e-mail</span></p>
     {% endif %}
-    <p class="muted setup-hint">Entre l'adresse e-mail que {{ ecole }} t'a donnée. Nous t'écrivons pour vérifier qu'elle est bien à toi, puis tu choisis ton mot de passe. Aucun compte n'existe tant que tu n'as pas fait cette étape. <a href="/confidentialite">Qui peut voir quoi</a></p>
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {#- Champ piège : invisible pour une personne, rempli par un robot. -#}
@@ -25,6 +25,7 @@
       </label>
       <button class="btn {% if !microsoft %}btn-primary {% endif %}btn-block" type="submit">Recevoir le lien de vérification</button>
     </form>
+    <p class="muted setup-hint">Nous t'écrivons pour vérifier que l'adresse est bien à toi, puis tu choisis ton mot de passe. Aucun compte n'existe tant que tu n'as pas fait cette étape. <a href="/confidentialite">Qui peut voir quoi</a></p>
     <p class="muted auth-foot"><a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/cgu">CGU</a> · <a href="/mentions-legales">Mentions légales</a></p>
   </div>
 </main>

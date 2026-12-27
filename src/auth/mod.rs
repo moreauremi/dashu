@@ -52,8 +52,6 @@ struct LoginPage<'a> {
     oauth_client: Option<String>,
     /// L'app iPhone attend la connexion : la page le dit.
     app: bool,
-    /// Le ciel de l'heure, sur téléphone (`_ciel.html`).
-    ciel: &'static str,
     /// « Ordinateur partagé » reste coché après un mot de passe refusé, un retour
     /// raté de Google ou Microsoft, ou « Se reconnecter ».
     partage: bool,
@@ -224,7 +222,6 @@ async fn render_login(
         microsoft_enabled,
         oauth_client,
         app: canal.is_some(),
-        ciel: web::error::ciel_du_moment(),
         partage,
     };
     let mut response = web::html(page);

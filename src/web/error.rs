@@ -87,8 +87,6 @@ struct ErrorPage<'a> {
     code: u16,
     title: &'a str,
     message: &'a str,
-    /// Le ciel de l'heure ([`ciel`]).
-    ciel: &'static str,
     /// L'étape d'après, en plus de l'accueil : adresse et libellé.
     suite: Option<(String, &'static str)>,
 }
@@ -187,7 +185,6 @@ pub async fn error_pages(request: Request, next: Next) -> Response {
         code: info.status.as_u16(),
         title,
         message: &info.message,
-        ciel: ciel_du_moment(),
         suite,
     };
     match page.render() {

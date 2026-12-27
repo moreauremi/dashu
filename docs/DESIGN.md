@@ -10,7 +10,7 @@ Survol, c'est prendre de la hauteur sur sa semaine. Trois signes le disent, et *
 | --- | --- | --- |
 | **L'aile** | « maintenant » (heure en cours) et « c'est fait » (note « À jour », plus rien à faire) | `static/logo.svg`, `.aile` et `.aile-fin` dans `static/css/app.css` |
 | **La courbe** | la charge de chaque jour de la semaine | `src/calendar/courbe.rs`, `templates/_courbe.html`, `templates/_courbe_dessin.html` |
-| **Le ciel de l'heure** | l'accueil hors de l'app : connexion (téléphone), erreurs | `templates/_ciel.html`, `ciel` dans `src/web/error.rs` |
+| **Le ciel de l'heure** | l'accueil hors de l'app : connexion, lien d'école, inscription, mot de passe oublié, erreurs | `templates/_ciel.html` (`.auth-porte`), `ciel` dans `src/web/error.rs` |
 
 Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo est figé** (aile et mot en Sora vectorisé) : pas de nouvelle variante sans demande de Rémi. Il passe toujours par `assets::logo()`, `assets::logo_mark()` et `assets::APP_NAME` (`src/assets.rs`).
 
@@ -75,6 +75,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 - On tutoie. Phrases courtes, mots de tous les jours, aucun jargon : « Ajoute ton emploi du temps », pas « Configurer une source iCal ».
 - Un message d'erreur dit ce qui s'est passé et quoi faire. La saisie reste.
 - Un écran vide propose la première action.
+- Porte d'entrée : une phrase avant le premier champ ; ce qu'il faut savoir avant de valider se lit près du bouton.
 - L'aide parle de l'appareil qu'on a en main : pas de molette ni de clavier au doigt.
 - Typographie française : espaces insécables, « guillemets », pas d'emoji dans l'interface.
 

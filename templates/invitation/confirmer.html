@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Crée ton compte · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
-<main class="auth">
+<main class="auth auth-porte">
+  {% include "_ciel.html" %}
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
-    <p class="muted auth-lead">Tu as été invité sur Survol. Dernière étape pour créer ton compte. Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.</p>
+    <p class="muted auth-lead">Tu as été invité sur Survol. Dernière étape pour créer ton compte.</p>
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}
@@ -28,6 +29,7 @@
       <label class="check-row"><input type="checkbox" name="adulte" required><span>J'ai 18 ans ou plus</span></label>
       <label class="check-row"><input type="checkbox" name="cgu" required><span>J'ai lu la <a href="/confidentialite">note d'information</a> et j'accepte les <a href="/cgu">CGU de Survol</a></span></label>
       {% include "_partage.html" %}
+      <p class="muted setup-hint">Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.</p>
       <button class="btn btn-primary btn-block" type="submit">Créer mon compte</button>
       {% if google %}
       <button class="btn btn-block" type="submit" formaction="/invitation/google" formnovalidate>Continuer avec Google</button>

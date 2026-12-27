@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Nouveau mot de passe · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
-<main class="auth">
+<main class="auth auth-porte">
+  {% include "_ciel.html" %}
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <h2 class="setup-step">Nouveau mot de passe</h2>
@@ -11,7 +12,7 @@
     <form class="stack" method="post" action="/mot-de-passe/nouveau">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="t" value="{{ jeton }}">
-      <p class="muted setup-hint">Compte : <strong>{{ email }}</strong>. Tes autres appareils seront déconnectés.</p>
+      <p class="muted setup-hint">Compte : <strong>{{ email }}</strong></p>
       <label class="field">
         <span class="field-label">Mot de passe (12 caractères au moins)</span>
         <input type="password" name="password" autocomplete="new-password" minlength="12" required autofocus>
@@ -21,6 +22,7 @@
         <input type="password" name="password2" autocomplete="new-password" minlength="12" required>
       </label>
       {% include "_partage.html" %}
+      <p class="muted setup-hint">Tes autres appareils seront déconnectés.</p>
       <button class="btn btn-primary btn-block" type="submit">Changer le mot de passe</button>
     </form>
   </div>
