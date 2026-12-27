@@ -888,3 +888,64 @@ async fn un_element_ferme_remonte_quand_son_dossier_part() {
         assert_eq!(nombre(&c.app, &intact).await, 1, "{table}");
     }
 }
+
+/// L'envoi d'un autre membre vers un dossier qu'on sort du groupe arrive à la
+/// racine du groupe ; le sien suit le dossier.
+#[tokio::test]
+async fn un_envoi_en_cours_survit_au_dossier_sorti() {
+    let mut c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    let ecole = c.ecole;
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, parent_id, name, created_at) VALUES
+               (910, {eve}, {ecole}, NULL, 'Ève', 0), (911, {eve}, {ecole}, 910, 'TP', 0);"
+        ),
+    )
+    .await;
+    let mut envois = Vec::new();
+    for email in [EVE, BOB] {
+        let t = token(&c.app, email, "Essai").await;
+        let demande = json!({ "name": "envoi.pdf", "size": 12, "folder": 911 });
+        let route = "/api/v1/files/uploads";
+        let (statut, corps) = c
+            .app
+            .api(Method::POST, route, Some(demande), Some(&t))
+            .await;
+        assert_eq!(statut, StatusCode::CREATED, "{corps}");
+        let envoi = format!("{route}/{}", corps["upload"].as_str().unwrap());
+        let debut = Some(b"%PDF-1".to_vec());
+        let (statut, ..) = c
+            .app
+            .api_bytes(Method::PUT, &format!("{envoi}?offset=0"), debut, Some(&t))
+            .await;
+        assert_eq!(statut, StatusCode::OK, "{email}");
+        envois.push((email, t, envoi));
+    }
+    let perso = c.app.space_id(EVE, "perso").await;
+    let r = c
+        .eve
+        .post("/folders/910/move", &[("space_id", &perso.to_string())])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    for (email, t, envoi) in envois {
+        let fin = Some(b".4 fin".to_vec());
+        let (statut, _, corps) = c
+            .app
+            .api_bytes(Method::PUT, &format!("{envoi}?offset=6"), fin, Some(&t))
+            .await;
+        let corps = String::from_utf8_lossy(&corps);
+        assert_eq!(statut, StatusCode::CREATED, "{email} : {corps}");
+        let (espace, dossier) = match email {
+            EVE => (perso, "= 911"),
+            _ => (ecole, "IS NULL"),
+        };
+        let la = format!(
+            "SELECT count(*) FROM files WHERE name = 'envoi.pdf' AND user_id = {}
+               AND space_id = {espace} AND folder_id {dossier}",
+            c.app.user_id(email).await
+        );
+        assert_eq!(nombre(&c.app, &la).await, 1, "{email}");
+    }
+}

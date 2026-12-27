@@ -774,6 +774,16 @@ pub(crate) async fn move_to(
     // de son original).
     if target.id != folder.space_id {
         for folder_id in std::iter::once(id).chain(subs.iter().copied()) {
+            // L'envoi d'un membre qui n'a pas accès à l'arrivée finit à la racine
+            // de l'espace de départ, comme quand le dossier est supprimé.
+            sqlx::query(
+                "UPDATE uploads SET folder_id = NULL WHERE folder_id = ?
+                   AND user_id NOT IN (SELECT user_id FROM space_access WHERE space_id = ?)",
+            )
+            .bind(folder_id)
+            .bind(target.id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query!(
                 "UPDATE folders SET space_id = ? WHERE id = ?",
                 target.id,
