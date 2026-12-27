@@ -10701,14 +10701,10 @@ ol.setup-hint {
   color: light-dark(#0b0b0f, #fff);
 }
 
-.erreur-ciel,
-.hublot-ciel {
+.erreur-ciel {
   background:
     linear-gradient(var(--voile) 0 0),
     linear-gradient(var(--ciel));
-}
-
-.erreur-ciel {
   display: flex;
   align-items: flex-end;
   min-height: 46dvh;
@@ -10744,7 +10740,24 @@ ol.setup-hint {
    (_hublot.html). Le ciel est découpé par la colline : dessous, c'est le fond de la page
    ou de la carte, quel que soit le thème. L'aile vole (rien ici) ou est posée (tout est
    fait) : le ciel dit l'heure, l'aile dit l'état. Sa position est dans le cadre 240 de
-   l'aile ; 96 px sur téléphone, 112 px sur ordinateur. */
+   l'aile ; 96 px sur téléphone, 112 px sur ordinateur.
+
+   Il est allumé et il vit, très lentement (rien ne dépasse un mouvement de 2,5 px par
+   seconde ; seuls `transform` et `opacity` bougent, aucune mise en page ne se recalcule) :
+   - le paysage défile sous l'aile : un fond trois fois plus large que le rond, découpé par
+     une colline qui se répète tous les 200 % du rond, glisse d'une période en 90 s, puis
+     recommence au même point : on ne voit pas le raccord. Le ciel est un dégradé vertical :
+     il ne bouge pas, seule la colline passe ;
+   - une clarté tombe du haut et deux nappes de lumière dérivent à des vitesses différentes
+     (tout en haut du rond, toujours au-dessus de la colline) ; la nuit, quatre points
+     très discrets ;
+   - un halo, de la couleur du ciel, plus présent en sombre, éclaire la page autour ;
+   - l'aile flotte de quelques dixièmes de pixel, sans changer de forme ;
+   - il s'allume une fois en 600 ms, du gris de la page hors ligne à son ciel.
+   Aile posée : le paysage s'arrête (au point exact où l'aile touche la colline) et seule la
+   lumière respire encore. Sans animation (« Réduire les animations », système et réglage de
+   Survol : la règle générale de la section 12 retire toutes les animations) : l'image fixe,
+   halo compris, celle d'avant le mouvement. */
 .hublot {
   position: relative;
   display: block;
@@ -10752,7 +10765,6 @@ ol.setup-hint {
   width: 96px;
   aspect-ratio: 1;
   border-radius: 50%;
-  overflow: hidden;
   color: #fff;
 }
 
@@ -10761,15 +10773,137 @@ ol.setup-hint {
     width: 112px;
   }
 
-  .hublot > .hublot-ciel {
-    clip-path: path("M-118.4 134.8C8.8 80.5 103.7 60.9 142.3 103.1C149.7 111.2 154.8 121.4 158.1 133.3V-9.3H-118.4Z");
+  .hublot-fond {
+    clip-path: path("M0 92.3C49.1 79.2 88.9 76.2 116.7 86.4C135.3 93.2 151.7 100.9 170.3 100.9C189 100.9 205.3 97.3 224 92.3C273.1 79.2 312.9 76.2 340.7 86.4C359.3 93.2 375.7 100.9 394.3 100.9C413 100.9 429.3 97.3 448 92.3V-9.3H0Z");
   }
 }
 
+/* Les couleurs de la lumière, par ciel : le halo (--halo), la clarté du haut (--clarte) et
+   les nappes (--nappe). En clair le halo est à peine là ; en sombre il éclaire. */
+.hublot {
+  --halo: light-dark(rgb(72 92 220 / 0.14), rgb(92 112 245 / 0.5));
+  --clarte: light-dark(rgb(150 165 255 / 0.2), rgb(150 165 255 / 0.12));
+  --nappe: light-dark(rgb(110 125 240 / 0.3), rgb(110 125 240 / 0.22));
+}
+
+.hublot[data-ciel="aube"] {
+  --halo: light-dark(rgb(214 130 150 / 0.2), rgb(222 150 165 / 0.42));
+  --clarte: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.06));
+  --nappe: light-dark(rgb(255 205 190 / 0.28), rgb(255 205 190 / 0.06));
+}
+
+.hublot[data-ciel="jour"] {
+  --halo: light-dark(rgb(50 140 225 / 0.16), rgb(90 170 240 / 0.4));
+  --clarte: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.06));
+  --nappe: light-dark(rgb(190 225 255 / 0.3), rgb(150 200 245 / 0.08));
+}
+
+.hublot[data-ciel="soir"] {
+  --halo: light-dark(rgb(245 140 100 / 0.2), rgb(250 165 120 / 0.42));
+  --clarte: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.03));
+  --nappe: light-dark(rgb(255 225 195 / 0.3), rgb(255 225 195 / 0.04));
+}
+
+/* Le halo : une lueur qui sort du rond (une ombre portée sans décalage, floue, en couleur :
+   le bord reste net, le rond semble éclairé de l'intérieur, pas posé sur une ombre). Sa boîte
+   est 3 px plus petite que le rond : en respirant (échelle 1,06 : 47,7 px de rayon pour 48) elle
+   ne le dépasse jamais, et le creux, sans ombre, d'une ombre portée reste caché sous le bord. */
+.hublot::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  box-shadow: 0 0 18px 6px var(--halo);
+  pointer-events: none;
+  animation:
+    hublot-allume 600ms ease-out,
+    hublot-respire 9s ease-in-out 600ms infinite alternate;
+}
+
+/* Le rond : tout ce qui est dedans est coupé net, sans rien déborder. `isolation` : Safari
+   ne coupe les enfants animés au rond qu'avec ce contexte. */
 .hublot-ciel {
   position: absolute;
   inset: 0;
-  clip-path: path("M-101.5 115.5C7.6 69 88.9 52.2 122 88.4C128.3 95.3 132.7 104 135.5 114.2V-8H-101.5Z");
+  overflow: hidden;
+  border-radius: 50%;
+  isolation: isolate;
+}
+
+/* Le ciel et la colline : trois fois la largeur du rond, découpé par la colline (deux
+   périodes de 192 px, de la courbe de la connexion de x = 0 à 100, puis une vallée et la
+   remontée, même pente au raccord). Le défilement est de deux largeurs de rond (66,67 % de
+   sa propre largeur) : le point d'arrivée est identique au départ. */
+.hublot-fond {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 300%;
+  height: 100%;
+  clip-path: path("M0 79.1C42.1 67.9 76.2 65.3 100 74C116 79.9 130 86.5 146 86.5C162 86.5 176 83.4 192 79.1C234.1 67.9 268.2 65.3 292 74C308 79.9 322 86.5 338 86.5C354 86.5 368 83.4 384 79.1V-8H0Z");
+  background:
+    linear-gradient(var(--voile) 0 0),
+    linear-gradient(var(--ciel));
+  animation: hublot-defile 90s linear infinite;
+}
+
+/* Le gris de la page hors ligne, qui s'efface à l'allumage : le ciel s'« allume ». */
+.hublot-fond::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: light-dark(#d8d4cc, #2a2826);
+  opacity: 0;
+  animation: hublot-eteint 600ms ease-out;
+}
+
+/* La lumière du haut : une clarté qui tombe, deux nappes qui dérivent, quatre points la
+   nuit. Tout reste au-dessus de la colline (sous 60 % de la hauteur du rond). */
+.hublot-lueur {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 55% at 50% 0%, var(--clarte), transparent);
+  animation: hublot-allume 600ms ease-out;
+}
+
+.hublot-lueur::before,
+.hublot-lueur::after {
+  content: "";
+  position: absolute;
+  background: radial-gradient(closest-side, var(--nappe), transparent);
+}
+
+.hublot-lueur::before {
+  top: -14%;
+  left: -18%;
+  width: 75%;
+  height: 58%;
+  animation:
+    hublot-nappe-a 29s ease-in-out infinite alternate,
+    hublot-souffle 17s ease-in-out infinite alternate;
+}
+
+.hublot-lueur::after {
+  top: -10%;
+  right: -22%;
+  width: 85%;
+  height: 54%;
+  animation:
+    hublot-nappe-b 37s ease-in-out infinite alternate,
+    hublot-souffle 23s ease-in-out infinite alternate;
+}
+
+/* La nuit : quatre points d'un pixel, loin de l'aile, qui scintillent à peine. */
+.hublot[data-ciel="nuit"] .hublot-ciel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 16% 34%, rgb(255 255 255 / 0.7) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 36% 9%, rgb(255 255 255 / 0.5) 0 0.6px, transparent 1.3px),
+    radial-gradient(circle at 82% 40%, rgb(255 255 255 / 0.6) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 74% 14%, rgb(255 255 255 / 0.45) 0 0.6px, transparent 1.3px);
+  animation: hublot-scintille 13s ease-in-out infinite alternate;
 }
 
 /* Le bord fin, tout autour : le rond se lit même quand le ciel et le fond se ressemblent. */
@@ -10781,30 +10915,149 @@ ol.setup-hint {
   box-shadow: inset 0 0 0 1.5px light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.2));
 }
 
+/* L'aile : on anime la boîte du <svg>, pas la forme (la forme ne change jamais) : un
+   flottement de moins d'un pixel et un roulis d'un demi-degré, pas à pas inégaux. */
 .hublot svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   fill: currentColor;
+  transform-origin: 48% 38%;
+  animation: hublot-flotte 8.3s ease-in-out infinite alternate;
 }
 
 .hublot use {
   transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
 }
 
+/* Posée : plus de flottement, plus de défilement (la colline est alors à son point de départ,
+   là où l'aile la touche) ; la clarté, les nappes et le halo respirent encore, sans dériver. */
 .hublot[data-pose] use {
   transform: translate(146px, 126.4px) rotate(5.3deg) scale(0.5) translate(-116px, -110px);
 }
 
-/* La dernière tâche vient d'être cochée : l'aile se pose, une fois (sans animation : d'un coup). */
+.hublot[data-pose] svg,
+.hublot[data-pose] .hublot-fond {
+  animation: none;
+}
+
+.hublot[data-pose] .hublot-lueur::before {
+  animation: hublot-souffle 17s ease-in-out infinite alternate;
+}
+
+.hublot[data-pose] .hublot-lueur::after {
+  animation: hublot-souffle 23s ease-in-out infinite alternate;
+}
+
+/* La dernière tâche vient d'être cochée : l'aile se pose, une fois (sans animation : d'un coup),
+   et le paysage, déjà presque arrêté, finit de glisser en quatre secondes. */
 .hublot[data-pose][data-envol] use {
   animation: hublot-pose 240ms var(--ease) backwards;
+}
+
+.hublot[data-pose][data-envol] .hublot-fond {
+  animation: hublot-arrete 4s cubic-bezier(0.2, 0.4, 0.4, 1) backwards;
 }
 
 @keyframes hublot-pose {
   from {
     transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+  }
+}
+
+@keyframes hublot-defile {
+  to {
+    transform: translateX(-66.6667%);
+  }
+}
+
+@keyframes hublot-arrete {
+  from {
+    transform: translateX(-65.1%);
+  }
+
+  to {
+    transform: translateX(-66.6667%);
+  }
+}
+
+@keyframes hublot-eteint {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+/* Toujours un `from` et un `to` écrits, et jamais deux animations sur la même propriété d'un
+   même élément (l'allumage est une opacité, la respiration une échelle) : sans cela, Chrome
+   quitte le compositeur et recalcule le style à chaque image. */
+@keyframes hublot-allume {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hublot-respire {
+  from {
+    transform: scale(1);
+  }
+
+  to {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes hublot-souffle {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.5;
+  }
+}
+
+@keyframes hublot-scintille {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.35;
+  }
+}
+
+@keyframes hublot-nappe-a {
+  to {
+    transform: translate(22%, 6%);
+  }
+}
+
+@keyframes hublot-nappe-b {
+  to {
+    transform: translate(-26%, 8%);
+  }
+}
+
+@keyframes hublot-flotte {
+  from {
+    transform: translateY(0.4px) rotate(-0.5deg);
+  }
+
+  40% {
+    transform: translateY(-0.5px) rotate(0.2deg);
+  }
+
+  to {
+    transform: translateY(0.1px) rotate(0.5deg);
   }
 }
 

@@ -3,9 +3,14 @@
     dessous : elle est découpée, pas peinte) et l'aile. Au milieu d'une page entièrement vide,
     jamais ailleurs (docs/DESIGN.md). Variable : hublot_pose, vrai quand tout est fait (l'aile
     est posée), faux sinon (elle vole). Décoratif : le texte voisin dit la même chose.
-    Style : « Le hublot » de app.css. Des <span> : il entre aussi dans un <p>. -#}
+    Il est allumé : un halo, une clarté qui dérive, et la colline qui défile lentement sous
+    l'aile ; tout cela, et son image fixe, est dans « Le hublot » de app.css.
+    Des <span> : il entre aussi dans un <p>. -#}
 <span class="hublot" data-ciel="{{ crate::web::error::ciel_du_moment() }}"{% if hublot_pose %} data-pose{% endif %} aria-hidden="true">
-  <span class="hublot-ciel"></span>
+  <span class="hublot-ciel">
+    <span class="hublot-fond"></span>
+    <span class="hublot-lueur"></span>
+  </span>
   <svg viewBox="0 0 240 240" focusable="false">
     <use href="{{ crate::assets::url("logo.svg") }}#symbole"/>
   </svg>
