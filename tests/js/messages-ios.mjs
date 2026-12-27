@@ -151,7 +151,8 @@ try {
   const boite = await aline.locator(".msg-bulle").last().boundingBox();
   const cdp = await aline.context().newCDPSession(aline);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: boite.x + 20, y: boite.y + 15 }] });
-  await attendre(550);
+  // Le doigt reste posé jusqu'à la feuille : relevé avant les 380 ms de la page, ce serait un simple toucher.
+  await aline.getByText("Copier le texte").waitFor({ timeout: 3000 });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await aline.getByText("Copier le texte").waitFor({ timeout: 3000 });
 

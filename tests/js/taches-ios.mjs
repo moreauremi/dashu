@@ -88,11 +88,15 @@ try {
   await toucher("touchEnd");
   assert.equal(await statut(ids.retard1), "todo");
 
+  /** Le geste, puis la réponse du serveur à ce qu'il envoie. */
+  const envoye = (page, adresse, geste) => Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && adresse.test(new URL(r.url()).pathname)), geste()]);
+  const STATUT = /\/tasks\/\d+\/status$/;
+
   // ---- Appui long, relâché hors des zones : la carte revient
   await p.evaluate(() => window.scrollTo(0, 0));
   b = await carte(ids.retard1);
   await toucher("touchStart", b.x + 150, b.y + 30);
-  await p.waitForTimeout(520);
+  await p.waitForSelector(".board-ghost.is-lift");
   assert.equal(await p.locator(".board-ghost.is-lift").count(), 1, "la carte se soulève après 380 ms");
   assert.ok(await visible(p, ".board-zones.is-on .board-zone"), "trois zones apparaissent");
   assert.equal(await p.locator(".board-zone").count(), 3);
@@ -158,14 +162,8 @@ try {
     await p.evaluate(() => window.scrollTo(0, 0));
     if (zone === "done") await p.tap(".board-tabs a >> nth=1"); // la carte est « En cours » après le premier dépôt
     await p.waitForSelector(`.board-card[data-task="${ids.retard1}"]`, { state: "visible" });
-    b = await carte(ids.retard1);
-    await toucher("touchStart", b.x + 150, b.y + 30);
-    await p.waitForTimeout(520);
-    const z = await p.locator(`.board-zone[data-drop-status=${zone}]`).boundingBox();
-    await toucher("touchMove", z.x + z.width / 2, z.y + z.height / 2);
-    await p.waitForFunction((k) => document.querySelector(`.board-zone[data-drop-status=${k}]`).classList.contains("is-drop-target"), zone);
-    await toucher("touchEnd");
-    await p.waitForTimeout(1000);
+    await soulever(ids.retard1, zone);
+    await envoye(p, STATUT, () => toucher("touchEnd"));
     assert.equal(await statut(ids.retard1), attendu, `déposée sur la zone ${zone}`);
     await p.goto(`${s.base}/e/perso/tasks`);
     await p.addStyleTag({ content: calme });
@@ -206,8 +204,7 @@ try {
   const petitsDetail = await p.locator(".task-detail input:not([type=hidden]):not([type=checkbox]), .task-detail select, .task-detail textarea").evaluateAll((l) => l.filter((e) => e.offsetParent).map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((x) => x < 16));
   assert.deepEqual(petitsDetail, [], "champs de la tâche à 16 px au moins");
   await p.fill("#tache-form input[name=title]", "Appeler la banque demain");
-  await p.tap(".mnav-r button[form=tache-form]");
-  await p.waitForTimeout(1200);
+  await envoye(p, /\/tasks\/\d+$/, () => p.tap(".mnav-r button[form=tache-form]"));
   const tout = await s.api("GET", "/tasks");
   assert.ok(JSON.stringify(tout).includes("Appeler la banque demain"), "OK enregistre le titre");
   await tel.close();
@@ -224,8 +221,7 @@ try {
   await b2.mouse.down();
   await b2.mouse.move(source.x + 120, source.y + 60, { steps: 4 });
   await b2.mouse.move(cible.x + cible.width / 2, cible.y + 100, { steps: 6 });
-  await b2.mouse.up();
-  await b2.waitForTimeout(1200);
+  await envoye(b2, STATUT, () => b2.mouse.up());
   assert.equal(await statut(ids.semaine3), "doing", "bureau : glisser à la souris");
   await bureau.close();
 
