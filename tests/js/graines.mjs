@@ -91,13 +91,15 @@ export async function fichiersDeTest(s) {
   };
   const entrer = async (nom) => {
     await p.click(`main a:has-text("${nom}")`);
-    await p.waitForURL(/dossier=|espace=|files\?/);
-    await p.waitForTimeout(300);
+    // Pas l'adresse : celle de la page de départ a déjà un « dossier= ».
+    await p.waitForFunction((n) => document.querySelector(".files-head h1")?.textContent.trim() === n, nom);
   };
   const envoyer = async (nom, texte) => {
     await p.setInputFiles(".page-head [data-upload-input]", { name: nom, mimeType: "text/plain", buffer: Buffer.from(texte) });
-    await p.waitForSelector(`text=${nom}`, { timeout: 15000 }).catch(() => {});
-    await p.waitForTimeout(700);
+    // Arrivé au serveur : le nom s'affiche dans la file d'envoi bien avant. Puis une page neuve, sans recharge en cours.
+    for (let i = 0; i < 150 && !(await s.api("GET", "/files?space=perso")).some((f) => f.name === nom); i++) await p.waitForTimeout(100);
+    await p.reload();
+    await p.waitForSelector(`.file-list a:has-text("${nom}")`, { timeout: 15000 });
   };
   const perso = `${racine}?dossier=espace`;
   await p.goto(perso);
