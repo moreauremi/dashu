@@ -63,7 +63,9 @@ impl Refus {
                 "Ce lien ouvre une page web, pas un agenda."
             }
             Refus::Illisible(Echec::Incomplet) => "L'agenda reçu est incomplet.",
-            Refus::Illisible(Echec::TropGros) => "Cet agenda est trop gros pour Survol.",
+            Refus::Illisible(Echec::TropGros | Echec::TropDeDates) => {
+                "Cet agenda est trop gros pour Survol."
+            }
             Refus::Illisible(Echec::Redirection(_)) => {
                 "Ce lien renvoie vers une adresse que Survol n'ouvre pas."
             }
@@ -357,7 +359,7 @@ pub async fn ajouter(
     }
     let id = ajout.last_insert_rowid();
     let comparaison = Comparaison::de(state.config.changements);
-    sync::ranger(&state.db, id, &flux, now, comparaison).await?;
+    sync::ranger(&state.db, id, Some(url), &flux, now, comparaison).await?;
     tracing::info!(events = flux.events.len(), "agenda iCal ajouté");
     Ok(Ok(id))
 }

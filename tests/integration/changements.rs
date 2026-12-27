@@ -93,7 +93,7 @@ impl Essai {
 
     async fn ranger_selon(&self, source: i64, flux: &Flux, apres: i64, comparaison: Comparaison) {
         let db = &self.app.state.db;
-        sync::ranger(db, source, flux, self.now + apres, comparaison)
+        sync::ranger(db, source, None, flux, self.now + apres, comparaison)
             .await
             .unwrap();
     }

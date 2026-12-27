@@ -109,7 +109,8 @@ pub fn analyser(text: &str, now: i64) -> Result<Flux, String> {
     let calendar: Calendar = entier(text)
         .ok_or(INCOMPLET)?
         .parse()
-        .map_err(|e| format!("fichier iCal illisible : {e}"))?;
+        // Sans le détail : il recopie parfois une ligne de l'agenda.
+        .map_err(|_| "fichier iCal illisible".to_string())?;
 
     // Occurrences décrites à part, déplacées ou annulées : par UID, l'instant
     // prévu à l'origine.
@@ -1027,5 +1028,11 @@ END:VCALENDAR\r\n",
     #[test]
     fn refuse_ce_qui_n_est_pas_un_calendrier() {
         assert!(parse("<html>Erreur 404</html>").is_err());
+    }
+
+    #[test]
+    fn l_erreur_ne_recopie_pas_l_agenda() {
+        let flux = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//essai//FR\r\nBEGIN:VEVENT\r\nEND:MOTPRIVE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        assert_eq!(parse(flux).unwrap_err(), "fichier iCal illisible");
     }
 }

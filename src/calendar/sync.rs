@@ -13,6 +13,7 @@ use sqlx::SqlitePool;
 use url::{Host, Url};
 
 use super::changements::{self, AFFICHER_CHANGEMENTS, Comparaison};
+use super::groupe::DATES_MAX;
 use super::ical::{self, Flux, ParsedEvent};
 use crate::AppState;
 use crate::time;
@@ -73,6 +74,8 @@ pub enum Echec {
     Redirection(&'static str),
     /// Coupé en route : la fin du calendrier manque.
     Incomplet,
+    /// Plus de [`DATES_MAX`] dates, dans un agenda partagé.
+    TropDeDates,
     PasUnCalendrier(String),
 }
 
@@ -86,6 +89,10 @@ impl std::fmt::Display for Echec {
             Echec::Reseau => f.write_str("erreur réseau pendant le téléchargement"),
             Echec::Redirection(message) => f.write_str(message),
             Echec::Incomplet => f.write_str(ical::INCOMPLET),
+            Echec::TropDeDates => write!(
+                f,
+                "trop de dates pour un agenda partagé (plus de {DATES_MAX})"
+            ),
             Echec::PasUnCalendrier(message) => f.write_str(message),
         }
     }
@@ -234,11 +241,17 @@ pub async fn lire(url: &str) -> Result<Flux, Echec> {
 /// l'erreur est enregistrée sur la source pour être affichée.
 pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<usize, String> {
     let now = time::now();
-    match lire(url).await {
+    let lu = match lire(url).await {
+        Ok(flux) if trop_pour_le_groupe(&state.db, source_id, &flux).await => {
+            Err(Echec::TropDeDates)
+        }
+        lu => lu,
+    };
+    match lu {
         Ok(flux) => {
             let count = flux.events.len();
             let comparaison = Comparaison::de(state.config.changements);
-            ranger(&state.db, source_id, &flux, now, comparaison)
+            ranger(&state.db, source_id, Some(url), &flux, now, comparaison)
                 .await
                 .map_err(|error| {
                     tracing::error!(%error, "enregistrement des événements impossible");
@@ -250,17 +263,29 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
         Err(echec) => {
             let message = echec.to_string();
             tracing::warn!(error = %message, "échec de synchro de l'agenda");
-            let _ = sqlx::query!(
-                "UPDATE calendar_sources SET last_attempt_at = ?, last_error = ? WHERE id = ?",
-                now,
-                message,
-                source_id
+            let _ = sqlx::query(
+                "UPDATE calendar_sources SET last_attempt_at = ?, last_error = ? WHERE id = ? AND ical_url = ?",
             )
+            .bind(now)
+            .bind(&message)
+            .bind(source_id)
+            .bind(url)
             .execute(&state.db)
             .await;
             Err(message)
         }
     }
+}
+
+/// Un agenda partagé garde ses anciennes dates plutôt que d'en recevoir plus que
+/// permis au moment du partage.
+async fn trop_pour_le_groupe(db: &SqlitePool, source_id: i64, flux: &Flux) -> bool {
+    flux.events.len() as i64 > DATES_MAX
+        && sqlx::query_scalar("SELECT partagee FROM calendar_sources WHERE id = ?")
+            .bind(source_id)
+            .fetch_optional(db)
+            .await
+            .is_ok_and(|partagee| partagee == Some(true))
 }
 
 /// [`ranger`], pour des dates qui ne viennent pas d'un flux (démo, essais).
@@ -281,15 +306,18 @@ pub async fn store(
     } else {
         Comparaison::Eteinte
     };
-    ranger(db, source_id, &flux, now, comparaison).await
+    ranger(db, source_id, None, &flux, now, comparaison).await
 }
 
 /// Remplace tous les événements d'une source, dans une transaction : un
 /// lecteur voit soit l'ancienne version complète, soit la nouvelle. Compte ou
 /// note aussi ce qui a changé depuis la dernière lecture, selon `comparaison`.
+/// Ne fait rien si l'agenda a été retiré, ou n'a plus l'adresse `url` : son
+/// numéro a pu resservir pendant la lecture.
 pub async fn ranger(
     db: &SqlitePool,
     source_id: i64,
+    url: Option<&str>,
     flux: &Flux,
     now: i64,
     comparaison: Comparaison,
@@ -302,22 +330,29 @@ pub async fn ranger(
         _ => None,
     };
     let mut tx = db.begin().await?;
+    // Une écriture d'abord : elle prend le verrou, deux relectures en même temps
+    // passent l'une après l'autre. Aucune ligne : l'agenda n'est plus celui qui a
+    // été lu, il vient d'être partagé avec trop de dates, ou (en `Noter`) une
+    // lecture commencée après celle-ci est déjà rangée.
+    let prise = sqlx::query(
+        "UPDATE calendar_sources SET last_attempt_at = ?1
+          WHERE id = ?2 AND (?3 IS NULL OR ical_url = ?3)
+            AND (partagee = 0 OR ?4 <= ?5)
+            AND (NOT ?6 OR last_fetched_at IS NULL OR last_fetched_at <= ?1)",
+    )
+    .bind(now)
+    .bind(source_id)
+    .bind(url)
+    .bind(events.len() as i64)
+    .bind(DATES_MAX)
+    .bind(comparaison == Comparaison::Noter)
+    .execute(&mut *tx)
+    .await?;
+    if prise.rows_affected() == 0 {
+        return Ok(());
+    }
     let mut bilan = None;
     if comparaison == Comparaison::Noter {
-        // Une écriture d'abord : elle prend le verrou, deux relectures en même
-        // temps passent l'une après l'autre. Aucune ligne : l'agenda a été retiré,
-        // ou une lecture commencée après celle-ci est déjà rangée.
-        let prise = sqlx::query(
-            "UPDATE calendar_sources SET last_attempt_at = ?1
-              WHERE id = ?2 AND (last_fetched_at IS NULL OR last_fetched_at <= ?1)",
-        )
-        .bind(now)
-        .bind(source_id)
-        .execute(&mut *tx)
-        .await?;
-        if prise.rows_affected() == 0 {
-            return Ok(());
-        }
         bilan = changements::noter(&mut tx, source_id, flux, now).await?;
     }
     sqlx::query!("DELETE FROM calendar_events WHERE source_id = ?", source_id)

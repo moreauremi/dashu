@@ -20,7 +20,7 @@ use crate::web::{AppError, AppResult, see_other};
 pub(crate) const PARTAGES_MAX: usize = 5;
 
 /// Dates au plus dans un agenda partagé : chaque membre les lit à chaque page.
-const DATES_MAX: i64 = 5000;
+pub(super) const DATES_MAX: i64 = 5000;
 
 /// Ce qui arrive au lien quand la personne qui l'a collé s'en va : dit avant de
 /// partager, et fait par [`confier`]. Les deux se changent ensemble.

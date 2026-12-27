@@ -1206,3 +1206,104 @@ async fn un_agenda_qui_a_repris_un_vieux_numero_n_est_pas_retire() {
     assert!(page.contains("rien à retirer"));
     assert!(etat(&app, source).await.is_some());
 }
+
+/// Sert ce texte à `/edt.ics`, après une attente.
+async fn site(texte: String, attente: u64) -> String {
+    let router = axum::Router::new().route(
+        "/edt.ics",
+        get(move || {
+            let texte = texte.clone();
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(attente)).await;
+                texte
+            }
+        }),
+    );
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/edt.ics", ecoute.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(ecoute, router).await.unwrap() });
+    url
+}
+
+fn calendrier(corps: &str) -> String {
+    format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//essai//FR\r\n{corps}END:VCALENDAR\r\n")
+}
+
+fn heure() -> String {
+    chrono::DateTime::from_timestamp(demain_midi(), 0)
+        .unwrap()
+        .format("%Y%m%dT%H%M%SZ")
+        .to_string()
+}
+
+#[tokio::test]
+async fn une_lecture_ne_range_rien_dans_l_agenda_suivant() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (_, mut g) = groupe(&app).await;
+    let url = site(
+        calendrier(&format!(
+            "BEGIN:VEVENT\r\nUID:b\r\nDTSTART:{}\r\nSUMMARY:DATEDEBOB\r\nEND:VEVENT\r\n",
+            heure()
+        )),
+        1500,
+    )
+    .await;
+    let chez_bob = app.space_id(BOB, "perso").await;
+    let chez_david = app.space_id(DAVID, "perso").await;
+    let source = agenda(&app, BOB, chez_bob, &url, "AVANT").await;
+    let jeton = g.bob.jeton.clone();
+    let ((), neuf) = tokio::join!(
+        async {
+            g.bob.web.post("/calendar/refresh", &[]).await;
+        },
+        async {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let adresse = format!("/api/v1/calendar/sources/{source}");
+            let (status, _) = app.api(Method::DELETE, &adresse, None, Some(&jeton)).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            agenda(&app, DAVID, chez_david, &lien(7), "DATEDEDAVID").await
+        }
+    );
+    let titres: Vec<String> =
+        sqlx::query_scalar("SELECT title FROM calendar_events WHERE source_id = ?")
+            .bind(neuf)
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(neuf, source, "l'essai demande un numéro repris");
+    assert_eq!(titres, ["DATEDEDAVID"]);
+}
+
+#[tokio::test]
+async fn un_agenda_partage_qui_grossit_garde_ses_anciennes_dates() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (espace, mut g) = groupe(&app).await;
+    let perso = app.space_id(BOB, "perso").await;
+    let un = format!("BEGIN:VEVENT\r\nDTSTART:{}\r\nEND:VEVENT\r\n", heure());
+    let url = site(calendrier(&un.repeat(5_001)), 0).await;
+    let source = agenda(&app, BOB, perso, &url, "ANCIENNE").await;
+    let etat = async || -> (i64, Option<String>) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM calendar_events WHERE source_id = s.id), last_error
+               FROM calendar_sources s WHERE id = ?",
+        )
+        .bind(source)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+    };
+    partager(&mut g.bob.web, source, espace).await;
+    g.alice.web.post("/calendar/refresh", &[]).await;
+    let (dates, erreur) = etat().await;
+    assert_eq!(dates, 1);
+    assert!(erreur.unwrap().contains("trop de dates"));
+    // Le même agenda, gardé pour soi : aucune limite.
+    sqlx::query("UPDATE calendar_sources SET partagee = 0, space_id = ? WHERE id = ?")
+        .bind(perso)
+        .bind(source)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    g.bob.web.post("/calendar/refresh", &[]).await;
+    assert_eq!(etat().await, (5_001, None));
+}
