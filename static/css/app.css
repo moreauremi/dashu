@@ -1298,7 +1298,9 @@ html.app-android {
 
 .toast-lien {
   flex: none;
-  padding: 0;
+  /* 44 px au doigt, sans grandir le message. */
+  margin: -12px;
+  padding: 12px;
   border: 0;
   background: none;
   color: var(--accent-text);
