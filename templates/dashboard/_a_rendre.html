@@ -15,9 +15,10 @@
                 hx-post="/tasks/{{ t.id }}/toggle?vue=jour" hx-target="#jour-taches" hx-swap="outerHTML">{{ crate::assets::icon("check")|safe }}</button>
         <span class="task-main">
           <span class="task-title"><span class="task-text">{{ t.title }}</span></span>
-          <span class="jour-date{% if t.retard %} is-late{% else if t.aujourdhui && !t.done %} is-today{% endif %}">{{ t.quand }}</span>
+          <span class="jour-detail"><span class="jour-date{% if t.retard %} is-late{% else if t.aujourdhui && !t.done %} is-today{% endif %}">{{ t.quand }}</span>
+            {%- if let Some(space) = t.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif -%}
+          </span>
         </span>
-        {% if let Some(space) = t.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
       </li>
       {% endfor %}
     </ul>

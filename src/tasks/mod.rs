@@ -149,6 +149,7 @@ pub struct Card {
     /// « aujourd'hui · 14:00 », « mar. 9 déc. », vide sans date.
     pub due: String,
     pub late: bool,
+    pub today: bool,
     pub priority: String,
     /// « 2/5 » : sous-tâches faites sur le total ; vide sans sous-tâche.
     pub items: String,
@@ -330,6 +331,7 @@ pub async fn board(
             tag: ctx.tag_of(row.space_id),
             due,
             late: past && !row.done,
+            today: due_day == Some(today) && !row.done,
             priority: row.priority,
             items: if row.items > 0 {
                 format!("{}/{}", row.items_done, row.items)

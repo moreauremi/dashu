@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% block title %}Tâches · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{#- Téléphone (moins de 861 px) : en-tête de verre, contrôle segmenté, cartes par
-    échéance, « + » rond et feuille d'ajout. Le bureau garde son en-tête et ses
+{#- Téléphone (moins de 861 px) : en-tête de verre, contrôle segmenté, listes par
+    échéance (la ligne de tâche de l'Accueil, `.board-tache`), « + » rond et feuille d'ajout. Le bureau garde son en-tête et ses
     colonnes (ces éléments y sont cachés). Style : « Interface du téléphone » et
     « Tâches, téléphone » (app.css). -#}
 <div class="ios-head">
@@ -69,7 +69,7 @@
       <li class="board-sec s{{ sec.0 }}"><h3>{{ sec.1 }}</h3></li>
       {%- endfor %}
       {%- for card in col.cards %}
-      <li class="board-card{% if card.status == "done" %} is-done{% endif %}{% if let Some(n) = card.section %} s{{ n }}{% endif %}" data-task="{{ card.id }}" data-status="{{ card.status }}">
+      <li class="board-card board-tache{% if card.status == "done" %} is-done{% endif %}{% if let Some(n) = card.section %} s{{ n }}{% endif %}" data-task="{{ card.id }}" data-status="{{ card.status }}">
         <form method="post" action="/tasks/{{ card.id }}/status">
           <input type="hidden" name="status" value="{% if card.status == "done" %}todo{% else %}done{% endif %}">
           <input type="hidden" name="next" value="{{ here }}">
@@ -80,7 +80,7 @@
           {%- if card.priority == "high" || !card.due.is_empty() || !card.repeat.is_empty() || !card.items.is_empty() || card.tag.is_some() %}
           <p class="board-card-meta">
             {%- if card.priority == "high" %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}Priorité haute</span>{% endif %}
-            {%- if !card.due.is_empty() %}<span class="board-due{% if card.late %} is-late{% endif %}">{{ crate::assets::icon("clock")|safe }}{{ card.due }}</span>{% endif %}
+            {%- if !card.due.is_empty() %}<span class="board-due{% if card.late %} is-late{% else if card.today %} is-today{% endif %}">{{ crate::assets::icon("clock")|safe }}{{ card.due }}</span>{% endif %}
             {%- if !card.repeat.is_empty() %}<span class="board-repeat" title="Se répète">{{ crate::assets::icon("refresh")|safe }}{{ card.repeat }}</span>{% endif %}
             {%- if !card.items.is_empty() %}<span class="board-items" title="Sous-tâches faites">{{ crate::assets::icon("tasks")|safe }}<progress class="board-bar" max="{{ card.items_total }}" value="{{ card.items_done }}" aria-hidden="true"></progress>{{ card.items }}</span>{% endif %}
             {%- if let Some(space) = card.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}

@@ -15503,7 +15503,7 @@ html {
 /* ---------- Tâches, téléphone (lot 2 de la refonte v14) ----------
  *
  * templates/tasks/board.html : en-tête de verre, contrôle segmenté (la pastille
- * glisse en ressort, verre.js), cartes par échéance, « + » rond et sa feuille,
+ * glisse en ressort, verre.js), listes par échéance, « + » rond et sa feuille,
  * trois zones de dépôt pendant le glisser (tasks.js). Au-dessus de 860 px,
  * rien de tout cela n'est affiché : le Kanban du bureau ne change pas. */
 .board-sec,
@@ -15599,10 +15599,14 @@ html {
   /* Les titres et les cartes d'une section se suivent : order = 2 × rang pour le titre, 2 × rang + 1 pour les cartes. */
   .board-sec {
     display: block;
-    margin: 22px 0 -2px 4px;
+    margin: 28px 4px 12px;
   }
 
-  .board-sec.s0 { order: 0; margin-top: 14px; }
+  .board-sec:first-child {
+    margin-top: 14px;
+  }
+
+  .board-sec.s0 { order: 0; }
   .board-sec.s1 { order: 2; }
   .board-sec.s2 { order: 4; }
   .board-card.s0 { order: 1; }
@@ -15631,24 +15635,37 @@ html {
     border-top: 1px solid var(--border);
   }
 
-  .board-card .check {
-    flex: none;
-    width: 26px;
-    height: 26px;
-    margin-top: 0;
-    border: 2px solid color-mix(in oklab, var(--text) 38%, transparent);
-    border-radius: 8px;
-    background: transparent;
+  /* Une tâche est la ligne de l'Accueil (« La ligne de tâche, téléphone », plus bas) ; une section est un bloc arrondi.
+     Les candidatures gardent leurs cartes. */
+  .board:not(.board-4) .board-cards {
+    gap: 0;
   }
 
-  .board-card .check[aria-checked="true"] {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--on-accent);
+  .board .board-tache {
+    border-width: 0 1px;
+    border-radius: 0;
+    background: linear-gradient(var(--border), var(--border)) no-repeat 58px 0 / calc(100% - 58px) 1px var(--group);
+  }
+
+  .board .board-tache:is(:nth-child(1 of .board-tache.s0), :nth-child(1 of .board-tache.s1), :nth-child(1 of .board-tache.s2), :nth-child(1 of .board-tache:not(.s0, .s1, .s2))) {
+    border-top-width: 1px;
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+    background: var(--group);
+  }
+
+  .board .board-tache:is(:nth-last-child(1 of .board-tache.s0), :nth-last-child(1 of .board-tache.s1), :nth-last-child(1 of .board-tache.s2), :nth-last-child(1 of .board-tache:not(.s0, .s1, .s2))) {
+    border-bottom-width: 1px;
+    border-bottom-left-radius: 14px;
+    border-bottom-right-radius: 14px;
   }
 
   .board-card-main {
     gap: 8px;
+  }
+
+  .board-tache .board-card-main {
+    gap: 0;
   }
 
   .board-card-title {
@@ -15670,25 +15687,41 @@ html {
     white-space: nowrap;
   }
 
-  .board-card-meta .board-due.is-late {
-    background: color-mix(in oklab, var(--danger) 12%, transparent);
-    color: var(--danger);
-  }
-
   .board-card-meta .board-high {
     color: var(--text);
   }
 
-  .board-card-meta .space-of {
-    font: var(--f-foot);
-    letter-spacing: 0;
+  /* La date d'abord, le reste à sa suite, en texte. */
+  .board-tache .board-card-meta {
+    gap: 0 4px;
   }
 
-  .board-card-meta .space-of .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
+  .board-tache .board-card-meta > span {
+    height: auto;
+    padding: 0;
+    background: none;
+  }
+
+  .board-tache .board-due {
+    order: -1;
+  }
+
+  .board-tache .board-high ~ .board-due::after,
+  .board-tache .board-card-meta > span:has(~ :is(.board-repeat, .board-items))::after {
+    content: "·";
+    content: "·" / "";
+  }
+
+  .board-tache :is(.board-high, .board-due, .board-repeat) .i {
+    display: none;
+  }
+
+  .board-tache .board-card-meta .space-of {
+    gap: 6px;
+  }
+
+  .board-tache .board-card-meta > span:has(~ .space-of):not(:has(~ :is(.board-repeat, .board-items))) {
+    margin-right: 4px;
   }
 
   .board-bar {
@@ -15714,6 +15747,13 @@ html {
 
   .board-bar::-moz-progress-bar {
     background: var(--accent);
+  }
+
+  .board-tache .board-grip {
+    grid-area: 1 / 2;
+    justify-self: end;
+    margin: 0;
+    background: var(--group);
   }
 
   /* La poignée reste pour le clavier et le lecteur d'écran : invisible tant qu'elle n'a pas le focus. */
@@ -17952,7 +17992,10 @@ li > .msg-boutons {
   }
 
   .jour-detail > span,
-  .jour .task .jour-date {
+  .jour .task .jour-detail > span,
+  .moment .moment-date,
+  .board-tache .board-card-meta,
+  .board-tache .board-card-meta .space-of {
     color: var(--text-2);
     font: 400 15px/20px var(--font-sys);
     letter-spacing: 0;
@@ -18031,11 +18074,17 @@ li > .msg-boutons {
     display: block;
   }
 
-  .jour .task .jour-date.is-late {
+  .dash:not(.editing) .jour .task .jour-detail .space-of {
+    padding: 0;
+  }
+
+  .jour .task .jour-date.is-late,
+  .board-tache .board-due.is-late {
     color: var(--danger);
   }
 
-  .jour .task .jour-date.is-today {
+  .jour .task .jour-date.is-today,
+  .board-tache .board-due.is-today {
     color: var(--accent-text);
     font-weight: 600;
   }
@@ -18058,6 +18107,73 @@ li > .msg-boutons {
     padding: 12px 16px;
     color: var(--accent-text);
     text-decoration: none;
+  }
+}
+
+/* ---------- La ligne de tâche, téléphone ----------
+   La même sur l'Accueil, dans Tâches et sur la page d'un moment : case ronde de
+   44 px, titre, puis la date en texte et l'espace. Sur l'Accueil, Déplacer et Supprimer sont retirés (décision de
+   Rémi, 21 déc. 2026) : ils restent dans la page Tâches. */
+@media (max-width: 860px) {
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 0 6px;
+    min-height: 56px;
+    padding: 4px 0 4px 8px;
+  }
+
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) .check {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+  }
+
+  /* Le rond de 24 px est dessiné à part : la case entière est la zone tactile. */
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) .check::before {
+    content: "";
+    position: absolute;
+    inset: 10px;
+    border: 1.5px solid var(--field-border);
+    border-radius: 50%;
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+  }
+
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) .check[aria-checked="true"]::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) .check::after {
+    inset: 0;
+  }
+
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) .check .i {
+    position: relative;
+    width: 14px;
+    height: 14px;
+  }
+
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) :is(.task-main, .board-card-main) {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding: 4px 14px 4px 0;
+  }
+
+  :is(.dash:not(.editing) .dw .task, .board-tache, .moment .task) :is(.task-title, .board-card-title) {
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .moment .task + .task {
+    border-top: 0;
+    background: linear-gradient(var(--border), var(--border)) no-repeat 58px 0 / calc(100% - 58px) 1px;
   }
 }
 
@@ -18262,64 +18378,9 @@ li > .msg-boutons {
     letter-spacing: 0;
   }
 
-  /* Tâches du jour : case de 44 px, titre, puis « depuis … » et l'espace. Déplacer et Supprimer sont retirés
-     (décision de Rémi, 21 déc. 2026) : ils restent dans la page Tâches. */
-  .dash:not(.editing) .dw .task {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr);
-    align-items: center;
-    gap: 0 6px;
-    min-height: 56px;
-    padding: 4px 0 4px 8px;
-  }
-
-  .dash:not(.editing) .dw .task .check {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    position: relative;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-  }
-
-  /* Le rond de 24 px est dessiné à part : la case entière est la zone tactile. */
-  .dash:not(.editing) .dw .task .check::before {
-    content: "";
-    position: absolute;
-    inset: 10px;
-    border: 1.5px solid var(--field-border);
-    border-radius: 50%;
-    transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
-  }
-
-  .dash:not(.editing) .dw .task .check[aria-checked="true"]::before {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-
-  .dash:not(.editing) .dw .task .check::after {
-    inset: 0;
-  }
-
-  .dash:not(.editing) .dw .task .check .i {
-    position: relative;
-    width: 14px;
-    height: 14px;
-  }
-
-  .dash:not(.editing) .dw .task-main {
-    grid-column: 2;
-    grid-row: 1;
-    min-width: 0;
-    padding-block: 4px;
-  }
-
   .dash:not(.editing) .dw .task-title {
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    font: 400 17px/22px var(--font-ui);
   }
 
   .dash:not(.editing) .dw .task .live,

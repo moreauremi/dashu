@@ -1,5 +1,5 @@
 // Tâches sur téléphone (lot 2 de la refonte v14), dans un vrai navigateur et contre le vrai dashu : en-tête de verre,
-// contrôle segmenté (la pastille glisse, la colonne change sans recharger), sections d'échéance, cartes et étiquettes,
+// contrôle segmenté (la pastille glisse, la colonne change sans recharger), sections d'échéance, la ligne de l'Accueil,
 // glisser une carte d'une colonne à l'autre au toucher (appui long de 380 ms ; un doigt qui bouge avant = défilement ;
 // relâché ailleurs = la carte revient), feuille d'ajout, tâche ouverte, et le bureau inchangé (glisser à la souris compris).
 //
@@ -52,17 +52,27 @@ try {
   ]);
   assert.deepEqual((await sections("doing")).map((x) => x[0]), ["En retard", "Cette semaine"]);
 
-  // ---- Cartes : étiquettes, case carrée, mini-barre
+  // ---- La ligne de l'Accueil : case ronde de 44 px, date en texte, une section en un seul bloc, mini-barre
   const e5 = p.locator(`.board-card[data-task="${ids.semaine1}"]`);
   assert.match(await e5.locator(".board-due").innerText(), /aujourd'hui/);
-  assert.equal(await e5.locator(".board-due").evaluate((e) => e.classList.contains("is-late")), false);
+  assert.deepEqual(await e5.locator(".board-due").evaluate((e) => [e.classList.contains("is-late"), e.classList.contains("is-today")]), [false, true]);
   assert.ok(await e5.locator(".board-high").count(), "priorité haute");
   assert.deepEqual(await e5.locator(".board-bar").evaluate((e) => [e.value, e.max]), [1, 3]);
   assert.match(await e5.locator(".board-items").innerText(), /1\/3/);
   assert.ok(await p.locator(`.board-card[data-task="${ids.retard1}"] .board-due.is-late`).count(), "échéance dépassée : rouge");
   assert.ok(await p.locator(`.board-card[data-task="${ids.semaine2}"] .board-repeat`).count(), "répétition");
-  const case_ = await e5.locator(".check").evaluate((e) => ({ w: e.offsetWidth, r: parseFloat(getComputedStyle(e).borderRadius) }));
-  assert.deepEqual(case_, { w: 26, r: 8 }, "case carrée aux coins arrondis");
+  const visage = (page, ligne) => page.locator(ligne).first().evaluate((e) => {
+    const [c, t] = [e.querySelector(".check"), e.querySelector(".task-text")].map((x) => getComputedStyle(x));
+    const rond = getComputedStyle(e.querySelector(".check"), "::before");
+    return [c.width, c.height, rond.inset, rond.borderRadius, rond.borderColor, t.font, getComputedStyle(e).minHeight];
+  });
+  const ici = await visage(p, `.board-card[data-task="${ids.semaine1}"]`);
+  assert.deepEqual(ici.slice(0, 4), ["44px", "44px", "10px", "50%"], "case ronde de 24 px, 44 px sous le doigt");
+  const [haut, milieu, dernier] = await p.locator(".board-col[data-status=todo] .board-card.s1").evaluateAll((l) =>
+    l.map((e) => ({ y: e.getBoundingClientRect(), s: getComputedStyle(e) })).map(({ y, s }) => [y.top, y.bottom, s.borderTopLeftRadius, s.borderBottomLeftRadius]));
+  assert.deepEqual([haut.slice(2), milieu.slice(2), dernier.slice(2)], [["14px", "0px"], ["0px", "0px"], ["0px", "14px"]], "un seul bloc arrondi");
+  assert.ok(Math.abs(haut[1] - milieu[0]) < 1 && Math.abs(milieu[1] - dernier[0]) < 1, "lignes jointives");
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "rien ne déborde");
   assert.ok(await visible(p, ".bar-seul .gbtn"), "« + » rond");
 
   // ---- Segmenté : la colonne change sans recharger, la pastille glisse
@@ -207,6 +217,9 @@ try {
   await envoye(p, /\/tasks\/\d+$/, () => p.tap(".mnav-r button[form=tache-form]"));
   const tout = await s.api("GET", "/tasks");
   assert.ok(JSON.stringify(tout).includes("Appeler la banque demain"), "OK enregistre le titre");
+  await p.goto(`${s.base}/e/perso/`);
+  await p.waitForSelector("#jour-taches .task");
+  assert.deepEqual(await visage(p, "#jour-taches .task:not(.is-done)"), ici, "le même visage que sur l'Accueil");
   await tel.close();
 
   // ---- Bureau : rien ne change (trois colonnes, pas de zones ni de « + »), et le glisser à la souris marche toujours
