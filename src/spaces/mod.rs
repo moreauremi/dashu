@@ -1597,9 +1597,9 @@ fn ferme_aux_invitations(space: &Space) -> Option<String> {
 /// d'organisation, toute réponse qui dépend de l'existence de l'invité est
 /// [`INVITATION_NEUTRE`], réussite comprise, et les essais sont limités
 /// (`organisations::invitation_permise`) : pas de moyen de sonder l'école.
-/// Une invitation par `@nom` répond toujours [`noms::INVITATION_PAR_NOM`] et
-/// compte comme une recherche (60 par heure) : pas de moyen de sonder les
-/// noms.
+/// Une invitation par `@nom` répond toujours [`noms::INVITATION_PAR_NOM`].
+/// Elle compte comme une recherche (60 par heure), et une adresse hors d'une
+/// école aussi.
 pub(crate) async fn invite_to(
     state: &AppState,
     user_id: i64,
@@ -1626,7 +1626,7 @@ pub(crate) async fn invite_to(
     if organisation.is_some() && !organisations::invitation_permise(&state.db, user_id).await? {
         return Ok(Err(Refus::Epuise(organisations::INVITATIONS_EPUISEES)));
     }
-    if par_nom && !noms::recherche_permise(&state.db, user_id).await? {
+    if (par_nom || organisation.is_none()) && !noms::recherche_permise(&state.db, user_id).await? {
         return Ok(Err(Refus::Epuise(noms::RECHERCHES_EPUISEES)));
     }
     // Refus qui dirait si la personne a un compte : neutre dans une école et
@@ -1792,9 +1792,7 @@ async fn prevenir(state: &AppState, ctx: &Ctx, space: &Space, invitation: i64) -
 /// ses plafonds : chacune compte. Rend le bilan et ce qui reste à inviter.
 ///
 /// Rien ne dit qui a un compte au-delà de l'invitation d'une seule personne :
-/// ses réponses neutres sont comptées ensemble, invitation faite ou non. Une
-/// adresse, dont la réponse est précise hors d'une école, compte ici comme une
-/// recherche.
+/// ses réponses neutres sont comptées ensemble, invitation faite ou non.
 async fn inviter_liste(
     state: &AppState,
     ctx: &Ctx,
@@ -1816,13 +1814,7 @@ async fn inviter_liste(
             continue;
         }
         let ecole = ctx.user.organisation_id.is_some();
-        let reponse = if par_nom || ecole || noms::recherche_permise(&state.db, ctx.user.id).await?
-        {
-            invite_to(state, ctx.user.id, space, qui).await?
-        } else {
-            Err(Refus::Epuise(noms::RECHERCHES_EPUISEES))
-        };
-        match reponse {
+        match invite_to(state, ctx.user.id, space, qui).await? {
             Ok((invitation, _)) => {
                 prevenir(state, ctx, space, invitation).await?;
                 if par_nom || ecole {

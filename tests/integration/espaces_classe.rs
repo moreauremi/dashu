@@ -253,6 +253,66 @@ async fn soixante_personnes_au_plus_et_chacune_compte() {
 }
 
 #[tokio::test]
+async fn une_adresse_seule_compte_aussi_comme_une_recherche() {
+    let app = TestApp::new().await;
+    app.logged_in(BOB).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let comptees = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM recherches_tentees")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    // Une adresse inconnue, puis une connue : une place chacune, mêmes réponses qu'avant.
+    let r = inviter(&mut alice, ecole, &[("membre", "p1@example.test"), NOM]).await;
+    let page = alice.follow(r).await.body;
+    assert!(page.contains("Aucun compte ne porte l&#39;adresse p1@example.test"));
+    assert_eq!(comptees().await, 1);
+    // La liste ne compte pas deux fois la même personne.
+    inviter(
+        &mut alice,
+        ecole,
+        &[("membre", "p1@example.test\np2@example.test")],
+    )
+    .await;
+    assert_eq!(comptees().await, 3);
+    // Plafond atteint : le refus est le même pour une adresse connue ou non.
+    for _ in comptees().await..RECHERCHES_PAR_HEURE {
+        assert!(
+            dashu::noms::recherche_permise(&app.state.db, app.user_id(ALICE).await)
+                .await
+                .unwrap()
+        );
+    }
+    for qui in [BOB, "p1@example.test"] {
+        let r = inviter(&mut alice, ecole, &[("membre", qui)]).await;
+        let page = alice.follow(r).await.body;
+        assert!(page.contains(RECHERCHES_EPUISEES), "{qui}");
+        let (statut, corps) = app
+            .api(
+                Method::POST,
+                "/api/v1/spaces/ecole/invitations",
+                Some(json!({ "email": qui })),
+                Some(API_TOKEN),
+            )
+            .await;
+        assert_eq!(statut, StatusCode::BAD_REQUEST);
+        assert!(corps.to_string().contains(RECHERCHES_EPUISEES), "{corps}");
+    }
+    assert_eq!(invitations(&app).await, 0);
+    // Une heure plus tard, l'invitation part.
+    sqlx::query("UPDATE recherches_tentees SET at = at - 3601")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let r = inviter(&mut alice, ecole, &[("membre", BOB)]).await;
+    let page = alice.follow(r).await.body;
+    assert!(page.contains(&format!("Invitation envoyée à {BOB}")));
+    assert_eq!(invitations(&app).await, 1);
+}
+
+#[tokio::test]
 async fn dans_une_ecole_la_liste_ne_dit_pas_qui_a_un_compte() {
     let (app, _, _) = deux_ecoles().await;
     for email in [A2, A3, B1] {
