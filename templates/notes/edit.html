@@ -4,8 +4,9 @@
 {#- data-mode (téléphone, frontend/editor.js) : « lecture » à l'ouverture d'une
     note qui a déjà du texte (Modifier la passe en « edition » : barre du bas
     cachée, barre de mise en forme au-dessus du clavier) ; une note vide
-    s'ouvre en édition. Sur ordinateur, l'éditeur ignore ce réglage. -#}
-<div class="editor-page" data-mode="{% if !verrou.ferme && title.is_empty() && body_md.trim().is_empty() %}edition{% else %}lecture{% endif %}">
+    s'ouvre en édition, comme celle d'un moment en cours, curseur sous « Pendant »
+    (data-ecrire). Sur ordinateur, l'éditeur ignore ce réglage. -#}
+<div class="editor-page" data-mode="{% if !verrou.ferme && (ecrire || title.is_empty() && body_md.trim().is_empty()) %}edition{% else %}lecture{% endif %}"{% if ecrire %} data-ecrire="Pendant"{% endif %}>
   <header class="editor-head mnav">
     {#- Retour à la page d'où l'on a ouvert la note (paramètre « depuis »,
         posé par app.js), sinon à la liste. -#}

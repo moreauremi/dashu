@@ -2,7 +2,7 @@
 //! tête et sa note, la journée, « À faire », et la place laissée aux widgets
 //! réglés.
 
-use crate::common::{ALICE, BOB, Client, TestApp, between};
+use crate::common::{ALICE, BOB, Client, TestApp, between, note_id};
 use crate::moment::empreinte;
 use axum::http::{Method, StatusCode};
 use dashu::time;
@@ -249,10 +249,10 @@ async fn la_note_du_cours_se_cree_une_seule_fois_dans_l_espace_du_cours() {
     );
     assert_eq!(un.status, StatusCode::SEE_OTHER);
     assert_eq!(notes(&app).await, 1);
-    let id = un.location().rsplit('/').next().unwrap().to_string();
-    assert!(deux.location().ends_with(&format!("/notes/{id}")));
+    let id = note_id(&un);
+    assert_eq!(note_id(&deux), id);
     let jour_du_cours = time::paris_date(debut);
-    let (titre, _) = app.note_text(id.parse().unwrap()).await;
+    let (titre, _) = app.note_text(id).await;
     assert_eq!(
         titre,
         format!(
@@ -269,7 +269,7 @@ async fn la_note_du_cours_se_cree_une_seule_fois_dans_l_espace_du_cours() {
     // La page mène maintenant à la note.
     alice.get("/e/perso/").await;
     let page = jour(&mut alice).await;
-    assert!(page.contains(&format!(r#"href="/notes/{id}""#)) && page.contains("Ouvrir ma note"));
+    assert!(page.contains(&format!(r#"href="/notes/{id}?ecrire=1""#)) && page.contains("Ouvrir ma note"));
 }
 
 #[tokio::test]

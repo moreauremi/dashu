@@ -37,7 +37,7 @@
     <div class="moment-actes">
       {% if notes %}
       {% if let Some(id) = note %}
-      <a class="btn btn-primary" href="/notes/{{ id }}">Ouvrir ma note</a>
+      <a class="btn btn-primary" href="/notes/{{ id }}?ecrire=1">Ouvrir ma note</a>
       {% else %}
       <form method="post" action="/widgets/aujourdhui/note">
         <input type="hidden" name="espace" value="{{ cible.espace }}">

@@ -2559,6 +2559,9 @@ pub struct ViewQuery {
     /// Page d'où l'on a ouvert le fichier, posée par app.js (« Retour à la
     /// bonne place ») : le lien de retour y ramène.
     pub(crate) depuis: Option<String>,
+    /// Une note : ouverte par « Prendre des notes » ou « Ouvrir ma note »
+    /// (src/notes/mod.rs, edit_page).
+    pub(crate) ecrire: Option<String>,
 }
 
 /// Une adresse `depuis` acceptée : un chemin de l'app (jamais un autre site),

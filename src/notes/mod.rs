@@ -24,6 +24,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
+use crate::dashboard::jour::moment;
 use crate::folders;
 use crate::time;
 use crate::verrou::{self, Element, Sorte};
@@ -769,6 +770,9 @@ struct EditPage {
     /// « Note rapide » vient de la donner : curseur dans le texte, et la page dit
     /// au serveur quand elle se ferme ([`fermer`]).
     neuve: bool,
+    /// Ouverte depuis son moment, en cours, et rien d'écrit sous « Pendant » :
+    /// prête à écrire à cet endroit.
+    ecrire: bool,
     body_md: String,
     pinned: bool,
     /// Rendu du texte, déjà nettoyé par ammonia : affiché le temps que
@@ -841,9 +845,14 @@ pub async fn edit_page(
     // ramène à Perso.
     if note.space_id != ctx.active.id && !ctx.active.is_overview() {
         let space = ctx.space_by_id(note.space_id).ok_or(AppError::NotFound)?;
+        let mut adresse = crate::files::with_origin(&format!("/notes/{id}"), depuis);
+        if query.ecrire.is_some() {
+            adresse += if depuis.is_some() { "&" } else { "?" };
+            adresse += "ecrire=1";
+        }
         return Ok(see_other(&crate::spaces::url::prefixed(
             &space.slug,
-            &crate::files::with_origin(&format!("/notes/{id}"), depuis),
+            &adresse,
         )));
     }
 
@@ -880,8 +889,14 @@ pub async fn edit_page(
             .is_some()
             .then(|| format!("/notes/{id}/download.docx"))
     });
+    let moment = moment::de_la_note(&state.db, &ctx, id, note.space_id).await?;
     let page = EditPage {
         id,
+        ecrire: query.ecrire.is_some()
+            && !verrou.ferme
+            && !ctx.lecture_seule
+            && moment.as_ref().is_some_and(|m| m.en_cours)
+            && moment::pendant_vide(&body_md),
         body_html: markdown::render(&body_md),
         saved_label: if neuve {
             "Nouvelle note".into()

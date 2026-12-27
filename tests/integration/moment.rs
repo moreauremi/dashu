@@ -114,7 +114,7 @@ async fn nombre(app: &TestApp, table: &str) -> i64 {
 
 pub fn ouvre(page: &str, note: i64) -> bool {
     page.contains(&format!(
-        r#"<a class="btn btn-primary" href="/notes/{note}">Ouvrir ma note</a>"#
+        r#"<a class="btn btn-primary" href="/notes/{note}?ecrire=1">Ouvrir ma note</a>"#
     ))
 }
 
@@ -256,7 +256,7 @@ async fn ce_qu_on_note_pour_la_prochaine_fois_y_revient() {
         texte.contains(&format!(":** Trois ports. [Ouvrir la note](/notes/{note})")),
         "{texte}"
     );
-    assert!(texte.ends_with("\n## Pendant\n\n## À faire\n"), "{texte}");
+    assert!(texte.ends_with("\n## Pendant\n\n## À faire"), "{texte}");
     // La page de la note s'ouvre, et le rail parle du moment.
     let r = alice.get(&format!("/e/ecole/notes/{suivante}")).await;
     assert_eq!(r.status, StatusCode::OK);
@@ -272,6 +272,44 @@ async fn ce_qu_on_note_pour_la_prochaine_fois_y_revient() {
     // Rouvrir ne réécrit rien.
     assert_eq!(prendre(&mut alice, ecole, RESEAUX, apres).await, suivante);
     assert_eq!(app.note_text(suivante).await.1, texte);
+}
+
+#[tokio::test]
+async fn la_note_du_moment_en_cours_s_ouvre_prete_a_ecrire() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let s = source(&app, ALICE, ecole).await;
+    let (ici, demain) = (time::now() - 600, a_14h(1));
+    relire(
+        &app,
+        s,
+        &[cours("a", RESEAUX, ici), cours("b", "ANGLAIS", demain)],
+    )
+    .await;
+    const PRETE: &str = r#"data-mode="edition" data-ecrire="Pendant""#;
+    let note = prendre(&mut alice, ecole, RESEAUX, ici).await;
+    let adresse = format!("/e/ecole/notes/{note}");
+    let prete = format!("{adresse}?ecrire=1");
+    assert!(alice.get(&prete).await.body.contains(PRETE));
+    // Depuis un autre espace, on arrive au même endroit.
+    let r = alice
+        .get(&format!("/e/entreprise/notes/{note}?ecrire=1"))
+        .await;
+    assert_eq!(r.location(), prete);
+    // Ouverte d'ailleurs, ou pour un cours qui n'a pas commencé : comme avant.
+    let lecture = alice.get(&adresse).await.body;
+    assert!(lecture.contains(r#"data-mode="lecture""#) && !lecture.contains("data-ecrire"));
+    let autre = prendre(&mut alice, ecole, "ANGLAIS", demain).await;
+    let r = alice
+        .get(&format!("/e/ecole/notes/{autre}?ecrire=1"))
+        .await;
+    assert!(r.body.contains(r#"data-mode="lecture""#));
+    // Déjà écrite : elle se lit d'abord.
+    let (titre, texte) = app.note_text(note).await;
+    let texte = texte.replace("## Pendant\n", "## Pendant\n\nTrois ports.\n");
+    enregistrer(&mut alice, note, &titre, &texte).await;
+    assert!(!alice.get(&prete).await.body.contains("data-ecrire"));
 }
 
 #[tokio::test]

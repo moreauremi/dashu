@@ -1,7 +1,7 @@
 {#- La note d'un cours du rail : l'ouvrir, ou la créer (comme _aujourdhui.html).
     Variables : l (la ligne), classe, ouvrir et creer (les libellés). -#}
 {% if let Some(id) = l.note %}
-<a class="{{ classe }}" href="/notes/{{ id }}" aria-label="{{ ouvrir }} : {{ l.nom }}">{{ ouvrir }}</a>
+<a class="{{ classe }}" href="/notes/{{ id }}?ecrire=1" aria-label="{{ ouvrir }} : {{ l.nom }}">{{ ouvrir }}</a>
 {% else %}
 <form method="post" action="/widgets/aujourdhui/note">
   <input type="hidden" name="espace" value="{{ l.space_id }}">

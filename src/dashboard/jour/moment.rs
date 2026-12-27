@@ -379,18 +379,79 @@ pub(super) async fn evenement_de(
     user: i64,
     note: &Note,
 ) -> AppResult<Option<Evenement>> {
-    let Some(l) = note.lien.as_ref().filter(|l| l.vrai) else {
-        return Ok(None);
-    };
+    match note.lien.as_ref().filter(|l| l.vrai) {
+        Some(l) => evenement_lie(db, user, (&l.titre, l.debut), note.space_id).await,
+        None => Ok(None),
+    }
+}
+
+async fn evenement_lie(
+    db: &SqlitePool,
+    user: i64,
+    (titre, debut): (&str, i64),
+    fil: i64,
+) -> AppResult<Option<Evenement>> {
     let lus: Vec<Evenement> = sqlx::query_as(evenement!(
         "e.starts_at = ?2 AND e.title = ?3 ORDER BY e.partagee"
     ))
     .bind(user)
-    .bind(l.debut)
-    .bind(&l.titre)
+    .bind(debut)
+    .bind(titre)
     .fetch_all(db)
     .await?;
-    Ok(lus.into_iter().find(|e| e.fil == note.space_id))
+    Ok(lus.into_iter().find(|e| e.fil == fil))
+}
+
+/// Le moment de la note `id`, rangée dans `espace` : le compte a déjà pu la lire.
+async fn moment_lie(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    id: i64,
+    espace: i64,
+) -> AppResult<Option<Evenement>> {
+    if ctx.tools.is_cut("calendar") {
+        return Ok(None);
+    }
+    let lien: Option<(String, i64)> =
+        sqlx::query_as("SELECT titre, debut FROM moment_liens WHERE user_id = ? AND note_id = ?")
+            .bind(ctx.user.id)
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    let Some((titre, debut)) = lien else {
+        return Ok(None);
+    };
+    let e = evenement_lie(db, ctx.user.id, (&titre, debut), espace).await?;
+    Ok(e.filter(|e| ctx.space_by_id(e.space_id).is_some()))
+}
+
+/// Ce que la page d'une note dit de son moment.
+pub(crate) struct MomentDeNote {
+    pub(crate) en_cours: bool,
+}
+
+pub(crate) async fn de_la_note(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    id: i64,
+    espace: i64,
+) -> AppResult<Option<MomentDeNote>> {
+    let now = time::now();
+    Ok(moment_lie(db, ctx, id, espace)
+        .await?
+        .map(|e| MomentDeNote {
+            en_cours: !e.all_day && e.starts_at <= now && e.ends_at > now,
+        }))
+}
+
+/// La note a gardé sa partie « Pendant », et rien n'y est écrit.
+pub(crate) fn pendant_vide(texte: &str) -> bool {
+    let texte = format!("\n{texte}\n");
+    texte.split_once(PENDANT).is_some_and(|(_, suite)| {
+        let suite = format!("\n{suite}");
+        let ecrit = suite.split_once("\n## ").map_or(suite.as_str(), |(e, _)| e);
+        ecrit.trim().is_empty()
+    })
 }
 
 /// Donne un vrai lien à une note reconnue par son titre, ou une ancre fraîche à
@@ -578,7 +639,8 @@ fn note_preparee(
             texte += &format!("- {}\n", neutre(t));
         }
     }
-    texte + PENDANT + A_FAIRE
+    // Sans retour à la ligne final, comme l'éditeur l'écrit : l'ouvrir n'enregistre rien.
+    texte + PENDANT + A_FAIRE.trim_end()
 }
 
 /// `POST /widgets/aujourdhui/note` : ouvre la note de ce moment, préparée et
@@ -603,7 +665,7 @@ pub async fn ouvrir_note(
         }
         None => creer_note(db, &ctx, &toutes, &e).await?,
     };
-    Ok(see_other(&format!("/notes/{id}")))
+    Ok(see_other(&format!("/notes/{id}?ecrire=1")))
 }
 
 async fn creer_note(db: &SqlitePool, ctx: &Ctx, toutes: &[Note], e: &Evenement) -> AppResult<i64> {
@@ -1221,17 +1283,20 @@ mod tests {
             "Mardi 12 janvier 2027, 14:00 – 15:30\n\nLieu : 12 rue des Tanneurs\n\n## Avant\n\n\
              **La dernière fois, mardi 29 décembre 2026 :** Deux verts : \\*sapin\\* ou \\[olive\\] \
              [Ouvrir la note](/notes/7)\n\n**À faire pour ce jour :**\n\n- Apporter les nuanciers\n\
-             \n## Pendant\n\n## À faire\n"
+             \n## Pendant\n\n## À faire"
         );
         // Rien d'écrit pendant : l'extrait est vide, pas la préparation.
         assert_eq!(debut_de_note(&texte), "");
+        assert!(pendant_vide(&texte) && pendant_vide("## Pendant"));
+        assert!(pendant_vide("## Pendant\n## À faire\n\n- Le devis"));
         let ecrite = texte
             .replace("## Pendant\n", "## Pendant\n\nVert **sapin** retenu.\n")
-            .replace("## À faire\n", "## À faire\n\nEnvoyer le devis\n");
+            .replace("## À faire", "## À faire\n\nEnvoyer le devis\n");
         assert_eq!(
             debut_de_note(&ecrite),
             "Vert sapin retenu. Envoyer le devis"
         );
+        assert!(!pendant_vide(&ecrite) && !pendant_vide("Une note libre"));
         assert_eq!(debut_de_note("Une note libre"), "Une note libre");
         assert_eq!(debut_de_note("## Pendant\n\nSeul"), "Seul");
         let long = debut_de_note(&"é".repeat(1000));

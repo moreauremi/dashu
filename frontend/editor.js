@@ -33,6 +33,7 @@ import { totaux } from "./editor/total.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
 import { startLive, liveCursors, NOTE_TROP_LONGUE, PLUS_ACCES, A_COPIER } from "./editor/live.js";
 import { lireSession, suivreSession } from "./editor/session.js";
+import { ecrireSous } from "./editor/moment.js";
 import { mobileMode } from "./editor/mobile.js";
 import { noteNeuve } from "./editor/neuve.js";
 import { creerPont } from "./editor/pont.js";
@@ -377,6 +378,8 @@ function initEditor() {
     if (pont || !mobile.editing()) return view;
     if (title && !title.value && !neuve && !textarea.value.trim()) title.focus();
     else view.focus();
+    // Après `ready` : le direct ne connaît la vue qu'une fois celle-ci rendue.
+    if (page.dataset.ecrire) queueMicrotask(() => ecrireSous(view, page.dataset.ecrire));
     return view;
   }
 

@@ -58,7 +58,7 @@
     <div class="jour-actions">
         {% if notes %}
         {% if let Some(id) = t.ligne.note %}
-        <a class="btn btn-primary" href="/notes/{{ id }}" aria-label="Ouvrir ma note : {{ t.ligne.nom }}">Ouvrir ma note</a>
+        <a class="btn btn-primary" href="/notes/{{ id }}?ecrire=1" aria-label="Ouvrir ma note : {{ t.ligne.nom }}">Ouvrir ma note</a>
         {% else %}
         <form method="post" action="/widgets/aujourdhui/note">
           <input type="hidden" name="espace" value="{{ t.ligne.space_id }}">
