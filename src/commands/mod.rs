@@ -1,7 +1,7 @@
 //! Barre de commandes « / » (SPEC, « Barre de commandes »).
 //!
-//! On tape `/` hors d'un champ, puis une commande : `/go agenda demain`,
-//! `/add task Réviser @ecole`. Le navigateur complète la saisie (Tab) sans
+//! On tape `/` hors d'un champ, puis une commande : `/aller agenda demain`,
+//! `/ajouter tâche Réviser @ecole`. Le navigateur complète la saisie (Tab) sans
 //! attendre le serveur : il reçoit la liste des commandes à l'ouverture de la
 //! barre (`GET /cmd/catalogue`). Cette liste est définie une seule fois, ici
 //! ([`catalogue::tree`]), avec ce qui dépend de la page ouverte (espaces,
@@ -95,9 +95,9 @@ impl Action {
 /// Une commande ou une sous-commande.
 #[derive(Debug, Clone, Serialize)]
 pub struct Node {
-    /// Mot à taper : `add`, `task`.
+    /// Mot à taper, tel qu'affiché : `ajouter`, `tâche` (les accents sont facultatifs).
     pub name: &'static str,
-    /// Autres mots acceptés : `fichiers` pour `files`…
+    /// Autres mots acceptés sans être proposés : l'anglais (`add` pour `ajouter`)…
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pub aliases: &'static [&'static str],
     /// Ce que fait la commande, affiché à côté de la suggestion.
@@ -309,7 +309,7 @@ pub fn resolve<'a>(tree: &'a [Node], line: &'a str) -> Result<Resolved<'a>, Stri
         };
         let node = find(level, word).map_err(|miss| match miss {
             Miss::Unknown if path.is_empty() => {
-                format!("Commande inconnue : /{word}. /help les liste toutes.")
+                format!("Commande inconnue : /{word}. /aide les liste toutes.")
             }
             Miss::Unknown => format!("« {word} » n'existe pas après /{path} : {}.", names(level)),
             Miss::Ambiguous(names) => {
@@ -328,7 +328,7 @@ pub fn resolve<'a>(tree: &'a [Node], line: &'a str) -> Result<Resolved<'a>, Stri
         level = &node.children;
     }
     let Some(node) = current else {
-        return Err("Tape une commande après « / », ou /help pour les voir toutes.".into());
+        return Err("Tape une commande après « / », ou /aide pour les voir toutes.".into());
     };
     let arg = rest.trim();
     if !node.children.is_empty() && !node.run {

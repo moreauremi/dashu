@@ -1386,14 +1386,24 @@ pub fn hx_location(response: &TestResponse) -> serde_json::Value {
     serde_json::from_str(response.header("hx-location")).expect("en-tête HX-Location")
 }
 
-/// Une commande du catalogue, par son chemin (`["add", "task"]`), ou `Null`.
+/// Une commande du catalogue, par son chemin sans accents, en
+/// français ou en anglais (`["add", "task"]`), ou `Null`.
 pub fn command_node<'a>(tree: &'a serde_json::Value, path: &[&str]) -> &'a serde_json::Value {
     let mut level = tree;
     let mut node = &serde_json::Value::Null;
     for name in path {
         node = level
             .as_array()
-            .and_then(|nodes| nodes.iter().find(|n| n["name"] == *name))
+            .and_then(|nodes| {
+                let designe =
+                    |w: &serde_json::Value| dashu::commands::fold(w.as_str().unwrap()) == *name;
+                nodes.iter().find(|n| {
+                    designe(&n["name"])
+                        || n["aliases"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(designe))
+                })
+            })
             .unwrap_or(&serde_json::Value::Null);
         level = &node["children"];
     }

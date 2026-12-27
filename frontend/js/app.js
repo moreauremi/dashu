@@ -900,7 +900,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // passe à la recherche (SPEC, « Barre de commandes »). La liste des commandes
   // arrive du serveur à l'ouverture (GET /cmd/catalogue) : la complétion se
   // fait ici, sans l'attendre à chaque touche. Seules les suggestions de
-  // /open (notes, fichiers) se cherchent sur le serveur (GET /cmd/suggest).
+  // /ouvrir (notes, fichiers) se cherchent sur le serveur (GET /cmd/suggest).
   //
   // Une ligne validée part par le formulaire htmx de layout.html (POST /cmd).
   // Le serveur la relit avec les mêmes règles (src/commands/mod.rs, à garder
@@ -921,7 +921,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     chosen: false, // choisie aux flèches : Entrée la prend
     cycle: null, // Tab répétés : { base, start, list, index, value }
     history: null, // position dans l'historique, ou null
-    help: false, // liste de /help affichée
+    help: false, // liste de /aide affichée
     pendingEnter: false, // Entrée pressée avant l'arrivée des commandes
     confirm: "", // ligne qui attend un second Entrée (suppression)
     remote: { q: null, items: [], timer: 0 },
@@ -1001,7 +1001,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
           path,
           error: path.length
             ? `« ${word.text} » n'existe pas après /${path.join(" ")} : ${namesOf(level)}.`
-            : `Commande inconnue : /${word.text}. /help les liste toutes.`,
+            : `Commande inconnue : /${word.text}. /aide les liste toutes.`,
         };
       }
       if (found.many) return { node, path, many: true, error: `« ${word.text} » peut être : ${found.many.join(", ")}.` };
@@ -1020,7 +1020,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (a.error) return a.error;
     const node = a.node;
     const path = a.path.join(" ");
-    if (!node) return "Tape une commande après « / », ou /help pour les voir toutes.";
+    if (!node) return "Tape une commande après « / », ou /aide pour les voir toutes.";
     if (node.children && !node.run) {
       const next = node.children.filter((c) => !c.off).map((c) => `/${path} ${c.name}`);
       return `Il manque la suite : ${next.join(", ")}.`;
@@ -1059,7 +1059,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return (spec.values || []).filter((c) => matches(c, typed)).map((c) => ({ ...c, mode: spec.mode }));
   }
 
-  /** /help : toutes les commandes disponibles, avec leur usage. */
+  /** /aide : toutes les commandes disponibles, avec leur usage. */
   function helpList() {
     const out = [];
     const walk = (level, prefix) => {
@@ -1188,14 +1188,14 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     else if (a.arg === undefined && a.token && !cmd.list.some((s) => !s.search)) {
       hint.textContent = a.path.length
         ? `« ${a.token} » n'existe pas après /${a.path.join(" ")} : ${namesOf(a.level)}.`
-        : `Aucune commande ne commence par « ${a.token} ». /help les liste toutes.`;
+        : `Aucune commande ne commence par « ${a.token} ». /aide les liste toutes.`;
       hint.classList.add("is-error");
     } else if (a.node) {
       const usage = a.node.arg ? ` ${a.node.arg.usage}` : a.node.children ? ` <${namesOf(a.node.children).replaceAll(", ", "|")}>` : "";
       hint.textContent = `/${a.path.join(" ")}${usage} · ${a.node.help}`;
     } else if (matchMedia("(pointer: coarse)").matches) {
-      hint.textContent = "Touche une suggestion pour la reprendre. /help liste toutes les commandes.";
-    } else hint.textContent = "Tab complète. /help liste toutes les commandes.";
+      hint.textContent = "Touche une suggestion pour la reprendre. /aide liste toutes les commandes.";
+    } else hint.textContent = "Tab complète. /aide liste toutes les commandes.";
   }
 
   /** Suggestions de /open, cherchées pendant la frappe. */
@@ -1612,7 +1612,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (node.client === "help") {
       cmd.help = true;
       cmd.cycle = null;
-      setValue("/help");
+      setValue("/aide");
       return update();
     }
     remember(line);

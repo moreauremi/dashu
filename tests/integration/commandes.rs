@@ -57,8 +57,18 @@ async fn le_catalogue_suit_le_compte() {
     assert_eq!(
         names,
         [
-            "help", "go", "open", "search", "space", "add", "theme", "size", "sidebar", "refresh",
-            "logout"
+            "aide",
+            "aller",
+            "ouvrir",
+            "chercher",
+            "espace",
+            "ajouter",
+            "tâche",
+            "thème",
+            "taille",
+            "barre",
+            "rafraîchir",
+            "déconnexion"
         ]
     );
     // Les espaces vers lesquels changer : pas celui où l'on est.
@@ -167,10 +177,10 @@ async fn aller_a_une_page() {
     // Ce qui ne peut pas aboutir est refusé avec un message clair.
     for (line, message) in [
         ("/zz", "Commande inconnue : /zz"),
-        ("/s", "peut être : search, space"),
-        ("/go", "Il manque la suite : /go dashboard"),
+        ("/s", "peut être : chercher, espace"),
+        ("/go", "Il manque la suite : /aller accueil"),
         ("/go agenda bientot", "Jour inconnu : bientot"),
-        ("/search", "Il manque la suite : /search &lt;texte&gt;"),
+        ("/search", "Il manque la suite : /chercher &lt;texte&gt;"),
         ("/convert jpg", "S&#39;emploie sur un fichier ouvert."),
         ("/help", "se lance depuis la barre"),
         ("/add file", "se lance depuis la barre"),
@@ -181,6 +191,89 @@ async fn aller_a_une_page() {
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{line}");
         assert!(refused.body.contains(message), "{line} : {}", refused.body);
     }
+}
+
+/// Les noms affichés sont français ; les anciens, anglais ou sans accents,
+/// marchent toujours, et ne désignent jamais deux commandes à la fois.
+#[tokio::test]
+async fn les_anciens_noms_marchent_toujours() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let tree = alice.catalogue("/").await;
+    for anciens in [
+        "help aide",
+        "go",
+        "open",
+        "search",
+        "space",
+        "add",
+        "done",
+        "undone",
+        "delete",
+        "move deplacer",
+        "convert",
+        "compress",
+        "tag",
+        "untag",
+        "pin epingler",
+        "keep garder",
+        "download telecharger",
+        "theme",
+        "size taille",
+        "sidebar",
+        "refresh",
+        "logout",
+    ] {
+        for ancien in anciens.split(' ') {
+            assert!(!command_node(&tree, &[ancien]).is_null(), "/{ancien}");
+        }
+    }
+    for (groupe, anciens) in [
+        (
+            "go",
+            "dashboard accueil taches tasks kanban fichiers files agenda calendar calendrier reglages settings parametres guide styleguide",
+        ),
+        (
+            "add",
+            "task tache note file fichier space espace agenda calendar",
+        ),
+        ("theme", "sombre dark clair light systeme system auto"),
+        ("size", "petit small normal grand large"),
+    ] {
+        for ancien in anciens.split(' ') {
+            assert!(
+                !command_node(&tree, &[groupe, ancien]).is_null(),
+                "/{groupe} {ancien}"
+            );
+        }
+    }
+    fn sans_doublon(level: &serde_json::Value) {
+        let mut vus = std::collections::HashSet::new();
+        for node in level.as_array().into_iter().flatten() {
+            let mots = node["aliases"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .chain([&node["name"]]);
+            for mot in mots {
+                let mot = dashu::commands::fold(mot.as_str().unwrap());
+                assert!(vus.insert(mot.clone()), "« {mot} » désigne deux commandes");
+            }
+            sans_doublon(&node["children"]);
+        }
+    }
+    sans_doublon(&tree);
+
+    for line in [
+        "/tache Livre",
+        "/tâche Livre",
+        "/task Livre",
+        "/ajouter tâche Livre",
+        "/add tache Livre",
+    ] {
+        hx_location(&alice.command(line, "/").await);
+    }
+    assert_eq!(count(&app, "SELECT COUNT(*) FROM tasks").await, 5);
 }
 
 #[tokio::test]

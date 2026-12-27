@@ -82,7 +82,7 @@ const ON_ITEM: &str = "S'emploie sur une note ou un fichier ouvert.";
 const ON_NOTE: &str = "S'emploie sur une note ouverte.";
 const ON_FILE: &str = "S'emploie sur un fichier ouvert.";
 const NOT_KEPT: &str =
-    "Ce fichier n'est pas encore rangé : garde-le d'abord dans un espace (/keep).";
+    "Ce fichier n'est pas encore rangé : garde-le d'abord dans un espace (/garder).";
 const NO_CONVERSION: &str =
     "Ce fichier ne se convertit pas, ou les conversions ne sont pas activées.";
 const CONFIRM: &str = "Entrée encore pour confirmer.";
@@ -118,10 +118,21 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         options
     };
 
+    let add_task = Node::new("tâche", "Ajouter une tâche", Action::AddTask)
+        .aliases(&["task"])
+        .arg(
+            Arg::new(
+                Mode::Free,
+                "<titre> [@espace] [+quand : +demain, +lundi]",
+                true,
+            )
+            .values(task_options),
+        );
+
     let mut tree = vec![
-        Node::new("help", "Toutes les commandes", Action::Help).aliases(&["aide"]),
+        Node::new("aide", "Toutes les commandes", Action::Help).aliases(&["help"]),
         Node::group(
-            "go",
+            "aller",
             "Aller à une page",
             // Les outils affichés dans l'espace, tirés du registre
             // (src/registry.rs) : un outil masqué n'est ni proposé ni compris.
@@ -129,7 +140,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                 .visible()
                 .map(|tool| {
                     let node = if tool.id == "calendar" {
-                        // L'agenda prend un jour : `/go agenda demain`.
+                        // L'agenda prend un jour : `/aller agenda demain`.
                         Node::new(tool.command, tool.name, Action::GoAgenda).arg(
                             Arg::new(
                                 Mode::Free,
@@ -148,60 +159,53 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                     node.aliases(tool.aliases)
                 })
                 .chain([
-                    Node::new("reglages", "Réglages", Action::GoPage("/settings"))
+                    Node::new("réglages", "Réglages", Action::GoPage("/settings"))
                         .aliases(&["settings", "parametres"]),
                     Node::new("guide", "Guide de style", Action::GoPage("/styleguide"))
                         .aliases(&["styleguide"]),
                 ])
                 .collect(),
-        ),
-        Node::new("open", "Ouvrir une note ou un fichier", Action::Open).arg(Arg::new(
-            Mode::Remote,
-            "<titre ou mot du texte>",
-            true,
-        )),
+        )
+        .aliases(&["go"]),
+        Node::new("ouvrir", "Ouvrir une note ou un fichier", Action::Open)
+            .aliases(&["open"])
+            .arg(Arg::new(Mode::Remote, "<titre ou mot du texte>", true)),
         Node::new(
-            "search",
+            "chercher",
             "Chercher dans les notes et les fichiers de l'espace",
             Action::Search,
         )
+        .aliases(&["search"])
         .arg(Arg::new(Mode::Free, "<texte>", true).values(with_vars(Vec::new()))),
-        Node::new("space", "Changer d'espace", Action::Space).arg(
-            Arg::new(Mode::Choice, "<espace>", true).values(space_choices(
-                &ctx.spaces,
-                |s| s.id != ctx.active.id,
-                "",
-            )),
-        ),
+        Node::new("espace", "Changer d'espace", Action::Space)
+            .aliases(&["space"])
+            .arg(
+                Arg::new(Mode::Choice, "<espace>", true).values(space_choices(
+                    &ctx.spaces,
+                    |s| s.id != ctx.active.id,
+                    "",
+                )),
+            ),
         Node::group(
-            "add",
+            "ajouter",
             "Créer une tâche, une note, un espace, envoyer un fichier",
             vec![
-                Node::new("task", "Ajouter une tâche", Action::AddTask)
-                    .aliases(&["tache"])
-                    .arg(
-                        Arg::new(
-                            Mode::Free,
-                            "<titre> [@espace] [+quand : +demain, +lundi]",
-                            true,
-                        )
-                        .values(task_options),
-                    ),
+                add_task.clone(),
                 Node::new("note", "Créer une note", Action::AddNote).arg(
                     Arg::new(Mode::Free, "[titre] [@espace] [%modèle]", false)
                         .values(with_vars(note_options)),
                 ),
                 {
-                    let file = Node::new("file", "Envoyer un fichier", Action::AddFile)
-                        .aliases(&["fichier"]);
+                    let file = Node::new("fichier", "Envoyer un fichier", Action::AddFile)
+                        .aliases(&["file"]);
                     if state.config.files.is_some() {
                         file
                     } else {
                         file.off("Les fichiers ne sont pas activés sur ce serveur.")
                     }
                 },
-                Node::new("space", "Créer un espace", Action::AddSpace)
-                    .aliases(&["espace"])
+                Node::new("espace", "Créer un espace", Action::AddSpace)
+                    .aliases(&["space"])
                     .arg(Arg::new(Mode::Free, "<nom>", true).values(with_vars(Vec::new()))),
                 Node::new("agenda", "Ajouter un agenda (flux iCal)", Action::AddAgenda)
                     .aliases(&["calendar"])
@@ -210,7 +214,10 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                             .values(spaces("@")),
                     ),
             ],
-        ),
+        )
+        .aliases(&["add"]),
+        // La plus tapée se passe aussi de « ajouter » : `/tâche Rendre le livre`.
+        add_task,
     ];
 
     // Les tâches du jour : à cocher, à décocher, à supprimer.
@@ -237,42 +244,43 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         }
     };
     tree.push(with_tasks(
-        Node::new("done", "Cocher une tâche du jour", Action::Done),
+        Node::new("fait", "Cocher une tâche du jour", Action::Done).aliases(&["done"]),
         task_choices(Some(false)),
         "Aucune tâche à cocher aujourd'hui.",
     ));
     tree.push(with_tasks(
         Node::new(
-            "undone",
+            "décocher",
             "Décocher une tâche cochée aujourd'hui",
             Action::Undone,
-        ),
+        )
+        .aliases(&["undone"]),
         task_choices(Some(true)),
         "Aucune tâche cochée aujourd'hui.",
     ));
 
     // Supprimer : la note ou le fichier ouvert, ou une tâche du jour.
     let delete_task = with_tasks(
-        Node::new("task", "Supprimer une tâche du jour", Action::DeleteTask)
-            .aliases(&["tache"])
+        Node::new("tâche", "Supprimer une tâche du jour", Action::DeleteTask)
+            .aliases(&["task"])
             .confirm(format!("Supprimer cette tâche ? {CONFIRM}")),
         task_choices(None),
         "Aucune tâche du jour.",
     );
     let delete = |help: &str| Node {
         children: vec![delete_task.clone()],
-        ..Node::new("delete", help, Action::Delete)
+        ..Node::new("supprimer", help, Action::Delete).aliases(&["delete"])
     };
     tree.push(match opened {
-        Opened::Note { title, .. } => delete("Supprimer cette note, ou une tâche (/delete task)")
+        Opened::Note { title, .. } => delete("Supprimer cette note, ou une tâche (/supprimer tâche)")
             .runnable()
             .confirm(format!("Supprimer la note « {} » ? {CONFIRM}", title)),
-        Opened::File { name, .. } => delete("Supprimer ce fichier, ou une tâche (/delete task)")
+        Opened::File { name, .. } => delete("Supprimer ce fichier, ou une tâche (/supprimer tâche)")
             .runnable()
             .confirm(format!("Supprimer le fichier « {name} » ? {CONFIRM}")),
         Opened::Nothing if delete_task.off.is_none() => delete("Supprimer une tâche du jour"),
         Opened::Nothing => delete("Supprimer").off(
-            "S'emploie sur une note ou un fichier ouvert, ou pour une tâche du jour (/delete task).",
+            "S'emploie sur une note ou un fichier ouvert, ou pour une tâche du jour (/supprimer tâche).",
         ),
     });
 
@@ -287,7 +295,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         _ => None,
     };
     let move_to =
-        Node::new("move", "Déplacer vers un autre espace", Action::Move).aliases(&["deplacer"]);
+        Node::new("déplacer", "Déplacer vers un autre espace", Action::Move).aliases(&["move"]);
     tree.push(match (item_space, opened) {
         (Some(space_id), _) => move_to.arg(
             Arg::new(Mode::Choice, "<espace>", true).values(space_choices(
@@ -308,7 +316,8 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         _ => Vec::new(),
     };
     let is_file = matches!(opened, Opened::File { .. });
-    let convert = Node::new("convert", "Convertir ce fichier", Action::Group);
+    let convert =
+        Node::new("convertir", "Convertir ce fichier", Action::Group).aliases(&["convert"]);
     let outputs: Vec<Node> = conversions
         .iter()
         .filter(|c| **c != Conversion::Compress)
@@ -330,10 +339,11 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         (false, _) => convert.off(ON_FILE),
     });
     let compress = Node::new(
-        "compress",
+        "compresser",
         "Compresser ce fichier (une copie plus légère)",
         Action::Compress,
-    );
+    )
+    .aliases(&["compress"]);
     tree.push(
         match (is_file, conversions.contains(&Conversion::Compress)) {
             (true, true) => compress,
@@ -343,9 +353,19 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
     );
 
     // Sur la page d'une note : tags et épinglage.
-    let tag = Node::new("tag", "Ajouter un tag à cette note", Action::Tag);
-    let untag = Node::new("untag", "Retirer un tag de cette note", Action::Untag);
-    let pin = |help: &str| Node::new("pin", help, Action::Pin).aliases(&["epingler"]);
+    let tag = Node::new(
+        "étiquette",
+        "Ajouter une étiquette à cette note",
+        Action::Tag,
+    )
+    .aliases(&["tag"]);
+    let untag = Node::new(
+        "sans-étiquette",
+        "Retirer une étiquette de cette note",
+        Action::Untag,
+    )
+    .aliases(&["untag"]);
+    let pin = |help: &str| Node::new("épingler", help, Action::Pin).aliases(&["pin"]);
     match opened {
         Opened::Note { id, pinned, .. } => {
             let mine: Vec<String> = notes::tags_of(&state.db, ctx.user.id, *id)
@@ -359,12 +379,12 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                 .filter(|name| !mine.contains(name))
                 .map(|name| Choice::new(name, ""))
                 .collect();
-            tree.push(tag.arg(Arg::new(Mode::Free, "<tag>", true).values(with_vars(others))));
+            tree.push(tag.arg(Arg::new(Mode::Free, "<étiquette>", true).values(with_vars(others))));
             tree.push(if mine.is_empty() {
-                untag.off("Cette note n'a pas de tag.")
+                untag.off("Cette note n'a pas d'étiquette.")
             } else {
                 untag.arg(
-                    Arg::new(Mode::Line, "<tag>", true)
+                    Arg::new(Mode::Line, "<étiquette>", true)
                         .values(mine.into_iter().map(|name| Choice::new(name, "")).collect()),
                 )
             });
@@ -383,7 +403,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
 
     // Sur la page d'un fichier : le garder (onglet Outils), le télécharger.
     let keep =
-        Node::new("keep", "Garder ce fichier dans un espace", Action::Keep).aliases(&["garder"]);
+        Node::new("garder", "Garder ce fichier dans un espace", Action::Keep).aliases(&["keep"]);
     tree.push(match opened {
         Opened::File {
             temporary: true, ..
@@ -392,7 +412,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         _ => keep.off("S'emploie sur un fichier déposé dans Convertir, pas encore rangé."),
     });
     let download =
-        Node::new("download", "Télécharger ce fichier", Action::Download).aliases(&["telecharger"]);
+        Node::new("télécharger", "Télécharger ce fichier", Action::Download).aliases(&["download"]);
     tree.push(if is_file {
         download
     } else {
@@ -409,7 +429,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
             "Portfolio (remim.me) : synthèse, republier, revenir en arrière",
             vec![
                 Node::new(
-                    "synthese",
+                    "synthèse",
                     "Écrire une synthèse de veille",
                     Action::GoPage(crate::portfolio::PAGE),
                 )
@@ -433,17 +453,17 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
     // Réglages et compte.
     tree.extend([
         Node::group(
-            "theme",
+            "thème",
             "Changer de thème",
             vec![
                 Node::new("sombre", "Thème sombre", Action::Theme("dark")).aliases(&["dark"]),
                 Node::new("clair", "Thème clair", Action::Theme("light")).aliases(&["light"]),
-                Node::new("systeme", "Suivre le système", Action::Theme("system"))
+                Node::new("système", "Suivre le système", Action::Theme("system"))
                     .aliases(&["system", "auto"]),
             ],
         ),
         Node::group(
-            "size",
+            "taille",
             "Taille de l'interface",
             vec![
                 Node::new("petit", "Interface plus petite", Action::Size("small"))
@@ -453,18 +473,19 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                     .aliases(&["large"]),
             ],
         )
-        .aliases(&["taille"]),
+        .aliases(&["size"]),
         Node::new(
-            "sidebar",
+            "barre",
             if ctx.user.sidebar_floating {
                 "Ancrer la barre latérale"
             } else {
                 "Détacher la barre latérale (cachée à gauche)"
             },
             Action::Sidebar,
-        ),
-        Node::new("refresh", "Relire l'agenda", Action::Refresh),
-        Node::new("logout", "Se déconnecter", Action::Logout),
+        )
+        .aliases(&["sidebar"]),
+        Node::new("rafraîchir", "Relire l'agenda", Action::Refresh).aliases(&["refresh"]),
+        Node::new("déconnexion", "Se déconnecter", Action::Logout).aliases(&["logout"]),
     ]);
 
     Ok(tree
@@ -476,10 +497,10 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
 /// Le module dont dépend une commande (mots tapés, séparés par un espace).
 fn module_of(path: &str) -> Option<&'static str> {
     Some(match path {
-        "search" | "tag" | "untag" | "pin" | "add note" => "notes",
-        "done" | "undone" | "add task" | "delete task" => "tasks",
-        "keep" | "download" | "convert" | "compress" | "add file" => "files",
-        "refresh" | "add agenda" => "calendar",
+        "chercher" | "étiquette" | "sans-étiquette" | "épingler" | "ajouter note" => "notes",
+        "fait" | "décocher" | "tâche" | "ajouter tâche" | "supprimer tâche" => "tasks",
+        "garder" | "télécharger" | "convertir" | "compresser" | "ajouter fichier" => "files",
+        "rafraîchir" | "ajouter agenda" => "calendar",
         _ => return None,
     })
 }
@@ -488,9 +509,10 @@ fn module_of(path: &str) -> Option<&'static str> {
 /// coupé (Réglages › Modules) ; un groupe vidé disparaît aussi.
 fn without_cut(mut node: Node, ctx: &Ctx, parent: &str) -> Option<Node> {
     let path = format!("{parent}{}", node.name);
-    // `/open` cherche dans les notes et les fichiers : il ne reste rien à
+    // `/ouvrir` cherche dans les notes et les fichiers : il ne reste rien à
     // ouvrir si les deux sont coupés.
-    let nothing_to_open = path == "open" && ctx.tools.is_cut("notes") && ctx.tools.is_cut("files");
+    let nothing_to_open =
+        path == "ouvrir" && ctx.tools.is_cut("notes") && ctx.tools.is_cut("files");
     if nothing_to_open || module_of(&path).is_some_and(|m| ctx.tools.is_cut(m)) {
         return None;
     }

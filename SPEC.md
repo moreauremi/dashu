@@ -762,7 +762,7 @@ Demandé par Rémi le 13 novembre 2026 : remplacer la palette `Ctrl+K` par des c
 
 - **`/` ouvre la barre**, avec `/` déjà tapé, quand le curseur n'est pas dans un champ. Dans un champ (l'éditeur de notes compris, où `/` ouvre le menu des blocs), `Échap` en sort, puis `/` ouvre la barre. Le bouton « Rechercher » (barre latérale, barre de raccourcis, page Plus) l'ouvre vide, pour chercher ; y taper `/` donne les commandes.
 - **Effacer le `/`** passe à la recherche. `Échap` ferme la barre. Un `/mot` qui n'est aucune commande propose de chercher ce mot.
-- **Grammaire** : `/commande [sous-commande] [arguments]`. Les mots sont en anglais (`/add`, `/go`), les valeurs en français comme dans l'interface (`agenda`, `ecole`), avec quelques alias (`fichiers` ou `files`). Majuscules et accents ne comptent pas. Un début de mot suffit s'il n'y a pas d'ambiguïté : `/g ag` vaut `/go agenda`. Un espace se tape par son **nom actuel** (`/space general` pour Perso renommé « Général »), jamais par l'identifiant fixé à sa création, qui reste dans les adresses (`/e/perso/`) : un nouvel espace « Perso » se tape `perso`, même si son identifiant est `perso-2`.
+- **Grammaire** : `/commande [sous-commande] [arguments]`. Les mots affichés sont en français (`/ajouter`, `/aller`) depuis le 27 décembre 2026 ; les anciens mots anglais (`/add`, `/go`, employés plus bas dans les critères) marchent toujours, sans être proposés. Majuscules et accents ne comptent pas : `/tache` vaut `/tâche`. Un début de mot suffit s'il n'y a pas d'ambiguïté : `/g ag` vaut `/go agenda`. Un espace se tape par son **nom actuel** (`/space general` pour Perso renommé « Général »), jamais par l'identifiant fixé à sa création, qui reste dans les adresses (`/e/perso/`) : un nouvel espace « Perso » se tape `perso`, même si son identifiant est `perso-2`.
 - **Complétion** : les suggestions s'affichent sous la saisie, la première en gris dans la ligne. `Tab` la complète ; `Tab` encore passe à la suivante, `Maj+Tab` revient. `↑` et `↓` parcourent la liste, `Entrée` exécute. Une ligne d'aide montre l'usage de la commande en cours (`/add task <titre> [@espace]`).
 - **Erreurs en rouge**, dans la barre, sans la fermer : commande inconnue, ambiguë, argument manquant, commande qui ne s'emploie pas sur cette page.
 - **Historique** : sur un `/` seul, `↑` rappelle les commandes précédentes (gardées dans le navigateur, 50 au plus).
@@ -790,35 +790,35 @@ Lot 1 :
 
 | Commande | Effet |
 | --- | --- |
-| `/help` | Liste toutes les commandes et leur usage |
-| `/go dashboard` · `notes` · `fichiers` · `agenda` · `convertir` (ou `outils`) · `reglages` · `guide` | Ouvre la page |
-| `/go agenda [jour\|semaine] [quand]` | Agenda d'un jour : `aujourdhui`, `demain`, `hier`, `lundi`… (le prochain), `14/11`, `14/11/2026` |
-| `/open <titre>` | Ouvre une note ou un fichier ; les suggestions se cherchent pendant la frappe (notes : texte intégral, comme l'ancienne palette ; fichiers : nom). Sans texte : les notes récentes |
-| `/search <texte>` | La liste des notes de l'espace, filtrée par ce texte |
-| `/space <espace>` | Change d'espace |
-| `/add task <titre> [@espace]` | Ajoute une tâche du jour |
-| `/add note [titre] [@espace]` | Crée une note et ouvre l'éditeur |
-| `/add file` | Ouvre le sélecteur de fichiers ; l'envoi part dans l'espace de la page |
-| Sur une note ou un fichier : `/move <espace>` | Le déplace |
-| Sur un fichier : `/convert <format>`, `/convert pages 2-4`, `/compress` | Les conversions que son type permet, comme son menu « Convertir » |
+| `/aide` | Liste toutes les commandes et leur usage |
+| `/aller accueil` · `notes` · `fichiers` · `agenda` · `convertir` (ou `outils`) · `réglages` · `guide` | Ouvre la page |
+| `/aller agenda [jour\|semaine] [quand]` | Agenda d'un jour : `aujourdhui`, `demain`, `hier`, `lundi`… (le prochain), `14/11`, `14/11/2026` |
+| `/ouvrir <titre>` | Ouvre une note ou un fichier ; les suggestions se cherchent pendant la frappe (notes : texte intégral, comme l'ancienne palette ; fichiers : nom). Sans texte : les notes récentes |
+| `/chercher <texte>` | La liste des notes de l'espace, filtrée par ce texte |
+| `/espace <espace>` | Change d'espace |
+| `/ajouter tâche <titre> [@espace]`, ou `/tâche <titre>` | Ajoute une tâche du jour |
+| `/ajouter note [titre] [@espace]` | Crée une note et ouvre l'éditeur |
+| `/ajouter fichier` | Ouvre le sélecteur de fichiers ; l'envoi part dans l'espace de la page |
+| Sur une note ou un fichier : `/déplacer <espace>` | Le déplace |
+| Sur un fichier : `/convertir <format>`, `/convertir pages 2-4`, `/compresser` | Les conversions que son type permet, comme son menu « Convertir » |
 
 Lot 2 :
 
 | Commande | Effet |
 | --- | --- |
-| `/add task <titre> [@espace] [+quand]` | Tâche pour un autre jour : `+demain`, `+lundi`, `+25/11` (elle apparaît ce jour-là) |
-| `/done <tâche>`, `/undone <tâche>` | Coche ou décoche une tâche du jour, choisie parmi elles |
-| `/delete task <tâche>` | Supprime une tâche (confirmée) |
-| Sur une note ou un fichier : `/delete` | Le supprime (confirmé) |
-| Sur une note : `/tag <tag>`, `/untag <tag>`, `/pin` | Tags et épinglage |
-| Sur un fichier : `/download` ; sur un fichier de l'onglet Outils : `/keep <espace>` | Télécharger, garder |
-| `/add space <nom>` | Crée un espace (couleur et icône proposées, modifiables dans Réglages) |
-| `/add agenda <url iCal> [@espace] [nom]` | Ajoute une source d'agenda |
-| `/theme sombre\|clair\|systeme`, `/size petit\|normal\|grand`, `/sidebar` | Thème, taille de l'interface, barre latérale ancrée ou détachée |
-| `/refresh` | Resynchronise l'agenda |
-| `/logout` | Se déconnecter |
+| `/ajouter tâche <titre> [@espace] [+quand]` | Tâche pour un autre jour : `+demain`, `+lundi`, `+25/11` (elle apparaît ce jour-là) |
+| `/fait <tâche>`, `/décocher <tâche>` | Coche ou décoche une tâche du jour, choisie parmi elles |
+| `/supprimer tâche <tâche>` | Supprime une tâche (confirmée) |
+| Sur une note ou un fichier : `/supprimer` | Le supprime (confirmé) |
+| Sur une note : `/étiquette <étiquette>`, `/sans-étiquette <étiquette>`, `/épingler` | Étiquettes et épinglage |
+| Sur un fichier : `/télécharger` ; sur un fichier de l'onglet Outils : `/garder <espace>` | Télécharger, garder |
+| `/ajouter espace <nom>` | Crée un espace (couleur et icône proposées, modifiables dans Réglages) |
+| `/ajouter agenda <url iCal> [@espace] [nom]` | Ajoute une source d'agenda |
+| `/thème sombre\|clair\|système`, `/taille petit\|normal\|grand`, `/barre` | Thème, taille de l'interface, barre latérale ancrée ou détachée |
+| `/rafraîchir` | Resynchronise l'agenda |
+| `/déconnexion` | Se déconnecter |
 
-Plus tard : `/add event`, avec des événements propres à dashu (aujourd'hui l'agenda ne fait que lire des flux iCal).
+Plus tard : `/ajouter événement`, avec des événements propres à dashu (aujourd'hui l'agenda ne fait que lire des flux iCal).
 
 Les raccourcis à une lettre (`N`, `G` puis `D`…) restent.
 

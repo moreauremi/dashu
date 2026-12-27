@@ -248,7 +248,7 @@ async fn un_compte_qui_n_a_pas_active_le_module_recoit_404_partout() {
     // Réglages › Modules, l'interrupteur est décoché.
     let home = bob.get("/e/perso/").await;
     assert!(!sidebar(&home.body).contains(&"revisions".to_string()));
-    assert!(!go_words(&mut bob).await.contains(&"revisions".to_string()));
+    assert!(!go_words(&mut bob).await.contains(&"révisions".to_string()));
     let reglages = bob.get("/settings/espaces").await;
     assert!(!reglages.body.contains("/tools/revisions"));
     let page = bob.get("/settings/modules").await;
@@ -286,7 +286,7 @@ async fn allumer_puis_eteindre_garde_paquets_fiches_et_progression() {
     assert!(
         go_words(&mut alice)
             .await
-            .contains(&"revisions".to_string())
+            .contains(&"révisions".to_string())
     );
     assert!(sidebar(&alice.get("/e/ecole/").await.body).contains(&"revisions".to_string()));
     let page = alice.get("/revisions").await;

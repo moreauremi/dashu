@@ -739,7 +739,7 @@ async fn sans_reglage_l_outil_n_existe_pas() {
         !accueil.body.contains(r#"data-tool="memoire""#)
             && !accueil.body.contains(r#"href="/memoire""#)
     );
-    assert!(!go_words(&alice.catalogue("/").await).contains(&"memoire".to_string()));
+    assert!(!go_words(&alice.catalogue("/").await).contains(&"mémoire".to_string()));
     let reglages = alice.get("/settings/espaces").await;
     assert!(!reglages.body.contains("/tools/memoire"));
     // Pas de carte dans Réglages › Instance : l'outil se règle par l'environnement.
@@ -773,7 +773,7 @@ async fn un_compte_non_autorise_recoit_404_partout() {
     // réglages des espaces.
     let page = bob.get("/").await;
     assert!(!sidebar(&page.body).contains(&"memoire".to_string()));
-    assert!(!go_words(&bob.catalogue("/").await).contains(&"memoire".to_string()));
+    assert!(!go_words(&bob.catalogue("/").await).contains(&"mémoire".to_string()));
     let settings = bob.get("/settings/espaces").await;
     assert!(!settings.body.contains("/tools/memoire"));
     // Ni par le formulaire des réglages : comme un outil inconnu.
@@ -833,7 +833,7 @@ async fn grant_ouvre_l_outil_et_revoke_le_referme() {
     );
     assert!(page.body.contains(r#"href="/memoire""#));
     alice.with_header("x-espace", "entreprise");
-    assert!(go_words(&alice.catalogue("/").await).contains(&"memoire".to_string()));
+    assert!(go_words(&alice.catalogue("/").await).contains(&"mémoire".to_string()));
     let tools = alice.get("/e/entreprise/memoire").await;
     assert_eq!(tools.status, StatusCode::OK, "{}", tools.body);
     assert!(
