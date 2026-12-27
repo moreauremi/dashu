@@ -1629,16 +1629,35 @@ pub async fn conversation_signalee(state: &AppState, user: i64, id: i64) -> AppR
 /// Les messages écrits par le compte, pour son export : conversation, date,
 /// texte. Ceux des autres n'y sont pas.
 pub async fn ecrits(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<(String, i64, String)>> {
-    sqlx::query_as(
-        "SELECT CASE WHEN c.genre = 'groupe' THEN 'Groupe ' || c.titre
-                     ELSE coalesce((SELECT trim(a.first_name || ' ' || a.last_name || ' @' || coalesce(a.username, ''))
-                                      FROM conversation_membres am JOIN users a ON a.id = am.user_id
-                                     WHERE am.conversation_id = c.id AND am.user_id != ?1),
-                                   'Compte supprimé') END,
-                m.created_at, m.corps
+    sqlx::query_as(&format!(
+        "SELECT {NOM_EXPORTE}, m.created_at, m.corps
            FROM messages m JOIN conversations c ON c.id = m.conversation_id
           WHERE m.auteur_id = ?1 AND m.evenement IS NULL AND m.supprime_at IS NULL ORDER BY m.id",
-    )
+    ))
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
+/// Le nom d'une conversation `c` dans l'export du compte `?1`.
+const NOM_EXPORTE: &str = "CASE WHEN c.genre = 'groupe' THEN 'Groupe ' || c.titre
+     ELSE coalesce((SELECT trim(a.first_name || ' ' || a.last_name || ' @' || coalesce(a.username, ''))
+                      FROM conversation_membres am JOIN users a ON a.id = am.user_id
+                     WHERE am.conversation_id = c.id AND am.user_id != ?1),
+                   'Compte supprimé') END";
+
+/// Les réactions du compte, pour son export : conversation, emoji. Ni le
+/// message ni son auteur ; la base ne garde pas la date d'une réaction.
+pub async fn reactions_du_compte(
+    db: &SqlitePool,
+    user: i64,
+) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as(&format!(
+        "SELECT {NOM_EXPORTE}, r.emoji
+           FROM message_reactions r JOIN messages m ON m.id = r.message_id
+           JOIN conversations c ON c.id = m.conversation_id
+          WHERE r.user_id = ?1 ORDER BY r.message_id",
+    ))
     .bind(user)
     .fetch_all(db)
     .await

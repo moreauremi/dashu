@@ -64,6 +64,11 @@ INSERT INTO space_invitations (space_id, user_id, invited_by, created_at) VALUES
 INSERT INTO tags (id, user_id, name) VALUES (9001, {b}, 'zqtag');
 INSERT INTO note_tags (note_id, tag_id) VALUES ({nb}, 9001);
 INSERT INTO file_tags (file_id, tag_id) VALUES ({fb}, 9001);
+INSERT INTO tags (id, user_id, name) VALUES (9002, {b}, 'legstag');
+INSERT INTO note_tags (note_id, tag_id) VALUES ({np}, 9002);
+INSERT INTO tags (id, user_id, name) VALUES (9003, {a}, 'tagdalice');
+INSERT INTO note_tags (note_id, tag_id) VALUES ({nb}, 9003);
+INSERT INTO file_tags (file_id, tag_id) VALUES ({fb}, 9003);
 INSERT INTO note_templates (user_id, name, body_md, created_at) VALUES ({b}, 'zqmodele', 'zqmodeletexte', 0);
 INSERT INTO note_envois (user_id, cle, note_id) VALUES ({b}, 'zqnoteenvoi', {nb});
 INSERT INTO folders (id, user_id, space_id, name, created_at) VALUES (9008, {b}, {pb}, 'zqdossier', 0);
@@ -103,6 +108,7 @@ INSERT INTO conversation_membres (conversation_id, user_id, invite_par, created_
 INSERT INTO messages (id, conversation_id, auteur_id, corps, created_at) VALUES (9001, 9001, {b}, 'legsmessage', 0);
 INSERT INTO messages (id, conversation_id, auteur_id, corps, created_at) VALUES (9002, 9001, {a}, 'Bonjour', 0);
 INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (9002, {b}, 'zqreaction');
+INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (9001, {a}, 'reactiondalice');
 INSERT INTO message_demandes (de_id, nom, pour_id, created_at) VALUES ({b}, 'zqdemande', {a}, 0);
 INSERT INTO message_demandes (de_id, nom, pour_id, created_at) VALUES ({a}, 'legsdemande', {b}, 0);
 INSERT INTO signalements (id, created_at, auteur_id, cible_type, cible_id, vise_id, motif, libelle) VALUES (9001, 0, {a}, 'profil', {b}, {b}, 'autre', 'legslibelle');
@@ -123,6 +129,7 @@ INSERT INTO onelife_audit_points (version_id, position, text) VALUES (9001, 0, '
 INSERT INTO onelife_audit_runs (user_id, audit_id, model, started_at) VALUES ({b}, 9001, 'zqrun', 0);
 UPDATE notes SET deleted_by = {b} WHERE user_id = {a};
 UPDATE users SET first_name = 'zqprenom', last_name = 'zqnom', username = 'zqpseudo', avatar = CAST('zqphoto' AS BLOB), suspension_motif = 'zqmotif' WHERE id = {b};
+UPDATE users SET avatar = CAST('photodalice' AS BLOB), palette = 'prune' WHERE id = {a};
 ";
 
 /// Ce qui n'est pas dans l'export, dit par LISEZMOI.txt : `table.colonne` (`*` :
@@ -149,14 +156,12 @@ const HORS_EXPORT: &[&str] = &[
     "tool_grants.*",
     "uploads.*",
     "uploads_finis.*",
-    // Profil et réglages.
     "invitations.*",
-    "users.*",
-    // Agendas reçus par lien, étiquettes, réactions.
+    // Avec les signalements.
+    "users.suspension_motif",
+    // Agendas reçus par lien.
     "calendar_events.*",
     "calendar_sources.*",
-    "message_reactions.*",
-    "tags.*",
     // 1Life, ouvert au seul administrateur ; ses notes et dossiers sortent.
     "onelife_audit_points.*",
     "onelife_audit_runs.*",
@@ -177,6 +182,10 @@ const RESTE: &[(&str, &str)] = &[
     ),
     (
         "tasks.title",
+        "ce contenu reste dans l'espace de son propriétaire",
+    ),
+    (
+        "tags.name",
         "ce contenu reste dans l'espace de son propriétaire",
     ),
     (
@@ -315,6 +324,7 @@ async fn tout_s_exporte_ou_se_dit_et_rien_ne_reste_apres_la_suppression() {
         ("{pb}", perso),
         ("{ea}", ecole),
         ("{nb}", note_bob),
+        ("{np}", note_partagee),
         ("{fb}", fichier),
     ] {
         sql = sql.replace(cle, &valeur.to_string());
@@ -354,11 +364,54 @@ async fn tout_s_exporte_ou_se_dit_et_rien_ne_reste_apres_la_suppression() {
             .filter(|colonne| {
                 let table = colonne.split('.').next().unwrap();
                 !HORS_EXPORT.contains(&format!("{table}.*").as_str())
+                    && !HORS_EXPORT.contains(colonne)
             })
             .collect();
         assert!(manquants.is_empty(), "absents de l'export : {manquants:?}");
         // Ce qui est chez Alice est à elle.
         assert!(!tout.contains("legsnote") && !tout.contains("legstache"));
+
+        let lu = |nom: &str| String::from_utf8(entrees[nom].clone()).unwrap();
+        // Une étiquette posée chez Alice sort, sans nommer la note d'Alice.
+        assert_eq!(
+            lu("etiquettes.csv"),
+            "\u{feff}étiquette;espace;quoi;nom\r\nlegstag;;;\r\n\
+             zqtag;Perso;fichier;zqfichier.txt\r\nzqtag;Perso;note;zqnotetitre\r\n"
+        );
+        let reactions = lu("messages-reactions.csv");
+        assert_eq!(reactions.lines().count(), 2, "{reactions}");
+        assert!(reactions.ends_with(";zqreaction\r\n"), "{reactions}");
+        let profil = lu("profil.csv");
+        for ligne in [
+            "adresse e-mail;bob@example.test",
+            "prénom;zqprenom",
+            "nom;zqnom",
+            "nom d'utilisateur;zqpseudo",
+            "thème;atelier",
+            "rappel des événements;15 min avant",
+            "garde de la corbeille;30 jours",
+        ] {
+            assert!(profil.contains(&format!("\r\n{ligne}\r\n")), "{profil}");
+        }
+        assert_eq!(entrees["photo.jpg"], b"zqphoto");
+        // Rien des autres, ni l'empreinte du mot de passe.
+        let empreinte: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+            .bind(NUMERO)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        for absent in [
+            "tagdalice",
+            "reactiondalice",
+            "photodalice",
+            "prune",
+            ALICE,
+            "Bonjour",
+            "zqmotif",
+            empreinte.as_str(),
+        ] {
+            assert!(!tout.contains(absent), "{absent} dans l'archive");
+        }
     }
 
     let fait = bob

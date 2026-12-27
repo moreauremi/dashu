@@ -10,6 +10,9 @@
 //! * `modeles/<nom>.md` : les modèles de notes ;
 //! * `moments.csv` : les notes et les tâches rattachées à un événement, et les
 //!   sujets corrigés ;
+//! * `etiquettes.csv` : les étiquettes du compte et ce qu'elles marquent ;
+//! * `profil.csv`, `photo.jpg` : le profil et les réglages du compte ;
+//! * `messages-reactions.csv` : ses réactions ;
 //! * `LISEZMOI.txt` : ce qu'il y a dedans, et ce qui n'y est pas.
 //!
 //! Seuls les espaces du compte (archivés compris) : ni les espaces rejoints,
@@ -22,13 +25,14 @@
 
 pub mod zip;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use sqlx::{Column as _, Row as _};
 use tokio::io::AsyncWrite;
 
 use crate::AppState;
@@ -243,7 +247,10 @@ async fn write<W: AsyncWrite + Unpin>(
     zip.add_bytes("LISEZMOI.txt", stamp, readme.as_bytes())
         .await?;
 
-    // Notes.
+    profil(db, user, &mut zip, stamp).await?;
+
+    // Notes. Leur espace et leur nom resservent aux étiquettes.
+    let mut noms_des_notes: HashMap<i64, (i64, String)> = HashMap::new();
     let notes = sqlx::query!(
         r#"SELECT n.id AS "id!", n.space_id, n.folder_id, n.title, n.body_md, n.updated_at
            FROM notes n JOIN spaces s ON s.id = n.space_id
@@ -268,6 +275,7 @@ async fn write<W: AsyncWrite + Unpin>(
         let body = crate::notes::export::markdown_file(&title, &body);
         zip.add_bytes(&path, modified(note.updated_at), body.as_bytes())
             .await?;
+        noms_des_notes.insert(note.id, (note.space_id, nom));
     }
 
     // Tableaux, lus et déchiffrés un par un, module éteint ou non.
@@ -301,6 +309,61 @@ async fn write<W: AsyncWrite + Unpin>(
                 Err(_) => missing.push(path),
             }
         }
+    }
+
+    // Étiquettes : celles du compte seulement, avec les notes et les fichiers de
+    // l'archive qu'elles marquent. Une étiquette qui n'en marque aucun (espace
+    // rejoint, corbeille) sort seule, sans nommer ce qui n'est pas exporté.
+    type Marque = (String, Option<i64>, Option<i64>, Option<String>);
+    let marques: Vec<Marque> = sqlx::query_as(
+        "SELECT t.name, nt.note_id, NULL, NULL
+           FROM tags t JOIN note_tags nt ON nt.tag_id = t.id WHERE t.user_id = ?1
+         UNION ALL
+         SELECT t.name, NULL, f.space_id, f.name
+           FROM tags t JOIN file_tags ft ON ft.tag_id = t.id
+           JOIN files f ON f.id = ft.file_id JOIN spaces s ON s.id = f.space_id
+          WHERE t.user_id = ?1 AND s.user_id = ?1 AND s.trash_of IS NULL
+            AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.expires_at IS NULL
+         UNION ALL
+         SELECT name, NULL, NULL, NULL FROM tags WHERE user_id = ?1",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    let mut lignes = Vec::new();
+    let mut seules = BTreeSet::new();
+    for (etiquette, note, espace, fichier) in marques {
+        let (quoi, trouve) = match note {
+            Some(id) => ("note", noms_des_notes.get(&id).cloned()),
+            None => ("fichier", espace.zip(fichier)),
+        };
+        match trouve {
+            Some((espace, nom)) => {
+                let espace = space_names.get(&espace).cloned().unwrap_or_default();
+                lignes.push([etiquette, espace, quoi.to_string(), nom]);
+            }
+            None => {
+                seules.insert(etiquette);
+            }
+        }
+    }
+    for [etiquette, ..] in &lignes {
+        seules.remove(etiquette);
+    }
+    lignes.extend(
+        seules
+            .into_iter()
+            .map(|e| [e, String::new(), String::new(), String::new()]),
+    );
+    if !lignes.is_empty() {
+        lignes.sort();
+        let mut csv = String::from("\u{feff}étiquette;espace;quoi;nom\r\n");
+        for ligne in lignes {
+            csv.push_str(&ligne.map(|v| csv_field(&v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("etiquettes.csv", stamp, csv.as_bytes())
+            .await?;
     }
 
     // Tâches.
@@ -445,6 +508,17 @@ async fn write<W: AsyncWrite + Unpin>(
         zip.add_bytes("messages.csv", stamp, csv.as_bytes()).await?;
     }
 
+    let reactions = crate::messagerie::reactions_du_compte(db, user).await?;
+    if !reactions.is_empty() {
+        let mut csv = String::from("\u{feff}conversation;réaction\r\n");
+        for (conversation, emoji) in &reactions {
+            csv.push_str(&[conversation, emoji].map(|v| csv_field(v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("messages-reactions.csv", stamp, csv.as_bytes())
+            .await?;
+    }
+
     // Annonces : quand elles se sont affichées, « J'ai compris », le courriel.
     let annonces = crate::annonces::traces(db, user).await?;
     if !annonces.is_empty() {
@@ -579,6 +653,72 @@ async fn write<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
+/// `profil.csv` : ce que le compte a saisi ou choisi dans Réglages, une ligne
+/// par colonne de la requête, qui en donne le nom. `photo.jpg` : sa photo.
+/// Colonnes citées une à une : jamais une empreinte, un identifiant de Google
+/// ou de Microsoft, ni une colonne ajoutée plus tard sans y penser.
+async fn profil<W: AsyncWrite + Unpin>(
+    db: &sqlx::SqlitePool,
+    user: i64,
+    zip: &mut ZipWriter<W>,
+    stamp: (u16, u16),
+) -> anyhow::Result<()> {
+    let ligne = sqlx::query(
+        r#"SELECT u.email AS "adresse e-mail", u.first_name AS "prénom", u.last_name AS "nom",
+                  u.username AS "nom d'utilisateur",
+                  (SELECT o.nom FROM organisations o WHERE o.id = u.organisation_id) AS "école",
+                  iif(u.trouvable, 'oui', 'non') AS "me trouver par mon nom d'utilisateur",
+                  iif(u.annuaire_photo, 'oui', 'non') AS "ma photo dans l'annuaire de l'école",
+                  iif(u.messages_lus, 'oui', 'non') AS "montrer quand j'ai lu un message",
+                  u.palette AS "thème",
+                  CASE u.theme WHEN 'light' THEN 'clair' WHEN 'dark' THEN 'sombre'
+                       ELSE 'automatique' END AS "clair ou sombre",
+                  CASE u.ui_size WHEN 'small' THEN 'petite' WHEN 'large' THEN 'grande'
+                       ELSE 'normale' END AS "taille de l'interface",
+                  iif(u.sidebar_floating, 'oui', 'non') AS "barre latérale détachée",
+                  coalesce(u.mobile_tabs, 'par défaut') AS "raccourcis du téléphone",
+                  iif(u.reduce_motion, 'oui', 'non') AS "réduire les animations",
+                  iif(u.launch_screen, 'oui', 'non') AS "écran de lancement",
+                  iif(u.note_width = 'wide', 'large', 'normale') AS "largeur des notes",
+                  CASE u.note_font WHEN 'serif' THEN 'avec empattement' WHEN 'mono' THEN 'chasse fixe'
+                       ELSE 'sans empattement' END AS "police des notes",
+                  iif(u.spellcheck, 'oui', 'non') AS "correcteur orthographique",
+                  (SELECT s.name FROM spaces s WHERE s.id = u.moment_space AND s.user_id = u.id)
+                       AS "espace des jours sans cours",
+                  CASE u.done_tasks WHEN 'now' THEN 'disparaissent tout de suite'
+                       WHEN 'never' THEN 'restent visibles'
+                       ELSE 'restent jusqu''à minuit' END AS "tâches cochées",
+                  CASE u.cal_week WHEN 'auto' THEN 'automatique' ELSE u.cal_week || ' jours' END
+                       AS "semaine de l'agenda",
+                  coalesce(u.cal_start_hour || ' h', 'automatique') AS "début de la grille",
+                  coalesce(u.cal_end_hour || ' h', 'automatique') AS "fin de la grille",
+                  coalesce(u.remind_tasks_hour || ' h', 'non') AS "rappel des tâches",
+                  iif(u.remind_events, u.remind_events || ' min avant', 'non') AS "rappel des événements",
+                  iif(u.remind_courses, u.remind_courses || ' min avant', 'non') AS "rappel des cours",
+                  iif(u.notify_invitations, 'oui', 'non') AS "notifications d'invitation",
+                  iif(u.notify_jobs, 'oui', 'non') AS "notifications de conversion",
+                  iif(u.notify_messages, 'oui', 'non') AS "notifications de message",
+                  u.trash_days || ' jours' AS "garde de la corbeille",
+                  u.avatar
+             FROM users u WHERE u.id = ?"#,
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await?;
+    let mut csv = String::from("\u{feff}quoi;valeur\r\n");
+    for colonne in ligne.columns().iter().filter(|c| c.name() != "avatar") {
+        let valeur: Option<String> = ligne.try_get(colonne.ordinal())?;
+        let champs = [colonne.name(), valeur.as_deref().unwrap_or_default()];
+        csv.push_str(&champs.map(csv_field).join(";"));
+        csv.push_str("\r\n");
+    }
+    zip.add_bytes("profil.csv", stamp, csv.as_bytes()).await?;
+    if let Some(photo) = ligne.try_get::<Option<Vec<u8>>, _>("avatar")? {
+        zip.add_bytes("photo.jpg", stamp, &photo).await?;
+    }
+    Ok(())
+}
+
 /// `memoire.zip` : le vault du locataire du compte (SPEC, « Cycle de vie »),
 /// seulement pour un compte non administrateur qui en a un. Jamais `principal`.
 /// Mémoire injoignable : une ligne dans `erreurs.txt`, l'export continue.
@@ -625,12 +765,15 @@ fn readme(email: &str, now: i64) -> String {
          \r\n\
          notes/      une note par fichier Markdown (.md), rangées par espace et par dossier\r\n\
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
+         profil.csv  ton profil et tes réglages ; photo.jpg, ta photo, si tu en as mis une\r\n\
+         etiquettes.csv  tes étiquettes, avec les notes et les fichiers de cette archive qu'elles marquent, si tu en as\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          modeles/    tes modèles de notes, si tu en as\r\n\
          agenda.ics  les événements que tu as créés dans {app}, à importer dans un agenda\r\n\
          moments.csv  tes notes et tes tâches rattachées à un événement, et les sujets que tu as corrigés, s'il y en a\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même outil éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
+         messages-reactions.csv  tes réactions, avec la conversation, si tu en as ; pas les messages des autres\r\n\
          annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
          messages-demandes.csv  tes demandes par @nom, envoyées et reçues, et ton réglage, s'il y en a\r\n\
          messages-accord.csv  la date de ton accord à Messages, ou de ton refus, si tu as répondu\r\n\
@@ -642,8 +785,10 @@ fn readme(email: &str, now: i64) -> String {
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
          propriétaire), la corbeille, Temporaire, les agendas iCal importés (Pronote),\r\n\
-         les étiquettes, les réactions, les signalements et les blocages, ton profil,\r\n\
-         tes appareils, tes invitations, les réglages et les jetons. Pour les avoir, demande-les :\r\n\
+         les signalements, les blocages et une suspension, tes appareils, tes invitations,\r\n\
+         les dates de ton compte (création, conditions acceptées), tes identifiants Google et\r\n\
+         Microsoft, les réglages de chaque espace et de chaque outil, et les jetons. Pour les\r\n\
+         avoir, demande-les :\r\n\
          support@survol.dev.\r\n",
         app = crate::assets::APP_NAME,
     )

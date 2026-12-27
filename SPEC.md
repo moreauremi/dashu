@@ -2574,7 +2574,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 
 ## Lot 6 — Exporter mes données (menu Données)
 
-- Une archive ZIP de tout ce qui appartient au compte, téléchargée directement : notes en Markdown rangées par espace et par dossier, fichiers avec leur nom, tâches (`taches.csv`), événements créés dans dashu (`agenda.ics`), et un `LISEZMOI.txt`. Les espaces rejoints, la corbeille et Temporaire n'y sont pas.
+- Une archive ZIP de tout ce qui appartient au compte, téléchargée directement : notes en Markdown rangées par espace et par dossier, fichiers avec leur nom, tâches (`taches.csv`), événements créés dans dashu (`agenda.ics`), étiquettes et ce qu'elles marquent (`etiquettes.csv`), profil et réglages du compte (`profil.csv`, `photo.jpg`), réactions sans le message (`messages-reactions.csv`), et un `LISEZMOI.txt`. Les espaces rejoints, la corbeille et Temporaire n'y sont pas.
 - L'archive est écrite au fil de l'eau (fichiers stockés sans compression, format ZIP64 au-delà de 4 Go) : la mémoire de dashu ne dépend pas de la taille du compte. Un export à la fois par compte.
 
 ## Lot 7 — Rappels sur l'iPhone (menu Notifications)
