@@ -14,6 +14,10 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 - [x] Relecture horaire des agendas quatre à la fois, 30 s au plus chacun — `calendar::sync::tests::quatre_agendas_a_la_fois_et_chacun_une_fois` ; le délai de 30 s n'a pas d'essai.
 - [x] Invitations arrêtées à 100 courriels sur 250 (mot de passe oublié jusqu'à 150) ; inviter une adresse hors école compte dans les 60 recherches par heure.
 - [x] L'agenda partagé d'un groupe se signale depuis la page Membres ; son lien n'est jamais montré ni gardé dans le signalement.
+- [x] Une lecture ne s'enregistre que sur l'agenda qu'elle a lu ; un agenda partagé garde ses dates au-delà de 5 000 — `agenda_groupe::*`.
+- [x] Un numéro d'agenda ne ressert jamais ; l'agenda laissé par un membre parti s'efface à la fin du groupe (migration 0090) — `agenda_groupe::*`.
+- [x] Lien iCal des agendas chiffré au repos avec la clé des notes, comparé par empreinte à clé ; anciens liens chiffrés au démarrage (migration 0091) — `liens_agenda::*`.
+- [ ] Sur le serveur : les sauvegardes d'avant gardent les liens en clair jusqu'à leur purge.
 - [x] CI chez GitHub, tous les jobs ensemble : 16 min 30 publication comprise (run 536).
 
 ## Ordinateur partagé (25 décembre 2026)
