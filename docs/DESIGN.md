@@ -98,7 +98,7 @@ La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-
 
 - **L'Accueil dit chaque chose une seule fois**, comme le rail : la carte « En cours », puis la suite, sur deux lignes de texte par cours ; ce qui est fini tient en une ligne à déplier. « Modifier l'Accueil » est en bas de page.
 - **Une tâche a le même visage partout** : la ligne de l'Accueil (case ronde, liste groupée, date en texte), aussi dans Tâches et sur la page d'un moment. Une seule écriture dans `static/css/app.css` ; les échéances y sont des titres de groupe.
-- Barre du bas : quatre raccourcis au choix (Accueil, Fichiers, Agenda, Tâches d'office), puis « Plus ». Retour par « < » ou le geste du bord, laissé à iOS.
+- Barre du bas : quatre raccourcis au choix (Accueil, Fichiers, Agenda, Tâches d'office), puis « Plus », qui ne montre que ce qui n'y est pas : Messages d'abord, « Se déconnecter » en dernier. Retour par « < » ou le geste du bord, laissé à iOS.
 - On prend **le langage d'iOS** (listes en cartes, feuilles, verre, grands titres), jamais ses écrans signatures, ses couleurs ni ses icônes.
 - Le verre va aux barres et aux boutons, jamais au contenu.
 - Cibles de 44 px au moins, champs de 16 px au moins (sinon iOS zoome).

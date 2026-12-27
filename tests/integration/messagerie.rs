@@ -251,7 +251,11 @@ async fn un_compte_personnel_a_messages_mais_pas_par_l_api_v1() {
     let app = ecoles().await;
     let mut alice = app.logged_in(ALICE).await;
     assert_eq!(alice.get("/messages").await.status, StatusCode::OK);
-    assert!(alice.get("/plus").await.body.contains("href=\"/messages\""));
+    // Première ligne de la page Plus.
+    let plus = alice.get("/plus").await.body;
+    let plus = &plus[plus.find("<main").unwrap()..];
+    let ligne = plus.find("class=\"ios-row").unwrap();
+    assert!(plus[ligne..].starts_with("class=\"ios-row has-icon\" href=\"/messages\""));
     let (statut, _) = app
         .api(
             Method::GET,

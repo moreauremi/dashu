@@ -2,9 +2,9 @@
 {% block title %}Plus · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Page « Plus » (src/plus.rs) : le cinquième onglet du téléphone, qui remplace
-    le tiroir. Les outils sont ceux de la barre latérale (shell.tools : mêmes
-    modules masqués, mêmes droits) ; Réglages, Aide et la déconnexion
-    reprennent le pied de la barre latérale. Composants : « Interface du
+    le tiroir. Seulement ce que la barre du bas n'a pas (en_bas). Les outils sont
+    ceux de la barre latérale (shell.tools : mêmes modules masqués, mêmes
+    droits) ; Réglages, Aide et la déconnexion reprennent son pied. Composants : « Interface du
     téléphone » de app.css (en-tête, liste groupée). -#}
 <header class="page-head"><h1>Plus</h1></header>
 <div class="ios-page">
@@ -15,7 +15,40 @@
   {% include "_ios_en_tete.html" %}
 
   {#- Recherche en capsule : ouvre la barre, qui cherche partout. -#}
-  <button class="plus-search glass" type="button" data-cmd-open>{{ crate::assets::icon("search")|safe }}<span>Rechercher</span></button>
+  {% if !self.en_bas("search") %}<button class="plus-search glass" type="button" data-cmd-open>{{ crate::assets::icon("search")|safe }}<span>Rechercher</span></button>{% endif %}
+
+  {% let row_base = shell.base.as_str() %}
+  {% let row_sub = "" %}
+  {% let messages = shell.messages.is_some() && !self.en_bas("messages") %}
+  {% if messages || shell.has_ecole || !outils.is_empty() %}
+  <h2 class="ios-label">Pages</h2>
+  <div class="ios-list" data-plus-tools>
+    {% if messages %}
+    {% let row_scoped = false %}
+    {% let row_href = "/messages" %}
+    {% let row_icon = "chat" %}
+    {% let row_title = "Messages" %}
+    {% let row_tool = "" %}
+    {% include "_ios_ligne.html" %}
+    {% endif %}
+    {% for tool in outils %}
+    {% let row_scoped = tool.scoped %}
+    {% let row_href = tool.route %}
+    {% let row_icon = tool.icon %}
+    {% let row_title = tool.nom_long() %}
+    {% let row_tool = tool.id %}
+    {% include "_ios_ligne.html" %}
+    {% endfor %}
+    {% if shell.has_ecole %}
+    {% let row_scoped = false %}
+    {% let row_href = "/mon-ecole" %}
+    {% let row_icon = "school" %}
+    {% let row_title = "Mon école" %}
+    {% let row_tool = "" %}
+    {% include "_ios_ligne.html" %}
+    {% endif %}
+  </div>
+  {% endif %}
 
   <div class="ios-list">
     <a class="ios-row has-avatar" href="/settings/compte">
@@ -24,12 +57,6 @@
       {{ crate::assets::icon("chevron-right")|safe }}
     </a>
   </div>
-
-  {#- Déconnexion sans htmx : une vraie navigation, pour repartir d'une page vierge. -#}
-  <form class="ios-list ios-out" method="post" action="/logout" hx-boost="false">
-    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-    <button class="ios-row ios-danger" type="submit"><span class="ios-t"><span class="ios-n">Se déconnecter</span></span></button>
-  </form>
 
   <h2 class="ios-label">Espace actif</h2>
   <div class="ios-list">
@@ -40,48 +67,29 @@
     </button>
   </div>
 
-  <h2 class="ios-label">Pages</h2>
-  <div class="ios-list" data-plus-tools>
-    {% let row_base = shell.base.as_str() %}
-    {% for tool in crate::registry::lignes(shell.tools) %}
-    {% let row_scoped = tool.scoped %}
-    {% let row_href = tool.route %}
-    {% let row_icon = tool.icon %}
-    {% let row_title = tool.nom_long() %}
-    {% let row_sub = "" %}
-    {% let row_tool = tool.id %}
-    {% include "_ios_ligne.html" %}
-    {% endfor %}
-  </div>
-  <p class="ios-foot">Les raccourcis de la barre du bas se choisissent dans Réglages › Personnaliser › Barre du bas.</p>
-
   <div class="ios-list">
     {% let row_scoped = false %}
-    {% let row_sub = "" %}
     {% let row_tool = "" %}
-    {% if shell.messages.is_some() %}
-    {% let row_href = "/messages" %}
-    {% let row_icon = "chat" %}
-    {% let row_title = "Messages" %}
-    {% include "_ios_ligne.html" %}
-    {% endif %}
-    {% if shell.has_ecole %}
-    {% let row_href = "/mon-ecole" %}
-    {% let row_icon = "school" %}
-    {% let row_title = "Mon école" %}
-    {% include "_ios_ligne.html" %}
-    {% endif %}
     {#- Comme _ios_ligne.html, avec le nombre d'invitations en attente. -#}
+    {% if !self.en_bas("settings") %}
     <a class="ios-row has-icon" href="/settings">
       {{ crate::assets::icon("settings")|safe }}
       <span class="ios-t"><span class="ios-n">Réglages</span></span>
       {% if shell.invitations > 0 %}<b class="nav-n">{{ shell.invitations }}<span class="sr-only"> invitation{% if shell.invitations > 1 %}s{% endif %} en attente</span></b>{% endif %}
       {{ crate::assets::icon("chevron-right")|safe }}
     </a>
+    {% endif %}
     {% let row_href = "/aide" %}
     {% let row_icon = "info" %}
     {% let row_title = "Aide" %}
     {% include "_ios_ligne.html" %}
   </div>
+  <p class="ios-foot">Les raccourcis de la barre du bas se choisissent dans Réglages › Personnaliser › Barre du bas.</p>
+
+  {#- Déconnexion sans htmx : une vraie navigation, pour repartir d'une page vierge. -#}
+  <form class="ios-list ios-out" method="post" action="/logout" hx-boost="false">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <button class="ios-row ios-danger" type="submit"><span class="ios-t"><span class="ios-n">Se déconnecter</span></span></button>
+  </form>
 </div>
 {% endblock %}

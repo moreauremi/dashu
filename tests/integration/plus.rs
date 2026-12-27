@@ -1,7 +1,7 @@
 //! Page « Plus » du téléphone (`src/plus.rs`) : l'onglet fixe qui remplace le
 //! tiroir. Ses outils sont ceux de la barre latérale (mêmes modules masqués,
-//! mêmes droits, mêmes outils réservés), l'espace actif y est nommé, la
-//! déconnexion y porte le jeton CSRF.
+//! mêmes droits, mêmes outils réservés), moins ceux de la barre du bas ;
+//! l'espace actif y est nommé, la déconnexion y porte le jeton CSRF.
 
 use crate::common::{ALICE, BOB, TestApp, between};
 use axum::http::StatusCode;
@@ -16,9 +16,9 @@ fn sidebar(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// Identifiants des outils de la page Plus.
+/// Identifiants des outils de la page Plus (aucune liste : aucun).
 fn plus(body: &str) -> Vec<String> {
-    let list = between(body, "data-plus-tools>", "</div>").expect("outils de la page Plus");
+    let list = between(body, "data-plus-tools>", "</div>").unwrap_or_default();
     list.split(r#"data-tool=""#)
         .skip(1)
         .filter_map(|item| item.split('"').next())
@@ -30,6 +30,8 @@ fn plus(body: &str) -> Vec<String> {
 async fn les_outils_de_plus_sont_ceux_de_la_barre_laterale() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
+    // Rien dans la barre du bas que la recherche : Plus montre tous les outils.
+    alice.post("/settings/tabs", &[("tab_search", "on")]).await;
 
     let page = alice.get("/e/ecole/plus").await;
     assert_eq!(page.status, StatusCode::OK);
@@ -52,10 +54,45 @@ async fn les_outils_de_plus_sont_ceux_de_la_barre_laterale() {
     assert!(page.body.contains(r#"href="/aide""#));
 }
 
+/// La barre du bas est réglable : ce qui y est quitte Plus, ce qui en sort y
+/// revient. « Se déconnecter » ferme la page.
+#[tokio::test]
+async fn plus_ne_repete_pas_la_barre_du_bas() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let main = |body: &str| {
+        between(body, r#"<main id="main""#, "</main>")
+            .unwrap()
+            .to_string()
+    };
+    // D'office : Accueil, Fichiers, Agenda et Tâches sont en bas.
+    let page = main(&alice.get("/plus").await.body);
+    assert!(plus(&page).is_empty());
+    assert!(page.contains("plus-search") && page.contains(r#"href="/settings""#));
+    assert!(page.rfind(r#"action="/logout""#) > page.rfind("ios-row has-icon"));
+
+    alice
+        .post(
+            "/settings/tabs",
+            &[
+                ("tab_dashboard", "on"),
+                ("tab_search", "on"),
+                ("tab_settings", "on"),
+            ],
+        )
+        .await;
+    let page = main(&alice.get("/plus").await.body);
+    assert_eq!(plus(&page), ["tasks", "files", "calendar"]);
+    assert!(!page.contains("plus-search") && !page.contains(r#"href="/settings""#));
+}
+
 #[tokio::test]
 async fn un_outil_masque_ou_un_module_coupe_disparait_de_plus() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
+    // Rien dans la barre du bas que la recherche : Plus montre tous les outils.
+    alice.post("/settings/tabs", &[("tab_search", "on")]).await;
     let ecole = app.space_id(ALICE, "ecole").await;
 
     // Masqué dans École seulement : Perso garde Fichiers.
@@ -81,6 +118,8 @@ async fn un_outil_reserve_n_apparait_que_pour_un_compte_autorise() {
     let (ok, _, err) = app.run_binary(&["tools", "grant", ALICE, "1life"]);
     assert!(ok, "{err}");
     let mut alice = app.logged_in(ALICE).await;
+    // Rien dans la barre du bas que la recherche : Plus montre tous les outils.
+    alice.post("/settings/tabs", &[("tab_search", "on")]).await;
     let mut bob = app.logged_in(BOB).await;
     let entreprise = app.space_id(ALICE, "entreprise").await;
 
