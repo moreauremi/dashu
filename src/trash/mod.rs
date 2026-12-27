@@ -998,7 +998,7 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     )
     .fetch_all(db)
     .await?;
-    let erased_some = notes_gone > 0 || !ops.is_empty();
+    let erased_some = notes_gone > 0 || !keys.is_empty() || !ops.is_empty();
     for op in ops {
         let mut tx = crate::files::quota::begin(db).await?;
         keys.extend(erase_op(&mut tx, op).await?);
@@ -1017,8 +1017,8 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     }
     crate::notes::prune_orphan_tags(db, 0).await?;
     if erased_some {
-        // Les mots des notes effacées quittent aussi l'index (sinon ils y
-        // restent jusqu'à une fusion de ses segments).
+        // Les mots des notes et des noms effacés quittent aussi l'index (sinon
+        // ils y restent jusqu'à une fusion de ses segments).
         crate::notes::cle::compacter_index(&mut *db.acquire().await?).await?;
     }
     let count = keys.len();

@@ -728,3 +728,41 @@ async fn les_envois_et_les_conversions_en_cours_quittent_le_disque() {
     assert!(restants[0].ends_with(format!("{garde}.part")));
     assert_eq!([1, 2, 3].map(|id| dossier(id).exists()), [true, false, false]);
 }
+
+/// Le nom d'un fichier effacé quitte aussi l'index de recherche, par la
+/// suppression du compte comme par la purge de la corbeille.
+#[tokio::test]
+async fn les_noms_des_fichiers_quittent_l_index() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    alice.upload("temoin.pdf", b"1").await;
+    alice.upload("wagonnet.pdf", b"2").await;
+    bob.upload("xylophone.pdf", b"3").await;
+    let dans_l_index = async |mot: &str| -> bool {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM files_fts_data WHERE instr(block, CAST(? AS BLOB)) > 0",
+        )
+        .bind(mot)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+            > 0
+    };
+    assert!(dans_l_index("xylophone").await && dans_l_index("wagonnet").await);
+
+    let done = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(done.location(), "/login?compte=supprime", "{}", done.body);
+    assert!(!dans_l_index("xylophone").await);
+
+    let id: i64 = sqlx::query_scalar("SELECT id FROM files WHERE name = 'wagonnet.pdf'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    alice.post(&format!("/files/{id}/delete"), &[]).await;
+    dashu::trash::purge_at(&app.state, dashu::time::now() + 31 * 86_400)
+        .await
+        .unwrap();
+    assert!(!dans_l_index("wagonnet").await);
+    assert!(dans_l_index("temoin").await);
+}
