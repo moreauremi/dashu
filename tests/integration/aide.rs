@@ -56,7 +56,7 @@ async fn l_aide_liste_les_touches_du_clavier() {
     let accueil = alice.get("/").await.body;
     assert!(accueil.contains(r##"<a href="/aide#clavier" data-key="?" hidden>"##));
     let aide = alice.get("/aide").await.body;
-    let touches = between(&aide, r#"<h2 id="clavier">"#, "</section>").unwrap();
+    let touches = between(&aide, r#"<h2 id="clavier""#, "</section>").unwrap();
     for touche in ["/", "N", "J", "?", "Échap"] {
         assert!(
             touches.contains(&format!("<kbd>{touche}</kbd>")),

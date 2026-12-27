@@ -15,7 +15,7 @@
 <main class="prose legal">
   <p class="ios-masque"><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
   <h1 class="ios-masque">Aide</h1>
-  <p>Les questions qu'on se pose le plus souvent. Si la tienne n'y est pas, écris-moi : <a href="mailto:support@survol.dev">support@survol.dev</a>.<span class="ios-masque"> Au clavier : <a href="#clavier" data-key="?">les touches</a>.</span></p>
+  <p>Les questions qu'on se pose le plus souvent. Si la tienne n'y est pas, écris-moi : <a href="mailto:support@survol.dev">support@survol.dev</a>.<span class="ios-masque"> Au clavier : <a href="#clavier" data-key="?">les touches</a>.</span></p>
 
   <h2>Pour commencer</h2>
   <p>L'Accueil d'un compte neuf montre les premières étapes : ton agenda, ta première note, un espace à plusieurs, et le choix de ton thème (Réglages › Personnaliser : six thèmes, chacun en clair et en sombre). Chaque étape disparaît une fois faite, et la croix ferme le bloc pour de bon. Pour faire le tour de l'interface en une minute : <a href="/?visite=1">revoir la visite</a>.</p>
@@ -83,25 +83,25 @@
   </details>
 
   {#- Ordinateur seulement. Les pages viennent du registre, comme les capsules du menu. -#}
+  <h2 id="clavier" class="ios-masque">Clavier</h2>
   <section class="prose ios-masque" aria-labelledby="clavier">
-    <h2 id="clavier">Clavier</h2>
-    <p>Partout, sauf pendant que tu écris : <kbd>Échap</kbd> sort d'abord du champ.</p>
+    <p>Partout, sauf pendant que tu écris : <kbd>Échap</kbd> sort d'abord du champ.</p>
     <ul>
-      <li><kbd>/</kbd> lancer une commande</li>
+      <li><kbd>/</kbd> chercher partout ; <kbd>/</kbd> encore, pour une commande</li>
       <li><kbd>N</kbd> écrire une note</li>
-      <li><kbd>J</kbd> ouvrir ou replier la colonne « Aujourd'hui »</li>
+      <li><kbd>J</kbd> ouvrir ou replier la colonne « Aujourd'hui »</li>
       <li><kbd>?</kbd> revoir cette liste</li>
       <li><kbd>Échap</kbd> fermer une fenêtre ou un menu</li>
     </ul>
-    <p>Aller à une page : <kbd>G</kbd>, puis une lettre, si l'outil est affiché dans l'espace.</p>
+    <p>Aller à une page : <kbd>G</kbd>, puis une lettre, si l'outil est affiché dans l'espace.</p>
     <ul>
       {% for tool in crate::registry::TOOLS %}{% if !tool.key.is_empty() %}
       <li><kbd>{{ tool.key|upper }}</kbd> {{ tool.name }}</li>
       {% endif %}{% endfor %}
     </ul>
-    <p>Dans une note (sur Mac, <kbd>Cmd</kbd> au lieu de <kbd>Ctrl</kbd>) :</p>
+    <p>Dans une note (sur Mac, <kbd>Cmd</kbd> au lieu de <kbd>Ctrl</kbd>) :</p>
     <ul>
-      <li><kbd>/</kbd> au début d'une ligne : un titre, une liste, un tableau…</li>
+      <li><kbd>/</kbd> au début d'une ligne : un titre, une liste, un tableau…</li>
       <li><kbd>Ctrl B</kbd> gras, <kbd>Ctrl I</kbd> italique, <kbd>Ctrl K</kbd> lien, <kbd>Ctrl E</kbd> code</li>
       <li><kbd>Ctrl Z</kbd> annuler, <kbd>Ctrl Maj Z</kbd> rétablir, <kbd>Ctrl S</kbd> enregistrer tout de suite</li>
     </ul>

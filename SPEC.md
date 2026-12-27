@@ -760,11 +760,11 @@ Demandé par Rémi le 13 novembre 2026 : remplacer la palette `Ctrl+K` par des c
 
 ## Fonctionnement
 
-- **`/` ouvre la barre**, avec `/` déjà tapé, quand le curseur n'est pas dans un champ. Dans un champ (l'éditeur de notes compris, où `/` ouvre le menu des blocs), `Échap` en sort, puis `/` ouvre la barre. Le bouton « Rechercher » (barre latérale, barre de raccourcis, page Plus) l'ouvre vide, pour chercher ; y taper `/` donne les commandes.
-- **Effacer le `/`** passe à la recherche. `Échap` ferme la barre. Un `/mot` qui n'est aucune commande propose de chercher ce mot.
+- **`/` ouvre la barre**, vide, pour chercher, quand le curseur n'est pas dans un champ (*depuis le 27 décembre 2026 ; avant, `/` y était déjà tapé*). Dans un champ (l'éditeur de notes compris, où `/` ouvre le menu des blocs), `Échap` en sort, puis `/` ouvre la barre. Le bouton « Rechercher » (barre latérale, barre de raccourcis, page Plus) fait la même chose. Dans la barre, taper `/` donne les commandes.
+- **Effacer le `/`** passe à la recherche. `Échap` ferme la barre. Un `/mot` qui n'est aucune commande cherche ce mot, sans erreur.
 - **Grammaire** : `/commande [sous-commande] [arguments]`. Les mots affichés sont en français (`/ajouter`, `/aller`) depuis le 27 décembre 2026 ; les anciens mots anglais (`/add`, `/go`, employés plus bas dans les critères) marchent toujours, sans être proposés. Majuscules et accents ne comptent pas : `/tache` vaut `/tâche`. Un début de mot suffit s'il n'y a pas d'ambiguïté : `/g ag` vaut `/go agenda`. Un espace se tape par son **nom actuel** (`/space general` pour Perso renommé « Général »), jamais par l'identifiant fixé à sa création, qui reste dans les adresses (`/e/perso/`) : un nouvel espace « Perso » se tape `perso`, même si son identifiant est `perso-2`.
 - **Complétion** : les suggestions s'affichent sous la saisie, la première en gris dans la ligne. `Tab` la complète ; `Tab` encore passe à la suivante, `Maj+Tab` revient. `↑` et `↓` parcourent la liste, `Entrée` exécute. Une ligne d'aide montre l'usage de la commande en cours (`/add task <titre> [@espace]`).
-- **Erreurs en rouge**, dans la barre, sans la fermer : commande inconnue, ambiguë, argument manquant, commande qui ne s'emploie pas sur cette page.
+- **Erreurs en rouge**, dans la barre, sans la fermer : commande ambiguë, argument manquant, commande qui ne s'emploie pas sur cette page.
 - **Historique** : sur un `/` seul, `↑` rappelle les commandes précédentes (gardées dans le navigateur, 50 au plus).
 - **Une suppression se confirme** par un second `Entrée`.
 - **Variables** (demandées le 13 novembre 2026) : dans un texte que l'on écrit (titre d'une tâche, d'une note, d'un espace, nom d'un agenda, tag, recherche), `#date` devient la date du jour (`13/11/2026`) et `#cours` la matière du cours qui a lieu maintenant, comme l'écrit le widget « Prochain événement » (dans Perso, le cours de n'importe quel espace). `/add note #cours du #date` crée « MATHS du 13/11/2026 ». Hors d'un cours, `#cours` est refusé avec un message. Tout autre `#mot` reste tel quel (« Exercice #3 »). La complétion propose les deux, avec ce qu'elles donneront.
@@ -832,7 +832,7 @@ Les raccourcis à une lettre (`N`, `G` puis `D`…) restent.
 
 Lot 1 :
 
-- [ ] `/` ouvre la barre hors d'un champ ; effacer le `/` passe à la recherche ; `Ctrl+K` n'ouvre plus rien et l'ancienne recherche (`/search/palette`) n'existe plus
+- [ ] `/` ouvre la barre vide hors d'un champ ; `/` encore donne les commandes, l'effacer revient à la recherche ; `Ctrl+K` n'ouvre plus rien et l'ancienne recherche (`/search/palette`) n'existe plus
 - [ ] `Tab` complète une commande, un espace, une page ; `Tab` encore passe à la suggestion suivante
 - [ ] `/go agenda demain` ouvre l'agenda du lendemain ; `/g ag` est compris ; `/d` est refusé comme ambigu quand plusieurs commandes commencent par `d`
 - [ ] `/add task Réviser @ecole` crée la tâche dans École depuis Perso ; `/add note Idée` ouvre l'éditeur sur une note titrée « Idée »

@@ -895,9 +895,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   // ------------------------------------------------- Barre de commandes
   //
   // Une seule barre : sans « / », elle cherche partout (« Recherche partout »,
-  // plus bas) ; avec, elle lance une commande. Le bouton « Rechercher » l'ouvre
-  // vide, « / » hors d'un champ l'ouvre avec « / » déjà tapé, et l'effacer
-  // passe à la recherche (SPEC, « Barre de commandes »). La liste des commandes
+  // plus bas) ; avec, elle lance une commande. Le bouton « Rechercher » et la
+  // touche « / » hors d'un champ l'ouvrent vide ; y taper « / » donne les
+  // commandes (SPEC, « Barre de commandes »). La liste des commandes
   // arrive du serveur à l'ouverture (GET /cmd/catalogue) : la complétion se
   // fait ici, sans l'attendre à chaque touche. Seules les suggestions de
   // /ouvrir (notes, fichiers) se cherchent sur le serveur (GET /cmd/suggest).
@@ -999,9 +999,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         return {
           node,
           path,
+          inconnue: !path.length,
           error: path.length
             ? `« ${word.text} » n'existe pas après /${path.join(" ")} : ${namesOf(level)}.`
-            : `Commande inconnue : /${word.text}. /aide les liste toutes.`,
+            : `Aucune commande « ${word.text} » : Entrée cherche partout.`,
         };
       }
       if (found.many) return { node, path, many: true, error: `« ${word.text} » peut être : ${found.many.join(", ")}.` };
@@ -1180,7 +1181,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
     // Aide : usage de la commande, ou erreur en rouge.
     const hint = $("#cmd-hint");
-    hint.classList.toggle("is-error", cmd.failed || (!!cmd.tree && !!a.error));
+    hint.classList.toggle("is-error", cmd.failed || (!!cmd.tree && !!a.error && !a.inconnue));
     if (cmd.failed) hint.textContent = "Commandes indisponibles : vérifie la connexion, puis rouvre la barre.";
     else if (!cmd.tree) hint.textContent = "Chargement des commandes…";
     else if (a.error) hint.textContent = a.error;
@@ -1188,8 +1189,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     else if (a.arg === undefined && a.token && !cmd.list.some((s) => !s.search)) {
       hint.textContent = a.path.length
         ? `« ${a.token} » n'existe pas après /${a.path.join(" ")} : ${namesOf(a.level)}.`
-        : `Aucune commande ne commence par « ${a.token} ». /aide les liste toutes.`;
-      hint.classList.add("is-error");
+        : `Aucune commande « ${a.token} » : Entrée cherche partout.`;
+      hint.classList.toggle("is-error", a.path.length > 0);
     } else if (a.node) {
       const usage = a.node.arg ? ` ${a.node.arg.usage}` : a.node.children ? ` <${namesOf(a.node.children).replaceAll(", ", "|")}>` : "";
       hint.textContent = `/${a.path.join(" ")}${usage} · ${a.node.help}`;
@@ -1358,8 +1359,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // --- Ouvrir, fermer
 
-  /** `value` : « / » pour une commande, rien pour chercher. */
-  function openBar(value) {
+  function openBar() {
     const dialog = bar();
     if (!dialog || dialog.open) return;
     Object.assign(cmd, { cycle: null, history: null, help: false, chosen: false, index: -1, list: [] });
@@ -1367,9 +1367,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     Object.assign(cmd.search, { q: null, pending: null, items: [], failed: "" });
     dialog.showModal();
     const input = field();
-    input.value = value;
+    input.value = "";
     input.focus();
-    input.setSelectionRange(value.length, value.length);
     $("#cmd-msg").replaceChildren();
     cmd.pendingEnter = false;
     cmd.confirm = "";
@@ -1394,7 +1393,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   /** « / » : ouvre la barre, ou dès que la page en cours d'arrivée est là. */
   function askBar() {
     if (navigating) openAfter = true;
-    else openBar("/");
+    else openBar();
   }
 
   // Nouvelle page : ses commandes seront redemandées (note, fichier ouverts…).
@@ -1404,7 +1403,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     navigating = false;
     if (openAfter) {
       openAfter = false;
-      openBar("/");
+      openBar();
     }
   });
 
@@ -1653,7 +1652,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   document.addEventListener("input", (event) => {
     if (event.target !== field()) return;
     const input = field();
-    // La barre s'ouvre déjà sur « / » : qui tape « /add » en entier n'a pas « //add ».
+    // « / » ouvre la barre : qui en tape deux de plus n'a pas « //ajouter ».
     if (input.value.startsWith("//")) input.value = input.value.slice(1);
     cmd.cycle = null;
     cmd.history = null;
@@ -1703,7 +1702,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const target = event.target;
     if (!(target instanceof Element)) return;
 
-    if (target.closest("[data-cmd-open]")) return openBar("");
+    if (target.closest("[data-cmd-open]")) return openBar();
 
     // Clic sur le fond assombri, ou sur « Annuler » (la touche « Échap » du téléphone) : ferme la barre de commandes.
     if (target === bar() || target.closest(".cmd-cancel")) closeBar();
@@ -1971,7 +1970,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         menu.open = false;
       });
       // Échap sort du champ en cours (l'éditeur de notes compris), pour que
-      // « / » ouvre ensuite la barre de commandes. Sauf si le champ s'en est
+      // « / » ouvre ensuite la barre. Sauf si le champ s'en est
       // déjà servi (fermer une liste, réduire une sélection…) ou s'il est
       // dans une fenêtre ou un menu, que la touche referme.
       const el = event.composedPath()[0];
@@ -1983,7 +1982,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // Raccourcis : jamais pendant une saisie, avec Ctrl, Cmd ou Alt, ni sous une fenêtre ou un menu ouvert.
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event) || $("dialog[open], [popover]:popover-open")) return;
 
-    // « / » ouvre la barre de commandes.
+    // « / » ouvre la barre, pour chercher.
     if (event.key === "/") {
       event.preventDefault();
       return askBar();
