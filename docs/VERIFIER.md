@@ -89,6 +89,7 @@ export PLAYWRIGHT_CORE=/srv/atelier/cache/pw/node_modules/playwright-core
 | Réglages, Plus ; Mémoire, 1Life, Journal, Mon école, Aide | `reglages-ios` ; `pages-ios` |
 | Barre du bas, transitions, feuilles | `verre-ios`, `feuille` |
 | Connexion et déconnexion | `deconnexion`, `ordinateur-partage` |
+| Un formulaire validé avant que htmx soit prêt | `formulaires` |
 
 Les essais `*-ios` vérifient aussi que l'ordinateur n'a pas changé : les lancer même pour une retouche du téléphone seul.
 

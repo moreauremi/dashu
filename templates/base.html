@@ -33,6 +33,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'">
 <script src="{{ crate::assets::url("js/demo.js") }}"></script>
 {% endif %}
+{#- Sans `defer` : il doit être là avant le premier formulaire. -#}
+<script src="{{ crate::assets::url("js/formulaires.js") }}"></script>
 <script src="{{ crate::assets::url("js/htmx.js") }}" defer></script>
 <script src="{{ crate::assets::url("js/app.js") }}" defer></script>
 <script src="{{ crate::assets::url("js/files.js") }}" defer></script>

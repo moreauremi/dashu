@@ -1,7 +1,7 @@
 // Produit les fichiers statiques tiers de dashu dans static/ :
 //   - static/js/htmx.js        htmx minifié, copié tel quel depuis npm
 //   - static/js/editor.js      ProseMirror + notre code d'éditeur, bundle esbuild
-//   - static/js/{app,atelier,dashboard,demo,files,memoire,messages,tasks}.js
+//   - static/js/{app,atelier,dashboard,demo,files,formulaires,memoire,messages,tasks}.js
 //                              nos scripts, écrits dans frontend/js/ et serrés par esbuild
 //   - static/js/pdf.js, pdf-worker.js, pdfjs/   lecteur de PDF (pdf.js de Mozilla)
 //   - static/js/tableau.js, css/tableau.css, tableau/fonts/   Excalidraw + notre page de tableau
@@ -47,7 +47,7 @@ await build({
 // Sans bundle (sauf app.js et messages.js, qui incluent leurs modules) : chaque fichier reste seul, comme il est chargé par les pages.
 // memoire.js est un module (`import()` dans app.js), les autres des scripts
 // classiques, déjà en IIFE : esbuild ne renomme rien de global.
-for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "messages", "minuteur", "tasks"]) {
+for (const name of ["app", "atelier", "dashboard", "demo", "files", "formulaires", "memoire", "messages", "minuteur", "tasks"]) {
   await build({
     entryPoints: [join(root, "frontend", "js", `${name}.js`)],
     outfile: out("js", `${name}.js`),

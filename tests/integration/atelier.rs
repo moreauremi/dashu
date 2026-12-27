@@ -222,10 +222,8 @@ async fn les_fichiers_suivent_le_langage_atelier() {
     assert!(title.contains("clamp(28px, 4vw, 40px)"));
 }
 
-/// Parcourt `templates/` : chaque `.card-link` porte son texte dans un
-/// `<span>` (le trait qui se trace au survol), icône éventuelle devant.
-#[test]
-fn tous_les_liens_de_tete_de_carte_ont_leur_span() {
+/// Tous les gabarits de `templates/`.
+fn gabarits() -> Vec<std::path::PathBuf> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -238,8 +236,41 @@ fn tous_les_liens_de_tete_de_carte_ont_leur_span() {
     }
     let mut files = Vec::new();
     walk(std::path::Path::new("templates"), &mut files);
+    files
+}
+
+/// Validé avant que htmx soit prêt, un formulaire `hx-post` partirait en GET,
+/// la saisie dans l'adresse. `formulaires.js` les retient tous, s'il est chargé
+/// avant le premier : sans `defer`, dans l'en-tête de chaque page entière.
+#[test]
+fn aucun_formulaire_sans_la_garde_d_avant_htmx() {
+    const GARDE: &str = r#"<script src="{{ crate::assets::url("js/formulaires.js") }}"></script>"#;
+    let base = std::fs::read_to_string("templates/base.html").unwrap();
+    let garde = base.find(GARDE).expect("la garde, sans defer");
+    assert!(garde < base.find("js/htmx.js").unwrap() && garde < base.find("<body>").unwrap());
+    for file in gabarits() {
+        // Les courriels n'ont pas de script ; l'éditeur de l'app iPhone n'envoie rien par son formulaire.
+        if file.starts_with("templates/courrier") || file.starts_with("templates/appli") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("{% extends")
+                || !text.contains("<html")
+                || !text.contains("<form")
+                || text.contains(GARDE),
+            "{} : une page entière avec un formulaire charge formulaires.js, ou étend base.html",
+            file.display()
+        );
+    }
+}
+
+/// Parcourt `templates/` : chaque `.card-link` porte son texte dans un
+/// `<span>` (le trait qui se trace au survol), icône éventuelle devant.
+#[test]
+fn tous_les_liens_de_tete_de_carte_ont_leur_span() {
     let mut seen = 0;
-    for file in files {
+    for file in gabarits() {
         let text = std::fs::read_to_string(&file).unwrap();
         for (at, _) in text.match_indices("class=\"card-link") {
             let rest = &text[at..];
