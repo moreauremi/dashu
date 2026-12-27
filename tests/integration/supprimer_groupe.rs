@@ -599,3 +599,188 @@ async fn les_pages_ne_montrent_pas_le_bouton() {
         }
     }
 }
+
+/// En deux temps : le travail d'un autre rangé dans un dossier à soi, puis ce
+/// dossier supprimé, sorti du groupe, ou effacé après que le créateur l'a jeté.
+#[tokio::test]
+async fn un_dossier_a_soi_n_emporte_pas_le_travail_d_un_autre() {
+    let mut c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    let ecole = c.ecole.to_string();
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, parent_id, name, created_at) VALUES
+               (910, {eve}, {ecole}, NULL, 'Ève', 0), (911, {eve}, {ecole}, 910, 'TP', 0);"
+        ),
+    )
+    .await;
+    // La note, le fichier, puis le dossier de Bob : un seul suffit à refuser.
+    for (sorte, id) in &c.choses[..3] {
+        let r = c
+            .eve
+            .post(
+                &format!("/{sorte}/{id}/move"),
+                &[("space_id", ecole.as_str()), ("folder_id", "911")],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{sorte} : {}", r.body);
+        let avant = photo(&c.app).await;
+        for voie in VOIES {
+            let (statut, texte) = supprimer(&c.app, &mut c.eve, EVE, voie, ("folders", 910))
+                .await
+                .unwrap();
+            assert!(statut.is_client_error(), "{sorte} {voie:?} : {texte}");
+        }
+        let perso = c.app.space_id(EVE, "perso").await.to_string();
+        c.eve
+            .post("/folders/910/move", &[("space_id", &perso)])
+            .await;
+        assert_eq!(photo(&c.app).await, avant, "{sorte}");
+        // Rangé à la racine pour l'élément suivant.
+        let r = c
+            .eve
+            .post(&format!("/{sorte}/{id}/move"), &[("space_id", &ecole)])
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{sorte} : {}", r.body);
+    }
+    let note = c.choses[0].1;
+    executer(
+        &c.app,
+        &format!("UPDATE notes SET folder_id = 911 WHERE id = {note}"),
+    )
+    .await;
+    supprimer(&c.app, &mut c.alice, ALICE, Voie::Site, ("folders", 910)).await;
+    let jete = photo(&c.app).await;
+    for (qui, attendu) in [
+        (&mut c.eve, StatusCode::LOCKED),
+        (&mut c.bob, StatusCode::LOCKED),
+        (&mut c.dan, StatusCode::NOT_FOUND),
+    ] {
+        let r = qui.post("/settings/trash/dossier/910/erase", &[]).await;
+        assert_eq!(r.status, attendu, "{}", r.body);
+        qui.post("/settings/trash/empty", &[]).await;
+        assert_eq!(photo(&c.app).await, jete);
+    }
+    // Restauré par Ève, il ne devient pas supprimable pour autant.
+    let r = c.eve.post("/settings/trash/dossier/910/restore", &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let (statut, _) = supprimer(&c.app, &mut c.eve, EVE, Voie::Site, ("folders", 910))
+        .await
+        .unwrap();
+    assert_eq!(statut, StatusCode::LOCKED);
+    // Le créateur le jette encore : la purge n'attend personne.
+    supprimer(&c.app, &mut c.alice, ALICE, Voie::Site, ("folders", 910)).await;
+    dashu::trash::purge_at(&c.app.state, dashu::time::now() + 400 * 86400)
+        .await
+        .unwrap();
+    let reste = format!("SELECT count(*) FROM notes WHERE id = {note}");
+    assert_eq!(nombre(&c.app, &reste).await, 0);
+}
+
+/// L'auteur s'en va (de lui-même, retiré, compte supprimé) : il ne touche plus à
+/// rien, les autres membres non plus, et le créateur peut tout retirer.
+#[tokio::test]
+async fn l_auteur_parti_le_createur_retire_tout() {
+    for depart in 0..3 {
+        let mut c = cas().await;
+        let quitter = format!("/settings/spaces/{}/leave", c.ecole);
+        let retirer = format!(
+            "/settings/spaces/{}/members/{}/remove",
+            c.ecole,
+            c.app.user_id(BOB).await
+        );
+        let r = match depart {
+            0 => c.bob.post(&quitter, &[]).await,
+            1 => c.alice.post(&retirer, &[]).await,
+            _ => {
+                let mdp = [("password", crate::common::PASSWORD)];
+                c.bob.post("/settings/donnees/supprimer", &mdp).await
+            }
+        };
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{depart} : {}", r.body);
+        let avant = photo(&c.app).await;
+        for chose in c.choses {
+            if depart < 2 {
+                let (statut, texte) = supprimer(&c.app, &mut c.bob, BOB, Voie::Site, chose)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    statut,
+                    StatusCode::NOT_FOUND,
+                    "{depart} {chose:?} : {texte}"
+                );
+            }
+            let (statut, texte) = supprimer(&c.app, &mut c.eve, EVE, Voie::Site, chose)
+                .await
+                .unwrap();
+            assert_eq!(statut, StatusCode::LOCKED, "{depart} {chose:?} : {texte}");
+        }
+        assert_eq!(photo(&c.app).await, avant, "{depart}");
+        for (sorte, id) in c.choses {
+            let (statut, texte) = supprimer(&c.app, &mut c.alice, ALICE, Voie::Site, (sorte, id))
+                .await
+                .unwrap();
+            assert_eq!(statut, StatusCode::SEE_OTHER, "{depart} {sorte} : {texte}");
+            if let Some(genre) = genre(sorte) {
+                let effacer = format!("/settings/trash/{genre}/{id}/erase");
+                let r = c.alice.post(&effacer, &[]).await;
+                assert_eq!(r.status, StatusCode::SEE_OTHER, "{depart} {sorte}");
+            }
+            let la = format!("SELECT count(*) FROM {sorte} WHERE id = {id}");
+            assert_eq!(nombre(&c.app, &la).await, 0, "{depart} {sorte}");
+        }
+    }
+}
+
+/// Bob range sa note dans le dossier d'Ève pendant qu'elle le supprime : la note
+/// ne part jamais avec lui, quel que soit l'ordre.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ranger_pendant_la_suppression_ne_perd_rien() {
+    let c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    let note = c.choses[0].1;
+    let (jeton_eve, jeton_bob) = (
+        token(&c.app, EVE, "Essai").await,
+        token(&c.app, BOB, "Essai").await,
+    );
+    let chemin = format!("/api/v1/notes/{note}");
+    for tour in 0..20 {
+        let dossier = 1000 + tour;
+        executer(
+            &c.app,
+            &format!(
+                "INSERT INTO folders (id, user_id, space_id, name, created_at)
+                 VALUES ({dossier}, {eve}, {}, 'Course {tour}', 0)",
+                c.ecole
+            ),
+        )
+        .await;
+        let dossiers = format!("/api/v1/folders/{dossier}");
+        let (rangee, supprime) = tokio::join!(
+            c.app.api(
+                Method::PATCH,
+                &chemin,
+                Some(json!({ "folder": dossier })),
+                Some(&jeton_bob)
+            ),
+            c.app.api(Method::DELETE, &dossiers, None, Some(&jeton_eve)),
+        );
+        // L'un des deux arrive trop tard, jamais les deux à la fois.
+        assert_ne!(
+            rangee.0.is_success(),
+            supprime.0.is_success(),
+            "{tour} : {rangee:?} {supprime:?}"
+        );
+        let la = format!(
+            "SELECT count(*) FROM notes WHERE id = {note} AND deleted_at IS NULL AND space_id = {}",
+            c.ecole
+        );
+        assert_eq!(nombre(&c.app, &la).await, 1, "{tour}");
+        executer(
+            &c.app,
+            &format!("UPDATE notes SET folder_id = NULL WHERE id = {note}"),
+        )
+        .await;
+    }
+}
