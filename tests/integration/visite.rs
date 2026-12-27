@@ -12,6 +12,9 @@ const NOTE: &str = "Écris ta première note";
 const GROUPE: &str = "Travaille à plusieurs";
 const MAIN: &str = "Mets Survol à ta main";
 const INVITATION: &str = "class=\"invite\"";
+const ENTREPRISE: &str = "Ajoute un espace Entreprise";
+const IPHONE: &str = "data-depart-iphone";
+const JOURNAL: &str = "Allume le journal";
 
 async fn vue_le(app: &TestApp, email: &str) -> Option<i64> {
     sqlx::query_scalar("SELECT visite_vue_le FROM users WHERE email = ?")
@@ -208,7 +211,7 @@ async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_en_un_geste() {
         eleve.get("/e/entreprise/").await.status,
         StatusCode::NOT_FOUND
     );
-    assert!(accueil(&mut eleve).await.contains("En alternance"));
+    assert!(accueil(&mut eleve).await.contains(ENTREPRISE));
     let reglages = eleve.get("/settings/espaces").await.body;
     assert!(reglages.contains("En alternance"));
 
@@ -221,7 +224,7 @@ async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_en_un_geste() {
     assert_eq!(ajout.location(), "/e/entreprise/");
     assert_eq!(espaces(&app, A1).await, ["perso", "ecole", "entreprise"]);
     // Ajouté : plus proposé, et une nouvelle connexion n'y change rien.
-    assert!(!accueil(&mut eleve).await.contains("En alternance"));
+    assert!(!accueil(&mut eleve).await.contains(ENTREPRISE));
     let reglages = eleve.get("/settings/espaces").await.body;
     assert!(!reglages.contains("En alternance"));
     app.logged_in(A1).await;
@@ -245,5 +248,47 @@ async fn un_compte_d_ecole_existant_garde_ses_trois_espaces() {
     .unwrap();
     let mut client = app.logged_in(A1).await;
     assert_eq!(espaces(&app, A1).await, ["perso", "ecole", "entreprise"]);
-    assert!(!accueil(&mut client).await.contains("En alternance"));
+    assert!(!accueil(&mut client).await.contains(ENTREPRISE));
+}
+
+#[tokio::test]
+async fn un_compte_d_ecole_apprend_ou_allumer_le_journal_qui_reste_eteint() {
+    let (app, _, _) = deux_ecoles().await;
+    let mut eleve = app.logged_in(A1).await;
+    let page = accueil(&mut eleve).await;
+    // Entreprise est aussi proposé : la ligne du journal ne répète pas « En alternance ? ».
+    assert!(page.contains("allume le journal") && page.contains("href=\"/settings/modules\""));
+    assert!(eleve.get("/journal").await.status == StatusCode::NOT_FOUND);
+    // Entreprise ajouté : la ligne porte les mots demandés.
+    eleve
+        .post(
+            "/settings/spaces?next=/",
+            &[("name", "Entreprise"), ("color", "green"), ("icon", "work")],
+        )
+        .await;
+    assert!(accueil(&mut eleve).await.contains(JOURNAL));
+    // Allumé : plus proposé. Un compte personnel ne l'a jamais.
+    eleve
+        .post("/settings/modules/alternance", &[("actif", "1")])
+        .await;
+    assert!(!accueil(&mut eleve).await.contains("le journal"));
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(!accueil(&mut alice).await.contains("le journal"));
+}
+
+#[tokio::test]
+async fn l_etape_de_l_iphone_disparait_quand_un_appareil_recoit_les_rappels() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = accueil(&mut alice).await;
+    // Dans la page, cachée : seul le navigateur la montre, dans Safari hors de l'app posée.
+    assert!(page.contains(IPHONE) && page.contains("écran d'accueil"));
+    sqlx::query(
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, 'x', 'x', 'x', 0)",
+    )
+    .bind(app.user_id(ALICE).await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    assert!(!accueil(&mut alice).await.contains(IPHONE));
 }

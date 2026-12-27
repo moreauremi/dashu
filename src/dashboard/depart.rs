@@ -29,10 +29,15 @@ pub struct Depart {
     pub etapes: Vec<Etape>,
     /// Proposer l'espace Entreprise (voir `spaces::proposer_entreprise`).
     pub entreprise: bool,
+    /// Compte d'école sans Alternance : « En alternance ? Allume le journal ».
+    pub journal: bool,
+    /// L'étape de l'iPhone (écran d'accueil, rappels) : aucun appareil ne reçoit
+    /// encore les rappels. Le navigateur la montre ou non (`app.js`).
+    pub iphone: bool,
 }
 
-/// Agenda, note et travail à plusieurs : ce que le compte a déjà fait.
-type Fait = (Option<String>, Option<String>, bool, bool, bool);
+/// Agenda, note, travail à plusieurs et rappels : ce que le compte a déjà fait.
+type Fait = (Option<String>, Option<String>, bool, bool, bool, bool);
 
 /// Le bloc à montrer, s'il reste une étape. Jamais dans la démo statique ni en
 /// lecture seule, où rien ne peut être créé.
@@ -40,7 +45,7 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
     if crate::DEMO || ctx.lecture_seule || !ctx.user.visite_a_voir {
         return Ok(None);
     }
-    let (nom, ecole, agenda, note, groupe): Fait = sqlx::query_as(
+    let (nom, ecole, agenda, note, groupe, rappels): Fait = sqlx::query_as(
         "SELECT u.username,
                 (SELECT o.nom FROM organisations o WHERE o.id = u.organisation_id),
                 EXISTS (SELECT 1 FROM agendas_vus WHERE user_id = u.id),
@@ -48,7 +53,8 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
                 EXISTS (SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id
                          WHERE m.user_id = u.id OR s.user_id = u.id)
                 OR EXISTS (SELECT 1 FROM space_invitations i JOIN spaces s ON s.id = i.space_id
-                            WHERE s.user_id = u.id)
+                            WHERE s.user_id = u.id),
+                EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = u.id)
            FROM users u WHERE u.id = ?",
     )
     .bind(ctx.user.id)
@@ -99,6 +105,12 @@ pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
         compte: compte.join(" · "),
         etapes,
         entreprise: crate::spaces::proposer_entreprise(ctx),
+        // Alternance reste éteint d'office : on dit seulement où l'allumer.
+        journal: ctx.user.organisation_id.is_some()
+            && ["journal", "candidatures"]
+                .iter()
+                .all(|id| ctx.tools.tool(id).is_none()),
+        iphone: !rappels,
     }))
 }
 
