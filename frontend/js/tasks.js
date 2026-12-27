@@ -330,8 +330,8 @@
       card.dataset.status = status;
       card.removeAttribute("aria-busy");
       await window.htmx?.ajax("GET", location.pathname + location.search, { target: "body", swap: "innerHTML" });
-      // Plus rien à faire : l'aile se trace, comme sur l'Accueil.
-      if (status === "done") document.querySelector('.board-col[data-status="todo"] .aile-fin')?.setAttribute("data-envol", "");
+      // Plus rien à faire : l'aile se trace, comme sur l'Accueil, ou se pose dans le hublot.
+      if (status === "done") document.querySelector('.board-col[data-status="todo"] :is(.aile-fin, .hublot[data-pose])')?.setAttribute("data-envol", "");
       return;
     }
     list.insertBefore(card, next?.parentElement === list ? next : null);

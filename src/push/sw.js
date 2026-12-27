@@ -66,10 +66,10 @@ self.addEventListener("notificationclick", (event) => {
 // image, ni script, ni échange htmx) qui échoue reçoit à la place cette page
 // courte, avec un bouton pour réessayer. Rien n'est gardé sur l'appareil : les
 // notes et les fichiers n'y restent jamais. Le style est en ligne : la page
-// vient d'ici, pas du serveur, donc sans Content-Security-Policy. Le ciel, la
-// courbe et l'aile sont ceux de la page d'erreur (templates/error.html,
-// app.css) ; elle se recharge seule quand la connexion revient.
-const ciel = (h) => (h >= 6 && h < 9 ? "aube" : h >= 9 && h < 17 ? "jour" : h >= 17 && h < 21 ? "soir" : "nuit");
+// vient d'ici, pas du serveur, donc sans Content-Security-Policy. La courbe est
+// celle de la page d'erreur (templates/_ciel.html, app.css), mais le ciel est
+// éteint : gris, l'aile posée sur la colline. C'est le seul ciel qui ne dit
+// plus l'heure (docs/DESIGN.md). La page se recharge seule au retour du réseau.
 const horsLigne = () => `<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -78,22 +78,18 @@ const horsLigne = () => `<!doctype html>
 :root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#0b0b0a);--text:light-dark(#141413,#f2efe9);--text-2:light-dark(#5f5b55,#a39d94)}
 html{-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100dvh;display:grid;grid-template-rows:auto 1fr;background:var(--bg);color:var(--text);font:400 16px/24px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
-.ciel{box-sizing:border-box;--ciel:#080b1f,#1d2350;display:flex;align-items:flex-end;min-height:46dvh;padding-top:6vw;overflow:hidden;background:linear-gradient(light-dark(transparent,rgb(0 0 0/.35)) 0 0),linear-gradient(var(--ciel));color:#fff}
-.aube{--ciel:#42598c,#a293b2 55%,#caa09b}
-.jour{--ciel:#3273ac,#66aee1}
-.soir{--ciel:#f0a48c,#f6bfa0}
-.ciel:not(.nuit){color:light-dark(#0b0b0f,#fff)}
+.ciel{box-sizing:border-box;--ciel:light-dark(#c4bfb6,#1b1a18),light-dark(#d8d4cc,#2a2826);display:flex;align-items:flex-end;min-height:46dvh;padding-top:6vw;overflow:hidden;background:linear-gradient(var(--ciel));color:light-dark(#6c675f,#8a847b)}
 svg{flex:none;width:100%;margin-bottom:-1px;overflow:visible;fill:currentColor}
 .sol{fill:var(--bg)}
-.aile{transform:translate(714px,876px) rotate(-3.6deg) scale(.36) translate(-116px,-110px)}
-@media (max-width:600px){.aile{transform:translate(714px,846px) rotate(-3.6deg) scale(.54) translate(-116px,-110px)}}
+.aile{transform:translate(714px,908.5px) rotate(4.4deg) scale(.36) translate(-116px,-110px)}
+@media (max-width:600px){.aile{transform:translate(714px,892.2px) rotate(4.4deg) scale(.54) translate(-116px,-110px)}}
 main{box-sizing:border-box;width:100%;max-width:1080px;margin:0 auto;padding:24px max(5vw,20px) 40px}
 h1{margin:0 0 12px;font-size:32px;line-height:1.1;letter-spacing:-.03em}
 p{margin:0;max-width:48ch;color:var(--text-2)}
 button{min-width:160px;height:48px;margin-top:24px;padding:0 24px;border:0;border-radius:999px;background:var(--text);color:var(--bg);font:inherit;font-weight:600;-webkit-user-select:none;user-select:none}
 button:active{opacity:.7}
 </style></head>
-<body><div class="ciel ${ciel(new Date().getHours())}" aria-hidden="true"><svg viewBox="0 880 1080 240"><path class="sol" d="M-60 1134.7C485.4 941 892.2 870.8 1057.3 1021.6C1089 1050.5 1111.2 1086.8 1125 1129.4V1140H-60Z"/><path class="aile" d="M30.17 5.57C139.48 54.39 218.36 99.67 218.36 137.87C218.36 181.03 120.02 207.56 13.9 213.57C45.73 188.1 144.78 142.82 144.78 109.57C144.78 80.21 88.18 37.76 30.17 5.57Z"/></svg></div>
+<body><div class="ciel" aria-hidden="true"><svg viewBox="0 880 1080 240"><path class="sol" d="M-60 1134.7C485.4 941 892.2 870.8 1057.3 1021.6C1089 1050.5 1111.2 1086.8 1125 1129.4V1140H-60Z"/><path class="aile" d="M30.17 5.57C139.48 54.39 218.36 99.67 218.36 137.87C218.36 181.03 120.02 207.56 13.9 213.57C45.73 188.1 144.78 142.82 144.78 109.57C144.78 80.21 88.18 37.76 30.17 5.57Z"/></svg></div>
 <main><h1>Pas de connexion</h1>
 <p>Survol a besoin d'Internet pour ouvrir tes notes et tes tâches. Rien n'est perdu.</p>
 <button type="button" onclick="location.reload()">Réessayer</button></main>

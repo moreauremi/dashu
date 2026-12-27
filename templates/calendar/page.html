@@ -58,7 +58,7 @@
 
 {% if !has_items %}
 <div class="empty-state">
-  {{ crate::assets::icon("calendar")|safe }}
+  {% let hublot_pose = false %}{% include "_hublot.html" %}
   <p><strong>Aucun agenda dans l'espace {{ shell.active.name }}</strong>Colle le lien d'un agenda : ses dates arrivent ici et restent à jour.</p>
   <div class="cta-row">
     <a class="btn btn-primary" href="/calendar/ajouter">Ajouter un agenda</a>

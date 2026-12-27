@@ -91,13 +91,13 @@ struct ErrorPage<'a> {
     suite: Option<(String, &'static str)>,
 }
 
-/// Le ciel de l'heure qu'il est à Paris, pour `_ciel.html`.
+/// Le ciel de l'heure qu'il est à Paris, pour `_ciel.html` et `_hublot.html`.
 pub(crate) fn ciel_du_moment() -> &'static str {
     ciel(crate::time::paris(crate::time::now()).hour())
 }
 
 /// Le ciel d'une page d'erreur ou de connexion selon l'heure de Paris
-/// (app.css, `data-ciel`). La page hors ligne (`src/push/sw.js`) suit les mêmes heures.
+/// (app.css, `data-ciel`). La page hors ligne (`src/push/sw.js`) n'en suit aucun : son ciel est éteint.
 fn ciel(heure: u32) -> &'static str {
     match heure {
         6..=8 => "aube",

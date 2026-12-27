@@ -260,8 +260,8 @@
     }
     rollCounts();
 
-    // Présente seulement quand il ne reste rien à cocher (_tasks.html).
-    if (checked && !reducedMotion()) document.querySelector(":is(#w-tasks, #jour-taches, #rail-taches) .day-done .aile-fin")?.setAttribute("data-envol", "");
+    // Présente seulement quand il ne reste rien à cocher (_tasks.html) ; sur la page Tâches, c'est le hublot posé.
+    if (checked && !reducedMotion()) document.querySelector(':is(#w-tasks, #jour-taches, #rail-taches) .day-done .aile-fin, .board-col[data-status="todo"] .hublot[data-pose]')?.setAttribute("data-envol", "");
     checked = false;
 
     // Une ligne ajoutée apparaît, le bouton + devient ✓ un instant. Rien de

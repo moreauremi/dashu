@@ -172,7 +172,7 @@
   {#- Compte neuf : l'invitation d'abord, ses espaces ensuite. -#}
   {% if neuf %}
   <div class="empty-state">
-    {{ crate::assets::icon("files")|safe }}
+    {% let hublot_pose = false %}{% include "_hublot.html" %}
     <p><strong>Tes notes et tes fichiers, au même endroit</strong>Écris une note, ou dépose un PDF, une photo, un fichier Markdown : tout se range ici, et tout se retrouve par la recherche.</p>
     {% include "files/_inviter.html" %}
   </div>
@@ -270,7 +270,8 @@
     {{ crate::assets::icon("folder")|safe }}
     <p>Temporaire est vide : un fichier déposé dans Convertir y reste 24 heures.</p>
     {% else %}
-    {{ crate::assets::icon("folder")|safe }}
+    {#- Des dossiers au-dessus : la page n'est pas vide, l'icône reste. -#}
+    {% if folders.is_empty() %}{% let hublot_pose = false %}{% include "_hublot.html" %}{% else %}{{ crate::assets::icon("folder")|safe }}{% endif %}
     <p><strong>Rien dans {{ place }} pour l'instant</strong>Écris une note ici{% if envoi %}, ou glisse des fichiers sur la page{% endif %}.</p>
     {% include "files/_inviter.html" %}
     {% endif %}

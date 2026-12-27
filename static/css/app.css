@@ -10653,33 +10653,45 @@ ol.setup-hint {
   min-height: 100dvh;
 }
 
-.erreur-ciel {
+/* Les quatre ciels, pour le grand ciel et le hublot (« Le hublot », plus bas) :
+   un seul endroit où ils s'écrivent. `--voile` assombrit en mode sombre. */
+:is(.erreur-ciel, .hublot) {
   --ciel: #080b1f, #1d2350;
+  --voile: light-dark(transparent, rgb(0 0 0 / 0.35));
+}
+
+:is(.erreur-ciel, .hublot)[data-ciel="aube"] {
+  --ciel: #42598c, #a293b2 55%, #caa09b;
+}
+
+:is(.erreur-ciel, .hublot)[data-ciel="jour"] {
+  --ciel: #3273ac, #66aee1;
+  /* Le bleu du jour en sombre était terne : voile à 15 %. L'aile y reste à 3,3 pour 1 au plus bas. */
+  --voile: light-dark(transparent, rgb(0 0 0 / 0.15));
+}
+
+:is(.erreur-ciel, .hublot)[data-ciel="soir"] {
+  --ciel: #f0a48c, #f6bfa0;
+}
+
+:is(.erreur-ciel, .hublot):not([data-ciel="nuit"]) {
+  color: light-dark(#0b0b0f, #fff);
+}
+
+.erreur-ciel,
+.hublot-ciel {
+  background:
+    linear-gradient(var(--voile) 0 0),
+    linear-gradient(var(--ciel));
+}
+
+.erreur-ciel {
   display: flex;
   align-items: flex-end;
   min-height: 46dvh;
   padding-top: 6vw;
   overflow: hidden;
-  background:
-    linear-gradient(light-dark(transparent, rgb(0 0 0 / 0.35)) 0 0),
-    linear-gradient(var(--ciel));
   color: #fff;
-}
-
-.erreur-ciel[data-ciel="aube"] {
-  --ciel: #42598c, #a293b2 55%, #caa09b;
-}
-
-.erreur-ciel[data-ciel="jour"] {
-  --ciel: #3273ac, #66aee1;
-}
-
-.erreur-ciel[data-ciel="soir"] {
-  --ciel: #f0a48c, #f6bfa0;
-}
-
-.erreur-ciel:not([data-ciel="nuit"]) {
-  color: light-dark(#0b0b0f, #fff);
 }
 
 /* Un pixel de plus vers le bas : aucun filet de ciel sous la courbe. */
@@ -10704,6 +10716,74 @@ ol.setup-hint {
   .erreur-ciel use {
     transform: translate(714px, 846px) rotate(-3.6deg) scale(0.54) translate(-116px, -110px);
   }}
+
+/* Le hublot : le ciel de l'heure dans un rond, au milieu d'une page entièrement vide
+   (_hublot.html). Le ciel est découpé par la colline : dessous, c'est le fond de la page
+   ou de la carte, quel que soit le thème. L'aile vole (rien ici) ou est posée (tout est
+   fait) : le ciel dit l'heure, l'aile dit l'état. Sa position est dans le cadre 240 de
+   l'aile ; 96 px sur téléphone, 112 px sur ordinateur. */
+.hublot {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 96px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  color: #fff;
+}
+
+@media (min-width: 861px) {
+  .hublot {
+    width: 112px;
+  }
+}
+
+.hublot-ciel {
+  position: absolute;
+  inset: 0;
+  clip-path: url("#hublot-colline");
+}
+
+/* Le bord fin, tout autour : le rond se lit même quand le ciel et le fond se ressemblent. */
+.hublot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.2));
+}
+
+.hublot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.hublot use {
+  transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+}
+
+.hublot[data-pose] use {
+  transform: translate(146px, 126.4px) rotate(5.3deg) scale(0.5) translate(-116px, -110px);
+}
+
+/* La dernière tâche vient d'être cochée : l'aile se pose, une fois (sans animation : d'un coup). */
+.hublot[data-pose][data-envol] use {
+  animation: hublot-pose 240ms var(--ease) backwards;
+}
+
+@keyframes hublot-pose {
+  from {
+    transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+  }
+}
+
+.empty-state > .hublot {
+  margin-bottom: 4px;
+}
 
 .error-card {
   display: flex;

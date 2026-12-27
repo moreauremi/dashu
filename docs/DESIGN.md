@@ -11,8 +11,21 @@ Survol, c'est prendre de la hauteur sur sa semaine. Trois signes le disent, et *
 | **L'aile** | « maintenant » (heure en cours) et « c'est fait » (note « À jour », plus rien à faire) | `static/logo.svg`, `.aile` et `.aile-fin` dans `static/css/app.css` |
 | **La courbe** | la charge de chaque jour de la semaine | `src/calendar/courbe.rs`, `templates/_courbe.html`, `templates/_courbe_dessin.html` |
 | **Le ciel de l'heure** | l'accueil hors de l'app : connexion, lien d'école, inscription, mot de passe oublié, erreurs | `templates/_ciel.html` (`.auth-porte`), `ciel` dans `src/web/error.rs` |
+| **Le hublot** | une page entièrement vide : le ciel de l'heure dans un rond, avec l'aile (elle vole : rien ici ; posée : tout est fait) | `templates/_hublot.html`, « Le hublot » dans `static/css/app.css` |
 
 Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo est figé** (aile et mot en Sora vectorisé) : pas de nouvelle variante sans demande de Rémi. Il passe toujours par `assets::logo()`, `assets::logo_mark()` et `assets::APP_NAME` (`src/assets.rs`).
+
+## L'aile et le hublot (Rémi, 27 décembre 2026)
+
+**Petit, l'aile ; grand, le hublot. Le ciel dit l'heure, l'aile dit l'état. Jamais l'inverse.**
+
+- **Sous 64 px, l'aile seule** : logo, icône, « maintenant », « c'est fait ». Rien n'y change.
+- **Le hublot** (96 px sur téléphone, 112 px sur ordinateur) prend la place de l'icône grise **seulement quand la page entière est vide** : Fichiers (compte neuf ou dossier d'espace vide), Tâches (aucune tâche : elle vole ; tout est coché : elle est posée, avec un seul mouvement de 240 ms quand la dernière vient d'être cochée), Agenda sans agenda ni événement, Messages sans conversation. Les textes et les boutons ne changent pas.
+- **Trois états, pas cinq** : elle vole, elle est posée, ou le ciel est éteint (gris, aile posée : la page hors ligne, `src/push/sw.js`, seul cas où le ciel ne dit plus l'heure).
+- **Où jamais** : une recherche ou un filtre sans résultat, la corbeille, un widget, le rail, une case de semaine ou de mois, l'aperçu d'un fichier, la connexion, les erreurs (elles ont déjà le grand ciel), le premier écran (la liste « Pour commencer » prend la place). **Un seul hublot par écran**, jamais à côté du grand ciel ; sur Tâches en colonnes, la colonne « À faire » seule.
+- **Un compte neuf le voit partout les premiers jours** ; il s'efface quand l'app se remplit. Jamais de soleil, de nuage, d'étoile ni de visage : le rond bleu seul fait déjà penser à la météo.
+- **Les couleurs du ciel sont celles de la connexion**, écrites une fois (`.erreur-ciel`, `.hublot`, `data-ciel`). La colline est découpée, pas peinte : dessous, c'est le fond réel de la page ou de la carte, dans les six thèmes. En sombre, le bleu du jour n'est voilé qu'à 15 % (35 % pour les autres ciels) : l'aile y garde 3,3 pour 1.
+- Le mouvement suit « Réduire les animations » (système et réglage de Survol) : posée d'un coup.
 
 ## La courbe de la semaine
 
