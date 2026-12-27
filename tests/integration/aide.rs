@@ -15,7 +15,7 @@ async fn la_page_aide_est_publique_et_accessible() {
     // Titres hiérarchisés : un h1 par affichage (celui de l'en-tête de verre du téléphone et celui de la page, dont le
     // CSS cache l'un ou l'autre : jamais les deux à l'écran), des h2, jamais de saut.
     assert_eq!(page.body.matches("<h1").count(), 2);
-    assert!(page.body.contains("<h2>"));
+    assert!(page.body.contains("<h2"));
     assert!(!page.body.contains("<h3"));
     // 9 questions au plus, chacune repliable.
     let questions = page.body.matches("<summary>").count();
@@ -100,7 +100,7 @@ async fn la_fenetre_et_la_page_partagent_le_contenu() {
         (r#"<h2 id="clavier""#, "</section>"),
         (
             r#"<h2 id="aide-demarrer""#,
-            "Qui contacter si ça ne marche pas ?",
+            "Qui contacter si ça ne marche pas",
         ),
     ] {
         let dans_la_page = between(&page.body, debut, fin).unwrap();
