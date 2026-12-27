@@ -8,6 +8,12 @@ Mis à jour le 19 décembre 2026, branche `v1`. La version en service sur l'inst
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 
+## Export complet, agendas et CI (27 décembre 2026)
+
+- [x] Export du compte : étiquettes et ce qu'elles marquent, profil, photo et réglages du compte, réactions (sans le message) — `droits::*`.
+- [x] Relecture horaire des agendas quatre à la fois, 30 s au plus chacun — `calendar::sync::tests::quatre_agendas_a_la_fois_et_chacun_une_fois` ; le délai de 30 s n'a pas d'essai.
+- [x] CI chez GitHub, tous les jobs ensemble : 16 min 30 publication comprise (run 536).
+
 ## Ordinateur partagé (25 décembre 2026)
 
 Case de la page de connexion, décochée d'office, pour les portables prêtés par l'école (`src/auth/partage.rs`, README « Sécurité »). Aucune migration.
