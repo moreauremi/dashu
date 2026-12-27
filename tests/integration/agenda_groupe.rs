@@ -1089,3 +1089,120 @@ async fn l_agenda_d_un_autre_ne_deplace_pas_ma_note() {
     let page = moment::page(&mut g.bob.web, ecole, CEJM, ici).await;
     assert!(moment::ouvre(&page, note));
 }
+
+#[tokio::test]
+async fn un_membre_signale_l_agenda_partage_sans_livrer_son_lien() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID])
+        .await
+        .avec_signalement();
+    let (espace, mut g) = groupe(&app).await;
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    let page = format!("/signaler/agenda/{source}");
+    let bouton = format!(r#"href="{page}""#);
+    let motif = [("motif", "indesirable"), ("texte", "De la publicité")];
+
+    // Le bouton est chez les autres membres, jamais chez qui gère l'agenda.
+    for (qui, montre) in [
+        (&mut g.alice, true),
+        (&mut g.claire, true),
+        (&mut g.bob, false),
+    ] {
+        let membres = qui
+            .web
+            .get(&format!("/settings/spaces/{espace}/members"))
+            .await;
+        assert_eq!(membres.body.contains(&bouton), montre, "{}", qui.nom);
+    }
+    // Ni le sien, ni celui d'un groupe où l'on n'est pas, ni un agenda privé.
+    let perso = app.space_id(BOB, "perso").await;
+    let prive = agenda(&app, BOB, perso, &lien(2), "Date").await;
+    for (qui, id) in [
+        (&mut g.bob, source),
+        (&mut g.david, source),
+        (&mut g.claire, prive),
+    ] {
+        let adresse = format!("/signaler/agenda/{id}");
+        assert_eq!(qui.web.get(&adresse).await.status, StatusCode::NOT_FOUND);
+        let r = qui.web.post(&adresse, &motif).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", qui.nom);
+    }
+
+    // Même si le lien a servi de nom, sans son https://, il n'est ni montré ni gardé.
+    let vu = g.claire.web.get(&page).await.body;
+    assert!(vu.contains("L'agenda «\u{a0}Agenda commun\u{a0}»"), "{vu}");
+    sqlx::query("UPDATE calendar_sources SET name = substr(ical_url, 9) WHERE id = ?")
+        .bind(source)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let r = g.claire.web.get(&page).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.body.contains("L'agenda «\u{a0}Agenda partagé\u{a0}»"),
+        "{}",
+        r.body
+    );
+    assert!(!r.body.contains(SECRET));
+    let r = g.claire.web.post(&page, &motif).await;
+    assert_eq!(r.location(), "/settings/signalements");
+    let suivi = g.claire.web.follow(r).await.body;
+    assert!(suivi.contains("Agenda partagé") && !suivi.contains(SECRET));
+    let admin = "/settings/instance/signalements";
+    let fiche = g.alice.web.get(admin).await.body;
+    for vu in ["Agenda partagé", "Contenu indésirable", "De la publicité"] {
+        assert!(fiche.contains(vu), "{vu}");
+    }
+    assert!(!fiche.contains(SECRET));
+    let (id, libelle, passage, vise): (i64, String, Option<String>, i64) =
+        sqlx::query_as("SELECT id, libelle, passage, vise_id FROM signalements")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    let clair = dashu::notes::cle::cle().texte(-id, &libelle).unwrap();
+    assert_eq!((clair.as_str(), passage), ("Agenda partagé", None));
+    assert_eq!(vise, app.user_id(BOB).await);
+
+    // Retirer le partage : l'agenda disparaît chez tous, l'agenda privé reste.
+    let decision = [("action", "retirer"), ("raison", "Publicité")];
+    let r = g.alice.web.post(&format!("{admin}/{id}"), &decision).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(etat(&app, source).await, None);
+    assert!(etat(&app, prive).await.is_some());
+    let suivi = g.claire.web.get("/settings/signalements").await.body;
+    assert!(suivi.contains("une mesure a été prise"));
+}
+
+#[tokio::test]
+async fn un_agenda_qui_a_repris_un_vieux_numero_n_est_pas_retire() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID])
+        .await
+        .avec_signalement();
+    let (espace, mut g) = groupe(&app).await;
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    let source = partage(&app, &mut g.bob, espace).await;
+    let motif = [("motif", "indesirable")];
+    let r = g
+        .claire
+        .web
+        .post(&format!("/signaler/agenda/{source}"), &motif)
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    // Créé après le signalement : ce n'est plus celui qui a été signalé.
+    sqlx::query("UPDATE calendar_sources SET created_at = ? WHERE id = ?")
+        .bind(time::now() + 60)
+        .bind(source)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let id: i64 = sqlx::query_scalar("SELECT id FROM signalements")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let decision = [("action", "retirer"), ("raison", "Publicité")];
+    let admin = format!("/settings/instance/signalements/{id}");
+    let r = g.alice.web.post(&admin, &decision).await;
+    let page = g.alice.web.follow(r).await.body;
+    assert!(page.contains("rien à retirer"));
+    assert!(etat(&app, source).await.is_some());
+}

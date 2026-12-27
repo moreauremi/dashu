@@ -1,6 +1,6 @@
 {#- L'agenda du groupe (src/calendar/groupe.rs), dans la page Membres et sa
     fenêtre. Le lien collé est un secret : il n'est jamais remis ici.
-    Variables : agendas, members, space. -#}
+    Variables : agendas, members, shell, space. -#}
 <section class="stack agenda-groupe" aria-labelledby="agenda-groupe">
   <h2 id="agenda-groupe">Agenda du groupe</h2>
   {% if agendas.is_empty() %}
@@ -16,6 +16,9 @@
       <form method="post" action="/calendar/sources/{{ agenda.id }}/retirer" hx-confirm="Ne plus partager « {{ agenda.nom }} » avec le groupe ? Ses dates disparaissent chez tout le monde, chez toi aussi. Rien d'autre n'est effacé.">
         <button class="btn btn-danger-outline" type="submit" aria-label="Ne plus partager l'agenda {{ agenda.nom }}">Ne plus partager</button>
       </form>
+      {% endif %}
+      {% if agenda.signalable && shell.signalement %}
+      <a class="btn" href="/signaler/agenda/{{ agenda.id }}" aria-label="Signaler l'agenda {{ agenda.nom }}">Signaler</a>
       {% endif %}
       {% if let Some(panne) = agenda.panne %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}{{ panne }}</p>{% endif %}
     </li>

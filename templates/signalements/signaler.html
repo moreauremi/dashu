@@ -11,7 +11,7 @@
 </header>
 
 <section class="card" aria-labelledby="sig-cible">
-  <header class="card-head"><h2 id="sig-cible">{% if genre == "note" %}La note{% else if genre == "espace" %}L'espace{% endif %} « {{ libelle }} »</h2></header>
+  <header class="card-head"><h2 id="sig-cible">{% if genre == "note" %}La note{% else if genre == "espace" %}L'espace{% else if genre == "agenda" %}L'agenda{% endif %} « {{ libelle }} »</h2></header>
   <div class="card-body stack">
     <div class="alert alert-warn">
       {{ crate::assets::icon("alert")|safe }}

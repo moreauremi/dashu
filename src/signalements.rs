@@ -353,6 +353,38 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 groupe: Vec::new(),
             })
         }
+        // L'agenda partagé d'un groupe, géré par un autre. Son lien est un secret :
+        // un nom qui en reprend le site ou une adresse n'est ni montré, ni gardé.
+        "agenda" => {
+            let (space, gere, nom, lien): (i64, i64, String, String) = sqlx::query_as(
+                "SELECT c.space_id, c.user_id, c.name, c.ical_url FROM calendar_sources c
+                   JOIN spaces s ON s.id = c.space_id AND s.deleted_at IS NULL
+                   JOIN space_access a ON a.space_id = c.space_id AND a.user_id = ?2
+                  WHERE c.id = ?1 AND c.partagee = 1 AND c.user_id != ?2",
+            )
+            .bind(id)
+            .bind(moi)
+            .fetch_optional(db)
+            .await?
+            .ok_or(AppError::NotFound)?;
+            let site = url::Url::parse(&lien)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_string));
+            let adresse =
+                nom.contains("://") || site.is_some_and(|site| nom.to_lowercase().contains(&site));
+            Ok(Cible {
+                space: Some(space),
+                vise: Some(gere),
+                libelle: if adresse {
+                    "Agenda partagé".into()
+                } else {
+                    nom
+                },
+                corps: String::new(),
+                extrait: None,
+                groupe: Vec::new(),
+            })
+        }
         "profil" if visible(db, moi, id).await? => Ok(Cible {
             space: None,
             vise: Some(id),
@@ -1098,6 +1130,7 @@ async fn fiches(db: &SqlitePool, traites: bool) -> AppResult<Vec<Fiche>> {
             genre: match l.cible_type.as_str() {
                 "note" => "Note",
                 "espace" => "Espace",
+                "agenda" => "Agenda",
                 "message" => "Message",
                 "conversation" => "Conversation",
                 _ => "Personne",
@@ -1120,7 +1153,10 @@ async fn fiches(db: &SqlitePool, traites: bool) -> AppResult<Vec<Fiche>> {
             ecole_a_prevenir: l.organisation_id.is_some() && l.ecole_prevenue_at.is_none(),
             autres: l.autres,
             traite: l.traite_at.is_some(),
-            retirable: matches!(l.cible_type.as_str(), "note" | "espace" | "message"),
+            retirable: matches!(
+                l.cible_type.as_str(),
+                "note" | "espace" | "agenda" | "message"
+            ),
             suspendable: l.vise_id.is_some() && !l.suspendu && !l.admin,
             journal: journal
                 .into_iter()
@@ -1264,6 +1300,7 @@ async fn appliquer(
             let fait = match (genre.as_str(), space) {
                 ("note", Some(space)) => retirer_note(db, cible, space, signale_le).await?,
                 ("espace", _) => retirer_espace(db, cible, vise, signale_le).await?,
+                ("agenda", Some(space)) => retirer_agenda(db, cible, space, signale_le).await?,
                 ("message", _) => messagerie::retirer_signale(state, cible).await?,
                 _ => false,
             };
@@ -1371,6 +1408,29 @@ async fn retirer_note(db: &SqlitePool, note: i64, space: i64, signale_le: i64) -
         crate::notes::carry_images(db, auteur, note, space, perso, None).await?;
     }
     Ok(true)
+}
+
+/// L'agenda du groupe disparaît chez tout le monde, comme par « Ne plus
+/// partager » (`calendar::groupe::retirer`) : le rendre à qui le gère lui
+/// donnerait parfois le lien d'un membre parti. Plus récent que le signalement,
+/// il a repris le numéro d'un agenda effacé : on n'y touche pas.
+async fn retirer_agenda(
+    db: &SqlitePool,
+    agenda: i64,
+    space: i64,
+    signale_le: i64,
+) -> AppResult<bool> {
+    Ok(sqlx::query(
+        "DELETE FROM calendar_sources
+          WHERE id = ? AND space_id = ? AND partagee = 1 AND created_at <= ?",
+    )
+    .bind(agenda)
+    .bind(space)
+    .bind(signale_le)
+    .execute(db)
+    .await?
+    .rows_affected()
+        == 1)
 }
 
 /// L'espace redevient celui de son seul propriétaire : ni membre, ni

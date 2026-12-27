@@ -253,6 +253,31 @@ async fn l_ecole_ne_voit_que_ce_qui_lui_est_transmis_sans_nom() {
 }
 
 #[tokio::test]
+async fn l_ecole_ne_voit_que_le_motif_d_un_agenda_signale() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    app.logged_in(A2).await;
+    app.share_space(A2, "ecole", A1).await;
+    let agenda: i64 = sqlx::query_scalar(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at, partagee)
+         VALUES (?, ?, 'Sorties', 'https://campus.example.test/a.ics', 0, 1) RETURNING id",
+    )
+    .bind(app.user_id(A2).await)
+    .bind(app.space_id(A2, "ecole").await)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    let form = [("motif", "sexuel"), ("ecole", "1")];
+    let r = signaler(&mut a1, &format!("agenda/{agenda}"), &form).await;
+    assert_eq!(r, StatusCode::SEE_OTHER);
+    let page = app.logged_in(ADMIN_A).await.get("/ecole").await.body;
+    assert!(page.contains("Contenu sexuel"));
+    for tu in ["Sorties", "campus.example", "Bruno", "Aline"] {
+        assert!(!page.contains(tu), "montré à l'école : {tu}");
+    }
+}
+
+#[tokio::test]
 async fn l_auteur_n_est_jamais_revele_a_la_personne_visee() {
     let app = ecoles().await;
     let mut a1 = app.logged_in(A1).await;

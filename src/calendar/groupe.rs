@@ -106,6 +106,8 @@ pub(crate) struct Partage {
     pub(crate) panne: Option<String>,
     /// La personne qui a collé le lien, et le propriétaire de l'espace.
     pub(crate) retirable: bool,
+    /// Géré par un autre : `moi` peut le signaler (`signalements`).
+    pub(crate) signalable: bool,
 }
 
 type Ligne = (
@@ -161,6 +163,7 @@ pub(crate) async fn partages(db: &SqlitePool, espace: &Space, moi: i64) -> AppRe
                     detail,
                     panne,
                     retirable: a_moi || espace.mine,
+                    signalable: !a_moi,
                 }
             },
         )
