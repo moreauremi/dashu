@@ -18,6 +18,9 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 - [x] Un numéro d'agenda ne ressert jamais ; l'agenda laissé par un membre parti s'efface à la fin du groupe (migration 0090) — `agenda_groupe::*`.
 - [x] Lien iCal des agendas chiffré au repos avec la clé des notes, comparé par empreinte à clé ; anciens liens chiffrés au démarrage (migration 0091) — `liens_agenda::*`.
 - [ ] Sur le serveur : les sauvegardes d'avant gardent les liens en clair jusqu'à leur purge.
+- [x] Accord de Messages en trois lignes, tout le texte derrière « Tout lire » — `messagerie_perso::*`.
+- [x] Ciel de l'heure et aile sur toute la porte d'entrée ; un seul bouton principal, celui du thème, en 15 px sur téléphone — `reglages-ios.mjs`.
+- [x] Téléphone : l'Accueil dit chaque cours une seule fois (terminés repliés, « Modifier l'Accueil » en bas) et une tâche a la même ligne sur l'Accueil, dans Tâches et sur la page d'un moment — `accueil_ios::*`, `accueil-ios.mjs`, `taches-ios.mjs`.
 - [x] CI chez GitHub, tous les jobs ensemble : 16 min 30 publication comprise (run 536).
 
 ## Ordinateur partagé (25 décembre 2026)
