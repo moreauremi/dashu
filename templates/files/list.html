@@ -227,7 +227,7 @@
         {% if !folder.empty && folder.garde != Some(true) %}
         <div id="pd-delete-{{ id }}" class="pop-dialog pop-warning" popover role="alertdialog" aria-labelledby="pd-delete-{{ id }}-title">
           <p class="pop-dialog-title" id="pd-delete-{{ id }}-title">{{ crate::assets::icon("alert")|safe }}Mettre le dossier « {{ folder.name }} » à la corbeille ?</p>
-          <p>Il contient {{ folder.summary }}.{% if folder.garde.is_some() %} Une partie est à d'autres membres : tu peux la transférer, pas la supprimer.{% endif %}</p>
+          <p>Il contient {{ folder.summary }}.{% if folder.garde.is_some() %} Une partie est à d'autres membres : tu peux la transférer, pas la supprimer.{% endif %}</p>
           <div class="pop-dialog-actions">
             <form method="post" action="/folders/{{ id }}/delete">
               <input type="hidden" name="contenu" value="remonter">
