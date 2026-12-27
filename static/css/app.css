@@ -9138,7 +9138,8 @@ html:has(.cal-rendre) {
     flex: none;
     width: 100%;
     white-space: normal;
-    overflow-wrap: anywhere;
+    /* Un mot plus large que la case finit par « … », comme dans les cases voisines : jamais coupé au milieu. */
+    overflow-wrap: normal;
     hyphens: auto;
   }
 
