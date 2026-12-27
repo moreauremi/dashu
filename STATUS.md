@@ -1415,3 +1415,9 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 ## Page d'administration (27 décembre 2026)
 
 - [x] `/administration`, pour l'administrateur de l'installation seul : comptes actifs, sessions par appareil, santé, en nombres arrondis et sans nom ; le détail à partir de 10 comptes. Aucune donnée notée en plus. Texte de Confidentialité validé par Rémi. Tests `tests/integration/administration.rs`.
+
+## Cours annulé dans son fil (27 décembre 2026)
+
+- [x] « Cours annulé : MATHS » garde le sujet et la couleur de MATHS, sans devenir « La dernière fois » ni « La prochaine fois ». « Dates trouvées » au lieu de « cours trouvés ».
+- [x] Audit d'accessibilité refait, l'Accueil compris : 0 violation sur 204 écrans.
+- [ ] L'espace où arrive un agenda collé (toujours École) : à décider par Rémi.
