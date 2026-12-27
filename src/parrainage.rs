@@ -179,7 +179,7 @@ async fn envoyer(
     let rendu = gabarits::invitation(base, invitant, court, &lien, now + VALIDITE);
     let resultat = match state
         .courrier
-        .reserver(&state.db, now, email, Rang::Autre)
+        .reserver(&state.db, now, email, Rang::Invitation)
         .await
     {
         Ok(()) => state.courrier.transmettre(email, rendu).await.1,

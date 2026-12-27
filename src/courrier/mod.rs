@@ -51,9 +51,12 @@ pub enum Rang {
     /// Sans lui, une personne ne peut pas créer son compte (le lien de
     /// vérification d'une inscription) : il va jusqu'au plafond entier.
     Inscription,
-    /// Tout le reste (mot de passe oublié, invitation, annonce) : il s'arrête
-    /// quand il ne reste que la part gardée aux inscriptions.
+    /// Mot de passe oublié, annonce : il s'arrête quand il ne reste que la
+    /// part gardée aux inscriptions.
     Autre,
+    /// Inviter quelqu'un : il s'arrête plus tôt, avec les annonces, pour
+    /// laisser une part aux mots de passe oubliés.
+    Invitation,
 }
 
 /// Le plafond qui a refusé un envoi.
@@ -61,8 +64,8 @@ pub enum Rang {
 pub enum Plafond {
     /// Le total par 24 heures glissantes (`SMTP_MAX_PER_DAY`).
     Jour,
-    /// Le total sans la part gardée aux inscriptions : refuse un courriel
-    /// [`Rang::Autre`], pas une inscription.
+    /// Le total sans la part gardée aux courriels qui passent avant celui-ci :
+    /// ne refuse jamais une inscription.
     Reserve,
     /// Cette adresse a déjà reçu un courriel il y a moins de 10 minutes.
     AdresseDixMinutes,
@@ -118,9 +121,9 @@ impl std::fmt::Display for Echec {
             Echec::Plafond(Plafond::Jour) => {
                 f.write_str("trop de courriels aujourd'hui : plafond du jour atteint")
             }
-            Echec::Plafond(Plafond::Reserve) => {
-                f.write_str("trop de courriels aujourd'hui : le reste est gardé aux inscriptions")
-            }
+            Echec::Plafond(Plafond::Reserve) => f.write_str(
+                "trop de courriels aujourd'hui : le reste est gardé à ceux qui passent avant",
+            ),
             Echec::Plafond(Plafond::AdresseDixMinutes) => {
                 f.write_str("un courriel vient déjà d'être envoyé à cette adresse")
             }
@@ -165,12 +168,13 @@ impl Reglages {
         match rang {
             Rang::Inscription => max,
             Rang::Autre => max - max * 2 / 5,
+            Rang::Invitation => self.limite_en_nombre(),
         }
     }
 
-    /// Où s'arrête une annonce à tous : un cinquième du plafond avant la
-    /// limite des autres courriels (100 sur 250), pour qu'elle ne prenne pas
-    /// toute leur part. Au moins un par 24 heures, quel que soit le plafond.
+    /// Où s'arrêtent une annonce à tous et les invitations : un cinquième du
+    /// plafond avant la limite des autres courriels (100 sur 250), pour ne pas
+    /// prendre toute leur part. Au moins un par 24 heures, quel que soit le plafond.
     fn limite_en_nombre(&self) -> i64 {
         self.limite(Rang::Autre) - i64::from(self.max_par_jour) / 5
     }
@@ -325,7 +329,8 @@ impl Courrier {
             }
             Plafond::Jour
         } else if jour >= reglages.limite(rang) {
-            if !self.reserve_signalee.swap(true, Ordering::Relaxed) {
+            // Une invitation refusée a déjà sa ligne au journal (`parrainage`).
+            if rang == Rang::Autre && !self.reserve_signalee.swap(true, Ordering::Relaxed) {
                 tracing::error!(
                     max = reglages.max_par_jour,
                     "courrier : la part gardée aux inscriptions est atteinte, les autres courriels sont refusés avant qu'une place se libère"

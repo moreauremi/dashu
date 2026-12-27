@@ -131,6 +131,37 @@ async fn l_envoi_part_vers_la_bonne_adresse_avec_le_lien() {
 }
 
 #[tokio::test]
+async fn les_invitations_laissent_une_part_aux_mots_de_passe_oublies() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let remplir = async |n: i64| {
+        sqlx::query(
+            "WITH RECURSIVE t(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM t WHERE i < ?1)
+             INSERT INTO courrier_envois (envoye_le, destinataire) SELECT ?2, 'x' FROM t",
+        )
+        .bind(n)
+        .bind(dashu::time::now())
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    };
+    // 99 courriels partis sur 250 : la dernière invitation du jour passe.
+    remplir(99).await;
+    inviter(&mut alice, NOUVEAU).await;
+    attendre(&banc.faux, 1).await;
+    // Au centième, elles s'arrêtent, avec la même réponse à l'écran.
+    let page = inviter(&mut alice, "une.autre@perso.test").await;
+    assert!(page.body.contains(NEUTRE), "{}", page.body);
+    pas_plus_de(&banc.faux, 1).await;
+    // « Mot de passe oublié » va jusqu'à 150, pas plus loin.
+    remplir(49).await;
+    crate::reinit::demander(&banc.app, ALICE).await;
+    assert_eq!(attendre(&banc.faux, 2).await[1].a, [ALICE]);
+    crate::reinit::demander(&banc.app, BOB).await;
+    pas_plus_de(&banc.faux, 2).await;
+}
+
+#[tokio::test]
 async fn le_lien_cree_un_compte_personnel_lie_au_parrain_et_le_compteur_suit() {
     let banc = banc().await;
     let mut alice = banc.app.logged_in(ALICE).await;
