@@ -65,6 +65,8 @@
 .scene{--air:clamp(46px,5.6vw,72px);position:relative;padding:var(--air) var(--marge) 0}
 .scene>picture{display:block;width:min(100%,1180px);margin:auto}
 .scene img{display:block;width:100%;height:auto;border-radius:clamp(14px,1.3vw,20px);box-shadow:0 0 0 1px rgb(0 0 0/.08),0 30px 60px -24px rgb(0 0 0/.45)}
+/* La capture sombre se confond avec le ciel de nuit et avec le sol : un filet clair d'un pixel la détache. */
+@media (prefers-color-scheme:dark){.scene img{box-shadow:0 0 0 1px rgb(255 255 255/.2),0 30px 60px -24px rgb(0 0 0/.45)}}
 .horizon{position:absolute;z-index:-1;inset:auto 0 -1px;height:48%;background:var(--bg)}
 .horizon svg{position:absolute;bottom:calc(100% - 1px);width:100%;fill:var(--bg)}
 .aile{position:absolute;z-index:1;top:var(--air);right:max(7vw,calc(50vw - 540px));width:clamp(46px,5.6vw,84px);fill:var(--mots);transform:translateY(-98%) rotate(-3.6deg)}
@@ -96,7 +98,7 @@
 .visite ol{display:grid;gap:64px;max-width:920px;margin:auto}
 .visite h3{font-size:clamp(24px,2.15vw,40px);font-weight:600;line-height:1.2;letter-spacing:-.04em}
 .visite li h3{margin-bottom:20px}
-.visite img{display:block;width:100%;height:auto;border-radius:clamp(12px,1.1vw,18px);border:1px solid var(--border)}
+.visite img{display:block;width:100%;height:auto;border-radius:clamp(12px,1.1vw,18px);border:1px solid light-dark(var(--border),var(--border-strong))}
 @media (min-height:480px) and (prefers-reduced-motion:no-preference){
   /* Une étape : trois quarts d'écran, jamais moins qu'un coup de pouce (620 px). */
   [data-heure] .visite{height:calc(100svh + 5*max(75svh,620px));padding-block:0}
