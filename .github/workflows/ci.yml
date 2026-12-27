@@ -579,11 +579,11 @@ jobs:
           build-args: |
             DASHU_COMMIT=${{ github.sha }}
             JOBS_CARGO=${{ env.JOBS_CARGO }}
-      - name: Taille de l'image (cible de la spec, moins de 30 Mo)
+      - name: Taille de l'image (cible de la spec, moins de 50 Mo)
         run: |
           size=$(docker image inspect dashu:ci --format '{{.Size}}')
           echo "Image ${{ matrix.arch }} : $((size / 1024 / 1024)) Mo ($size octets)" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$size" -lt $((30 * 1024 * 1024))
+          test "$size" -lt $((50 * 1024 * 1024))
       - name: L'image démarre et répond sur /health
         run: |
           docker run -d --name dashu --read-only \
@@ -689,7 +689,7 @@ jobs:
 
   # Le binaire de la mémoire de Claude (avec la recherche vectorielle : candle), son
   # archive et son installation pour de vrai. Un job à part : le build release de
-  # l'image (LTO, un seul thread de génération) et celui-ci, deux compilations
+  # l'image et celui-ci, deux compilations
   # indépendantes, tournent chacun sur sa machine au lieu de se suivre. Aucun cache
   # (rien qu'un job puisse écrire n'est relu) et aucun droit d'écriture sur ghcr.io.
   memoire:
@@ -718,7 +718,7 @@ jobs:
         run: bash deploy/pc-ci/memoire-vm.sh preparer
       # Le binaire de la mémoire n'est pas celui de l'image : il porte en plus la
       # recherche vectorielle (option `vecteurs`, candle), que l'image n'a pas
-      # pour rester sous 30 Mo. Étape `binaire-memoire` du Dockerfile, extraite
+      # pour rester légère. Étape `binaire-memoire` du Dockerfile, extraite
       # dans binaire-memoire/.
       - name: Construire le binaire de la mémoire (avec la recherche vectorielle)
         uses: docker/build-push-action@v6

@@ -97,7 +97,7 @@ libc = "0.2.191"
 [features]
 # Les binaires du serveur (dashu et la mémoire, publiés par le job `binaires`
 # de la CI) ont la recherche vectorielle. L'image Docker, elle, est compilée
-# sans (`--no-default-features`, voir le Dockerfile) pour rester sous 30 Mo.
+# sans (`--no-default-features`, voir le Dockerfile) pour rester légère (50 Mo au plus).
 default = ["vecteurs"]
 vecteurs = ["dep:candle-core", "dep:candle-nn", "dep:tokenizers"]
 # Démo statique de dashu.dev/demo (src/demo, commande `dashu demo-export`).
@@ -117,11 +117,11 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 rsa = { version = "0.9.10", features = ["getrandom"] }
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+# « thin » et 16 unités : le binaire se fabrique sur tous les cœurs, contre une taille plus
+# grande (image de 50 Mo au plus, décision de Rémi du 27 décembre 2026 ; 30 avant).
+lto = "thin"
+codegen-units = 16
 strip = true
-# Taille avant vitesse : à opt-level 3 l'image dépassait 30 Mo (spec). Mesuré
-# sur le PC (--no-default-features) : 32,97 Mo à 3, 26,2 Mo à « s ».
 opt-level = "s"
 
 # Les dépendances sont optimisées même en debug : Argon2 et SQLite sont

@@ -3891,7 +3891,7 @@ EOF
   [ -n "$rv" ] || fail "rust-toolchain.toml : version exacte attendue (X.Y.Z)"
   [ "$(grep -cF "uses: dtolnay/rust-toolchain@$rv" .github/workflows/ci.yml)" = "$(grep -c 'uses: dtolnay/rust-toolchain@' .github/workflows/ci.yml)" ] ||
     fail "ci.yml : Rust $rv dans chaque job, comme rust-toolchain.toml"
-  grep -qxF "FROM rust:$rv-alpine AS deps" Dockerfile || fail "Dockerfile : image rust:$rv-alpine, comme rust-toolchain.toml"
+  grep -qxF "FROM rust:$rv-alpine AS base" Dockerfile || fail "Dockerfile : image rust:$rv-alpine, comme rust-toolchain.toml"
   for f in deploy/lxc/install.sh deploy/atelier/install.sh deploy/pc-ci/construire-deps.sh; do
     if ! grep -qF "$rv" "$f" || grep -qE 'default-toolchain stable|rustup update' "$f"; then
       fail "$f : Rust $rv, comme rust-toolchain.toml"

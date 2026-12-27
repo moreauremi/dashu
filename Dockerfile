@@ -7,13 +7,13 @@
 # rien d'autre à mettre à jour ni à attaquer que dashu lui-même.
 #
 # L'image est compilée SANS l'option `vecteurs` (recherche vectorielle de la
-# mémoire : candle et tokenizers) pour rester sous 30 Mo. L'archive `dashu` (serveur
+# mémoire : candle et tokenizers) pour rester sous 50 Mo. L'archive `dashu` (serveur
 # LXC) est ce même binaire, extrait de l'image par la CI. Seule l'archive
 # `dashu-memoire` porte `vecteurs` : étape `binaire-memoire`, que la CI
 # construit à part (`--target binaire-memoire`) ; l'image ne la construit pas.
 
-# ---------- Dépendances, sans l'option `vecteurs` ----------
-FROM rust:1.100.1-alpine AS deps
+# ---------- Outils et squelette, communs aux deux binaires ----------
+FROM rust:1.100.1-alpine AS base
 
 # gcc et musl-dev : SQLite (embarqué par sqlx) et ring (TLS) contiennent du C.
 RUN apk add --no-cache gcc musl-dev
@@ -24,20 +24,20 @@ WORKDIR /src
 # sans base de données sous la main.
 ENV SQLX_OFFLINE=true
 
-# Nombre de caisses compilées en même temps : vide, celui de cargo (un par cœur) ; la CI du PC de Rémi
-# (15 Gio de mémoire, machines de 5 Gio) le plafonne à 3 pour que la compilation tienne en mémoire.
-ARG JOBS_CARGO=""
-
 # Dépendances d'abord, dans leur propre couche : tant que Cargo.toml, Cargo.lock
 # et build.rs ne changent pas, Docker (et le cache `type=gha` de la CI, qui ne
 # garde que les couches, pas les montages de cache) ne les recompile pas.
 # build.rs est le vrai : sans dossier static/, il écrit une table vide.
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY .cargo .cargo
+RUN mkdir src && touch src/lib.rs && echo 'fn main() {}' > src/main.rs
+
+# ---------- Dépendances, sans l'option `vecteurs` ----------
+FROM base AS deps
+# Nombre de caisses compilées en même temps : vide, celui de cargo (un par cœur) ; la CI du PC de Rémi
+# (15 Gio de mémoire, machines de 5 Gio) le plafonne à 3 pour que la compilation tienne en mémoire.
+ARG JOBS_CARGO=""
 RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
-    && mkdir src \
-    && touch src/lib.rs \
-    && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked --no-default-features
 
 # ---------- Compilation de l'image (sans `vecteurs`) ----------
@@ -63,7 +63,7 @@ RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
 
 # ---------- Binaire de la mémoire (avec `vecteurs`, options par défaut) ----------
 # Même schéma : les dépendances de candle dans leur couche, puis le vrai code.
-FROM deps AS deps-serveur
+FROM base AS deps-serveur
 ARG JOBS_CARGO=""
 RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
     && cargo build --release --locked

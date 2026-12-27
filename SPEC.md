@@ -241,7 +241,7 @@ Les cibles sont mesurées sur le serveur homelab réel, via Cloudflare, depuis u
 | Temps de réponse serveur d'une page (hors réseau) | < 20 ms |
 | Score Lighthouse Performance (mobile) | ≥ 95 |
 | Mémoire du binaire au repos | < 50 Mo |
-| Taille de l'image Docker | < 30 Mo |
+| Taille de l'image Docker | < 50 Mo (30 jusqu'au 27 décembre 2026) |
 
 Moyens imposés :
 
@@ -1546,7 +1546,7 @@ L'installation s'adresse aussi à d'autres personnes que Rémi. Le travail se fa
 - Deux **canaux**, c'est-à-dire deux suites de versions qu'une installation peut suivre :
   - `v1` : à chaque push sur la branche `v1`, une fois la CI verte, la pré-version `canal-v1` est remplacée. C'est le canal du serveur de Rémi (x86_64) : **x86_64 seulement** (décision de Rémi du 19 décembre 2026, la compilation ARM de GitHub prenant 27 minutes) ; aarch64 n'est construit que pour un tag, et un Raspberry Pi suit le canal `stable`.
   - `stable` : chaque tag `vX.Y.Z` crée une version, en x86_64 et en aarch64. C'est le canal par défaut des autres installations.
-- **Image Docker** `ghcr.io/moreauremi/dashu`, pour amd64 et arm64 (`v1` : amd64 seulement), construite à partir des mêmes binaires. Tags : `v1`, `X.Y.Z` et `latest` (la dernière version stable). Elle fait moins de 30 Mo, comme aujourd'hui.
+- **Image Docker** `ghcr.io/moreauremi/dashu`, pour amd64 et arm64 (`v1` : amd64 seulement), construite à partir des mêmes binaires. Tags : `v1`, `X.Y.Z` et `latest` (la dernière version stable). Elle fait moins de 50 Mo.
 - Les outils de conversion (ffmpeg, pandoc, Typst, Ghostscript, heif-dec) restent hors du binaire et de l'image : l'installateur les propose.
 
 ### Étape 2 : l'installateur pose les questions
@@ -1664,7 +1664,7 @@ La section Installer de dashu.dev donne la commande en une ligne et la variante 
 - [x] Un envoi de doc ou de tests seuls ne reconstruit pas le binaire (job `changements` de `ci.yml`), `v1` comprise : sur `v1`, la comparaison part du commit de `canal-v1` (dernier binaire publié), et `canal-v1` n'est déplacée qu'à la fin de `publier` ; l'agent de validation propose le commit de `canal-v1`, pas le sommet (`dashu-update --commit S` refuse un commit sans binaire). Un nouveau tag `vX.Y.Z` construit toujours
 - [ ] Un push sur `v1` (CI verte) remplace la pré-version `v1` ; un tag `vX.Y.Z` crée une version ; chacune a les archives x86_64 et aarch64 et `SHA256SUMS`
 - [ ] Le binaire aarch64 démarre sur un runner ARM et répond à `/health`
-- [ ] L'image `ghcr.io/moreauremi/dashu` existe pour amd64 et arm64, fait moins de 30 Mo et répond à `/health`
+- [ ] L'image `ghcr.io/moreauremi/dashu` existe pour amd64 et arm64, fait moins de 50 Mo et répond à `/health`
 - [ ] Le binaire musl est mesuré contre le binaire actuel (mesures de STATUS) avant la bascule du serveur
 
 Étape 2 :
