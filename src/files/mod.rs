@@ -2194,7 +2194,7 @@ pub fn spawn_cleanup(state: AppState) {
 }
 
 /// Fichier partiel d'un envoi : `<dossier>/.envois/<id>.part`.
-fn part_path(dir: &FsPath, id: &str) -> PathBuf {
+pub(crate) fn part_path(dir: &FsPath, id: &str) -> PathBuf {
     dir.join(INCOMING).join(format!("{id}.part"))
 }
 

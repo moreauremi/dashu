@@ -681,3 +681,50 @@ async fn ni_l_adresse_ni_le_numero_du_compte_ne_restent() {
     let attendu = [("autre", ALICE), ("utilise", "")].map(|(a, b)| (a.into(), b.into()));
     assert_eq!(liens, attendu);
 }
+
+/// Un envoi commencé et une conversion en cours quittent aussi le disque : ceux
+/// du compte, et ceux d'un membre de ses espaces ; jamais ceux d'ailleurs.
+#[tokio::test]
+async fn les_envois_et_les_conversions_en_cours_quittent_le_disque() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (alice_id, bob_id) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let perso = app.space_id(ALICE, "perso").await;
+    let chez_bob = app.space_id(BOB, "ecole").await;
+    app.share_space(BOB, "ecole", ALICE).await;
+    let garde = alice.start_upload_in("a.pdf", 10, perso).await.body;
+    alice.put_chunk(&garde, 0, b"garde", true).await;
+    for client in [&mut alice, &mut bob] {
+        let id = client.start_upload_in("b.pdf", 10, chez_bob).await.body;
+        client.put_chunk(&id, 0, b"debut", true).await;
+    }
+    let dossier = |id: i64| dashu::tools::job_dir(&app.work_dir, id);
+    for (id, compte, espace) in [
+        (1, alice_id, perso),
+        (2, alice_id, chez_bob),
+        (3, bob_id, chez_bob),
+    ] {
+        sqlx::query(
+            "INSERT INTO jobs (id, user_id, space_id, kind, source_name, source_size, created_at, updated_at)
+             VALUES (?, ?, ?, 'compress', 'a.pdf', 1, 0, 0)",
+        )
+        .bind(id)
+        .bind(compte)
+        .bind(espace)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+        std::fs::create_dir_all(dossier(id)).unwrap();
+        std::fs::write(dossier(id).join("source.pdf"), b"contenu").unwrap();
+    }
+    assert_eq!(app.stored_files().len(), 3);
+
+    let done = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(done.location(), "/login?compte=supprime", "{}", done.body);
+
+    let restants = app.stored_files();
+    assert_eq!(restants.len(), 1, "{restants:?}");
+    assert!(restants[0].ends_with(format!("{garde}.part")));
+    assert_eq!([1, 2, 3].map(|id| dossier(id).exists()), [true, false, false]);
+}

@@ -83,7 +83,7 @@ dynamique src/files/mod.rs 9 : qui a envoyé un fichier : users lu seulement si 
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
 dynamique src/files/share.rs 1 : le lien à couper est-il à ce compte (booléen) ; l'accès au fichier est dans l'écriture qui suit
 dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
-dynamique src/settings/suppression.rs 3 : suppression d'un compte : email_tokens (son adresse) et colonnes à son numéro, à effacer ; aucune lecture de users
+dynamique src/settings/suppression.rs 5 : suppression d'un compte : email_tokens (son adresse) et colonnes à son numéro, à effacer ; ses envois et conversions en cours ; aucune lecture de users
 dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : validations (demandes de l'hôte, sans compte) et push_sent (clé de rappel au nom du premier administrateur), aucune lecture de users
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
 dynamique src/notes/cle.rs 9 : console de chiffrement des notes (Rémi) et témoin de la clé (une note ou un tableau), aucune donnée rendue à un compte

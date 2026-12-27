@@ -18,7 +18,7 @@
 //!    sessions, son adresse autorisée, son journal de quota et le compte ;
 //! 3. après le commit : la permission Google Agenda retirée chez Google (au
 //!    mieux ; le jeton est lu avant la transaction), puis les fichiers du
-//!    disque.
+//!    disque, envois et conversions en cours compris.
 
 use askama::Template;
 use axum::extract::{Path, State};
@@ -317,7 +317,7 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()>
         error => error,
     })?;
     // 2. La base, en une transaction.
-    let (keys, google_token) = match erase_in_db(state, user).await {
+    let (keys, google_token, en_cours) = match erase_in_db(state, user).await {
         Ok(done) => done,
         Err(error) => {
             tracing::error!(
@@ -335,6 +335,7 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()>
         crate::calendar::google::revoke(state, &token).await;
     }
     crate::trash::remove_from_disk(state, keys).await;
+    en_cours.effacer(state).await;
     if let Err(error) = crate::notes::prune_orphan_tags(&state.db, 0).await {
         tracing::warn!(?error, "ménage des tags après une suppression de compte");
     }
@@ -363,11 +364,39 @@ async fn forget_memory(state: &AppState, user: i64) -> AppResult<()> {
     }
 }
 
+/// Ce qui est sur le disque sans être encore un fichier rangé : les envois
+/// commencés et les dossiers des conversions.
+struct EnCours {
+    envois: Vec<String>,
+    taches: Vec<i64>,
+}
+
+impl EnCours {
+    /// Au mieux : le ménage de chaque heure repasse sur ce qui resterait.
+    async fn effacer(self, state: &AppState) {
+        use crate::tools::{job_dir, telechargeur};
+        if let Some(files) = &state.config.files {
+            for id in self.envois {
+                let _ = tokio::fs::remove_file(crate::files::part_path(&files.dir, &id)).await;
+            }
+        }
+        if let Some(travail) = &state.config.work_dir {
+            for id in self.taches {
+                let _ = tokio::fs::remove_dir_all(job_dir(travail, id)).await;
+                let _ = tokio::fs::remove_dir_all(telechargeur::job_dir(travail, id)).await;
+            }
+        }
+    }
+}
+
 /// Tout ce qui est en base, en une transaction. Rend les clés des fichiers à
-/// effacer du disque et le jeton Google (lu avant, révoqué par l'appelant
-/// après le commit). L'adresse autorisée est relue en base à chaque
-/// connexion : aucune relance de dashu n'est utile.
-async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Option<String>)> {
+/// effacer du disque, le jeton Google (lu avant, révoqué par l'appelant
+/// après le commit) et ce qui était en cours. L'adresse autorisée est relue en
+/// base à chaque connexion : aucune relance de dashu n'est utile.
+async fn erase_in_db(
+    state: &AppState,
+    user: i64,
+) -> AppResult<(Vec<String>, Option<String>, EnCours)> {
     let google_token = crate::calendar::google::refresh_token(state, user).await?;
     let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = ?", user)
         .fetch_one(&state.db)
@@ -448,6 +477,25 @@ async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Opt
     .execute(&mut *tx)
     .await?;
 
+    // Envois et conversions en cours : les siens, et ceux des membres de ses
+    // espaces, qui disparaissent aussi.
+    let en_cours = EnCours {
+        envois: sqlx::query_scalar(
+            "SELECT id FROM uploads
+              WHERE user_id = ?1 OR space_id IN (SELECT id FROM spaces WHERE user_id = ?1)",
+        )
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await?,
+        taches: sqlx::query_scalar(
+            "SELECT id FROM jobs
+              WHERE user_id = ?1 OR space_id IN (SELECT id FROM spaces WHERE user_id = ?1)",
+        )
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await?,
+    };
+
     // 4. Ses propres espaces, corbeilles comprises, et ce qui reste de ses
     // fichiers ailleurs (Temporaire) : les clés pour le disque.
     let own = sqlx::query_scalar!(
@@ -520,7 +568,7 @@ async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Opt
     // Les mots de ses notes quittent aussi l'index de recherche.
     crate::notes::cle::compacter_index(&mut tx).await?;
     tx.commit().await?;
-    Ok((keys, google_token))
+    Ok((keys, google_token, en_cours))
 }
 
 #[cfg(test)]
