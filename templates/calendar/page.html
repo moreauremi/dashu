@@ -87,10 +87,10 @@
 {% include "calendar/_grid.html" %}
 {% endif %}
 
-{#- Téléphone : « Aujourd'hui » et « + » au-dessus de la barre. Ils ne se replient pas
+{#- Téléphone : « Aujourd'hui » (quand on l'a quitté) et « + » au-dessus de la barre. Ils ne se replient pas
     quand on défile : le « aujourd'hui » et le « + » restent sous le pouce. -#}
 <div class="bar-search bar-seul bar-cal">
-  <a class="gbtn gbtn-txt glass" href="{{ today_href }}">Aujourd'hui</a>
+  <a class="gbtn gbtn-txt glass" href="{{ today_href }}" data-retour-jour{% if !ailleurs %} hidden{% endif %}>Aujourd'hui</a>
   {% if !groupe_href.is_empty() %}<a class="gbtn gbtn-txt glass" href="{{ groupe_href }}" aria-label="Agenda du groupe">Groupe</a>{% endif %}
   <a class="gbtn gbtn-big glass" href="{{ new_href }}" aria-label="Nouvel événement">{{ crate::assets::icon("plus")|safe }}</a>
 </div>

@@ -17074,8 +17074,13 @@ html {
     justify-content: space-between;
   }
 
+  /* Le « + » reste à droite quand « Aujourd'hui » n'est pas là. */
+  .bar-cal > .gbtn-big {
+    margin-left: auto;
+  }
+
   /* « Aujourd'hui », « Groupe » et « + » : une ligne, même à la plus grande taille. */
-  .bar-cal:has(.gbtn-txt + .gbtn-txt) .gbtn-txt {
+  .bar-cal:has(.gbtn-txt:not([hidden]) + .gbtn-txt) .gbtn-txt {
     padding: 0 12px;
   }
 

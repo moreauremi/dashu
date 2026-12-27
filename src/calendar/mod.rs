@@ -99,6 +99,8 @@ struct CalendarPage {
     prev_href: String,
     next_href: String,
     today_href: String,
+    /// La période affichée n'est pas celle d'aujourd'hui : le téléphone propose d'y revenir.
+    ailleurs: bool,
     week_href: String,
     day_href: String,
     month_href: String,
@@ -522,6 +524,11 @@ pub async fn page(
         prev_href: href(view_name, voisin(-1)),
         next_href: href(view_name, voisin(1)),
         today_href: href(view_name, today),
+        ailleurs: if is_month {
+            month_start(date, 0) != month_start(today, 0)
+        } else {
+            date != today
+        },
         week_href: href("week", vise),
         day_href: href("day", vise),
         month_href: href("month", date),

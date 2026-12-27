@@ -126,9 +126,16 @@ try {
   await p.waitForURL((u) => u.search.includes("view=day") && u.search.includes(`date=${jourParis(2)}`));
   assert.equal(await visible(p, ".cal-strip"), true, "toucher un jour ouvre le Jour");
 
-  // ---- « Aujourd'hui » et « + » ; ils ne se replient pas au défilement
-  await p.tap(".bar-cal a:has-text('Aujourd')");
+  // ---- « Aujourd'hui », seulement quand on l'a quitté, et « + » ; ils ne se replient pas au défilement
+  const retour = ".bar-cal a:has-text('Aujourd')";
+  await p.tap(retour);
   await p.waitForURL(new RegExp(`date=${aujourdhui}`));
+  await p.locator(retour).waitFor({ state: "hidden" });
+  await p.goto(`${s.base}/calendar?view=month&date=${aujourdhui}`);
+  await p.locator(retour).waitFor({ state: "hidden" });
+  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await p.locator(retour).waitFor({ state: "visible" });
+  await p.goto(`${s.base}/calendar?view=day&date=${aujourdhui}`);
   await p.evaluate(() => window.scrollTo(0, 400));
   await p.waitForTimeout(700);
   assert.ok(await visible(p, ".bar-cal .gbtn-big"), "le « + » reste là au défilement");

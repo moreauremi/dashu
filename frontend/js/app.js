@@ -204,6 +204,12 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const scroller = $(".cal-scroll");
     if (today && scroller && matchMedia("(max-width: 860px)").matches) scroller.scrollLeft = today.offsetLeft - $(".cal-corner").offsetWidth;
 
+    // Mois sur téléphone : « Aujourd'hui » revient dès que le défilement a quitté ce jour (le serveur a déjà
+    // réglé les autres vues, page.html).
+    const ceJour = $(".md.is-today");
+    const retourJour = $("[data-retour-jour]");
+    if (ceJour && retourJour) new IntersectionObserver(([e]) => (retourJour.hidden = e.isIntersecting)).observe(ceJour);
+
     // Île des espaces : quand elle défile (beaucoup d'espaces), l'espace actif
     // reste visible. scrollLeft et non scrollIntoView : la page ne bouge pas.
     const island = $("[data-island]");
