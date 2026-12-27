@@ -123,6 +123,24 @@ try {
   await p.waitForSelector('#w-tasks .check[aria-label="TP SQL"][aria-checked="false"]');
   await p.context().close();
 
+  // ---- Très grands écrans : un palier de zoom par largeur (1,1 dès 1 680 px, 1,25 dès 1 920, 1,5 dès 2 400), la taille
+  // réglée par l'utilisateur le multiplie encore, la page grandit d'autant, et l'île reste au milieu de l'écran.
+  const zoom = (p) => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--zoom")));
+  for (const [largeur, attendu, grand] of [[1600, 1, 1.12], [1679, 1, 1.12], [1680, 1.1, 1.23], [1920, 1.25, 1.4], [2560, 1.5, 1.68]]) {
+    p = await ouvrir(largeur, "/e/ecole/");
+    assert.equal(await zoom(p), attendu, `zoom à ${largeur} px`);
+    assert.equal(await p.evaluate(() => Math.round(document.querySelector("#sidebar").getBoundingClientRect().width)), Math.round(240 * attendu), "la page grandit vraiment");
+    const ile = await p.evaluate(() => { const b = document.querySelector(".island").getBoundingClientRect(); return (b.left + b.right) / 2 - innerWidth / 2; });
+    assert.ok(Math.abs(ile) <= 1, `l'île est centrée sur l'écran à ${largeur} px (${ile})`);
+    await sansDebord(p, `Accueil ${largeur}`);
+    await p.evaluate(() => document.querySelector("#app").setAttribute("data-size", "large"));
+    assert.equal(await zoom(p), grand, `taille d'interface 112 % à ${largeur} px`);
+    await sansDebord(p, `Accueil ${largeur}, 112 %`);
+    const [bx, hx] = await p.evaluate(() => { const r = document.querySelector("#rail").getBoundingClientRect(), i = document.querySelector(".island").getBoundingClientRect(); return [r.left - i.right, innerWidth - r.right]; });
+    assert.ok(bx >= 0 && hx >= 0, "l'île ne passe pas sous le rail");
+    await p.context().close();
+  }
+
   // ---- Téléphone : rien, et aucune demande de plus.
   demandes.length = 0;
   p = await ouvrir(390, "/e/ecole/files?type=notes", false);

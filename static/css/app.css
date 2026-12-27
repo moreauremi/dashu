@@ -526,6 +526,52 @@ mark {
   --zoom: 1.12;
 }
 
+/* Très grands écrans : un palier de zoom en plus, pour lire à un mètre. Les
+   tailles réglées par l'utilisateur gardent leur effet (× 0,9 et × 1,12). Des
+   nombres, pas un calc() : tasks.js lit --zoom avec parseFloat. La largeur
+   de mise en page ne descend jamais sous 1 527 px (1 680 / 1,1), hors taille de l'utilisateur. */
+@media (min-width: 1680px) {
+  .app {
+    --zoom: 1.1;
+  }
+
+  .app[data-size="small"] {
+    --zoom: 0.99;
+  }
+
+  .app[data-size="large"] {
+    --zoom: 1.23;
+  }
+}
+
+@media (min-width: 1920px) {
+  .app {
+    --zoom: 1.25;
+  }
+
+  .app[data-size="small"] {
+    --zoom: 1.125;
+  }
+
+  .app[data-size="large"] {
+    --zoom: 1.4;
+  }
+}
+
+@media (min-width: 2400px) {
+  .app {
+    --zoom: 1.5;
+  }
+
+  .app[data-size="small"] {
+    --zoom: 1.35;
+  }
+
+  .app[data-size="large"] {
+    --zoom: 1.68;
+  }
+}
+
 /* La barre latérale occupe la colonne de gauche, le contenu celle de droite.
    L'île flotte par-dessus (voir .island), centrée sur l'écran : elle ne bouge
    pas quand la barre se détache ou que le rail du jour s'ouvre. */
@@ -6196,15 +6242,6 @@ input.note-title[type="text"],
   .note-sheet .prose {
     font-size: 16px;
     line-height: 1.625;
-  }}
-
-@media (min-width: 1680px) {
-  .note-sheet {
-    max-width: calc(604px + 96px);
-  }
-
-  .note-sheet .prose {
-    font-size: 17px;
   }}
 
 .editor {
@@ -14295,11 +14332,6 @@ ol.month-grid {
     max-width: 568px;
   }}
 
-@media (min-width: 1680px) {
-  .journal-form .field {
-    max-width: 604px;
-  }}
-
 .journal-save {
   position: sticky;
   bottom: 0;
@@ -19358,12 +19390,6 @@ li > .msg-boutons {
 
   .app[data-rail="ouvert"] {
     --rail-w: var(--rail-l);
-  }
-}
-
-@media (min-width: 1680px) {
-  .app[data-rail] {
-    --rail-l: 400px;
   }
 }
 
