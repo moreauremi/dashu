@@ -173,6 +173,13 @@ try {
   await p.keyboard.press("?");
   await p.click("#aide .aide-x");
   await p.waitForFunction(() => !document.querySelector("#aide[open]"));
+  // Un lien de la fenêtre change de page ; la fenêtre ouverte n'entre pas dans l'historique : au retour, elle n'y est plus.
+  await p.keyboard.press("?");
+  await p.locator('#aide-contenu a[href="/?visite=1"]').click();
+  await p.waitForURL(/visite=1/);
+  await p.goBack();
+  await p.waitForURL(/\/tasks$/);
+  assert.equal(await p.locator("#aide[open]").count(), 0, "pas de fenêtre au retour arrière");
   // Ctrl + clic reste un vrai lien vers la page /aide.
   const [autre] = await Promise.all([p.context().waitForEvent("page"), lien.click({ modifiers: ["Control"] })]);
   await autre.waitForLoadState();
