@@ -161,6 +161,18 @@ try {
   for (const sel of [".mnav", ".cal-strip", ".bar-cal", ".minibar"]) assert.equal(await visible(b, sel), false, `bureau : ${sel} caché`);
   assert.ok(await visible(b, ".cal-head"));
   assert.ok(await visible(b, ".segmented"));
+  // Un cours : le nom en entier (trois lignes au plus), l'heure dessous, rien qui dépasse ; un cours court garde son nom.
+  const jour = new Date().toLocaleDateString("sv", { timeZone: "Europe/Paris" });
+  for (const [title, de, a] of [["Administration des systèmes et des réseaux", "08:00", "10:00"], ["Vie de classe", "11:00", "11:30"]]) await s.api("POST", "/events", { title, space: "perso", location: "Labo 3", date: jour, start: de, end: a });
+  await b.goto(`${s.base}/e/perso/calendar`);
+  const bloc = (nom) => b.locator(".cal-page .ev", { hasText: nom }).first().evaluate((e) => {
+    const r = (q) => { const x = e.querySelector(q).getBoundingClientRect(); return [x.top, x.bottom, x.right].map(Math.round); };
+    const n = e.querySelector("strong");
+    return { bloc: [e.getBoundingClientRect().bottom, e.getBoundingClientRect().right].map(Math.round), nom: r("strong"), lignes: Math.round(n.getBoundingClientRect().height / 16), heure: r(".ev-h") };
+  });
+  const long = await bloc("Administration des systèmes"), court = await bloc("Vie de classe");
+  assert.ok(long.lignes >= 2 && long.lignes <= 3 && long.heure[0] >= long.nom[1] - 1 && long.heure[1] <= long.bloc[0], `nom puis heure : ${JSON.stringify(long)}`);
+  assert.ok(court.lignes === 1 && court.nom[2] <= court.bloc[1], `cours court : ${JSON.stringify(court)}`);
   await b.setViewportSize({ width: 900, height: 700 });
   await b.goto(`${s.base}/e/perso/calendar`);
   await b.waitForTimeout(600);

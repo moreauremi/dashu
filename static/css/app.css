@@ -8636,6 +8636,132 @@ html:has(.cal-rendre) {
   display: none;
 }
 
+/* Hors de la Semaine, ces enveloppes ne changent rien. */
+.ev-quoi {
+  display: contents;
+}
+
+.ev-time i {
+  font-style: normal;
+}
+
+/* Semaine, ordinateur : le nom sur trois lignes au plus, l'heure dessous, la salle dessous (en Perso, l'espace devant).
+   Ce qui n'a pas sa ligne entière part dans une seconde colonne, hors du bloc : jamais une ligne coupée en deux. */
+@media (min-width: 861px) {
+  .cal-page[data-vue="semaine"] .ev {
+    flex-flow: column wrap;
+    align-content: flex-start;
+    column-gap: 8px;
+    padding: 3px 2px 3px 5px;
+  }
+
+  .cal-page[data-vue="semaine"] .ev strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    flex: none;
+    width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-quoi {
+    container: ev-quoi / size;
+    display: grid;
+    flex: 1 1 16px;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    width: 100%;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-time {
+    display: contents;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-time > i {
+    display: none;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-lieu > i {
+    white-space: pre;
+  }
+
+  .cal-page[data-vue="semaine"] :is(.ev-h, .ev-details) {
+    grid-column: 1 / -1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-h {
+    letter-spacing: -0.01em;
+  }
+
+  .cal-page[data-vue="semaine"] :is(.ev-space, .ev-lieu) {
+    grid-row: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-lieu:not(.ev-space ~ *) {
+    grid-column: 1 / -1;
+  }
+
+  .cal-page[data-vue="semaine"] .ev-lieu:not(.ev-space ~ *) > i {
+    display: none;
+  }
+
+  @container ev-quoi (max-height: 31px) {
+    :is(.ev-space, .ev-lieu) { display: none; }
+  }
+
+  @container ev-quoi (max-height: 47px) {
+    .cal-page[data-vue="semaine"] .ev-details { display: none; }
+  }
+
+  /* Colonne étroite (cours qui se chevauchent, 112 %) : l'heure passe sur deux lignes, ou montre son début seul ;
+     en Perso, l'espace sans la salle. À trois ou quatre de front, il ne reste que le nom. */
+  @container ev-quoi (max-width: 87px) {
+    .cal-page[data-vue="semaine"] .ev-h { white-space: normal; }
+    .ev-space ~ .ev-lieu { display: none; }
+  }
+
+  @container ev-quoi (max-width: 87px) and (max-height: 47px) {
+    :is(.ev-space, .ev-lieu) { display: none; }
+  }
+
+  @container ev-quoi (max-width: 87px) and (max-height: 31px) {
+    .ev-h { max-height: 16px; }
+  }
+
+  @container ev-quoi (max-width: 48px) {
+    .ev-h { max-height: 16px; }
+  }
+
+  @container ev-quoi (max-width: 38px) {
+    .ev-time > * { display: none; }
+  }
+
+  /* 50 à 65 minutes : deux lignes en tout. */
+  .cal-page[data-vue="semaine"] .ev.is-medium strong {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* Moins de 50 minutes : le nom sur une ligne, au milieu ; l'heure dessous si elle tient. */
+  .cal-page[data-vue="semaine"] .ev.is-compact {
+    align-items: stretch;
+    justify-content: center;
+    gap: 0 8px;
+    padding-block: 0;
+  }
+
+  .cal-page[data-vue="semaine"] .ev.is-compact strong {
+    display: block;
+    max-width: none;
+    white-space: nowrap;
+  }}
+
 /* Cours terminé : désaturé, le contraste du texte ne change pas. */
 .ev.is-past {
   filter: saturate(0.3);

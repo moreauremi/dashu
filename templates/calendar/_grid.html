@@ -27,8 +27,11 @@
         <article class="ev ev-c{{ ev.color }} gs{{ ev.start_slot }} ge{{ ev.end_slot }} k{{ ev.columns }} p{{ ev.column }} {{ ev.density }}{% if ev.past %} is-past{% endif %}"{% if !ev.tag_color.is_empty() %} data-space="{{ ev.tag_color }}"{% endif %}
                  role="listitem" title="{% if !ev.tag.is_empty() %}{{ ev.tag }} · {% endif %}{{ ev.subject }} · {{ ev.time }}{% if !ev.location.is_empty() %} · {{ ev.location }}{% endif %}">
           <strong>{{ ev.subject }}</strong>
-          <span class="ev-time">{% if !ev.tag.is_empty() %}<b class="ev-space" data-accent="{{ ev.tag_color }}">{{ ev.tag }}</b> · {% endif %}{{ ev.time }}{% if !ev.location.is_empty() %} · {{ ev.location }}{% endif %}</span>
-          {% if !ev.details.is_empty() %}<span class="ev-details">{{ ev.details }}</span>{% endif %}
+          {#- .ev-quoi et .ev-lieu ne servent qu'à la Semaine : l'heure et la salle y ont chacune leur ligne. -#}
+          <div class="ev-quoi">
+            <span class="ev-time">{% if !ev.tag.is_empty() %}<b class="ev-space" data-accent="{{ ev.tag_color }}">{{ ev.tag }}</b><i> · </i>{% endif %}<span class="ev-h">{{ ev.time }}</span>{% if !ev.location.is_empty() %}<span class="ev-lieu"><i> · </i>{{ ev.location }}</span>{% endif %}</span>
+            {% if !ev.details.is_empty() %}<span class="ev-details">{{ ev.details }}</span>{% endif %}
+          </div>
           {#- Toute la case ouvre la page du moment. -#}
           <a class="ev-link" href="{{ ev.href }}" aria-label="Ouvrir « {{ ev.subject }} »"></a>
         </article>

@@ -1,7 +1,7 @@
 //! Agenda : lecture du flux iCal d'exemple (format Pronote), heure d'été,
 //! affichage jour/semaine, comportement quand la synchro échoue.
 
-use crate::common::{ALICE, TestApp};
+use crate::common::{ALICE, TestApp, between};
 use axum::http::StatusCode;
 use dashu::calendar::ical::{self, ParsedEvent};
 use dashu::calendar::sync;
@@ -148,6 +148,9 @@ async fn vue_semaine() {
             .body
             .contains("Vue d&#39;ensemble de tous les espaces")
     );
+    // L'heure et l'espace sont à part : la Semaine leur donne chacun leur ligne.
+    let cours = between(&perso.body, "<div class=\"ev-quoi\">", "</div>").expect("cours");
+    assert!(cours.contains(">École</b><i> · </i><span class=\"ev-h\">"));
     assert!(
         perso
             .body
