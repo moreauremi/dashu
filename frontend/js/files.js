@@ -373,6 +373,8 @@
     }
   }
 
+  let relecture = Promise.resolve();
+
   /** Recharge la liste de la page (Fichiers ou Outils). */
   async function refreshList() {
     const results = $("#file-results, #tool-results");
@@ -390,13 +392,17 @@
       if (refus.length) queue().append(...refus);
       return;
     }
-    const target = `#${results.id}`;
-    // L'adresse entière : dans l'onglet Fichiers, ?dossier=… dit quel dossier.
-    const liste = window.htmx.ajax("GET", location.pathname + location.search, { target, select: target, swap: "outerHTML" });
-    // La jauge du quota (onglet Fichiers) suit le nouvel usage. Demandée par #main, et non par la page : htmx ne garde
-    // qu'une requête en attente par élément, et la jauge y prenait la place de la liste d'un second envoi.
-    const gauge = "#quota-gauge";
-    if ($(gauge)) liste.then(() => window.htmx.ajax("GET", location.pathname + location.search, { source: "#main", target: gauge, select: gauge, swap: "outerHTML" }));
+    // Une relecture à la fois, demandée par la liste elle-même : htmx fige la cible à l'appel, et une demande mise en
+    // attente écrirait dans la liste que la précédente vient de retirer. La jauge du quota vient avec.
+    relecture = relecture
+      .then(() => {
+        const liste = $("#file-results, #tool-results");
+        // L'adresse entière : dans l'onglet Fichiers, ?dossier=… dit quel dossier.
+        const page = location.pathname + location.search;
+        const quoi = { source: liste, target: liste, select: `#${liste?.id}`, selectOOB: "#quota-gauge", swap: "outerHTML" };
+        return liste && window.htmx.ajax("GET", page, quoi);
+      })
+      .catch(() => {});
   }
 
   // --- Bouton : sélecteur de fichiers

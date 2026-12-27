@@ -1458,7 +1458,7 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] En-têtes sur une ligne, filtres à l'habit du sélecteur, aujourd'hui en gras et en encre, île des espaces centrée sur l'écran.
 - [x] Touches visibles dans le menu, « ? » ouvre leur liste, commandes en français, « / » cherche.
 - [x] Téléphone : un seul « + » dans Fichiers, page Plus et Agenda allégés.
-- [x] Deux envois rapprochés : la jauge ne prend plus la place de la liste (cause de l'essai `fichiers-ios` instable).
+- [x] Deux envois rapprochés : la jauge ne prend plus la place de la liste (cause de l'essai `fichiers-ios` instable). La relecture elle-même passait par une liste déjà retirée : une à la fois, maintenant.
 - [x] La page d'export dit que les fiches 1Life n'y sont pas, à qui a cet outil.
 - [ ] Non essayé : Safari, Firefox, vrai iPhone, lecteur d'écran.
 

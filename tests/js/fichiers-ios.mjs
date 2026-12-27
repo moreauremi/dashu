@@ -228,13 +228,20 @@ try {
 
   // ---- Deux envois rapprochés, serveur lent : les deux arrivent dans la liste, sans recharger la page
   p = await ouvrir(await contexte(1280), "/e/perso/files");
+  // La réponse tarde, pas la demande : la première liste ne connaît pas encore le second fichier.
   await p.route(/\/files(\?|$)/, async (r) => {
-    if (r.request().method() === "GET") await new Promise((f) => setTimeout(f, 800));
-    await r.continue().catch(() => {});
+    if (r.request().method() !== "GET") return r.continue().catch(() => {});
+    const response = await r.fetch().catch(() => null);
+    await p.waitForTimeout(800).catch(() => {});
+    if (response) await r.fulfill({ response }).catch(() => {});
   });
+  // Les 90 notes d'au-dessus ont l'heure à la seconde : un fichier de la même seconde passerait après elles.
+  await p.waitForTimeout(1100);
+  // Le second arrive pendant que la liste se relit pour le premier.
+  const relue = p.waitForRequest((r) => r.method() === "GET" && /\/files$/.test(r.url()));
   for (const nom of ["envoi-un.txt", "envoi-deux.txt"]) {
     await p.setInputFiles("[data-upload-input] >> nth=0", { name: nom, mimeType: "text/plain", buffer: Buffer.from(nom) });
-    await p.waitForResponse((r) => r.request().method() === "POST");
+    await relue;
   }
   for (const nom of ["envoi-un.txt", "envoi-deux.txt"]) await p.waitForSelector(`.file-list a:has-text("${nom}")`, { timeout: 10000 });
   await p.unrouteAll({ behavior: "ignoreErrors" });
