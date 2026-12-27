@@ -89,7 +89,9 @@ pub async fn home(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         return Ok(back);
     }
     let jour = aujourdhui();
-    let scope = ctx.scope(false);
+    // Tous les espaces du compte, quel que soit l'espace actif : un paquet
+    // créé dans Perso se voit et se révise aussi depuis École.
+    let scope = None;
     let paquets = super::paquets(&state.db, ctx.user.id, scope, jour).await?;
     let place = place_du_jour(&state.db, ctx.user.id, jour).await?;
     let dues: i64 = paquets.iter().map(|p| p.dues).sum();
@@ -126,7 +128,11 @@ pub async fn home(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
                 id: p.id,
                 nom: p.nom.clone(),
                 resume: resume(p),
-                tag: ctx.tag_of(p.space_id),
+                // Chaque paquet dit son espace, y compris l'espace actif.
+                tag: ctx.space_by_id(p.space_id).map(|s| SpaceTag {
+                    name: s.name.clone(),
+                    color: s.color.clone(),
+                }),
             })
             .collect(),
         spaces: ctx.spaces.clone(),
@@ -450,7 +456,7 @@ pub async fn seance_page(
         return Ok(back);
     }
     let jour = aujourdhui();
-    let scope = ctx.scope(false);
+    let scope = None; // comme l'accueil : la séance reprend tous les espaces
     let s = seance(&state.db, ctx.user.id, scope, jour).await?;
     let pause = query.fait >= PAR_SEANCE && !s.file.is_empty();
     let carte = if pause { None } else { s.file.first().cloned() };

@@ -1961,3 +1961,51 @@ async fn la_limite_de_5000_fiches_ne_compte_que_les_fiches_du_compte() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn la_page_montre_les_paquets_de_tous_les_espaces_chacun_avec_le_sien() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    allumer(&mut alice).await;
+    allumer(&mut bob).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let p = paquet_sql(&app, perso, "Maths-de-perso").await;
+    carte_sql(&app, p, "Q1", "R1").await;
+    carte_sql(&app, p, "Q2", "R2").await;
+    let e = paquet_sql(&app, ecole, "Reseaux-d-ecole").await;
+    carte_sql(&app, e, "Q3", "R3").await;
+    // Un paquet d'un autre compte, dans un espace que celui-ci ne lit pas.
+    let ecole_bob = app.space_id(BOB, "ecole").await;
+    let b = paquet_sql(&app, ecole_bob, "Secret-de-bob").await;
+    carte_sql(&app, b, "Q4", "R4").await;
+
+    // Depuis École : les deux paquets d'Alice, le compte des deux espaces, et
+    // la séance reprend les trois fiches.
+    let page = alice.get("/e/ecole/revisions").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("Maths-de-perso") && page.body.contains("Reseaux-d-ecole"));
+    assert!(!page.body.contains("Secret-de-bob"));
+    assert!(page.body.contains("<b>3</b> à revoir"), "{}", page.body);
+    let seance = alice.get("/e/ecole/revisions/seance").await;
+    assert!(seance.body.contains("3 à revoir"), "{}", seance.body);
+
+    // Où Révisions est masqué, les paquets ne comptent plus.
+    let alice_id = app.user_id(ALICE).await;
+    sqlx::query(
+        "INSERT INTO space_tools (user_id, space_id, tool, shown) VALUES (?, ?, 'revisions', 0)",
+    )
+    .bind(alice_id)
+    .bind(perso)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let page = alice.get("/e/ecole/revisions").await;
+    assert!(!page.body.contains("Maths-de-perso") && page.body.contains("Reseaux-d-ecole"));
+    assert!(page.body.contains("<b>1</b> à revoir"), "{}", page.body);
+
+    // Et Bob ne voit toujours rien de ce qui n'est pas à lui.
+    let page = bob.get("/e/ecole/revisions").await;
+    assert!(page.body.contains("Secret-de-bob") && !page.body.contains("Reseaux-d-ecole"));
+}

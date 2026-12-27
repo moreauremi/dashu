@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block title %}Révisions · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {#- Révisions (src/revisions) : ce qu'il y a à revoir aujourd'hui, et les paquets de
-    l'espace (de tous les espaces depuis Perso). Téléphone : en-tête de verre,
+    tous les espaces du compte, chacun avec le sien (sauf où l'outil est masqué). Téléphone : en-tête de verre,
     comme le Journal ; le bureau garde son .page-head. -#}
 {% block content %}
 {% let ios_back_href = "/plus" %}

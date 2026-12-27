@@ -255,7 +255,7 @@ pub struct Paquet {
 }
 
 /// Les paquets de l'espace `scope`, ou de tous les espaces visibles (hors
-/// archivés) si `scope` est `None`, avec le compte à revoir de ce compte.
+/// archivés, et hors ceux où le compte a masqué Révisions) si `scope` est `None`, avec le compte à revoir de ce compte.
 pub async fn paquets(
     db: &SqlitePool,
     user: i64,
@@ -277,6 +277,8 @@ pub async fn paquets(
            FROM rev_paquets p
           WHERE p.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
             AND (?2 IS NULL AND p.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL)
+                            AND p.space_id NOT IN (SELECT space_id FROM space_tools
+                                                    WHERE user_id = ?1 AND tool = 'revisions' AND NOT shown)
                  OR p.space_id = ?2)
           ORDER BY p.nom COLLATE NOCASE, p.id",
     )
@@ -589,12 +591,15 @@ impl Seance {
 }
 
 /// Les fiches visibles du compte avec sa progression (`g`, vide pour une
-/// nouvelle). `?2` : l'espace, ou `NULL` pour tous les espaces non archivés.
+/// nouvelle). `?2` : l'espace, ou `NULL` pour tous les espaces non archivés
+/// où Révisions n'est pas masqué.
 const VISIBLES: &str = "FROM rev_cartes c
     JOIN rev_paquets p ON p.id = c.paquet_id
     LEFT JOIN rev_progres g ON g.carte_id = c.id AND g.user_id = ?1
     WHERE p.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
       AND (?2 IS NULL AND p.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL)
+                      AND p.space_id NOT IN (SELECT space_id FROM space_tools
+                                              WHERE user_id = ?1 AND tool = 'revisions' AND NOT shown)
            OR p.space_id = ?2)";
 
 /// Combien de fiches nouvelles la séance peut encore proposer aujourd'hui.
