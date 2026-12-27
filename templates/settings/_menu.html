@@ -16,6 +16,8 @@
       </a>
     </li>
     {% endfor %}
+    {#- Pas pour un compte d'école pendant le pilote (src/parrainage.rs). -#}
+    {% if !compte_ecole %}
     <li>
       <a href="/inviter">
         <span class="settings-menu-icon" aria-hidden="true">{{ crate::assets::icon("users")|safe }}</span>
@@ -26,6 +28,7 @@
         <span class="settings-menu-chevron" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
       </a>
     </li>
+    {% endif %}
     <li>
       <a href="/annonces">
         <span class="settings-menu-icon" aria-hidden="true">{{ crate::assets::icon("info")|safe }}</span>

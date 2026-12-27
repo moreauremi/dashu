@@ -538,6 +538,35 @@ async fn l_entree_est_dans_le_menu_de_tout_le_monde() {
 }
 
 #[tokio::test]
+async fn un_compte_d_ecole_n_invite_pas_sur_survol_pendant_le_pilote() {
+    let banc = banc().await;
+    sqlx::query("INSERT INTO organisations (id, nom, created_at) VALUES (9, 'Lycée test', 0)")
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET organisation_id = 9 WHERE email = ?")
+        .bind(BOB)
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    let mut bob = banc.app.logged_in(BOB).await;
+    // Ni l'entrée du menu, ni la page, ni l'envoi : et rien n'est créé ni envoyé.
+    assert!(!bob.get("/settings").await.body.contains("href=\"/inviter\""));
+    assert_eq!(bob.get("/inviter").await.status, StatusCode::NOT_FOUND);
+    let envoi = bob.post("/inviter", &[("email", NOUVEAU)]).await;
+    assert_eq!(envoi.status, StatusCode::NOT_FOUND);
+    pas_plus_de(&banc.faux, 0).await;
+    assert_eq!(
+        nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
+        0
+    );
+    // Un compte personnel garde le sien.
+    let mut alice = banc.app.logged_in(ALICE).await;
+    assert!(alice.get("/settings").await.body.contains("href=\"/inviter\""));
+    assert_eq!(alice.get("/inviter").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn si_le_parrain_supprime_son_compte_le_filleul_garde_le_sien() {
     let banc = banc().await;
     let mut alice = banc.app.logged_in(ALICE).await;

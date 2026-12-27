@@ -1,6 +1,7 @@
 //! Inviter quelqu'un, et le parrainage qui en résulte.
 //!
-//! 1. `GET`/`POST /inviter` (tout compte connecté, école ou non) : un champ
+//! 1. `GET`/`POST /inviter` (tout compte connecté, sauf un compte d'école
+//!    pendant le pilote : 404, voir [`pilote_ecole`]) : un champ
 //!    d'adresse. La réponse est **la même** que l'adresse ait déjà un compte,
 //!    une invitation en attente ou aucun des deux : personne ne sonde qui est
 //!    inscrit (ou d'une école), et rien ne part dans ces cas : une ligne
@@ -194,6 +195,18 @@ async fn envoyer(
     resultat
 }
 
+/// Pendant le pilote, un compte d'école n'invite personne sur Survol. Les autres
+/// invitations ne passent pas ici et ne changent pas : la personne référente
+/// invite les classes (« Gérer l'école »), chacun invite dans ses espaces.
+///
+/// raccourci : tout compte d'école, référente comprise ; à lever après le pilote.
+fn pilote_ecole(ctx: &Ctx) -> AppResult<()> {
+    if ctx.user.organisation_id.is_some() {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
 #[derive(Template)]
 #[template(path = "invitation/inviter.html")]
 struct InviterPage {
@@ -205,6 +218,7 @@ struct InviterPage {
 
 /// `GET /inviter`
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    pilote_ecole(&ctx)?;
     let ferme = if ctx.essai.is_some() {
         Some(crate::essai::SANS_INVITATION)
     } else if state.config.from_env.allowed_emails {
@@ -241,6 +255,7 @@ pub async fn inviter(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<InviterForm>,
 ) -> AppResult<Response> {
+    pilote_ecole(&ctx)?;
     let retour = || see_other("/inviter");
     // Un compte en essai n'invite pas (pas de chaîne de comptes gratuits) :
     // le refus ne dépend pas de l'adresse, donc ne dit rien d'elle.
