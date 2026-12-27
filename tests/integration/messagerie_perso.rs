@@ -9,7 +9,7 @@ use dashu::messagerie::accord::VERSION;
 use serde_json::{Value, json};
 
 use crate::app_connexion::telephone;
-use crate::common::{ALICE, BOB, Client, TestApp};
+use crate::common::{ALICE, BOB, Client, TestApp, between};
 use crate::messagerie::{API, a_deux, compter, corps, dire, envoyer, lire, liste, repondre};
 use crate::organisations::{A1, A2, deux_ecoles};
 
@@ -307,6 +307,15 @@ async fn sans_accord_ni_page_ni_joignable_ni_visible() {
         "Les messages ne sont pas chiffrés comme tes notes, et s&#39;effacent après 12 mois. Rémi"
     ));
     assert!(page.contains("accepte dès maintenant"));
+    // Trois lignes, puis tout le texte replié ; ce qui engage reste hors du pli, avec son lien.
+    let bref = between(&page, "class=\"msg-bref\"", "</ul>").expect("trois lignes");
+    assert_eq!(bref.matches("<li>").count(), 3);
+    assert!(bref.contains("pourrait les lire"));
+    let pli = between(&page, "class=\"msg-tout\"", "</details>").expect("tout lire");
+    assert_eq!(pli.matches("<p>").count(), 7);
+    let visible = page.replace(pli, "");
+    let cgu = between(&visible, "class=\"msg-cgu\"", "J&#39;accepte").expect("conditions");
+    assert!(cgu.contains("utilisation du 23 décembre 2026") && cgu.contains("href=\"/cgu\""));
     assert!(page.contains("avec qui tu partages un espace") && !page.contains("ton école"));
     let vue = liste(&mut bob).await;
     assert_eq!(vue["conversations"], json!([]));

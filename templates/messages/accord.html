@@ -15,10 +15,17 @@
 <section class="card" aria-labelledby="msg-accord">
   <header class="card-head"><h2 id="msg-accord">{{ conditions.titre }}</h2></header>
   <div class="card-body stack">
-    <p><a href="/cgu">Conditions d'utilisation</a> · <a href="/confidentialite">Confidentialité</a></p>
-    {% for texte in conditions.textes %}
-    <p>{{ texte }}</p>
-    {% endfor %}
+    <ul class="msg-bref" role="list">
+      {% for (icone, texte) in conditions.en_bref %}
+      <li>{{ crate::assets::icon(icone)|safe }}<span>{{ texte }}</span></li>
+      {% endfor %}
+    </ul>
+    <details class="msg-tout">
+      <summary>Tout lire</summary>
+      {% for texte in conditions.textes %}
+      <p>{{ texte }}</p>
+      {% endfor %}
+    </details>
     <form method="post" action="/messages/accord">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <input type="hidden" name="version" value="{{ conditions.version }}">
@@ -29,6 +36,8 @@
         <label class="check-row"><input type="radio" name="demandes" value="non"><span>{{ q.no }}</span></label>
       </fieldset>
       {% endif %}
+      {#- Jamais repliés : accepter engage. -#}
+      <p class="msg-cgu">{% if let Some(texte) = conditions.cgu %}{{ texte }}<br>{% endif %}<a href="/cgu">Conditions d'utilisation</a> · <a href="/confidentialite">Confidentialité</a></p>
       <button class="btn btn-primary" type="submit">{{ conditions.bouton }}</button>
     </form>
     {% if let Some(refuser) = conditions.refuser %}

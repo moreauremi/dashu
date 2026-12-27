@@ -9380,6 +9380,42 @@ ol.setup-hint {
   border: 0;
 }
 
+/* Avant d'ouvrir Messages : trois lignes, puis « Tout lire ». */
+.msg-bref {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.msg-bref li {
+  display: flex;
+  gap: 12px;
+}
+
+.msg-bref .i {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.msg-tout > summary {
+  width: fit-content;
+  padding-block: 10px;
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg-tout > p {
+  margin: 0 0 12px;
+}
+
+.msg-cgu {
+  margin: 0 0 16px;
+}
+
 /* « Quitter le groupe » : ce que deviennent les messages. */
 .msg-feuille > .hint {
   margin: 0;

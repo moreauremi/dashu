@@ -29,6 +29,9 @@ use crate::web::{self, AppError, AppResult, see_other};
 /// elles et avec la date citée dans [`conditions`].
 pub const VERSION: &str = "2026-12-23";
 
+/// Accepter Messages vaut accepter les CGU : dite dans [`conditions`], et sur le site à côté du bouton, sans déplier.
+const CGU: &str = "En acceptant, tu acceptes dès maintenant les conditions d'utilisation du 23 décembre 2026, dont les règles sur le signalement et la suspension.";
+
 /// Ce qui se passe si on retire son accord (Réglages, site et app).
 pub const RETRAIT: &str = "Fermer Messages : tu quittes tes groupes, plus personne ne peut t'écrire, et tes conversations à deux ne s'ouvrent plus chez toi. Tes messages restent chez les autres, 12 mois au plus après leur envoi. Si tu rouvres Messages, tu retrouves tes conversations à deux, pas tes groupes. Supprime avant les messages que tu ne veux pas laisser. Signale d'abord ce qui doit l'être.";
 
@@ -123,6 +126,12 @@ pub struct Conditions {
     pub titre: &'static str,
     #[serde(rename = "paragraphs")]
     pub textes: Vec<String>,
+    /// Le site : l'essentiel en trois lignes (icône, phrase), les textes derrière « Tout lire ».
+    #[serde(skip)]
+    pub en_bref: [(&'static str, &'static str); 3],
+    /// Le site : [`CGU`], tant qu'accepter Messages les fait accepter.
+    #[serde(skip)]
+    pub cgu: Option<&'static str>,
     #[serde(rename = "agree")]
     pub bouton: &'static str,
     /// Le bouton du refus ; `None` : déjà refusé.
@@ -173,13 +182,25 @@ pub fn conditions(state: &AppState, ouverture: Ouverture) -> Conditions {
                 "À partir du {}, Messages s'ouvre pour tous les comptes, sauf ceux qui ont choisi de ne pas l'ouvrir.",
                 time::date_long(time::paris_date(state.config.messagerie_pour_tous))
             ),
-            "En acceptant, tu acceptes dès maintenant les conditions d'utilisation du 23 décembre 2026, dont les règles sur le signalement et la suspension.".to_string(),
+            CGU.to_string(),
         ]);
     }
     Conditions {
         version: VERSION,
         titre: "Avant d'ouvrir Messages",
         textes,
+        en_bref: [
+            ("users", qui),
+            (
+                "eye",
+                "Tes messages s'effacent après 12 mois. Ils ne sont pas chiffrés comme tes notes : Rémi, qui héberge Survol, pourrait les lire, mais s'est engagé à ne pas le faire.",
+            ),
+            (
+                "alert",
+                "Un message signalé part chez l'administrateur de Survol, avec quelques messages autour.",
+            ),
+        ],
+        cgu: (!pour_tous).then_some(CGU),
         bouton: if pour_tous {
             "J'ai compris, ouvrir Messages"
         } else {
