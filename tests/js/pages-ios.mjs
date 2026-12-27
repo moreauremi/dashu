@@ -32,7 +32,15 @@ const preparer = async ({ cli, env, dir }) => {
   env.MEMOIRE_TOKEN = lancer(["memoire", "jeton", "creer", "pages", "ecriture"]).stdout.match(/mem_[0-9a-f]+/)[0];
   const service = spawn(bin.startsWith("/") ? bin : `${process.cwd()}/${bin}`, ["memoire"], { env: memoire, stdio: "ignore" });
   for (const outil of ["memoire", "1life"]) cli(["tools", "grant", EMAIL, outil]);
-  await new Promise((r) => setTimeout(r, 1500));
+  let prete = false;
+  for (let i = 0; i < 120 && !prete; i++) {
+    prete = await fetch(`${env.MEMOIRE_URL}/health`).then((r) => r.ok, () => false);
+    if (!prete) await new Promise((r) => setTimeout(r, 250));
+  }
+  if (!prete) {
+    service.kill();
+    throw new Error("la mémoire ne répond pas");
+  }
   return [service];
 };
 const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname, preparer });
