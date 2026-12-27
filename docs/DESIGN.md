@@ -30,6 +30,14 @@ Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo e
 - `J` ou le bouton l'ouvre et le replie ; le choix est gardé. Sans place, il passe par-dessus la page au lieu de la serrer.
 - **Replié, il parle en mots** : « Fin 15:30 » ou « Début 13:30 », « Retard 2 » ou « Tâches 2 ». Un mot au-dessus de chaque chiffre, aucun dessin à deviner ; rien à dire, rien d'affiché.
 
+## Les pages, sur ordinateur
+
+- **L'en-tête tient sur une ligne** : le titre, puis ce qui l'accompagne à sa droite (la phrase de l'Agenda et du Journal, la recherche de Fichiers), qui passe dessous si la place manque.
+- **Pas de rappel de l'espace au-dessus du titre** quand l'île le dit déjà ; il reste pour un espace archivé, absent de l'île.
+- **Le nom d'abord** : dans un cours de la semaine, trois lignes au plus, puis l'heure, puis la salle ; dans une liste de l'Accueil, le nom, puis l'espace et la date dessous.
+- **Deux colonnes selon la largeur du widget** (760 px), jamais celle de la fenêtre.
+- **Rien ne transparaît derrière l'île** : une bande de papier passe sous elle.
+
 ## Fichiers
 
 Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/files/_sections.html` et `_rangees.html`, « La liste d'un endroit » dans `static/css/app.css`.

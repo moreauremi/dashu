@@ -215,6 +215,8 @@ try {
   // Dernières notes : le nom, puis la date dessous.
   const note = await b.locator("#w-notes .note-links a").first().evaluate((a) => [a.querySelector(".note-link-title"), a.querySelector(".row-date")].map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
   assert.ok(note[1][0] >= note[0][1] - 1, `deux niveaux : ${JSON.stringify(note)}`);
+  // L'île : la bande de papier est derrière elle, et ne reçoit aucun clic.
+  assert.deepEqual(await b.evaluate(() => { const s = getComputedStyle(document.querySelector("#app"), "::after"); return [s.position, s.pointerEvents, Number(s.zIndex) < Number(getComputedStyle(document.querySelector(".island")).zIndex)]; }), ["sticky", "none", true]);
   // reloadBody (source: "#w-<type>") : au redimensionnement, chaque widget se recharge une fois. Sans `source`, htmx
   // lançait les requêtes depuis <body> et n'en gardait que la première et la dernière.
   const rechargements = [];

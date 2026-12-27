@@ -819,6 +819,26 @@ html.app-android {
   animation: none;
 }
 
+/* Ordinateur : une bande de papier derrière l'île, pour qu'aucun titre ne transparaisse coupé quand la page défile.
+   Toujours là, dans la marge du haut de .main (84 px) : au repos, papier sur papier, elle ne se voit pas. */
+@media (min-width: 861px) {
+  .app:has(> .island):not(:has(.editor-page))::after {
+    content: "";
+    position: sticky;
+    top: 0;
+    z-index: 14;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    height: 84px;
+    background: linear-gradient(var(--bg) 66px, transparent);
+    pointer-events: none;
+  }
+
+  .app[data-sidebar="floating"]:has(> .island)::after {
+    grid-column: 1;
+  }}
+
 /* Page éditeur : plein écran, pas d'île (changer d'espace y ramène aux notes). */
 .app:has(.editor-page) > .island {
   display: none;
