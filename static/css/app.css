@@ -1903,7 +1903,7 @@ select:focus-visible,
   }
 
   .chip[aria-current="true"],
-  .file-tools > .chip[aria-current="true"] {
+  .file-tools .chip[aria-current="true"] {
     background: var(--surface);
     color: var(--text);
     font-weight: 600;
@@ -7162,20 +7162,25 @@ input.note-title[type="text"],
   margin-bottom: 16px;
 }
 
+.file-menus {
+  display: flex;
+  gap: inherit;
+}
+
 .file-tools > .chips {
   flex: 1;
   min-width: 0;
   margin-bottom: 0;
 }
 
-.file-tools > .chip {
+.file-tools .chip {
   flex: none;
   background: none;
   cursor: pointer;
 }
 
 @media (max-width: 860px) {
-  .file-tools > .chip[aria-current="true"] {
+  .file-tools .chip[aria-current="true"] {
     background: var(--text);
   }}
 
@@ -7188,11 +7193,11 @@ input.note-title[type="text"],
     flex: none;
   }
 
-  .file-tools > .chip[popovertarget]:not(.chip[popovertarget] ~ .chip) {
+  .file-menus {
     margin-left: auto;
   }}
 
-.file-tools > .chip .i {
+.file-tools .chip .i {
   width: 14px;
   height: 14px;
 }
@@ -15359,7 +15364,7 @@ html {
     display: block;
   }
 
-  .file-tools > .chip.is-filtre {
+  .file-tools .chip.is-filtre {
     border-color: var(--text);
     background: var(--text);
     color: var(--bg);
