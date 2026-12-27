@@ -597,6 +597,11 @@ async fn les_pages_ne_montrent_pas_le_bouton() {
                 "{email} {page} : {bouton}"
             );
         }
+        // La fiche de la tâche ne propose que les espaces où elle peut aller.
+        let fiche = qui.get(&format!("/e/{slug}/tasks/{tache}")).await.body;
+        let choix = fiche.split("name=\"space_id\"").nth(1).unwrap();
+        let choix = choix.split("</select>").next().unwrap();
+        assert_eq!(choix.matches("<option").count() > 1, permis, "{email}");
     }
 }
 

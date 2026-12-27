@@ -88,9 +88,10 @@
         <label class="field">
           <span class="field-label">Espace</span>
           <select name="space_id">
-            {% for space in spaces %}
+            {#- La tâche d'un autre membre reste dans son espace (src/verrou.rs). -#}
+            {% for space in spaces %}{% if supprimable || space.id == space_id %}
             <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.nom_complet() }}</option>
-            {% endfor %}
+            {% endif %}{% endfor %}
           </select>
         </label>
 
