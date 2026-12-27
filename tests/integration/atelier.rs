@@ -119,7 +119,7 @@ fn le_css_des_micro_interactions() {
     // Ce que atelier.js pose : data-reveal, data-new, data-added, data-dissolve, data-still.
     for rule in [
         "[data-reveal] {",
-        ":is(.task, .board-card)[data-new] {",
+        ":is(.task, .board-card, .file-row)[data-new] {",
         "[data-added]",
         "input[data-dissolve] {",
         ".app[data-still]",
