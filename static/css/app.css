@@ -11079,7 +11079,7 @@ ol.setup-hint {
 }
 
 .hublot use {
-  transform: translate(121px, 107px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+  transform: translate(115px, 113px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
   transition: transform 240ms var(--ease);
 }
 
@@ -11106,7 +11106,7 @@ ol.setup-hint {
 
 @keyframes hublot-pose {
   from {
-    transform: translate(121px, 107px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+    transform: translate(115px, 113px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
   }
 }
 
