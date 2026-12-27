@@ -51,10 +51,21 @@ pub async fn mentions_legales() -> Response {
 #[template(path = "aide.html")]
 struct HelpPage;
 
+#[derive(Template)]
+#[template(path = "aide_fenetre.html")]
+struct HelpWindow;
+
 /// `GET /aide` : la FAQ, page publique sans session (lisible depuis la
-/// connexion).
-pub async fn help() -> Response {
-    html(HelpPage)
+/// connexion). Une requête htmx (la fenêtre d'aide de l'application, app.js)
+/// reçoit le même contenu sans la page autour : `Vary` garde les deux
+/// réponses distinctes dans le cache du navigateur.
+pub async fn help(headers: HeaderMap) -> Response {
+    let vary = [(header::VARY, "hx-request")];
+    if is_fragment_request(&headers) {
+        (vary, html(HelpWindow)).into_response()
+    } else {
+        (vary, html(HelpPage)).into_response()
+    }
 }
 
 /// Vrai si htmx demande un fragment à insérer dans la page (widget, liste,

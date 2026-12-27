@@ -19,7 +19,7 @@ async fn la_page_aide_est_publique_et_accessible() {
     assert!(!page.body.contains("<h3"));
     // 9 questions au plus, chacune repliable.
     let questions = page.body.matches("<summary>").count();
-    assert_eq!(questions, page.body.matches("<details>").count());
+    assert_eq!(questions, page.body.matches("<details data-u>").count());
     assert!((1..=9).contains(&questions), "{questions} questions");
     for sujet in [
         "me connecter",
@@ -47,14 +47,14 @@ async fn la_page_aide_est_publique_et_accessible() {
     assert!(alice.get("/").await.body.contains("href=\"/aide\""));
 }
 
-/// « ? » ouvre l'Aide sur ses touches ; chaque touche du registre y est, et
-/// app.js la connaît.
+/// « ? » ouvre l'Aide en fenêtre : le lien caché mène à /aide (que app.js intercepte) ; chaque touche du registre
+/// est dans la section des touches, et app.js la connaît.
 #[tokio::test]
 async fn l_aide_liste_les_touches_du_clavier() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let accueil = alice.get("/").await.body;
-    assert!(accueil.contains(r##"<a href="/aide#clavier" data-key="?" hidden>"##));
+    assert!(accueil.contains(r##"<a href="/aide" data-key="?" data-aide hx-boost="false" hidden>"##));
     let aide = alice.get("/aide").await.body;
     let touches = between(&aide, r#"<h2 id="clavier""#, "</section>").unwrap();
     for touche in ["/", "N", "J", "?", "Échap"] {
@@ -74,4 +74,36 @@ async fn l_aide_liste_les_touches_du_clavier() {
         let lettre = tool.key.strip_prefix("g ").expect("« g », puis une lettre");
         assert!(lettres.contains(&format!("\"{lettre}\"")), "{}", tool.id);
     }
+}
+
+/// La fenêtre d'aide et la page /aide ont un seul contenu : le fragment (requête htmx) porte les touches et les
+/// questions de la page, plus la place des commandes (que app.js remplit depuis le catalogue) ; la page, elle, reste
+/// publique, sans session, et ne porte que les touches et les questions.
+#[tokio::test]
+async fn la_fenetre_et_la_page_partagent_le_contenu() {
+    let app = TestApp::new().await;
+    let mut visiteur = app.client();
+    let page = visiteur.get("/aide").await;
+    assert_eq!(page.status, StatusCode::OK, "publique, sans session");
+    let fenetre = visiteur.get_fragment("/aide").await;
+    assert_eq!(fenetre.status, StatusCode::OK);
+    assert!(!fenetre.body.contains("<html") && !fenetre.body.contains("<title>"));
+    assert!(fenetre.body.contains("data-aide-liste"), "la place des commandes");
+    assert!(!page.body.contains("data-aide-liste"));
+    // Les mêmes blocs, mot pour mot : les touches, puis « Pour commencer » et les questions.
+    for (debut, fin) in [
+        (r#"<h2 id="clavier""#, "</section>"),
+        (r#"<h2 id="aide-demarrer""#, "Qui contacter si ça ne marche pas ?"),
+    ] {
+        let dans_la_page = between(&page.body, debut, fin).unwrap();
+        assert_eq!(dans_la_page, between(&fenetre.body, debut, fin).unwrap());
+        assert!(dans_la_page.len() > 200, "{debut}");
+    }
+    assert_eq!(
+        fenetre.body.matches("<details data-u>").count(),
+        page.body.matches("<details data-u>").count()
+    );
+    // Chaque réponse porte Vary : une adresse, deux contenus, jamais mélangés dans le cache du navigateur.
+    assert!(page.header("vary").contains("hx-request"));
+    assert!(fenetre.header("vary").contains("hx-request"));
 }

@@ -116,10 +116,10 @@
         {% if let Some(n) = shell.messages %}<li><a href="/messages"{% if shell.nav == "messages" %} aria-current="page"{% endif %}>{{ crate::assets::icon("chat")|safe }}<span>Messages</span><b class="nav-n" data-non-lus{% if *n == 0 %} hidden{% endif %}><span data-n>{{ n }}</span><span class="sr-only"> à lire</span></b></a></li>{% endif %}
         {% if shell.has_ecole %}<li><a href="/mon-ecole"{% if shell.nav == "mon-ecole" %} aria-current="page"{% endif %}>{{ crate::assets::icon("school")|safe }}<span>Mon école</span></a></li>{% endif %}
         <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span>{% if shell.invitations > 0 %}<b class="nav-n">{{ shell.invitations }}<span class="sr-only"> invitation{% if shell.invitations > 1 %}s{% endif %} en attente</span></b>{% endif %}</a></li>
-        <li><a href="/aide">{{ crate::assets::icon("info")|safe }}<span>Aide</span><kbd aria-hidden="true">?</kbd></a></li>
+        <li><a href="/aide" data-aide hx-boost="false">{{ crate::assets::icon("info")|safe }}<span>Aide</span><kbd aria-hidden="true">?</kbd></a></li>
       </ul>
-      {#- La touche « ? » : l'Aide, sur ses touches. -#}
-      <a href="/aide#clavier" data-key="?" hidden></a>
+      {#- La touche « ? » : ouvre la fenêtre d'aide (le même lien). -#}
+      <a href="/aide" data-key="?" data-aide hx-boost="false" hidden></a>
       <div class="account">
         <a class="account-link" href="/settings/compte" title="{{ shell.email }}">
           {% include "_avatar.html" %}
@@ -302,6 +302,29 @@
     <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Suggestions"></ul>
     <p class="cmd-keys" aria-hidden="true"><kbd>Tab</kbd> compléter <kbd>↑</kbd><kbd>↓</kbd> choisir <kbd>↵</kbd> exécuter</p>
     <p class="cmd-keys cmd-keys-search" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> choisir <kbd>↵</kbd> ouvrir <kbd>/</kbd> pour une commande</p>
+  </dialog>
+
+  {#- L'Aide en fenêtre (app.js, « Aide en fenêtre ») : « ? », le lien Aide du menu et la ligne Aide de Plus l'ouvrent par-dessus la
+      page, sans navigation. Le contenu est celui de la page publique /aide (GET /aide, requête htmx : aide_fenetre.html), chargé
+      à la première ouverture ; les commandes viennent du catalogue de la barre. Ordinateur : fenêtre centrée ; téléphone : feuille. -#}
+  <dialog id="aide" class="sheet aide" aria-labelledby="aide-titre">
+    <div class="sheet-group aide-in">
+      <div class="aide-tete">
+        <p class="aide-titre" id="aide-titre">Aide</p>
+        <button class="icon-btn aide-x" type="button" data-sheet-close aria-label="Fermer l'aide">{{ crate::assets::icon("x")|safe }}</button>
+        <label class="sr-only" for="aide-q">Chercher dans l'aide</label>
+        <input id="aide-q" class="aide-q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chercher dans l'aide" aria-describedby="aide-live">
+        <p id="aide-live" class="sr-only" role="status"></p>
+      </div>
+      <div id="aide-corps" class="aide-corps prose" tabindex="0" autofocus role="region" aria-label="Contenu de l'aide">
+        <p id="aide-charge" class="muted" role="status">Chargement…</p>
+        <div id="aide-echec" role="alert" hidden>
+          <p>L'aide ne s'est pas chargée. Vérifie ta connexion.</p>
+          <button class="btn" type="button" data-aide-reessayer>Réessayer</button>
+        </div>
+        <div id="aide-contenu" hidden></div>
+      </div>
+    </div>
   </dialog>
 
   {#- Fenêtre « Ranger » : l'arborescence de Fichiers (espaces, dossiers,
