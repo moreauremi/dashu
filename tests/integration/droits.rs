@@ -432,6 +432,8 @@ async fn tout_s_exporte_ou_se_dit_et_rien_ne_reste_apres_la_suppression() {
     let restes: Vec<_> = apres
         .iter()
         .filter(|(colonne, _)| colonne != "stripe_orphelins.client_stripe")
+        // Un texte chiffré ou une empreinte de mot de passe peut contenir « zq » par hasard.
+        .filter(|(_, texte)| !texte.starts_with("c1:") && !texte.starts_with("$argon2"))
         .filter(|(_, texte)| {
             texte.contains(&numero)
                 || texte.contains("zq")
