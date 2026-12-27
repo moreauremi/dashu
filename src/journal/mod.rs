@@ -240,6 +240,15 @@ async fn effacer(db: &SqlitePool, user: i64, jour: NaiveDate) -> Result<(), sqlx
     Ok(())
 }
 
+/// Le compte a déjà écrit au moins un jour : l'avertissement de confidentialité
+/// n'est plus montré en entier, mais en une ligne qui le rouvre.
+async fn a_deja_ecrit(db: &SqlitePool, user: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM journal_jours WHERE user_id = ?)")
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
 // ---------------------------------------------------------------------
 // Page du jour
 // ---------------------------------------------------------------------
@@ -267,6 +276,7 @@ struct JourPage {
     semaine: String,
     lieux: &'static [(&'static str, &'static str)],
     recents: Vec<Recent>,
+    deja_ecrit: bool,
 }
 
 /// Première ligne d'un texte, coupée à `APERCU_MAX` caractères.
@@ -324,6 +334,7 @@ async fn page_jour(ctx: Ctx, state: &AppState, jour: NaiveDate) -> AppResult<Res
         semaine: format!("/journal/semaine?date={}", iso(jour)),
         lieux: LIEUX,
         recents,
+        deja_ecrit: a_deja_ecrit(&state.db, ctx.user.id).await?,
     }))
 }
 
@@ -409,6 +420,7 @@ struct SemainePage {
     mois_du: String,
     mois_au: String,
     pdf: bool,
+    deja_ecrit: bool,
 }
 
 #[derive(Deserialize)]
@@ -497,6 +509,7 @@ pub async fn week(
         mois_du: iso(debut_mois),
         mois_au: iso(today),
         pdf: state.config.work_dir.is_some(),
+        deja_ecrit: a_deja_ecrit(&state.db, ctx.user.id).await?,
     }))
 }
 

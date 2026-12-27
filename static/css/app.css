@@ -14218,6 +14218,34 @@ ol.month-grid {
   margin: 0;
 }
 
+/* Une fois un jour écrit : une ligne, et « Pourquoi ? » rouvre le texte entier.
+   La ligne couvre tout l'avertissement : 44 px à toucher. */
+.journal-bandeau > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: -8px -12px;
+  padding: 8px 12px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.journal-bandeau > summary::-webkit-details-marker {
+  display: none;
+}
+
+.journal-pourquoi {
+  flex: none;
+  margin-left: auto;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.journal-bandeau[open] > p {
+  margin-top: 16px;
+}
+
 .journal-lieux {
   display: flex;
   flex-wrap: wrap;

@@ -151,11 +151,20 @@ async fn allumer_puis_eteindre_garde_les_donnees() {
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("serveur de Survol"), "bandeau");
     assert!(page.body.contains("Aucun jour noté"));
+    // Première fois : l'avertissement entier, sans ligne courte.
+    assert!(!page.body.contains("journal-pourquoi"));
     assert_eq!(
         ecrire(&mut alice, JOUR, TEXTE_ALICE).await,
         StatusCode::SEE_OTHER
     );
     assert_eq!(lignes(&app, ALICE).await, 1);
+    // Ensuite : une ligne avec « Pourquoi ? » qui rouvre le même texte, sur les deux pages.
+    for adresse in ["/journal", "/journal/semaine"] {
+        let page = alice.get(adresse).await.body;
+        assert!(page.contains("class=\"journal-pourquoi\""), "{adresse}");
+        assert!(page.contains("<details class=\"alert alert-warn journal-bandeau\">"));
+        assert!(page.contains("pas chez <strong>ton employeur</strong>"), "{adresse}");
+    }
 
     // Éteint : 404 de nouveau, la ligne reste en base.
     eteindre(&mut alice).await;
