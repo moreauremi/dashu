@@ -18,7 +18,8 @@ const evenements = {};
 const ecouteurs = { addEventListener: (type, f) => (evenements[type] ??= new Set()).add(f), removeEventListener: (type, f) => evenements[type]?.delete(f) };
 const declencher = (type) => [...(evenements[type] ?? [])].forEach((f) => f({ type }));
 const sansEcouteurs = () => Object.keys(evenements).forEach((type) => delete evenements[type]);
-globalThis.navigator = { onLine: true };
+// Depuis Node 21, `navigator` existe et ne se réaffecte pas.
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
 globalThis.location = { protocol: "http:", host: "essai" };
 globalThis.document = { ...ecouteurs, visibilityState: "visible", activeElement: null };
 globalThis.window = ecouteurs;
