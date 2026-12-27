@@ -11492,7 +11492,12 @@ ol.setup-hint {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 12px 12px 12px 20px;
+  padding: 12px 20px;
+}
+
+/* La croix : son dessin tombe au bord du champ, sa surface déborde. */
+.aide-x {
+  margin-right: -8px;
 }
 
 .aide-titre {
@@ -11691,7 +11696,7 @@ ol.setup-hint {
 
 @media (max-width: 860px) {
   .aide-tete {
-    padding: 8px 8px 12px 20px;
+    padding: 8px 16px 12px;
   }
 
   .aide-titre {
