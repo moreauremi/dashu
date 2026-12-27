@@ -71,7 +71,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
   - Ce qui ne suit pas : la connexion et les pages sans compte (Atelier), le code, le tableau blanc, les PDF, les teintes des cours dans l'Agenda.
 - **L'accent est celui de l'espace** (`--accent`), rare : où je suis et maintenant (aile, jour, sélection, liens, focus). Dans Réglages, il est neutre.
 - **Un seul bouton principal** (Rémi, 27 décembre 2026) : l'habit du thème (`--btn`, noir dans Atelier), écrit en 15 px sur téléphone. Jamais la couleur de l'espace.
-- **Le rouge (`--danger`) veut dire** retard, erreur ou suppression. « Aujourd'hui » s'écrit en gras, pas en couleur : dans Perso, l'orange se confondrait avec le rouge.
+- **Le rouge (`--danger`) veut dire** retard, erreur ou suppression. « Aujourd'hui » s'écrit en gras et en encre, jamais en couleur (dans Perso, l'orange se confondrait avec le rouge) ; une date du jour est dans une pastille pleine, couleur du texte.
 
 ## Typographie
 

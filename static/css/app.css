@@ -2359,8 +2359,13 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   line-height: 18px;
 }
 
+/* Aujourd'hui : en gras et en encre partout, dans une pastille pleine (la forme, pas la couleur). */
 .semaine-jours .is-today b {
-  color: var(--accent-g);
+  align-self: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
   font-weight: 700;
 }
 
@@ -4449,7 +4454,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 .gantt-day.is-today {
-  fill: var(--accent);
+  fill: var(--text);
   font-weight: 700;
 }
 
@@ -4491,7 +4496,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 .gantt-today {
-  stroke: var(--danger);
+  stroke: var(--text);
   stroke-width: 2;
 }
 
@@ -8516,8 +8521,9 @@ input.note-title[type="text"],
 }
 
 .cal-dayhead.is-today .cal-dn {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 700;
 }
 
 @media (hover: hover) {
@@ -13526,8 +13532,8 @@ ol.month-grid {
 }
 
 .month-day.is-today .month-n {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  color: var(--bg);
   font-weight: 700;
 }
 
@@ -16374,9 +16380,9 @@ html {
 }
 
 .md.is-today .mdn {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 700;
 }
 
 .mbars {
@@ -16639,19 +16645,17 @@ html {
     font-variant-numeric: tabular-nums;
   }
 
-  .cal-strip .is-today .cn {
-    color: var(--accent);
-    font-weight: 600;
-  }
-
   .cal-strip .is-selected .cn {
     background: var(--accent);
     color: var(--on-accent);
     font-weight: 600;
   }
 
-  .cal-strip .is-selected.is-today .cn {
-    color: var(--on-accent);
+  /* Aujourd'hui en encre, choisi ou non ; un autre jour choisi, dans la couleur de l'espace. */
+  .cal-strip .is-today .cn {
+    background: var(--text);
+    color: var(--bg);
+    font-weight: 700;
   }
 
   .bar-cal {
@@ -18462,8 +18466,8 @@ li > .msg-boutons {
 
   .jour .task .jour-date.is-today,
   .board-tache .board-due.is-today {
-    color: var(--accent-text);
-    font-weight: 600;
+    color: var(--text);
+    font-weight: 700;
   }
 
   .jour .empty-state {
