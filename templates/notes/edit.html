@@ -110,7 +110,7 @@
       défilent ensemble. Le texte s'édite mis en forme ; « / » choisit un bloc. -#}
   <div class="note-scroll" data-note-scroll>
     <div class="note-sheet">
-      {% if let Some(m) = moment %}<a class="note-moment" href="{{ m.adresse }}">{{ crate::assets::icon("calendar")|safe }}Voir le {% if m.cours %}cours{% else %}moment{% endif %}<span class="sr-only"> : {{ m.nom }}</span></a>{% endif %}
+      {% if let Some(m) = moment %}<a class="note-moment" href="{{ m.adresse }}">{{ crate::assets::icon("calendar")|safe }}Voir le {% if m.cours %}cours{% else %}moment{% endif %}<span class="sr-only"> : {{ m.nom }}</span></a>{% endif %}
       {% if verrou.ferme %}
       {#- Une page à lire : ni éditeur, ni canal en direct (src/verrou.rs). -#}
       {% let copier_url = format!("/notes/{}/copier", self.id) %}

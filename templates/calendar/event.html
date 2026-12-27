@@ -93,10 +93,21 @@
       <button class="btn" type="submit">{{ crate::assets::icon("whiteboard")|safe }}Nouveau tableau</button>
     </form>
     {% endif %}
-    <form method="post" action="/calendar/events/{{ id }}/delete" hx-confirm="Supprimer « {{ title }} » ? Cette suppression est définitive.{% if google %} Sa copie dans Google Agenda part aussi.{% endif %}">
-      <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer l'événement</button>
-    </form>
+    <button class="btn btn-danger-outline" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}Supprimer l'événement</button>
     {% endif %}
   </div>
 </section>
+{% if let Some(id) = id %}
+<dialog id="sheet-supprimer" class="sheet msg-feuille" aria-labelledby="sheet-supprimer-t">
+  <div class="sheet-group">
+    <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer « {{ title }} » ?</b>C'est définitif.{% if google %} Sa copie dans Google Agenda part aussi.{% endif %}</p>
+    <form method="post" action="/calendar/events/{{ id }}/delete">
+      <button class="ios-row ios-danger ios-centre" type="submit"><span class="ios-n">Supprimer l'événement</span></button>
+    </form>
+  </div>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

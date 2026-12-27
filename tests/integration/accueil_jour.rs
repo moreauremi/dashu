@@ -269,7 +269,10 @@ async fn la_note_du_cours_se_cree_une_seule_fois_dans_l_espace_du_cours() {
     // La page mène maintenant à la note.
     alice.get("/e/perso/").await;
     let page = jour(&mut alice).await;
-    assert!(page.contains(&format!(r#"href="/notes/{id}?ecrire=1""#)) && page.contains("Ouvrir ma note"));
+    assert!(
+        page.contains(&format!(r#"href="/notes/{id}?ecrire=1""#))
+            && page.contains("Ouvrir ma note")
+    );
 }
 
 #[tokio::test]

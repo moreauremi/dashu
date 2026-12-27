@@ -301,9 +301,7 @@ async fn la_note_du_moment_en_cours_s_ouvre_prete_a_ecrire() {
     let lecture = alice.get(&adresse).await.body;
     assert!(lecture.contains(r#"data-mode="lecture""#) && !lecture.contains("data-ecrire"));
     let autre = prendre(&mut alice, ecole, "ANGLAIS", demain).await;
-    let r = alice
-        .get(&format!("/e/ecole/notes/{autre}?ecrire=1"))
-        .await;
+    let r = alice.get(&format!("/e/ecole/notes/{autre}?ecrire=1")).await;
     assert!(r.body.contains(r#"data-mode="lecture""#));
     // Déjà écrite : elle se lit d'abord.
     let (titre, texte) = app.note_text(note).await;
@@ -327,7 +325,10 @@ async fn la_note_mene_a_son_moment_et_a_faire_donne_une_tache() {
     relire(&app, s, &seances).await;
     let p = alice.get(&adresse).await.body;
     let lien = q("", ecole, RESEAUX, ici).replace('&', "&#38;");
-    assert!(p.contains(&format!(r#"class="note-moment" href="{lien}""#)), "{p}");
+    assert!(
+        p.contains(&format!(r#"class="note-moment" href="{lien}""#)),
+        "{p}"
+    );
     assert!(p.contains(&format!(r#"data-tache-url="/notes/{note}/tache""#)));
 
     let tache = format!("/notes/{note}/tache");
