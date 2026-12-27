@@ -10866,7 +10866,7 @@ ol.setup-hint {
   }
 
   .hublot-fond {
-    clip-path: path("M0 92.3C49.1 79.2 88.9 76.2 116.7 86.4C135.3 93.2 151.7 100.9 170.3 100.9C189 100.9 205.3 97.3 224 92.3C273.1 79.2 312.9 76.2 340.7 86.4C359.3 93.2 375.7 100.9 394.3 100.9C413 100.9 429.3 97.3 448 92.3V-9.3H0Z");
+    clip-path: path("M0 95.7C49.1 89.2 88.9 87.7 116.7 92.8C135.3 96.2 151.7 100 170.3 100C189 100 205.3 98.2 224 95.7C273.1 89.2 312.9 87.7 340.7 92.8C359.3 96.2 375.7 100 394.3 100C413 100 429.3 98.2 448 95.7V-9.3H0Z");
   }
 }
 
@@ -10948,7 +10948,7 @@ ol.setup-hint {
   left: 0;
   width: 300%;
   height: 100%;
-  clip-path: path("M0 79.1C42.1 67.9 76.2 65.3 100 74C116 79.9 130 86.5 146 86.5C162 86.5 176 83.4 192 79.1C234.1 67.9 268.2 65.3 292 74C308 79.9 322 86.5 338 86.5C354 86.5 368 83.4 384 79.1V-8H0Z");
+  clip-path: path("M0 82C42.1 76.5 76.2 75.2 100 79.5C116 82.5 130 85.8 146 85.8C162 85.8 176 84.2 192 82C234.1 76.5 268.2 75.2 292 79.5C308 82.5 322 85.8 338 85.8C354 85.8 368 84.2 384 82V-8H0Z");
   background:
     linear-gradient(var(--voile) 0 0),
     linear-gradient(var(--c1), var(--c2) 55%, var(--c3));
@@ -11079,14 +11079,14 @@ ol.setup-hint {
 }
 
 .hublot use {
-  transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+  transform: translate(121px, 107px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
   transition: transform 240ms var(--ease);
 }
 
 /* Posée : plus de flottement, plus de défilement (la colline est alors à son point de départ,
    là où l'aile la touche) ; le ciel, lui, continue très doucement : nappes et halo. */
 .hublot[data-pose] use {
-  transform: translate(146px, 126.4px) rotate(5.3deg) scale(0.5) translate(-116px, -110px);
+  transform: translate(136px, 146px) rotate(3deg) scale(0.5) translate(-116px, -110px);
 }
 
 .hublot[data-pose] svg,
@@ -11106,7 +11106,7 @@ ol.setup-hint {
 
 @keyframes hublot-pose {
   from {
-    transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+    transform: translate(121px, 107px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
   }
 }
 

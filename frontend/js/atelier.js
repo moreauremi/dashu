@@ -246,7 +246,7 @@
   const caler = () => {
     for (const a of document.getAnimations()) {
       if (!a.effect?.target?.closest?.(".hublot")) continue;
-      if (a.effect.getTiming().iterations === Infinity) a.startTime = horloge ??= a.startTime;
+      if (a.effect.getTiming().iterations === Infinity) a.startTime = horloge ??= document.timeline.currentTime; // a.startTime est encore vide avant le premier affichage
       else if (horloge !== null && /^hublot-(allume|eteint)$/.test(a.animationName)) a.finish();
     }
   };
