@@ -71,7 +71,7 @@ async fn taches_un_filtre_sans_resultat_n_a_pas_de_hublot() {
 }
 
 #[tokio::test]
-async fn agenda_et_messages_vides() {
+async fn agenda_vide_puis_rempli() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let agenda = alice.get("/e/ecole/calendar").await.body;
