@@ -1909,9 +1909,11 @@ select:focus-visible,
     font-weight: 600;
   }
 
-  .chips > .chip[aria-current="true"] {
+  /* Le cadre suit le texte : en sombre, sur Lagon ou Pêche, le fond du choisi ne se voit presque pas. */
+  .chips > .chip[aria-current="true"],
+  .segmented > :is([aria-current="true"], [aria-pressed="true"]) {
     border-color: transparent;
-    box-shadow: 0 0 0 1px var(--border);
+    box-shadow: 0 0 0 1px var(--text-3);
   }
 
   .chip[aria-current="true"] .chip-count {
