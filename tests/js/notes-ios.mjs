@@ -164,7 +164,8 @@ try {
   assert.equal(retours, 1, "Annuler : une seule demande");
 
   // ---- Une note neuve s'ouvre en édition
-  await p.tap(".gbtn-note");
+  await p.tap("[data-sheet-open=sheet-fichiers]");
+  await p.tap("#sheet-fichiers [data-note-rapide] button");
   await p.waitForSelector(".editor-page");
   assert.equal(await p.locator(".editor-page").getAttribute("data-mode"), "edition");
   await p.locator(".tabbar").waitFor({ state: "hidden", timeout: 3000 });

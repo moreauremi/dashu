@@ -303,18 +303,18 @@
 {% if let Some(usage) = quota %}{% if !neuf && !usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
 
 {% if view != "temporaire" %}
-{#- Téléphone : « Note rapide », puis « + » rond et sa feuille. L'espace d'arrivée choisi ici est celui des
+{#- Téléphone : « + » rond et sa feuille, « Note rapide » en premier. L'espace d'arrivée choisi ici est celui des
     pastilles du bureau (files.js, « data-upload-select »). -#}
 <div class="bar-search bar-seul">
-  {% if let Some(action) = new_note %}
-  <form method="post" action="{{ action }}" data-note-rapide><button class="gbtn gbtn-txt gbtn-note glass" type="submit">{{ crate::assets::icon("pencil")|safe }}Note rapide</button></form>
-  {% endif %}
   <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-fichiers" aria-haspopup="dialog" aria-label="Ajouter dans {{ place }}">{{ crate::assets::icon("plus")|safe }}</button>
 </div>
 <dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t">
   <div class="sheet-group">
     {#- Le focus va au titre : sur la liste qui suit, l'iPhone la déplierait tout seul. -#}
     <p class="sheet-head"><b id="sheet-fichiers-t" tabindex="-1" autofocus>Ajouter</b>{% if upload_folder.is_some() || !envoi %}Dans {{ place }}{% endif %}{% if envoi %}{% if upload_folder.is_some() %} · {% endif %}{{ max_size }} au plus par fichier{% endif %}</p>
+    {% if let Some(action) = new_note %}
+    <form method="post" action="{{ action }}" data-note-rapide><button class="ios-row has-icon" type="submit" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Note rapide</span></span></button></form>
+    {% endif %}
     {% if envoi && upload_folder.is_none() %}
     <label class="ios-row"><span class="ios-n">Envoyer dans</span>
       <select data-upload-select autocomplete="off">

@@ -11141,8 +11141,8 @@ ol.setup-hint {
     translate: none;
   }
 
-  /* La pilule « Note rapide » reste libre sous le message. */
-  .main:has(.gbtn-note) > .toast {
+  /* « Note rapide » (Accueil) et « + » (Fichiers) restent libres sous le message. */
+  .main:has(:is(.gbtn-note, [data-sheet-open="sheet-fichiers"])) > .toast {
     bottom: calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) + 144px);
   }
 
@@ -11306,7 +11306,7 @@ ol.setup-hint {
     color: var(--accent-g);
   }
 
-  /* « Note rapide » : la pilule à gauche du « + », ses mots toujours entiers. */
+  /* « Note rapide », sur l'Accueil : ses mots toujours entiers. */
   .gbtn-note {
     height: 48px;
     gap: 8px;

@@ -246,21 +246,27 @@ try {
       const mots = document.createRange();
       mots.selectNodeContents(bouton);
       const t = mots.getBoundingClientRect();
-      const plus = document.querySelector(".bar-search:has(.gbtn-note) [data-sheet-open]")?.getBoundingClientRect();
       const barre = document.querySelector(".tabbar").getBoundingClientRect();
-      return { b: [b.left, b.right, b.bottom], t: [t.left, t.right], plus: plus && [plus.left, plus.right], barre: barre.top, page: document.documentElement.scrollWidth };
+      return { b: [b.left, b.right, b.bottom], t: [t.left, t.right], barre: barre.top, page: document.documentElement.scrollWidth };
     });
     assert.ok(r.b[0] >= 0 && r.b[1] <= large && r.t[0] >= r.b[0] && r.t[1] <= r.b[1] && r.b[2] <= r.barre && r.page <= large, `${quoi} : ${JSON.stringify(r)}`);
-    if (r.plus) assert.ok(r.plus[0] >= r.b[1] + 6 && r.plus[1] <= large, `${quoi}, « + » : ${JSON.stringify(r)}`);
   };
+  // Fichiers : un seul bouton, « + », et « Note rapide » en première ligne de sa feuille.
+  assert.equal(await p.locator(".gbtn-note").count(), 0, "pas de second bouton dans Fichiers");
+  const noteDansLaFeuille = async () => {
+    await p.tap("[data-sheet-open=sheet-fichiers]");
+    await p.waitForSelector("#sheet-fichiers[open]");
+    const ligne = p.locator("#sheet-fichiers .ios-row").first();
+    assert.equal((await ligne.innerText()).trim(), "Note rapide");
+    await ligne.tap();
+  };
+  await p.goto(`${s.base}/e/perso/`);
   await entiere("390", 390);
   await p.setViewportSize({ width: 360, height: 780 });
   await entiere("360", 360);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.evaluate(() => (document.querySelector(".app").dataset.size = "large"));
   await entiere("390 en 112 %", 390);
-  await p.goto(`${s.base}/e/perso/`);
-  await entiere("Accueil", 390);
   await photo(p, "accueil");
   await p.tap("[data-dash-edit]:visible");
   assert.equal(await p.locator(".gbtn-note").isVisible(), false, "le coin est à « + » pendant la modification");
@@ -270,7 +276,8 @@ try {
     await p.goto(`${s.base}${chemin}`);
     await attendre(300);
     await tel.setOffline(true);
-    await p.tap("[data-note-rapide] button:visible");
+    if (chemin.includes("files")) await noteDansLaFeuille();
+    else await p.tap("[data-note-rapide] button:visible");
     await p.waitForSelector(".toast-error");
     assert.equal(await message(p), "Pas de connexion pour l'instant : la note n'a pas été créée", chemin);
     await tel.setOffline(false);
@@ -294,7 +301,7 @@ try {
   await p.goto(`${s.base}/e/perso/files`);
   const muet = (u) => u.pathname === "/notes" || u.pathname === "/e/perso/notes";
   await p.route(muet, () => {}); // ni réponse, ni échec
-  await p.tap(".gbtn-note");
+  await noteDansLaFeuille();
   await attendre(8000);
   console.log("réseau muet, après 8 s :", await p.locator(".toast").count(), "message");
   await p.waitForSelector(".toast-error:has-text('la note n')", { timeout: 5000 });
@@ -302,7 +309,7 @@ try {
 
   etape = "téléphone, note neuve";
   await p.goto(`${s.base}/e/perso/files`);
-  await p.tap(".gbtn-note");
+  await noteDansLaFeuille();
   id = await editeur(p);
   assert.equal(await p.locator(".editor-page").getAttribute("data-mode"), "edition");
   await photo(p, "neuve");

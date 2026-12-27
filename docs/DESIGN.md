@@ -52,7 +52,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 
 - Une question tient sur une ligne, à la place de la puce de l'endroit : jamais une fenêtre, et le texte ne bouge pas quand elle s'en va.
 - Un choix ne prend pas le curseur au texte.
-- Le bouton du téléphone porte ses mots, à gauche du « + » : un crayon seul ne dit pas ce qu'il fait.
+- Sur téléphone, le bouton de l'Accueil porte ses mots : un crayon seul ne dit pas ce qu'il fait. Dans Fichiers, un seul bouton, « + », et « Note rapide » en tête de sa feuille (Rémi, 27 décembre 2026).
 
 **Envoyer des fichiers** (`frontend/js/files.js`, `templates/files/_meme_nom.html`, `.upload-bilan`, `.meme-nom`, `.file-reste`) :
 
