@@ -244,7 +244,7 @@ try {
   if (await membres.count()) {
     const href = await membres.getAttribute("href");
     await p.goto(`${s.base}${href}`);
-    assert.equal(await titre(p), "Membres");
+    assert.equal(await titre(p), "Membres et agenda");
     assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings/espaces");
     await tient(p, "membres");
     await p.goto(`${s.base}${href.replace(/members$/, "delete")}`);
