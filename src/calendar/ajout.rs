@@ -148,7 +148,7 @@ struct SourcePage {
     id: i64,
     nom: String,
     space_id: i64,
-    /// « 42 cours trouvés » ; un agenda encore vide est ajouté quand même.
+    /// « 42 dates trouvées » ; un agenda encore vide est ajouté quand même.
     bilan: String,
     vide: bool,
     /// La dernière lecture a échoué (`calendar::lecture_ratee`).
@@ -466,14 +466,12 @@ pub async fn source(
         nom,
         space_id,
         bilan: match total {
-            // Un groupe n'est pas toujours une classe : des dates, pas des cours.
-            1.. if partage.is_some() || cible.is_some() => {
-                let accord = if total == 1 { "trouvée" } else { "trouvées" };
-                format!("{} {accord}", groupe::dates(total))
-            }
             0 => "Ton agenda est ajouté".into(),
-            1 => "1 cours trouvé".into(),
-            n => format!("{n} cours trouvés"),
+            // Un agenda n'est pas toujours celui d'une école : des dates, pas des cours.
+            n => {
+                let accord = if n == 1 { "trouvée" } else { "trouvées" };
+                format!("{} {accord}", groupe::dates(n))
+            }
         },
         vide: total == 0,
         erreur: erreur.map(|e| super::lecture_ratee(&e, lu, now)),

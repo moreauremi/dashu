@@ -46,9 +46,9 @@
       {% if let Some(p) = prochain %}
       <p>Le prochain : {{ p }}.</p>
       {% else if vide %}
-      <p>Aucun cours pour l'instant : ils arriveront tout seuls.</p>
+      <p>Aucune date pour l'instant : elles arriveront toutes seules.</p>
       {% else %}
-      <p>Aucun cours à venir pour l'instant.</p>
+      <p>Aucune date à venir pour l'instant.</p>
       {% endif %}
     </div>
     {% if let Some(e) = erreur %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}{{ e }}</p>{% endif %}
@@ -82,7 +82,7 @@
           <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
           {% endfor %}
         </select>
-        <span class="hint">Tes cours prennent la couleur de cet espace. Toi seul les vois, même dans un groupe.</span>
+        <span class="hint">Tes dates prennent la couleur de cet espace. Toi seul les vois, même dans un groupe.</span>
       </label>
       {% endif %}
       <div><button class="btn" type="submit">Enregistrer</button></div>

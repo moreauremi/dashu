@@ -79,7 +79,7 @@ async fn un_lien_qui_marche_donne_le_nombre_de_cours_et_le_prochain() {
     let chemin = format!("/calendar/sources/{source}");
     let page = alice.get(&chemin).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("3 cours trouvés"));
+    assert!(page.body.contains("3 dates trouvées"));
     assert!(
         page.body.contains("DROIT, demain à 12\u{a0}h"),
         "{}",
@@ -253,7 +253,7 @@ async fn un_agenda_encore_vide_ou_fini_est_garde_et_le_dit() {
     let chemin = format!("/calendar/sources/{source}");
     let page = alice.get(&chemin).await.body;
     assert!(page.contains("Ton agenda est ajouté"));
-    assert!(page.contains("Aucun cours pour l'instant\u{a0}: ils arriveront tout seuls."));
+    assert!(page.contains("Aucune date pour l'instant\u{a0}: elles arriveront toutes seules."));
 
     // Que des cours passés.
     sqlx::query(
@@ -265,8 +265,8 @@ async fn un_agenda_encore_vide_ou_fini_est_garde_et_le_dit() {
     .await
     .unwrap();
     let page = alice.get(&chemin).await.body;
-    assert!(page.contains("1 cours trouvé"));
-    assert!(page.contains("Aucun cours à venir pour l'instant."));
+    assert!(page.contains("1 date trouvée"));
+    assert!(page.contains("Aucune date à venir pour l'instant."));
 }
 
 #[tokio::test]
@@ -522,7 +522,7 @@ async fn un_compte_d_ecole_ajoute_aussi_son_emploi_du_temps() {
         .unwrap()
         .expect("le lien marche");
     let page = client.get(&format!("/calendar/sources/{source}")).await;
-    assert!(page.body.contains("3 cours trouvés"));
+    assert!(page.body.contains("3 dates trouvées"));
 
     // Un second envoi du même lien est reconnu.
     let encore = ajout::ajouter(&app.state, id, espace, &url).await.unwrap();
