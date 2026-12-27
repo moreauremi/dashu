@@ -10,7 +10,8 @@
 //!
 //! Le sujet d'un événement est son nom ([`nom`]), sauf correction du compte
 //! (`moment_sujets`). Deux événements du même sujet et du même espace forment
-//! un fil.
+//! un fil. Un cours annulé garde son sujet, mais n'est jamais « la dernière
+//! fois » ni la prochaine.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -132,16 +133,23 @@ impl Sujets {
                 .await?;
         Ok(Self(
             rows.into_iter()
-                .map(|(espace, nom, sujet)| ((espace, nom), sujet))
+                .map(|(espace, nom, sujet)| {
+                    ((espace, nom), ical::titre_d_avant(&sujet).to_string())
+                })
                 .collect(),
         ))
     }
 
     /// De quoi parle un événement de ce nom ; `None` : rien, il reste sans fil.
     fn de(&self, espace: i64, nom: &str) -> Option<String> {
-        match self.0.get(&(espace, fold(nom))) {
+        let d_avant = ical::titre_d_avant(nom);
+        // D'abord le choix déjà fait sous « Cours annulé : Maths ».
+        let choisi = [nom, d_avant]
+            .iter()
+            .find_map(|n| self.0.get(&(espace, fold(n))));
+        match choisi {
             Some(sujet) => (!sujet.is_empty()).then(|| sujet.clone()),
-            None => (nom != SANS_TITRE).then(|| nom.to_string()),
+            None => (d_avant != SANS_TITRE).then(|| d_avant.to_string()),
         }
     }
 
@@ -225,7 +233,9 @@ async fn voisine(
         .fetch_all(db)
         .await?;
     let meme = sujets.meme(espace, nom);
-    Ok(lus.into_iter().find(|e| meme(&e.nom())))
+    Ok(lus
+        .into_iter()
+        .find(|e| ical::sans_annulation(&e.title).is_none() && meme(&e.nom())))
 }
 
 // ------------------------------------------------------------------ La note
@@ -332,9 +342,9 @@ pub(super) async fn notes(db: &SqlitePool, ctx: &Ctx) -> AppResult<Vec<Note>> {
 /// ont la même note.
 pub(super) fn note_de<'a>(notes: &'a [Note], e: &Evenement) -> Option<&'a Note> {
     let jour = time::paris_date(e.starts_at);
-    let nom = fold(&e.nom());
+    let nom = fold(ical::titre_d_avant(&e.nom()));
     // Le nom qu'avaient les notes d'avant les liens.
-    let ancien = fold(&super::matiere(&e.title));
+    let ancien = fold(ical::titre_d_avant(&super::matiere(&e.title)));
     let rang = |n: &Note| {
         let l = n.lien.as_ref().filter(|_| !n.verrouillee)?;
         if e.event_id.is_some() && l.event_id == e.event_id {
@@ -343,7 +353,7 @@ pub(super) fn note_de<'a>(notes: &'a [Note], e: &Evenement) -> Option<&'a Note> 
         if n.space_id != e.fil || time::paris_date(l.debut) != jour {
             return None;
         }
-        let autre = fold(&l.nom(e.ecole));
+        let autre = fold(ical::titre_d_avant(&l.nom(e.ecole)));
         // Dans un espace partagé, la note liée par le compte passe avant celle
         // d'un autre membre, reconnue à son titre.
         match l.vrai {
@@ -501,7 +511,12 @@ async fn derniere(
     jour: NaiveDate,
     aujourdhui: NaiveDate,
 ) -> AppResult<Option<Derniere>> {
-    let Some((note, date)) = fil.iter().find(|(_, d)| *d < jour) else {
+    let annule = |n: &Note| {
+        n.lien
+            .as_ref()
+            .is_some_and(|l| ical::sans_annulation(&l.titre).is_some())
+    };
+    let Some((note, date)) = fil.iter().find(|(n, d)| *d < jour && !annule(n)) else {
         return Ok(None);
     };
     let texte = cle::lire_note(db, note.id).await?.unwrap_or_default().1;
@@ -1002,7 +1017,7 @@ async fn choix(
     let corriges = corriges.filter(|((espace, _), s)| *espace == e.space_id && !s.is_empty());
     let mut noms: BTreeMap<String, String> = BTreeMap::new();
     // Son propre nom en premier : on peut toujours y revenir.
-    for sujet in std::iter::once(e.nom())
+    for sujet in std::iter::once(ical::titre_d_avant(&e.nom()).to_string())
         .filter(|n| n != SANS_TITRE)
         .chain(corriges.map(|(_, s)| s.clone()))
         .chain(connus)
@@ -1035,31 +1050,34 @@ pub async fn sujet(
 ) -> AppResult<Response> {
     let db = &state.db;
     let e = trouver(db, &ctx, &cible).await?;
-    let nom = e.nom();
+    let affiche = e.nom();
+    let nom = ical::titre_d_avant(&affiche);
     let sujet = super::court_ou_vide(&form.sujet);
     let retour = see_other(&adresse(e.space_id, e.starts_at, &e.title));
     if sujet.is_empty() && form.aucun.is_none() {
         return Ok(retour);
     }
-    if fold(&sujet) == fold(&nom) {
-        sqlx::query("DELETE FROM moment_sujets WHERE user_id = ? AND space_id = ? AND nom = ?")
-            .bind(ctx.user.id)
-            .bind(e.space_id)
-            .bind(fold(&nom))
-            .execute(db)
-            .await?;
-    } else {
+    let mut tx = db.begin().await?;
+    // Le choix fait sous « Cours annulé : Maths » s'en va aussi : il passerait avant.
+    sqlx::query("DELETE FROM moment_sujets WHERE user_id = ? AND space_id = ? AND nom IN (?, ?)")
+        .bind(ctx.user.id)
+        .bind(e.space_id)
+        .bind(fold(nom))
+        .bind(fold(&affiche))
+        .execute(&mut *tx)
+        .await?;
+    if fold(&sujet) != fold(nom) {
         sqlx::query(
-            "INSERT INTO moment_sujets (user_id, space_id, nom, sujet) VALUES (?, ?, ?, ?)
-             ON CONFLICT DO UPDATE SET sujet = excluded.sujet",
+            "INSERT INTO moment_sujets (user_id, space_id, nom, sujet) VALUES (?, ?, ?, ?)",
         )
         .bind(ctx.user.id)
         .bind(e.space_id)
-        .bind(fold(&nom))
+        .bind(fold(nom))
         .bind(&sujet)
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
     }
+    tx.commit().await?;
     ctx.flash_ok(if sujet.is_empty() {
         format!("« {nom} » n'a plus de sujet. Survol s'en souviendra.")
     } else {

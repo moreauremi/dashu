@@ -371,6 +371,23 @@ pub fn details(title: &str) -> String {
         .join(" · ")
 }
 
+/// « Cours annulé : Maths » : Pronote et Hyperplanning laissent un cours annulé à
+/// sa place, sans `STATUS`. Rend son titre d'avant, « Maths ».
+pub fn sans_annulation(titre: &str) -> Option<&str> {
+    const MARQUE: &str = "cours annulé";
+    let (marque, reste) = titre.split_at_checked(MARQUE.len())?;
+    // « Cours annulés jeudi » est un titre écrit à la main.
+    (marque.to_lowercase() == MARQUE && !reste.starts_with(char::is_alphanumeric))
+        .then(|| reste.trim_start_matches(|c: char| c == ':' || c.is_whitespace()))
+}
+
+/// Le titre d'un cours, annulé ou non : il garde sa matière et sa couleur.
+pub fn titre_d_avant(titre: &str) -> &str {
+    sans_annulation(titre)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(titre)
+}
+
 /// Nombre de couleurs de la palette des matières (classes `.ev-c0` à `.ev-c11`).
 pub const SUBJECT_COLORS: u64 = 12;
 
@@ -378,7 +395,7 @@ pub const SUBJECT_COLORS: u64 = 12;
 /// même couleur, sans rien avoir à configurer.
 pub fn subject_color(title: &str) -> u8 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in subject(title).to_lowercase().bytes() {
+    for byte in subject(titre_d_avant(title)).to_lowercase().bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -406,6 +423,14 @@ mod tests {
             subject_color("Maths - MARTIN A.")
         );
         assert!(u64::from(subject_color("ANGLAIS")) < SUBJECT_COLORS);
+        // Annulé, un cours garde sa couleur ; son titre affiché garde la marque.
+        let annule = "Cours annulé\u{a0}: MATHS - DUPONT J.";
+        assert_eq!(subject_color(annule), subject_color("MATHS - DUPONT J."));
+        assert_eq!(subject(annule), "Cours annulé\u{a0}: MATHS");
+        assert_eq!(titre_d_avant(annule), "MATHS - DUPONT J.");
+        for tel_quel in ["Cours annulé", "Cours annulés jeudi", "MATHS", "Été"] {
+            assert_eq!(titre_d_avant(tel_quel), tel_quel);
+        }
     }
 
     #[test]

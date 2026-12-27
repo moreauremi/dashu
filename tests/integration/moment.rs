@@ -622,6 +622,92 @@ async fn le_sujet_se_corrige_et_survol_s_en_souvient() {
 }
 
 #[tokio::test]
+async fn un_cours_annule_reste_dans_le_fil_de_sa_matiere() {
+    const MATHS: &str = "MATHS - DUPONT J.";
+    const ANNULE: &str = "Cours annulé : MATHS - DUPONT J.";
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let s = source(&app, ALICE, ecole).await;
+    let (avant, ici, apres) = (a_14h(-7), a_14h(1), a_14h(3));
+    let trois = |uid, titre| {
+        [
+            cours("a", MATHS, avant),
+            cours(uid, titre, ici),
+            cours("c", MATHS, apres),
+        ]
+    };
+    relire(&app, s, &trois("b", MATHS)).await;
+    let faite = prendre(&mut alice, ecole, MATHS, avant).await;
+    enregistrer(&mut alice, faite, "Les fractions", "On réduit d'abord.").await;
+    let prete = prendre(&mut alice, ecole, MATHS, ici).await;
+    enregistrer(&mut alice, prete, "Préparée", "Pour rien.").await;
+
+    // Annulé, l'`uid` refait puis gardé : même sujet, même note, et son titre.
+    for uid in ["b2", "b"] {
+        relire(&app, s, &trois(uid, ANNULE)).await;
+        let p = page(&mut alice, ecole, ANNULE, ici).await;
+        assert!(p.contains("<h1>Cours annulé : MATHS</h1>") && p.contains("Matière : MATHS"));
+        assert!(!p.contains(r#"value="Cours annulé"#) && ouvre(&p, prete));
+        let derniere = between(&p, "La dernière fois", "</section>").unwrap();
+        assert!(derniere.contains("On réduit d'abord."));
+    }
+
+    // La séance suivante : la dernière fois n'est pas le cours annulé, mais sa
+    // note reste dans le fil.
+    let p = page(&mut alice, ecole, MATHS, apres).await;
+    let derniere = between(&p, "La dernière fois", "</section>").unwrap();
+    assert!(derniere.contains("On réduit d'abord.") && !derniere.contains("Pour rien."));
+    let autres = between(&p, "Notes et fichiers", "</section>").unwrap();
+    assert!(autres.contains(&format!(r#"href="/notes/{prete}""#)));
+    // Et « la prochaine fois » non plus.
+    alice
+        .post(
+            &q("/tache", ecole, MATHS, avant),
+            &[("titre", "Exercice 4")],
+        )
+        .await;
+    let due: String = sqlx::query_scalar("SELECT due_date FROM tasks")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(due, time::paris_date(apres).to_string());
+
+    // Un sujet déjà choisi sous le nom annulé ne change pas.
+    sqlx::query(
+        "INSERT INTO moment_sujets (user_id, space_id, nom, sujet)
+         VALUES (?, ?, 'cours annule : maths', 'Algèbre')",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(ecole)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let sujets = async |alice: &mut Client| {
+        let annule = page(alice, ecole, ANNULE, ici).await;
+        let suivante = page(alice, ecole, MATHS, apres).await;
+        [annule, suivante].map(|p| p.contains("Matière : Algèbre"))
+    };
+    assert_eq!(sujets(&mut alice).await, [true, false]);
+    // Corrigé depuis la page du cours annulé : son propre nom, puis un autre,
+    // qui vaut pour toute la matière.
+    for (choix, attendu) in [("maths", [false, false]), ("Algèbre", [true, true])] {
+        alice
+            .post(&q("/sujet", ecole, ANNULE, ici), &[("sujet", choix)])
+            .await;
+        assert_eq!(sujets(&mut alice).await, attendu, "{choix}");
+    }
+
+    // Hors d'une école, un seul tiret reste dans le nom : même fil quand même.
+    let perso = app.space_id(ALICE, "perso").await;
+    evenement(&app, ALICE, perso, MATHS, avant).await;
+    evenement(&app, ALICE, perso, ANNULE, ici).await;
+    let p = page(&mut alice, perso, ANNULE, ici).await;
+    assert!(p.contains("<h1>Cours annulé : MATHS - DUPONT J.</h1>"));
+    assert!(p.contains("Sujet : MATHS - DUPONT J.") && p.contains("Pas de note la dernière fois."));
+}
+
+#[tokio::test]
 async fn un_evenement_de_survol_garde_sa_note_et_l_agenda_y_mene() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

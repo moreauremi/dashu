@@ -17,7 +17,7 @@ use super::moment::{self, Note};
 use super::{Evenement, Journee, Ligne, TacheDatee, Tete};
 use crate::AppState;
 use crate::auth::session::Ctx;
-use crate::calendar::changements;
+use crate::calendar::{changements, ical};
 use crate::dashboard::depart;
 use crate::spaces::SpaceTag;
 use crate::time;
@@ -408,7 +408,7 @@ pub(super) async fn fragment(
             let titre = match ici {
                 Some(m) if m.tete.ligne.cours => "Séances d'avant de ce cours".to_string(),
                 Some(_) => "Les fois d'avant".to_string(),
-                None => format!("Autres séances de {}", o.nom),
+                None => format!("Autres séances de {}", ical::titre_d_avant(&o.nom)),
             };
             Some((
                 titre,

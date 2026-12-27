@@ -110,13 +110,9 @@ fn salles(lieu: &str) -> String {
     salles.join(", ")
 }
 
-/// « Cours annulé : Maths » : Pronote et Hyperplanning laissent un cours annulé à
-/// sa place, sans `STATUS`. Rend son titre d'avant, « Maths ».
+/// Le titre d'avant d'un cours que l'agenda montre annulé.
 fn barre(e: &ParsedEvent) -> Option<&str> {
-    const MARQUE: &str = "cours annulé";
-    let (marque, titre) = e.title.split_at_checked(MARQUE.len())?;
-    (marque.to_lowercase() == MARQUE)
-        .then(|| titre.trim_start_matches(|c: char| c == ':' || c.is_whitespace()))
+    ical::sans_annulation(&e.title)
 }
 
 fn sujet(e: &ParsedEvent) -> String {
