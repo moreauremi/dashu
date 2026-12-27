@@ -30,7 +30,7 @@ use crate::auth::session::{Ctx, Shell};
 use crate::config::FilesConfig;
 use crate::files::{self, human_size};
 use crate::time;
-use crate::verrou::{self, Element};
+use crate::verrou::{self, Element, Sorte};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Une tâche sans résultat au bout de ce délai est déclarée en échec : le
@@ -1397,12 +1397,12 @@ pub async fn panel(state: &AppState, user_id: i64, space: Option<i64>) -> AppRes
             panel.active += 1;
         }
         // `file_id` s'efface avec l'original (ON DELETE CASCADE sur la tâche).
-        // Un original en lecture seule pour ce compte reste.
+        // L'original d'un autre membre reste.
         let can_replace = row.status == "done"
             && row.result_file_id.is_some()
             && row
                 .file_id
-                .is_some_and(|id| !verrous.get(&id).is_some_and(|v| v.ferme));
+                .is_some_and(|id| verrous.get(&id).is_none_or(|v| v.supprimable()));
         panel.items.push(JobItem {
             name: row.source_name,
             what: job_label(&row.kind, row.target.as_deref()),
@@ -1526,6 +1526,7 @@ pub(crate) async fn replace_with_result(
     for fichier in [source_id, result_id] {
         verrou::verifier(&mut *tx, who.user, Element::Fichier(fichier)).await?;
     }
+    verrou::retirer(&mut *tx, who.user, Sorte::Fichier, source_id, None).await?;
     // Les deux : le résultat a pu être rangé ailleurs depuis.
     let source = files::voir(&mut *tx, who.user, source_id)
         .await?
@@ -1533,6 +1534,15 @@ pub(crate) async fn replace_with_result(
     let result = files::voir(&mut *tx, who.user, result_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    // La copie rejoint l'original : elle quitte peut-être un autre groupe.
+    verrou::retirer(
+        &mut *tx,
+        who.user,
+        Sorte::Fichier,
+        result_id,
+        Some(source.space_id),
+    )
+    .await?;
 
     let ext = result
         .name

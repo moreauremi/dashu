@@ -141,8 +141,10 @@
   <a class="btn" href="/minuteur?tache={{ id }}">{{ crate::assets::icon("clock")|safe }}<span>Lancer une séance</span></a>
   {% endif %}
 
+  {% if supprimable %}
   <form method="post" action="/tasks/{{ id }}/delete" hx-confirm="Supprimer « {{ title }} » ?">
     <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer la tâche</button>
   </form>
+  {% endif %}
 </div>
 {% endblock %}

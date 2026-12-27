@@ -28,7 +28,7 @@
   <div class="ios-row">
     <a class="ios-t tableau-lien" href="/tableaux/{{ t.id }}"><span class="ios-n">{{ t.titre }}</span><span class="ios-s">Modifié {{ t.quand }}</span></a>
     {% if let Some(space) = t.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
-    {% if !shell.lecture_seule %}
+    {% if !shell.lecture_seule && t.supprimable %}
     <form method="post" action="/tableaux/{{ t.id }}/supprimer" hx-confirm="Mettre « {{ t.titre }} » dans la corbeille ?">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <button class="icon-btn" type="submit" aria-label="Supprimer « {{ t.titre }} »" title="Supprimer">{{ crate::assets::icon("trash")|safe }}</button>

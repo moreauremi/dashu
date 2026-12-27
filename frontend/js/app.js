@@ -2077,25 +2077,26 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       const target = event.target instanceof Element ? event.target : null;
       const more = target?.closest("[data-note]");
       const menu = $("#pm-actions-note");
-      if (more && menu) {
+      if (more && menu && more !== menu) {
         const ligne = more.closest("li");
         const pinned = ligne?.hasAttribute("data-pin");
         // En lecture seule pour ce compte : rien que la copie. À lui de choisir : le réglage (src/verrou.rs).
         const ferme = !!ligne?.hasAttribute("data-ferme");
         const seule = ligne?.dataset.seule;
+        // À un autre membre du groupe : ni supprimée, ni effacée par ce compte.
+        const garde = ferme || (!!ligne?.hasAttribute("data-groupe") && !seule);
         menu.dataset.note = more.dataset.note;
         for (const form of menu.querySelectorAll("form[data-act]")) {
           // htmx lit l'action d'un formulaire boosté au chargement : seul formaction, lu à l'envoi, change la cible.
           form.querySelector("button[type=submit]").setAttribute("formaction", `/notes/${more.dataset.note}/${form.dataset.act}`);
           if (form.dataset.act === "copier") form.hidden = !ferme;
-          else form.hidden = ferme || (form.dataset.act === "pin" && form.hasAttribute("data-on") !== pinned);
+          else form.hidden = (form.dataset.act === "delete" ? garde : ferme) || (form.dataset.act === "pin" && form.hasAttribute("data-on") !== pinned);
           // La question ne vaut que pour une note partagée : sa suppression touche les autres.
-          // Un clic dans le menu repasse ici sans ligne : la question reste celle de la note ouverte.
-          if (ligne && form.dataset.question) form.setAttribute("hx-confirm", ligne.hasAttribute("data-groupe") ? form.dataset.question : "unset");
+          if (form.dataset.question) form.setAttribute("hx-confirm", ligne?.hasAttribute("data-groupe") ? form.dataset.question : "unset");
           if (form.dataset.seule) form.querySelector("button[type=submit]").toggleAttribute("aria-current", false);
         }
         menu.querySelector("[data-note-move]").hidden = ferme;
-        menu.querySelector(":scope > .pop-sep").hidden = ferme;
+        menu.querySelector(":scope > .pop-sep").hidden = garde;
         menu.querySelector("[data-verrou]").hidden = !seule;
         if (seule) menu.querySelector(`[data-seule="${seule}"] button`).setAttribute("aria-current", "true");
       }

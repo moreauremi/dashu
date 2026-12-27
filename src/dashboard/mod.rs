@@ -31,6 +31,7 @@ use crate::calendar::{
 use crate::files;
 use crate::spaces::Space;
 use crate::time;
+use crate::verrou::{self, Sorte};
 use crate::web::{self, AppError, AppResult};
 use layout::{Ecran, Kind, SizeQuery, Widget};
 
@@ -549,6 +550,8 @@ struct TaskItem {
     done: bool,
     /// Pour une tâche en retard : sa date d'origine, « lun. 9 nov. ».
     late_since: Option<String>,
+    /// À un autre membre : ni supprimée, ni sortie de l'espace par ce compte.
+    garde: bool,
 }
 
 #[derive(Template)]
@@ -631,8 +634,10 @@ pub(crate) fn command_rule(ctx: &Ctx) -> &'static str {
 
 async fn tasks_widget(db: &SqlitePool, ctx: &Ctx, notice: Option<String>) -> AppResult<Response> {
     let today = time::paris_date(time::now());
-    let tasks: Vec<TaskItem> = day_tasks(db, ctx, &ctx.user.done_tasks)
-        .await?
+    let tasks = day_tasks(db, ctx, &ctx.user.done_tasks).await?;
+    let ids: Vec<i64> = tasks.iter().map(|t| t.id).collect();
+    let gardes = verrou::aux_autres(db, ctx.user.id, Sorte::Tache, &ids).await?;
+    let tasks: Vec<TaskItem> = tasks
         .into_iter()
         .map(|t| {
             let late_since = t
@@ -648,6 +653,7 @@ async fn tasks_widget(db: &SqlitePool, ctx: &Ctx, notice: Option<String>) -> App
                 title: t.title,
                 done: t.done,
                 late_since,
+                garde: gardes.contains(&t.id),
             }
         })
         .collect();
@@ -733,18 +739,21 @@ pub(crate) async fn move_task_to(
     id: i64,
     target: i64,
 ) -> AppResult<()> {
+    let mut tx = crate::files::quota::begin(db).await?;
+    verrou::retirer(&mut *tx, user_id, Sorte::Tache, id, Some(target)).await?;
     let moved = sqlx::query!(
         "UPDATE tasks SET space_id = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         target,
         id,
         user_id
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if moved == 0 {
         return Err(AppError::NotFound);
     }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -802,19 +811,20 @@ pub async fn delete_task(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    if !remove_task(&state.db, ctx.user.id, id).await? {
-        return Err(AppError::NotFound);
-    }
+    remove_task(&state.db, ctx.user.id, id).await?;
     tasks_widget(&state.db, &ctx, None).await
 }
 
-/// Supprime une tâche de l'utilisateur ; `false` si elle n'existe pas.
-pub(crate) async fn remove_task(db: &SqlitePool, user: i64, id: i64) -> AppResult<bool> {
-    let deleted = sqlx::query!("DELETE FROM tasks WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)", id, user)
-        .execute(db)
-        .await?
-        .rows_affected();
-    Ok(deleted > 0)
+/// Supprime une tâche, pour de bon. 404 si le compte ne la voit pas ; dans un
+/// espace partagé, refus si elle est à un autre. Aussi pour l'API.
+pub(crate) async fn remove_task(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
+    let mut tx = crate::files::quota::begin(db).await?;
+    verrou::retirer(&mut *tx, user, Sorte::Tache, id, None).await?;
+    sqlx::query!("DELETE FROM tasks WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)", id, user)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Coche (avec l'heure) ou décoche une tâche de l'utilisateur ; `false` si

@@ -76,7 +76,7 @@ async fn les_membres_partagent_les_taches() {
         .await;
     assert!(widget.body.contains("Réviser le TP"));
 
-    // Bob coche, puis supprime les tâches de l'espace.
+    // Bob coche, puis supprime une tâche de l'espace.
     let id: i64 = sqlx::query_scalar("SELECT id FROM tasks WHERE title = 'Rapport de stage'")
         .fetch_one(&app.state.db)
         .await
@@ -91,6 +91,13 @@ async fn les_membres_partagent_les_taches() {
         .await
         .unwrap();
     assert!(done);
+    // La sienne : celle d'un autre reste (supprimer_groupe.rs).
+    sqlx::query("UPDATE tasks SET user_id = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     assert_eq!(
         bob.delete(&format!("/tasks/{id}")).await.status,
         StatusCode::OK

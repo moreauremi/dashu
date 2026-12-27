@@ -438,15 +438,27 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
 Dans un espace partagé, une note ou un fichier se modifie par tous les membres, sauf si son auteur choisit « Lecture seule pour les autres » (26 décembre 2026). Le choix se fait note par note et fichier par fichier, dans leurs actions, et se défait au même endroit. Ce n'est pas un rôle d'espace. Le code : `src/verrou.rs`.
 
 - **Qui choisit et qui écrit toujours** : l'auteur, et le propriétaire de l'espace. Si l'auteur quitte l'espace, le propriétaire peut encore modifier la note et la rouvrir ; si son compte est supprimé, ses notes et ses fichiers passent au propriétaire, comme avant.
-- **Les autres membres** lisent, cherchent, téléchargent et copient dans leur Perso (« Copier dans mes fichiers », avec les mêmes règles de place qu'un envoi). Ils ne peuvent ni modifier, ni renommer, ni déplacer, ni épingler, ni étiqueter, ni partager par lien, ni supprimer, ni restaurer ou effacer de la corbeille. La page dit qui peut modifier ; aucun bouton refusé n'est montré.
+- **Les autres membres** lisent, cherchent, téléchargent et copient dans leur Perso (« Copier dans mes fichiers », avec les mêmes règles de place qu'un envoi). Ils ne peuvent ni modifier, ni renommer, ni déplacer, ni épingler, ni étiqueter, ni partager par lien, ni restaurer de la corbeille ; supprimer et effacer suivent la règle du dessous. La page dit qui peut modifier ; aucun bouton refusé n'est montré.
 - **Le serveur refuse partout** : site, édition à plusieurs, `/api/v1`, connecteur Claude, app iPhone. Réponse 423 sur le site, 403 en JSON. Sans accès à l'espace, la réponse reste 404, comme pour un élément qui n'existe pas.
 - **Édition à plusieurs** : quand l'auteur ferme la note, les autres pages ouvertes passent en lecture tout de suite (message `locked`). Ce qu'ils avaient déjà écrit et envoyé reste ; des mots pas encore enregistrés restent à l'écran, à copier.
-- **Dossier** : un membre ne supprime pas, et ne sort pas de l'espace, un dossier qui contient, même au fond, un élément fermé pour lui. Le déplacer dans le même espace reste permis.
-- **« Même nom »** : un élément fermé n'est pas remplacé, les deux sont gardés. Le fichier qui prend la place d'un autre (nouvel envoi, conversion, `.md` devenu note) garde le réglage. Le propriétaire qui remplace le fichier fermé d'un autre en devient l'auteur ; lui seul le modifie ou le rouvre alors.
+- **« Même nom »** : le fichier qui prend la place d'un autre (nouvel envoi, conversion, `.md` devenu note) garde le réglage. Le propriétaire qui remplace le fichier fermé d'un autre en devient l'auteur ; lui seul le modifie ou le rouvre alors.
 - **Liens publics** : fermer un fichier ne coupe pas ses liens déjà créés, valables jusqu'à leur échéance ; l'auteur et le propriétaire peuvent tous les couper, et chaque membre les siens.
 - **Restent permis** : la purge de la corbeille à l'échéance, la modération, une conversion (elle crée une copie), et ce qu'un propriétaire fait de son espace entier.
 
 Tests : `tests/integration/lecture_seule.rs`, `tests/js/direct.mjs`, `tests/js/lecture-seule.mjs`.
+
+### Supprimer dans un espace partagé
+
+Dans un espace partagé, **seuls l'auteur d'un élément et le propriétaire de l'espace le suppriment** : notes, fichiers, dossiers, tableaux et tâches, à la corbeille comme pour de bon. Le code : `src/verrou.rs`, contrôlé dans la transaction qui écrit. Un espace privé ne change pas.
+
+- **Partout** : site, `/api/v1`, app iPhone, connecteur Claude, barre de commandes. 423 sur le site, 403 en JSON, avec « Seul l'auteur ou le créateur du groupe peut supprimer cet élément. » ; sans accès à l'espace, 404. Les pages ne montrent pas le bouton.
+- **Dossier** : avec son contenu, il part si tout est à la personne, sous-dossiers compris. Sinon, elle transfère le contenu dans le dossier du dessus, puis le dossier, s'il est à elle, part vide ; pas s'il contient un élément en lecture seule pour elle.
+- **Sortir du groupe** (ranger dans un autre espace) retire l'élément aux autres : même règle. Le ranger dans un dossier du même espace reste permis à tous.
+- **Remplacer** met l'ancien à la corbeille, donc même règle : « Même nom » garde les deux, « Remplacer l'original » et « Modifier » un `.md` sont refusés sur le fichier d'un autre.
+- **Corbeille** : chaque membre voit et restaure, comme avant (sauf la lecture seule). « Vider » n'efface que ce que la personne a supprimé et a le droit d'effacer, et dit combien il en reste.
+- **Sans auteur** (compte supprimé) : le propriétaire de l'espace.
+
+Test : `tests/integration/supprimer_groupe.rs`.
 
 ### Un fichier Markdown devient une note
 
@@ -978,10 +990,10 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 **Dans un espace partagé, tout le contenu est commun.**
 
-- Tous les membres, propriétaire compris, voient, créent, modifient, rangent et suppriment les notes, les fichiers, les dossiers et les tâches de l'espace.
+- Tous les membres, propriétaire compris, voient, créent, modifient et rangent les notes, les fichiers, les dossiers et les tâches de l'espace. Seuls l'auteur et le propriétaire suppriment (« Supprimer dans un espace partagé »).
 - Les tags posés par l'un sont vus par tous. Dans la liste et dans le filtre, deux tags de même nom n'en font qu'un.
 - Les liens de partage des fichiers de l'espace sont visibles et révocables par tous les membres.
-- Ranger un élément vers un autre espace marche entre tous les espaces auxquels on a accès. Sortir une note d'un espace partagé la retire donc aux autres membres.
+- Ranger un élément vers un autre espace marche entre tous les espaces auxquels on a accès. Sortir une note d'un espace partagé la retire donc aux autres membres : seuls son auteur et le propriétaire de l'espace le font.
 - Le Perso de chaque membre réunit aussi le contenu des espaces partagés qu'il a rejoints, comme celui de ses autres espaces (sauf avec « Seulement Perso »).
 - La barre de commandes et l'API (Hermès) voient les espaces partagés comme le site.
 

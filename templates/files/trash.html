@@ -54,10 +54,12 @@
             <input type="hidden" name="next" value="{{ here }}">
             <button class="btn" type="submit">Restaurer</button>
           </form>
+          {% if !row.entry.garde %}
           <form method="post" action="/settings/trash/{{ row.entry.kind_key() }}/{{ row.entry.id }}/erase" hx-confirm="Supprimer définitivement « {{ row.entry.name }} »{% if row.entry.who != "toi" %}, supprimé par {{ row.entry.who }}{% endif %} ? Ce sera sans retour possible.">
             <input type="hidden" name="next" value="{{ here }}">
             <button class="btn btn-danger-outline" type="submit" aria-label="Supprimer définitivement {{ row.entry.name }}">{{ crate::assets::icon("trash")|safe }}</button>
           </form>
+          {% endif %}
         </div>
         {% endif %}
       </li>
@@ -67,7 +69,7 @@
     {#- « Vider » n'efface que ce qu'on a supprimé soi-même : dans un espace
         partagé, ce que les autres membres ont supprimé reste restaurable. -#}
     {% if mine > 0 %}
-    <form class="trash-foot" method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 élément supprimé par un autre membre reste.{% else if others > 1 %} {{ others }} éléments supprimés par d'autres membres restent.{% endif %}">
+    <form class="trash-foot" method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 autre élément reste.{% else if others > 1 %} {{ others }} autres éléments restent.{% endif %}">
       <input type="hidden" name="next" value="{{ here }}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Vider la corbeille</button>
     </form>

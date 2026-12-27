@@ -19,6 +19,7 @@ use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::spaces::{Space, SpaceTag};
 use crate::time;
+use crate::verrou::{self, Sorte};
 use crate::web::{self, AppError, AppResult, local_path, see_other};
 
 pub mod repeat;
@@ -480,6 +481,8 @@ pub struct Item {
 struct DetailPage {
     shell: Shell,
     id: i64,
+    /// Faux : la tâche est à un autre membre de l'espace.
+    supprimable: bool,
     /// Le Minuteur est allumé et affiché dans cet espace : le lien « Lancer une séance ».
     minuteur: bool,
     /// Saisie refusée : le message, et le champ en cause (vide sans erreur).
@@ -592,9 +595,11 @@ async fn render_detail(
     refus: Option<(&'static str, String)>,
 ) -> AppResult<Response> {
     let items = items_of(db, task.id).await?;
+    let gardes = verrou::aux_autres(db, ctx.user.id, Sorte::Tache, &[task.id]).await?;
     let (champ, error) = refus.unzip();
     Ok(web::html(DetailPage {
         id: task.id,
+        supprimable: gardes.is_empty(),
         error,
         champ: champ.unwrap_or_default(),
         title: values.title,
@@ -724,6 +729,7 @@ pub async fn save(
     let priority = parse_priority(&form.priority).map_err(AppError::BadRequest)?;
     let status = parse_status(&form.status).map_err(AppError::BadRequest)?;
     let space = ctx.space_by_id(form.space_id).ok_or(AppError::NotFound)?.id;
+    verrou::retirer(&state.db, ctx.user.id, Sorte::Tache, id, Some(space)).await?;
     if !["", "daily", "weekdays", "weekly", "monthly"].contains(&form.repeat.as_str()) {
         return Err(AppError::BadRequest("Répétition inconnue.".into()));
     }
@@ -796,9 +802,7 @@ pub async fn delete(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    if !crate::dashboard::remove_task(&state.db, ctx.user.id, id).await? {
-        return Err(AppError::NotFound);
-    }
+    crate::dashboard::remove_task(&state.db, ctx.user.id, id).await?;
     ctx.flash_ok("Tâche supprimée").await?;
     Ok(see_other("/tasks"))
 }

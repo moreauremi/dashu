@@ -610,10 +610,7 @@ async fn vider_ne_touche_pas_aux_suppressions_des_autres() {
 
     // La confirmation dit ce qui reste.
     let page = alice.get("/e/perso/files?dossier=corbeille").await;
-    assert!(
-        page.body
-            .contains("1 élément supprimé par un autre membre reste")
-    );
+    assert!(page.body.contains("1 autre élément reste"));
     let emptied = alice
         .post(
             "/settings/trash/empty",

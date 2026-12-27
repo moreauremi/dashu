@@ -132,6 +132,12 @@ async fn la_purge_suit_le_proprietaire_de_l_espace() {
 
     // Dans l'espace d'Alice (7 jours), même supprimée par Bob (90 jours).
     let old_by_bob = note(&app, ALICE, "ecole", "Supprimée par Bob").await;
+    sqlx::query("UPDATE notes SET user_id = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(old_by_bob)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     trash_note(&app, BOB, old_by_bob, 10).await;
     let recent = note(&app, ALICE, "ecole", "Récente").await;
     trash_note(&app, ALICE, recent, 6).await;
@@ -203,6 +209,12 @@ async fn les_messages_et_la_corbeille_donnent_la_vraie_duree() {
 
     // Bob supprime dans l'espace d'Alice : la durée d'Alice.
     let shared = note(&app, ALICE, "ecole", "Commune").await;
+    sqlx::query("UPDATE notes SET user_id = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(shared)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     bob.post(&format!("/notes/{shared}/delete"), &[]).await;
     assert!(
         bob.get("/")

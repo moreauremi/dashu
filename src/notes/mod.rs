@@ -26,7 +26,7 @@ use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::folders;
 use crate::time;
-use crate::verrou::{self, Element};
+use crate::verrou::{self, Element, Sorte};
 use crate::web::{self, AppError, AppResult, escape, see_other};
 
 pub(crate) const TITLE_MAX_CHARS: usize = 200;
@@ -1128,6 +1128,7 @@ async fn ranger<'a>(
     // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
     let target = ctx.space_by_id(space_id).ok_or(AppError::NotFound)?;
     let mut tx = verrou::ecrire(db, ctx.user.id, Element::Note(id)).await?;
+    verrou::retirer(&mut *tx, ctx.user.id, Sorte::Note, id, Some(target.id)).await?;
     let folder = folders::target(&mut *tx, ctx.user.id, target.id, folder).await?;
     // L'espace d'où elle part : ses images la suivent (voir `carry_images`).
     let from = sqlx::query_scalar!(
@@ -1183,7 +1184,7 @@ pub fn attachments(body: &str) -> Vec<i64> {
 /// membre du nouvel espace qui n'a pas accès à l'ancien verrait des images
 /// cassées. Un fichier suit s'il est encore dans l'espace de départ et
 /// qu'aucune autre note de cet espace ne l'affiche ; il va dans le dossier
-/// de la note. Un fichier en lecture seule pour ce compte ne bouge pas. Rend le
+/// de la note. Le fichier d'un autre membre ne bouge pas. Rend le
 /// nombre de fichiers déplacés.
 pub(crate) async fn carry_images(
     db: &SqlitePool,

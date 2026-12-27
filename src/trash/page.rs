@@ -43,12 +43,15 @@ pub struct Entry {
     /// En lecture seule pour ce compte (ou un dossier qui en a emporté un) :
     /// ni restauré, ni effacé par lui.
     pub ferme: bool,
+    /// À un autre (ou un dossier qui a emporté son travail) : ce compte ne
+    /// l'efface pas.
+    pub garde: bool,
 }
 
 impl Entry {
     /// « Vider » n'efface que ce qu'on a supprimé soi-même, et le droit de le faire.
     fn a_vider(&self, user: i64) -> bool {
-        self.by == Some(user) && !self.ferme
+        self.by == Some(user) && !self.garde
     }
 
     pub fn kind_key(&self) -> &'static str {
@@ -120,7 +123,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
     .await?;
 
     let cut = crate::registry::cut(db, user).await?;
-    let fermes = crate::verrou::corbeille(db, user).await?;
+    let gardes = crate::verrou::corbeille(db, user).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(kind) = Kind::from_key(&row.kind) else {
@@ -167,7 +170,8 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
             via: row.via.unwrap_or_else(|| super::VIA_SITE.to_string()),
             deleted_at: row.deleted_at,
             contents,
-            ferme: row.op.is_some_and(|op| fermes.contains(&op)),
+            ferme: row.op.is_some_and(|op| gardes.get(&op) == Some(&true)),
+            garde: row.op.is_some_and(|op| gardes.contains_key(&op)),
         });
     }
     if !cut.contains(&"tableaux") {
@@ -193,6 +197,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
                 deleted_at: t.deleted_at,
                 contents: String::new(),
                 ferme: false,
+                garde: t.garde,
             });
         }
         // Le tri est stable : à la même seconde, l'ordre de la requête reste.
@@ -270,8 +275,8 @@ struct TrashPage {
     filters: Vec<Filter>,
     /// Cette page, filtre compris : on y revient après une action.
     here: String,
-    /// Éléments que « Vider » effacerait (ceux qu'on a supprimés soi-même),
-    /// et ceux que d'autres membres ont supprimés, qui restent.
+    /// Éléments que « Vider » effacerait (ceux qu'on a supprimés soi-même et
+    /// qu'on a le droit d'effacer), et les autres, qui restent.
     mine: usize,
     others: usize,
     keep_days: i64,

@@ -19,6 +19,7 @@ use sqlx::{Sqlite, SqliteExecutor, SqlitePool, Transaction};
 use crate::notes::cle::cle;
 use crate::time;
 use crate::trash::Who;
+use crate::verrou::{self, a_un_autre};
 use crate::web::{AppError, AppResult};
 
 pub mod live;
@@ -233,18 +234,22 @@ pub struct Jete {
     /// Celui qui l'a supprimé, si son compte existe encore.
     pub first_name: Option<String>,
     pub last_name: Option<String>,
+    /// À un autre : ce compte ne l'efface pas.
+    pub garde: bool,
 }
 
 /// Les tableaux des corbeilles que le compte voit, titres déchiffrés.
 pub async fn jetes(db: &SqlitePool, user: i64) -> AppResult<Vec<Jete>> {
-    let mut lignes: Vec<Jete> = sqlx::query_as(
+    let mut lignes: Vec<Jete> = sqlx::query_as(concat!(
         "SELECT t.id, t.titre, s.id AS space_id, s.name AS origin, s.color, t.deleted_by,
-                t.deleted_via, t.deleted_at, u.first_name, u.last_name
+                t.deleted_via, t.deleted_at, u.first_name, u.last_name, ",
+        a_un_autre!("t", "created_by"),
+        " AS garde
            FROM tableaux t JOIN trash_access a ON a.trash_id = t.space_id
            JOIN spaces s ON s.id = a.space_id
            LEFT JOIN users u ON u.id = t.deleted_by
-          WHERE a.user_id = ? AND t.deleted_at IS NOT NULL",
-    )
+          WHERE a.user_id = ?1 AND t.deleted_at IS NOT NULL",
+    ))
     .bind(user)
     .fetch_all(db)
     .await?;
@@ -297,19 +302,28 @@ pub(crate) async fn reprendre(db: &SqlitePool, user: i64, id: i64) -> AppResult<
     Ok((jete.titre, jete.space_id))
 }
 
-/// Efface un tableau de la corbeille ; 404 hors de celles du compte.
+/// Efface un tableau de la corbeille ; 404 hors de celles du compte, refus s'il
+/// est à un autre.
 pub(crate) async fn effacer(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
-    let fait = sqlx::query(
-        "DELETE FROM tableaux WHERE id = ? AND deleted_at IS NOT NULL
-            AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?)",
-    )
-    .bind(id)
+    let mut tx = crate::files::quota::begin(db).await?;
+    let garde: Option<bool> = sqlx::query_scalar(concat!(
+        "SELECT ",
+        a_un_autre!("tableaux", "created_by"),
+        " FROM tableaux WHERE id = ?2 AND deleted_at IS NOT NULL
+            AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?1)"
+    ))
     .bind(user)
-    .execute(db)
+    .bind(id)
+    .fetch_optional(&mut *tx)
     .await?;
-    if fait.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+    if garde.ok_or(AppError::NotFound)? {
+        return Err(AppError::Protege(verrou::SUPPRIMER.0.into()));
     }
+    sqlx::query("DELETE FROM tableaux WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(())
 }
 

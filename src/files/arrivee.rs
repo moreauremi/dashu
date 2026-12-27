@@ -20,7 +20,7 @@ use crate::auth::session::Ctx;
 use crate::notes::cle;
 use crate::time;
 use crate::trash::{self, Kind, Who};
-use crate::verrou::verrouille;
+use crate::verrou::a_un_autre;
 use crate::web::{AppError, AppResult};
 
 /// Ce que la page demande pour un fichier qui arrive.
@@ -53,7 +53,7 @@ struct Element {
     nom: String,
     /// Dernière modification d'une note, arrivée d'un fichier.
     date: i64,
-    /// En lecture seule pour le compte : il ne le remplace pas.
+    /// À un autre membre : le compte ne le remplace pas.
     ferme: bool,
     /// Le réglage lui-même : ce qui le remplace le garde.
     lecture_seule: bool,
@@ -105,7 +105,7 @@ async fn voisins(
 ) -> AppResult<Vec<Element>> {
     let fichiers: Vec<(i64, String, i64, bool, bool)> = sqlx::query_as(concat!(
         "SELECT id, name, created_at, ",
-        verrouille!("files"),
+        a_un_autre!("files"),
         ", lecture_seule FROM files
           WHERE space_id = ?2 AND folder_id IS ?3 AND expires_at IS NULL
             AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
@@ -129,7 +129,7 @@ async fn voisins(
     if notes {
         let titres: Vec<(i64, String, i64, bool, bool)> = sqlx::query_as(concat!(
             "SELECT id, title, updated_at, ",
-            verrouille!("notes"),
+            a_un_autre!("notes"),
             ", lecture_seule FROM notes
               WHERE space_id = ?2 AND folder_id IS ?3 AND title != ''
                 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
@@ -159,7 +159,7 @@ async fn voisins(
 /// échouent ensemble.
 ///
 /// L'ancien ne part que s'il est toujours là : même dossier, même nom, visible
-/// et modifiable par ce compte (le droit exigé pour supprimer). Une note ouverte
+/// et supprimable par ce compte (src/verrou.rs). Une note ouverte
 /// quelque part reste : ce qu'on y tape pourrait se perdre. Les deux sont alors
 /// gardés.
 pub(super) async fn placer(
@@ -289,7 +289,7 @@ struct Question {
     libre: String,
     /// Le nouveau deviendra une note.
     en_note: bool,
-    /// Ceux dont l'ancien est en lecture seule pour ce compte : gardés.
+    /// Ceux dont l'ancien est à un autre membre : gardés.
     fermes: usize,
 }
 

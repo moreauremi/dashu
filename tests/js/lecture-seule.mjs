@@ -87,6 +87,20 @@ try {
   await f1.click("#file-share button:has-text('1 jour')");
   await f1.waitForSelector("#share-link");
 
+  etape = "modifiable, mais à l'autrice : l'autre membre ne la supprime pas";
+  const choix = async (page) => {
+    await page.click(`[data-note="${note}"]`);
+    return page.$$eval("#pm-actions-note button", (t) => t.filter((x) => x.checkVisibility()).map((x) => x.innerText.trim()));
+  };
+  const b0 = await ouvrir(sacha, "/e/commun/files");
+  assert.deepEqual(await choix(b0), ["Déplacer vers…", "Épingler"]);
+  // Un clic entre deux choix ne le fait pas revenir.
+  await b0.locator("#pm-actions-note").click({ position: { x: 2, y: 2 } });
+  assert.equal(await b0.isVisible('#pm-actions-note [data-act="delete"]'), false);
+  assert.equal(await b0.locator(`form[action="/files/${fichier}/delete"]`).count(), 0);
+  await garder("membre_liste_modifiable", b0);
+  assert.equal((await choix(await ouvrir(bureau, "/e/ecole/files"))).at(-1), "Supprimer");
+
   etape = "la copie, la liste et le fichier";
   sql(s.dir, `UPDATE notes SET lecture_seule = 1 WHERE id = ${note}; UPDATE files SET lecture_seule = 1 WHERE id = ${fichier};`);
   const b2 = await ouvrir(sacha, "/e/commun/files");

@@ -123,6 +123,7 @@ mod revisions;
 mod signalements;
 mod spaces;
 mod suppression_compte;
+mod supprimer_groupe;
 mod tabbar;
 mod tableaux;
 mod taches;

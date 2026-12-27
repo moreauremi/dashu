@@ -16,8 +16,10 @@
 //!   d'opération (`trash_op`) : le restaurer ramène l'ensemble, sans ramener
 //!   ce qui avait été supprimé à part avant.
 //! * Dans un espace partagé, la corbeille de l'espace est commune : tout
-//!   membre voit ce qui y a été supprimé et peut le restaurer. Un espace
-//!   supprimé ne se voit et ne se restaure que par son propriétaire.
+//!   membre voit ce qui y a été supprimé et peut le restaurer. Seuls l'auteur
+//!   d'un élément et le propriétaire de l'espace le suppriment ou l'effacent
+//!   (src/verrou.rs). Un espace supprimé ne se voit et ne se restaure que par
+//!   son propriétaire.
 //! * Supprimer définitivement et vider la corbeille : sur le site seulement.
 //! * Au bout de 30 jours (7 ou 90 selon le réglage du propriétaire de
 //!   l'espace, Réglages › Données), dashu efface tout seul, fichiers du
@@ -33,7 +35,7 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 use crate::AppState;
 use crate::folders::{self, Folder};
 use crate::time;
-use crate::verrou::{self, Element};
+use crate::verrou::{self, Sorte};
 use crate::web::{AppError, AppResult};
 
 /// Jours avant l'effacement définitif, par défaut (`users.trash_days`).
@@ -153,7 +155,8 @@ async fn next_op(tx: &mut Transaction<'_, Sqlite>) -> sqlx::Result<i64> {
 pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     // Le verrou d'écriture dès l'ouverture : la transaction lit d'abord, et un
     // enregistrement arrivé entre-temps la ferait échouer (« database is locked »).
-    let mut tx = verrou::ecrire(db, who.user, Element::Note(id)).await?;
+    let mut tx = crate::files::quota::begin(db).await?;
+    verrou::retirer(&mut *tx, who.user, Sorte::Note, id, None).await?;
     let space = sqlx::query_scalar!(
         "SELECT space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
         id,
@@ -209,7 +212,7 @@ pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    verrou::verifier(&mut *tx, who.user, Element::Fichier(id)).await?;
+    verrou::retirer(&mut *tx, who.user, Sorte::Fichier, id, None).await?;
     file_in(&mut tx, who, id, space).await?;
     tx.commit().await?;
     tracing::info!("fichier mis dans la corbeille");
@@ -257,6 +260,7 @@ pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
     let space = crate::tableaux::trouver(&mut *tx, who.user, id)
         .await?
         .space_id;
+    verrou::retirer(&mut *tx, who.user, Sorte::Tableau, id, None).await?;
     let bin = bin_of(&mut tx, space).await?;
     crate::tableaux::jeter(&mut tx, who, id, bin).await?;
     tx.commit().await?;
@@ -272,14 +276,14 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     let folder = folders::find(&mut *tx, who.user, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    verrou::dossier(&mut *tx, who.user, id).await?;
+    verrou::retirer_dossier(&mut *tx, who.user, id, true, verrou::SUPPRIMER).await?;
     folder_in(&mut tx, who, &folder).await?;
     tx.commit().await?;
     Ok(())
 }
 
 /// Le travail de [`folder`] dans la transaction de l'appelant, qui y a lu le
-/// dossier et vérifié son contenu ([`verrou::dossier`]).
+/// dossier et vérifié son contenu ([`verrou::retirer_dossier`]).
 pub(crate) async fn folder_in(
     tx: &mut Transaction<'_, Sqlite>,
     who: Who<'_>,
@@ -469,14 +473,16 @@ impl Kind {
     }
 }
 
-/// Refuse un élément que son auteur a laissé en lecture seule, ou un dossier qui
-/// en a emporté un. Un élément que le compte ne voit pas passe : la suite répond
+/// Refuse de restaurer un élément que son auteur a laissé en lecture seule, et
+/// d'effacer (`effacer`) un élément d'un autre ; de même pour un dossier qui en a
+/// emporté un. Un élément que le compte ne voit pas passe : la suite répond
 /// 404. Rend la transaction où écrire, verrou pris d'entrée : l'accès s'y relit.
 async fn modifiable(
     db: &SqlitePool,
     user: i64,
     kind: Kind,
     id: i64,
+    effacer: bool,
 ) -> AppResult<Transaction<'static, Sqlite>> {
     let mut tx = crate::files::quota::begin(db).await?;
     let sql = match kind {
@@ -489,10 +495,12 @@ async fn modifiable(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-    match op.flatten() {
-        Some(op) if verrou::corbeille(&mut *tx, user).await?.contains(&op) => {
-            Err(AppError::Protege(verrou::CORBEILLE.into()))
-        }
+    let Some(op) = op.flatten() else {
+        return Ok(tx);
+    };
+    match verrou::corbeille(&mut *tx, user).await?.get(&op) {
+        Some(true) => Err(AppError::Protege(verrou::CORBEILLE.into())),
+        Some(false) if effacer => Err(AppError::Protege(verrou::SUPPRIMER.0.into())),
         _ => Ok(tx),
     }
 }
@@ -567,7 +575,7 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
     kind.open(db, user).await?;
     match kind {
         Kind::Note => {
-            let mut tx = modifiable(db, user, kind, id).await?;
+            let mut tx = modifiable(db, user, kind, id, false).await?;
             let row = sqlx::query!(
                 r#"SELECT space_id, trash_folder_id, title FROM notes WHERE id = ? AND trash_root = 1"#,
                 id
@@ -595,7 +603,7 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
             ))
         }
         Kind::File => {
-            let mut tx = modifiable(db, user, kind, id).await?;
+            let mut tx = modifiable(db, user, kind, id, false).await?;
             let row = sqlx::query!(
                 r#"SELECT space_id, trash_folder_id, name FROM files WHERE id = ? AND trash_root = 1"#,
                 id
@@ -629,7 +637,9 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
                 ..Restored::at(row.name, row.trash_folder_id, &to)
             })
         }
-        Kind::Folder => restore_folder(modifiable(db, user, kind, id).await?, user, id).await,
+        Kind::Folder => {
+            restore_folder(modifiable(db, user, kind, id, false).await?, user, id).await
+        }
         Kind::Tableau => {
             let (name, space_id) = crate::tableaux::reprendre(db, user, id).await?;
             Ok(Restored {
@@ -792,13 +802,13 @@ async fn restore_space(db: &SqlitePool, user: i64, id: i64) -> AppResult<String>
 
 /// Efface un élément de la corbeille, fichiers du disque compris. Le compte
 /// doit y avoir accès (sa corbeille, celle d'un espace partagé, ou un espace
-/// à lui).
+/// à lui) et, dans un espace partagé, en être l'auteur ou le propriétaire.
 pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResult<()> {
     let db = &state.db;
     kind.open(db, user).await?;
     let keys = match kind {
         Kind::Note => {
-            let mut tx = modifiable(db, user, kind, id).await?;
+            let mut tx = modifiable(db, user, kind, id, true).await?;
             let deleted = sqlx::query!(
                 "DELETE FROM notes WHERE id = ? AND trash_root = 1
                    AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?)",
@@ -820,7 +830,7 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
             Vec::new()
         }
         Kind::File => {
-            let mut tx = modifiable(db, user, kind, id).await?;
+            let mut tx = modifiable(db, user, kind, id, true).await?;
             let key = sqlx::query_scalar!(
                 r#"DELETE FROM files WHERE id = ? AND trash_root = 1
                  AND space_id IN (SELECT trash_id FROM trash_access WHERE user_id = ?)
@@ -835,7 +845,7 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
             vec![key]
         }
         Kind::Folder => {
-            let mut tx = modifiable(db, user, kind, id).await?;
+            let mut tx = modifiable(db, user, kind, id, true).await?;
             let op = sqlx::query_scalar!(
                 r#"SELECT trash_op AS "op!: i64" FROM folders WHERE id = ? AND trash_root = 1
                      AND trash_op IS NOT NULL

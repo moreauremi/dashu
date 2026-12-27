@@ -563,8 +563,9 @@ pub async fn delete(
     let space = ctx.space_by_id(folder.space_id).ok_or(AppError::NotFound)?;
     let back = view_url(&space.slug, folder.parent_id);
     let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
-    crate::verrou::dossier(&mut *tx, user, id).await?;
+    crate::verrou::retirer_dossier(&mut *tx, user, id, erase, crate::verrou::SUPPRIMER).await?;
     if !erase {
+        crate::verrou::dossier(&mut *tx, user, id).await?;
         // Le contenu va dans le dossier du dessus (la racine de l'espace pour
         // un dossier du premier niveau), envois en cours compris.
         let parent = folder.parent_id;
@@ -754,7 +755,8 @@ pub(crate) async fn move_to(
     }
 
     if target.id != folder.space_id {
-        match crate::verrou::dossier(&mut *tx, user, id).await {
+        match crate::verrou::retirer_dossier(&mut *tx, user, id, true, crate::verrou::SORTIR).await
+        {
             Err(AppError::Protege(message)) => return Ok(Moved::Refused(message)),
             autre => autre?,
         }

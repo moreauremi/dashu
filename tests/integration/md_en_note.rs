@@ -440,7 +440,17 @@ async fn un_membre_d_un_espace_partage_convertit_sans_voir_ce_qu_il_ne_doit_pas(
     assert_eq!(en_note(&app, &bob, id).await.0, StatusCode::NOT_FOUND);
     assert_eq!(nombre_de_notes(&app).await, 0);
 
+    // Membre : le fichier d'un autre reste, le sien se convertit.
     app.share_space(ALICE, "ecole", BOB).await;
+    let (status, refus) = en_note(&app, &bob, id).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refus}");
+    assert_eq!(nombre_de_notes(&app).await, 0);
+    sqlx::query("UPDATE files SET user_id = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let (status, fait) = en_note(&app, &bob, id).await;
     assert_eq!(status, StatusCode::CREATED, "{fait}");
     assert_eq!(fait["corbeille_jours"], 7);

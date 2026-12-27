@@ -115,6 +115,7 @@ src/trash/page.rs 35a038e3a29e : ce qu'un dossier de la corbeille du compte a em
 src/verrou.rs 18c7afb128c5 : lecture seule d'un dossier que l'appelant a déjà contrôlé : booléen
 src/verrou.rs 4bd6657cc764 : lecture seule d'un fichier : règle commune (fichier_visible!), booléen
 src/verrou.rs 4ff22ece75b2 : écrire le réglage : dans la transaction où verrou::verifier a contrôlé le fichier
-src/verrou.rs 608c3c24dab1 : corbeilles que le compte voit (trash_access) : numéros d'opération
+src/verrou.rs 9db6d12d8565 : dossiers des espaces rejoints par le compte (space_members) qui gardent le fichier d'un autre : numéros de dossiers, aucun fichier rendu
+src/verrou.rs e6fb81d91930 : corbeilles que le compte voit (trash_access) : numéros d'opération et un booléen
 src/verrou.rs c5a5adada3c5 : état de fichiers que l'appelant vient de lire pour ce compte : numéro et deux booléens, aucun nom
 src/verrou.rs fbfc4e500374 : qui peut modifier un fichier que la page vient de lire par files::voir : auteur et propriétaire encore dans l'espace (space_access), jamais l'adresse

@@ -47,7 +47,7 @@ use crate::config::FilesConfig;
 use crate::notes::Auteur;
 use crate::spaces::{Space, SpaceTag};
 use crate::time;
-use crate::verrou::{self, Element};
+use crate::verrou::{self, Element, Sorte};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Dossier des envois en cours, à l'intérieur de `FILES_DIR` : même disque,
@@ -142,6 +142,10 @@ pub struct FolderRow {
     pub drop: Option<DropAt>,
     /// Fenêtre « Ranger » du dossier (pas pour le dossier d'un espace).
     pub picker: Option<String>,
+    /// Ce compte ne le supprime pas avec son contenu ([`verrou::dossiers`]) :
+    /// `Some(true)`, le dossier est à un autre ; `Some(false)`, une partie de ce
+    /// qu'il contient.
+    pub garde: Option<bool>,
 }
 
 /// Où est rangé un élément : l'espace (à la racine seulement) et le chemin
@@ -518,6 +522,7 @@ pub async fn list(
     };
     // Fichiers coupé : les dossiers s'ouvrent, leurs actions n'existent plus.
     let files_cut = ctx.tools.is_cut("files");
+    let gardes = verrou::dossiers(&state.db, ctx.user.id).await?;
     let dossiers_de = |parent: Option<i64>| -> Vec<FolderRow> {
         all.iter()
             .filter(|f| f.space_id == space.id && f.parent_id == parent)
@@ -538,6 +543,7 @@ pub async fn list(
                         folder: Some(f.id),
                     }),
                     picker: Some(folders::picker_url("dossier", f.id, Some(&here))),
+                    garde: gardes.get(&f.id).copied(),
                 }
             })
             .collect()
@@ -1173,6 +1179,7 @@ async fn root_rows(
                     folder: None,
                 }),
                 picker: None,
+                garde: None,
             }
         })
         .collect();
@@ -1204,6 +1211,7 @@ async fn root_rows(
         parent_label: String::new(),
         drop: None,
         picker: None,
+        garde: None,
     };
     rows.push(FolderRow {
         id: None,
@@ -1229,6 +1237,7 @@ async fn root_rows(
         parent_label: String::new(),
         drop: None,
         picker: None,
+        garde: None,
     });
     rows.push(trash_row);
     Ok(rows)
@@ -1403,6 +1412,7 @@ pub(crate) async fn move_into(
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
     let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
+    verrou::retirer(&mut *tx, user, Sorte::Fichier, id, Some(space)).await?;
     let folder = crate::folders::target(&mut *tx, user, space, folder).await?;
     let moved = sqlx::query(concat!(
         "UPDATE files SET space_id = ?2, folder_id = ?3 WHERE id = ?4 AND ",
@@ -2685,11 +2695,11 @@ pub async fn view(
     }
     let tools = state.config.work_dir.is_some();
     let (verrou, mention) = verrou::page(&state.db, ctx.user.id, Element::Fichier(id)).await?;
-    // Pas de « Remplacer l'original » si l'original est en lecture seule pour ce compte.
+    // Pas de « Remplacer l'original » si l'original est à un autre membre.
     let replace_job: Option<i64> = sqlx::query_scalar(concat!(
         "SELECT j.id FROM jobs j JOIN files f ON f.id = j.file_id
           WHERE j.result_file_id = ?2 AND j.user_id = ?1 AND j.status = 'done' AND NOT ",
-        verrou::verrouille!("f"),
+        verrou::a_un_autre!("f"),
         " ORDER BY j.id DESC LIMIT 1"
     ))
     .bind(ctx.user.id)
@@ -2766,7 +2776,11 @@ pub async fn view(
     };
     let (note_days, reste) =
         if row.mime == "text/markdown" && !ctx.tools.is_cut("notes") && !verrou.ferme {
-            reste_fichier(&state, id, &row).await?
+            if verrou.supprimable() {
+                reste_fichier(&state, id, &row).await?
+            } else {
+                (None, Some(en_note::A_UN_AUTRE.to_string()))
+            }
         } else {
             (None, None)
         };

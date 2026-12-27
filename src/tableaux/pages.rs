@@ -18,6 +18,7 @@ use crate::registry;
 use crate::spaces::{Space, SpaceTag};
 use crate::time;
 use crate::trash::{self, Who};
+use crate::verrou::{self, Sorte};
 use crate::web::{self, AppResult, see_other};
 
 struct Ligne {
@@ -25,6 +26,8 @@ struct Ligne {
     titre: String,
     quand: String,
     tag: Option<SpaceTag>,
+    /// Faux : le tableau est à un autre membre de l'espace.
+    supprimable: bool,
 }
 
 #[derive(Template)]
@@ -43,14 +46,17 @@ pub async fn liste(ctx: Ctx, State(state): State<AppState>) -> AppResult<Respons
         return Ok(back);
     }
     let now = time::now();
-    let tableaux: Vec<Ligne> = super::liste(&state.db, ctx.user.id, ctx.scope(false))
-        .await?
+    let tableaux = super::liste(&state.db, ctx.user.id, ctx.scope(false)).await?;
+    let ids: Vec<i64> = tableaux.iter().map(|t| t.id).collect();
+    let gardes = verrou::aux_autres(&state.db, ctx.user.id, Sorte::Tableau, &ids).await?;
+    let tableaux: Vec<Ligne> = tableaux
         .into_iter()
         .map(|t| Ligne {
             id: t.id,
             titre: t.titre,
             quand: time::ago(t.updated_at, now),
             tag: ctx.tag_of(t.space_id),
+            supprimable: !gardes.contains(&t.id),
         })
         .collect();
     Ok(web::html(ListePage {

@@ -86,6 +86,16 @@ async fn un_membre_renomme_range_et_supprime() {
         .unwrap();
     assert_eq!(name, "Nouveau.pdf");
 
+    // Sortir et supprimer : ses propres fichiers (src/verrou.rs ; les refus
+    // sont dans supprimer_groupe.rs).
+    sqlx::query("UPDATE files SET user_id = ? WHERE id IN (?, ?)")
+        .bind(app.user_id(BOB).await)
+        .bind(moved)
+        .bind(gone)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
     // Ranger vers son propre espace : le fichier quitte l'espace partagé.
     let mine = app.space_id(BOB, "entreprise").await;
     let put = bob
@@ -225,7 +235,7 @@ async fn les_dossiers_sont_communs() {
         .await;
     assert!(inside.body.contains("Corriges"));
 
-    // Bob renomme le dossier d'Alice, puis le supprime avec son contenu.
+    // Bob renomme le dossier d'Alice, qu'elle supprime avec son contenu.
     let renamed = bob
         .post(&format!("/folders/{cours}/rename"), &[("name", "Cours 2")])
         .await;
@@ -237,7 +247,7 @@ async fn les_dossiers_sont_communs() {
             .body
             .contains("Cours 2")
     );
-    let deleted = bob
+    let deleted = alice
         .post(
             &format!("/folders/{cours}/delete"),
             &[("contenu", "supprimer")],

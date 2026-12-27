@@ -1,0 +1,601 @@
+//! Supprimer dans un espace partagé (SPEC, « Supprimer dans un espace partagé ») :
+//! l'auteur d'un élément et le propriétaire de l'espace, personne d'autre. Un
+//! essai par chemin et par rôle : la réponse, puis la base (src/verrou.rs).
+
+use crate::api_contenu::tool;
+use crate::app_connexion::{executer, nombre, telephone};
+use crate::common::{ALICE, BOB, Client, TestApp, token};
+use crate::md_depose::{bilan, deposer, question};
+use crate::notes_direct::note_in;
+use crate::tableaux::{creer, ouvrir};
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+
+const EVE: &str = "eve@example.test";
+const DAN: &str = "dan@example.test";
+
+/// École, créée par Alice, partagée avec Bob et Ève ; Dan n'en est pas. Bob y a
+/// une note, un fichier, un dossier (avec une note), un tableau et une tâche.
+struct Cas {
+    app: TestApp,
+    alice: Client,
+    bob: Client,
+    eve: Client,
+    dan: Client,
+    ecole: i64,
+    /// (sorte, numéro) : `notes`, `files`, `folders`, `tableaux`, `tasks`.
+    choses: [(&'static str, i64); 5],
+}
+
+async fn cas() -> Cas {
+    let app = TestApp::with_emails(&[EVE, DAN]).await;
+    for compte in [EVE, DAN] {
+        app.add_user(compte).await;
+    }
+    let alice = ouvrir(&app, ALICE).await;
+    let mut bob = ouvrir(&app, BOB).await;
+    let eve = ouvrir(&app, EVE).await;
+    let dan = ouvrir(&app, DAN).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    app.share_space(ALICE, "ecole", EVE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let id_bob = app.user_id(BOB).await;
+    let mut notes = Vec::new();
+    for texte in ["Note de Bob", "Dans le dossier de Bob"] {
+        let id = note_in(&app, ALICE, "ecole", texte).await;
+        executer(
+            &app,
+            &format!("UPDATE notes SET user_id = {id_bob} WHERE id = {id}"),
+        )
+        .await;
+        notes.push(id);
+    }
+    let r = deposer(&mut bob, "bob.pdf", b"%PDF-1.4 bob", ecole, "").await;
+    let fichier: i64 = r.header("x-file-id").parse().unwrap();
+    executer(
+        &app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, name, created_at) VALUES (900, {id_bob}, {ecole}, 'Bob', 0);
+             UPDATE notes SET folder_id = 900 WHERE id = {};
+             INSERT INTO tasks (id, user_id, space_id, title, created_at) VALUES (700, {id_bob}, {ecole}, 'Tâche de Bob', 0);",
+            notes[1]
+        ),
+    )
+    .await;
+    let tableau = creer(&mut bob, ecole, "Schéma").await;
+    Cas {
+        app,
+        alice,
+        bob,
+        eve,
+        dan,
+        ecole,
+        choses: [
+            ("notes", notes[0]),
+            ("files", fichier),
+            ("folders", 900),
+            ("tableaux", tableau),
+            ("tasks", 700),
+        ],
+    }
+}
+
+/// L'adresse de l'espace chez ce compte.
+async fn slug_de(app: &TestApp, email: &str, espace: i64) -> String {
+    sqlx::query_scalar(
+        "SELECT slug FROM spaces WHERE id = ?1 AND user_id = ?2
+         UNION SELECT slug FROM space_members WHERE space_id = ?1 AND user_id = ?2",
+    )
+    .bind(espace)
+    .bind(app.user_id(email).await)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap()
+}
+
+/// Où est tout le contenu, et ce qui est dans la corbeille.
+async fn photo(app: &TestApp) -> String {
+    sqlx::query_scalar(
+        "SELECT group_concat(x, ' ') FROM (
+           SELECT 'n' || id || ':' || space_id || ':' || ifnull(folder_id, '') || ':' || ifnull(deleted_at, '') AS x FROM notes
+           UNION ALL SELECT 'f' || id || ':' || space_id || ':' || ifnull(folder_id, '') || ':' || ifnull(deleted_at, '') || name FROM files
+           UNION ALL SELECT 'd' || id || ':' || space_id || ':' || ifnull(parent_id, '') || ':' || ifnull(deleted_at, '') FROM folders
+           UNION ALL SELECT 'b' || id || ':' || space_id || ':' || ifnull(deleted_at, '') FROM tableaux
+           UNION ALL SELECT 't' || id || ':' || space_id || title FROM tasks)",
+    )
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Voie {
+    Site,
+    Api,
+    App,
+    Connecteur,
+}
+
+/// Supprime par cette voie. Rend le statut (200 ou 403 pour le connecteur) et
+/// le texte ; `None` si la voie n'existe pas pour cette sorte.
+async fn supprimer(
+    app: &TestApp,
+    qui: &mut Client,
+    email: &str,
+    voie: Voie,
+    (sorte, id): (&str, i64),
+) -> Option<(StatusCode, String)> {
+    match voie {
+        Voie::Site => {
+            let geste = if sorte == "tableaux" {
+                "supprimer"
+            } else {
+                "delete"
+            };
+            let r = qui
+                .post(
+                    &format!("/{sorte}/{id}/{geste}"),
+                    &[("contenu", "supprimer")],
+                )
+                .await;
+            Some((r.status, r.body))
+        }
+        Voie::Api | Voie::App => {
+            if voie == Voie::Api && sorte == "tableaux" {
+                return None;
+            }
+            let (racine, acces) = match voie {
+                Voie::Api => ("/api/v1", token(app, email, "Essai").await),
+                _ => ("/api/app/v1", telephone(app, email).await.0),
+            };
+            let chemin = format!("{racine}/{sorte}/{id}");
+            let (statut, corps) = app.api(Method::DELETE, &chemin, None, Some(&acces)).await;
+            Some((statut, corps.to_string()))
+        }
+        Voie::Connecteur => {
+            let outil = match sorte {
+                "notes" => "supprimer_note",
+                "files" => "supprimer_fichier",
+                "folders" => "supprimer_dossier",
+                "tasks" => "supprimer_tache",
+                _ => return None,
+            };
+            let t = token(app, email, "Essai").await;
+            let rendu = tool(app, &t, outil, json!({ "id": id })).await;
+            let statut = match rendu["isError"] == true {
+                true => StatusCode::FORBIDDEN,
+                false => StatusCode::OK,
+            };
+            Some((statut, rendu.to_string()))
+        }
+    }
+}
+
+const VOIES: [Voie; 4] = [Voie::Site, Voie::Api, Voie::App, Voie::Connecteur];
+
+/// Ce que la corbeille appelle chaque sorte ; une tâche n'y passe pas.
+fn genre(sorte: &str) -> Option<&'static str> {
+    Some(match sorte {
+        "notes" => "note",
+        "files" => "fichier",
+        "folders" => "dossier",
+        "tableaux" => "tableau",
+        _ => return None,
+    })
+}
+
+/// Ève (membre) et Dan (hors du groupe) essaient tout : rien ne bouge.
+async fn refusent(c: &mut Cas) {
+    let avant = photo(&c.app).await;
+    for chose in c.choses {
+        for voie in VOIES {
+            let Some((statut, texte)) = supprimer(&c.app, &mut c.eve, EVE, voie, chose).await
+            else {
+                continue;
+            };
+            let attendu = match voie {
+                Voie::Site => StatusCode::LOCKED,
+                _ => StatusCode::FORBIDDEN,
+            };
+            assert_eq!(statut, attendu, "{chose:?} {voie:?} : {texte}");
+            // Le site échappe l'apostrophe.
+            assert!(
+                texte.contains("auteur ou le créateur du groupe peut supprimer"),
+                "{chose:?} {voie:?} : {texte}"
+            );
+            let (statut, texte) = supprimer(&c.app, &mut c.dan, DAN, voie, chose)
+                .await
+                .unwrap();
+            assert!(
+                statut == StatusCode::NOT_FOUND
+                    || (voie == Voie::Connecteur && statut == StatusCode::FORBIDDEN),
+                "{chose:?} {voie:?} : {statut}"
+            );
+            assert!(!texte.contains("créateur du groupe"), "{chose:?} : {texte}");
+            assert_eq!(photo(&c.app).await, avant, "{chose:?} {voie:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn un_autre_membre_ne_met_rien_a_la_corbeille() {
+    let mut c = cas().await;
+    refusent(&mut c).await;
+    // La barre de commandes non plus.
+    let slug = slug_de(&c.app, EVE, c.ecole).await;
+    let r = c
+        .eve
+        .command("/supprimer tâche Tâche de Bob", &format!("/e/{slug}/"))
+        .await;
+    assert_eq!(
+        nombre(&c.app, "SELECT count(*) FROM tasks WHERE id = 700").await,
+        1,
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn en_lecture_seule_non_plus() {
+    let mut c = cas().await;
+    executer(
+        &c.app,
+        "UPDATE notes SET lecture_seule = 1; UPDATE files SET lecture_seule = 1;",
+    )
+    .await;
+    refusent(&mut c).await;
+}
+
+/// L'auteur, puis le créateur : chaque sorte par chaque voie, puis l'effacement,
+/// que l'autre membre et le compte hors du groupe n'obtiennent pas.
+#[tokio::test]
+async fn l_auteur_et_le_createur_suppriment_et_effacent() {
+    for auteur in [true, false] {
+        for voie in VOIES {
+            let mut c = cas().await;
+            let (qui, email) = match auteur {
+                true => (&mut c.bob, BOB),
+                false => (&mut c.alice, ALICE),
+            };
+            for chose in c.choses {
+                let Some((statut, texte)) = supprimer(&c.app, qui, email, voie, chose).await else {
+                    continue;
+                };
+                assert!(
+                    statut.is_success() || statut == StatusCode::SEE_OTHER,
+                    "{chose:?} {voie:?} {email} : {statut} {texte}"
+                );
+                let (sorte, id) = chose;
+                let la = format!("SELECT count(*) FROM {sorte} WHERE id = {id}");
+                let Some(genre) = genre(sorte) else {
+                    assert_eq!(nombre(&c.app, &la).await, 0, "{chose:?}");
+                    continue;
+                };
+                let jete = format!("{la} AND deleted_at IS NOT NULL");
+                assert_eq!(nombre(&c.app, &jete).await, 1, "{chose:?}");
+                let effacer = format!("/settings/trash/{genre}/{id}/erase");
+                let corbeille = c.eve.get("/files?dossier=corbeille").await;
+                assert!(!corbeille.body.contains(&effacer), "{chose:?} : bouton");
+                let r = c.eve.post(&effacer, &[]).await;
+                assert_eq!(r.status, StatusCode::LOCKED, "{chose:?} : {}", r.body);
+                let r = c.dan.post(&effacer, &[]).await;
+                assert_eq!(r.status, StatusCode::NOT_FOUND, "{chose:?}");
+                assert_eq!(nombre(&c.app, &jete).await, 1, "{chose:?}");
+                let r = qui.post(&effacer, &[]).await;
+                assert_eq!(r.status, StatusCode::SEE_OTHER, "{chose:?} : {}", r.body);
+                assert_eq!(nombre(&c.app, &la).await, 0, "{chose:?}");
+            }
+        }
+    }
+}
+
+/// « Vider » n'efface pas le travail d'un autre, même mis à la corbeille par soi
+/// (avant cette règle), et le dit ; restaurer reste ouvert à tous les membres.
+#[tokio::test]
+async fn vider_garde_ce_qui_est_aux_autres() {
+    let mut c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    for chose in c.choses {
+        supprimer(&c.app, &mut c.bob, BOB, Voie::Site, chose).await;
+    }
+    for table in ["notes", "files", "folders", "tableaux"] {
+        executer(
+            &c.app,
+            &format!("UPDATE {table} SET deleted_by = {eve} WHERE deleted_at IS NOT NULL"),
+        )
+        .await;
+    }
+    let avant = photo(&c.app).await;
+    let r = c.eve.post("/settings/trash/empty", &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(photo(&c.app).await, avant);
+    let page = c.eve.get("/files?dossier=corbeille").await.body;
+    assert!(!page.contains("/settings/trash/empty"), "{page}");
+    for (sorte, id) in c.choses {
+        let Some(genre) = genre(sorte) else { continue };
+        let r = c
+            .eve
+            .post(&format!("/settings/trash/{genre}/{id}/restore"), &[])
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{sorte} : {}", r.body);
+    }
+    let restent = "SELECT count(*) FROM notes WHERE deleted_at IS NOT NULL";
+    assert_eq!(nombre(&c.app, restent).await, 0);
+}
+
+/// Sortir l'élément d'un autre du groupe le retire aux membres : même règle. Le
+/// ranger dans un dossier du groupe reste permis.
+#[tokio::test]
+async fn sortir_du_groupe_suit_la_meme_regle() {
+    let mut c = cas().await;
+    let avant = photo(&c.app).await;
+    let perso = c.app.space_id(EVE, "perso").await.to_string();
+    let t = token(&c.app, EVE, "Essai").await;
+    for (sorte, id) in c.choses {
+        if sorte == "tableaux" {
+            continue;
+        }
+        let r = c
+            .eve
+            .post(&format!("/{sorte}/{id}/move"), &[("space_id", &perso)])
+            .await;
+        assert!(
+            r.status == StatusCode::LOCKED || sorte == "folders",
+            "{sorte} : {} {}",
+            r.status,
+            r.body
+        );
+        let (statut, corps) = c
+            .app
+            .api(
+                Method::PATCH,
+                &format!("/api/v1/{sorte}/{id}"),
+                Some(json!({ "space": "perso" })),
+                Some(&t),
+            )
+            .await;
+        assert!(statut.is_client_error(), "{sorte} : {corps}");
+        assert!(corps.to_string().contains("sortir"), "{sorte} : {corps}");
+        assert_eq!(photo(&c.app).await, avant, "{sorte}");
+    }
+    // La fiche d'une tâche : rien n'est enregistré à moitié.
+    let r = c
+        .eve
+        .post(
+            "/tasks/700",
+            &[
+                ("title", "Autre titre"),
+                ("space_id", &perso),
+                ("priority", "normal"),
+                ("status", "todo"),
+            ],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::LOCKED, "{}", r.body);
+    assert_eq!(photo(&c.app).await, avant);
+
+    let note = c.choses[0].1;
+    let ecole = c.ecole.to_string();
+    let r = c
+        .eve
+        .post(
+            &format!("/notes/{note}/move"),
+            &[("space_id", ecole.as_str()), ("folder_id", "900")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let perso = c.app.space_id(BOB, "perso").await.to_string();
+    for (sorte, id) in c.choses {
+        if sorte != "tableaux" {
+            let r = c
+                .bob
+                .post(&format!("/{sorte}/{id}/move"), &[("space_id", &perso)])
+                .await;
+            assert!(!r.status.is_client_error(), "{sorte} : {}", r.body);
+        }
+    }
+    let restent = format!(
+        "SELECT (SELECT count(*) FROM notes WHERE space_id = {ecole}) + (SELECT count(*) FROM folders WHERE space_id = {ecole})
+              + (SELECT count(*) FROM files WHERE space_id = {ecole}) + (SELECT count(*) FROM tasks WHERE space_id = {ecole})"
+    );
+    assert_eq!(nombre(&c.app, &restent).await, 0);
+}
+
+/// Un dossier part avec son contenu seulement si tout est à soi, à tous les
+/// niveaux ; vidé d'abord dans le dossier du dessus, il suffit qu'il soit à soi.
+#[tokio::test]
+async fn un_dossier_avec_le_travail_d_un_autre() {
+    let mut c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    let note = c.choses[0].1;
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, parent_id, name, created_at) VALUES
+               (910, {eve}, {ecole}, NULL, 'Ève', 0), (911, {eve}, {ecole}, 910, 'TP', 0),
+               (912, {eve}, {ecole}, NULL, 'À elle', 0);
+             UPDATE notes SET folder_id = 911 WHERE id = {note};",
+            ecole = c.ecole
+        ),
+    )
+    .await;
+    let avant = photo(&c.app).await;
+    let r = c
+        .eve
+        .post("/folders/910/delete", &[("contenu", "supprimer")])
+        .await;
+    assert_eq!(r.status, StatusCode::LOCKED);
+    assert!(r.body.contains("un autre membre"), "{}", r.body);
+    let (statut, texte) = supprimer(&c.app, &mut c.eve, EVE, Voie::Api, ("folders", 910))
+        .await
+        .unwrap();
+    assert_eq!(statut, StatusCode::FORBIDDEN, "{texte}");
+    // Le dossier de Bob, même vidé d'abord : il n'est pas à elle.
+    let r = c
+        .eve
+        .post("/folders/900/delete", &[("contenu", "remonter")])
+        .await;
+    assert_eq!(r.status, StatusCode::LOCKED);
+    assert_eq!(photo(&c.app).await, avant);
+
+    // La page ne propose que ce qui passe.
+    let liste = c
+        .eve
+        .get(&format!("/e/{}/files", slug_de(&c.app, EVE, c.ecole).await))
+        .await
+        .body;
+    let bloc = |id: i64| {
+        let debut = format!("id=\"pm-actions-folder-{id}\"");
+        let suite = liste.split(&debut).nth(1).expect("menu du dossier");
+        suite.split("</li>").next().unwrap().to_string()
+    };
+    assert!(!bloc(900).contains("/folders/900/delete"), "{}", bloc(900));
+    assert!(bloc(910).contains("value=\"remonter\""), "{}", bloc(910));
+    assert!(!bloc(910).contains("value=\"supprimer\""), "{}", bloc(910));
+    assert!(bloc(912).contains("/folders/912/delete"), "{}", bloc(912));
+
+    for (dossier, contenu) in [(912, "supprimer"), (910, "remonter")] {
+        let r = c
+            .eve
+            .post(
+                &format!("/folders/{dossier}/delete"),
+                &[("contenu", contenu)],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{dossier} : {}", r.body);
+    }
+    let reste = format!("SELECT count(*) FROM notes WHERE id = {note} AND deleted_at IS NULL");
+    assert_eq!(nombre(&c.app, &reste).await, 1);
+    // La créatrice du groupe emporte tout.
+    let r = c
+        .alice
+        .post("/folders/911/delete", &[("contenu", "supprimer")])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(nombre(&c.app, &reste).await, 0);
+}
+
+/// Remplacer un fichier (même nom, conversion, `.md` devenu note) met l'ancien à
+/// la corbeille : même règle.
+#[tokio::test]
+async fn remplacer_le_fichier_d_un_autre() {
+    let mut c = cas().await;
+    let fichier = c.choses[1].1;
+    let q = question(&mut c.eve, &["bob.pdf"], c.ecole).await.unwrap();
+    let html = q["html"].as_str().unwrap();
+    assert!(html.contains("autre membre"), "{html}");
+    assert!(!html.contains("value=\"remplacer\""), "{html}");
+    let suite = format!("&remplace=fichier-{fichier}");
+    let r = deposer(&mut c.eve, "bob.pdf", b"%PDF-1.4 eve", c.ecole, &suite).await;
+    assert_eq!(bilan(&r)["garde"], true, "{}", r.body);
+
+    let copie: i64 = r.header("x-file-id").parse().unwrap();
+    let eve = c.app.user_id(EVE).await;
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO jobs (user_id, space_id, file_id, result_file_id, kind, source_name, source_size, status, created_at, updated_at)
+             VALUES ({eve}, {}, {fichier}, {copie}, 'compress', 'bob.pdf', 12, 'done', 0, 0)",
+            c.ecole
+        ),
+    )
+    .await;
+    let tache = nombre(&c.app, "SELECT max(id) FROM jobs").await;
+    let route = format!("/files/jobs/{tache}/replace");
+    let r = c.eve.post(&route, &[]).await;
+    assert_eq!(r.status, StatusCode::LOCKED, "{}", r.body);
+
+    // Le .md arrive par l'API : il y reste un fichier.
+    let bob = c.app.user_id(BOB).await;
+    executer(
+        &c.app,
+        &format!("UPDATE files SET name = 'cours.md', mime = 'text/markdown' WHERE id = {fichier}"),
+    )
+    .await;
+    let r = c.eve.post(&format!("/files/{fichier}/note"), &[]).await;
+    assert_eq!(r.status, StatusCode::LOCKED, "{}", r.body);
+    let ici = format!(
+        "SELECT count(*) FROM files WHERE id = {fichier} AND user_id = {bob} AND space_id = {}",
+        c.ecole
+    );
+    assert_eq!(nombre(&c.app, &ici).await, 1);
+    let r = c.bob.post(&format!("/files/{fichier}/note"), &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(nombre(&c.app, &ici).await, 0);
+}
+
+/// Sans auteur (compte supprimé), un élément ne se supprime que par le créateur.
+#[tokio::test]
+async fn sans_auteur_seulement_le_createur() {
+    let mut c = cas().await;
+    let tableau = c.choses[3];
+    executer(&c.app, "UPDATE tableaux SET created_by = NULL").await;
+    for (qui, email) in [(&mut c.eve, EVE), (&mut c.bob, BOB)] {
+        let (statut, texte) = supprimer(&c.app, qui, email, Voie::Site, tableau)
+            .await
+            .unwrap();
+        assert_eq!(statut, StatusCode::LOCKED, "{texte}");
+    }
+    let (statut, texte) = supprimer(&c.app, &mut c.alice, ALICE, Voie::Site, tableau)
+        .await
+        .unwrap();
+    assert_eq!(statut, StatusCode::SEE_OTHER, "{texte}");
+    let effacer = format!("/settings/trash/tableau/{}/erase", tableau.1);
+    assert_eq!(c.bob.post(&effacer, &[]).await.status, StatusCode::LOCKED);
+    assert_eq!(
+        c.alice.post(&effacer, &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+}
+
+/// Le bouton n'est pas montré à qui n'a pas le droit ; l'auteur et le créateur
+/// le gardent.
+#[tokio::test]
+async fn les_pages_ne_montrent_pas_le_bouton() {
+    let mut c = cas().await;
+    let [note, fichier, _, tableau, tache] = c.choses.map(|(_, id)| id);
+    let aujourdhui = "UPDATE tasks SET due_date = '2020-01-01' WHERE id = 700";
+    executer(&c.app, aujourdhui).await;
+    let ecole = c.ecole;
+    for (qui, email, permis) in [
+        (&mut c.eve, EVE, false),
+        (&mut c.bob, BOB, true),
+        (&mut c.alice, ALICE, true),
+    ] {
+        let slug = slug_de(&c.app, email, ecole).await;
+        for (page, bouton) in [
+            (
+                format!("/e/{slug}/notes/{note}"),
+                format!("/notes/{note}/delete"),
+            ),
+            (
+                format!("/e/{slug}/files/{fichier}"),
+                format!("/files/{fichier}/delete"),
+            ),
+            (
+                format!("/e/{slug}/files"),
+                format!("/files/{fichier}/delete"),
+            ),
+            (
+                format!("/e/{slug}/tableaux"),
+                format!("/tableaux/{tableau}/supprimer"),
+            ),
+            (
+                format!("/e/{slug}/tasks/{tache}"),
+                format!("/tasks/{tache}/delete"),
+            ),
+            (
+                format!("/e/{slug}/widgets/tasks"),
+                format!("hx-delete=\"/tasks/{tache}\""),
+            ),
+        ] {
+            let r = qui.get(&page).await;
+            assert_eq!(r.status, StatusCode::OK, "{email} {page}");
+            assert_eq!(
+                r.body.contains(&bouton),
+                permis,
+                "{email} {page} : {bouton}"
+            );
+        }
+    }
+}

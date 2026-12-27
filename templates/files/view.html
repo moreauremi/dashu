@@ -93,7 +93,7 @@
       </div>
     </details>
     {% endif %}
-    {% if !verrou.ferme %}
+    {% if verrou.supprimable() %}
     <form method="post" action="/files/{{ id }}/delete"{% if expires.is_some() %} hx-confirm="Supprimer « {{ name }} » ? Un fichier pas encore rangé ne passe pas par la corbeille."{% else if verrou.partage %} hx-confirm="Mettre « {{ name }} » à la corbeille ? Il disparaît pour tout le groupe."{% endif %}>
       <input type="hidden" name="next" value="{{ after_delete }}">
       <button class="btn" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Supprimer</span></button>
@@ -125,7 +125,7 @@
       <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("replace")|safe }}<span class="ios-t"><span class="ios-n">Remplacer l'original</span></span></button>
     </form>
     {% endif %}
-    {% if !verrou.ferme %}
+    {% if verrou.supprimable() %}
     <form method="post" action="/files/{{ id }}/delete"{% if expires.is_some() %} hx-confirm="Supprimer « {{ name }} » ? Un fichier pas encore rangé ne passe pas par la corbeille."{% else if verrou.partage %} hx-confirm="Mettre « {{ name }} » à la corbeille ? Il disparaît pour tout le groupe."{% endif %}>
       <input type="hidden" name="next" value="{{ after_delete }}">
       <button class="ios-row has-icon ios-danger" type="submit">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>

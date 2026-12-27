@@ -720,6 +720,13 @@ async fn corbeille_restauration_et_effacement() {
     enregistrer(&mut a, 1, vec![objet("1", 1, 1)]).await;
 
     let supprimer = format!("/tableaux/{id}/supprimer");
+    // Créé par Bob : celui d'un autre reste (supprimer_groupe.rs).
+    sqlx::query("UPDATE tableaux SET created_by = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let r = bob.post(&supprimer, &[]).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     let r = alice.get(&format!("/tableaux/{id}")).await;

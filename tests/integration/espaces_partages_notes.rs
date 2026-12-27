@@ -117,7 +117,13 @@ async fn le_membre_lit_modifie_epingle_et_deplace() {
         .await;
     assert!(tagged.body.contains("#réseau"));
 
-    // Il la déplace vers son propre espace : Alice n'y a plus accès.
+    // À lui, il la déplace vers son propre espace : Alice n'y a plus accès.
+    sqlx::query("UPDATE notes SET user_id = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let bob_perso = app.space_id(BOB, "perso").await.to_string();
     let moved = bob
         .post(

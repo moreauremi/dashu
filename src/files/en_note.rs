@@ -9,7 +9,7 @@ use crate::AppState;
 use crate::notes::{self, cle};
 use crate::time;
 use crate::trash::{self, Who};
-use crate::verrou::{self, Element};
+use crate::verrou::{self, Element, Sorte};
 use crate::web::AppError;
 
 /// Pourquoi la demande est refusée (rien n'a changé).
@@ -34,6 +34,16 @@ const PARTAGE: &str =
 impl<E: Into<anyhow::Error>> From<E> for Echec {
     fn from(error: E) -> Self {
         Self::Interne(error.into())
+    }
+}
+
+pub(super) const A_UN_AUTRE: &str = "Il est à un autre membre\u{a0}: seul l'auteur ou le créateur du groupe peut en faire une note, l'original va à la corbeille.";
+
+/// L'original part à la corbeille : il faut le droit de le supprimer.
+async fn retirable(db: impl sqlx::SqliteExecutor<'_>, user: i64, id: i64) -> Result<(), Echec> {
+    match verrou::retirer(db, user, Sorte::Fichier, id, None).await {
+        Err(AppError::Protege(_)) => Err(Echec::Protege(A_UN_AUTRE.into())),
+        autre => autre.map_err(refus),
     }
 }
 
@@ -269,6 +279,7 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     verrou::verifier(&mut *tx, who.user, Element::Fichier(id))
         .await
         .map_err(refus)?;
+    retirable(&mut *tx, who.user, id).await?;
     lies(&mut tx, id, now).await?;
     cle::ecrire(&mut tx, note, &title, &body).await?;
     trash::file_in(&mut tx, who, id, space).await?;

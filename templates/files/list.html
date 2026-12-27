@@ -204,6 +204,7 @@
           {% if let Some(picker) = folder.picker %}
           <button type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}Déplacer</button>
           {% endif %}
+          {% if folder.garde != Some(true) %}
           <div class="pop-sep" role="separator"></div>
           {% if folder.empty %}
           <form method="post" action="/folders/{{ id }}/delete" hx-confirm="Mettre le dossier vide « {{ folder.name }} » à la corbeille ?">
@@ -214,6 +215,7 @@
               son contenu (le serveur refuse une suppression sans ce choix). -#}
           <button class="pop-danger" type="button" popovertarget="pd-delete-{{ id }}">{{ crate::assets::icon("trash")|safe }}Supprimer…</button>
           {% endif %}
+          {% endif %}
         </div>
         <div id="pm-rename-{{ id }}" class="pop-menu" popover>
           <p class="pop-title">Renommer le dossier</p>
@@ -222,19 +224,21 @@
             <button class="btn btn-primary" type="submit">Renommer</button>
           </form>
         </div>
-        {% if !folder.empty %}
+        {% if !folder.empty && folder.garde != Some(true) %}
         <div id="pd-delete-{{ id }}" class="pop-dialog pop-warning" popover role="alertdialog" aria-labelledby="pd-delete-{{ id }}-title">
           <p class="pop-dialog-title" id="pd-delete-{{ id }}-title">{{ crate::assets::icon("alert")|safe }}Mettre le dossier « {{ folder.name }} » à la corbeille ?</p>
-          <p>Il contient {{ folder.summary }}.</p>
+          <p>Il contient {{ folder.summary }}.{% if folder.garde.is_some() %} Une partie est à d'autres membres : tu peux la transférer, pas la supprimer.{% endif %}</p>
           <div class="pop-dialog-actions">
             <form method="post" action="/folders/{{ id }}/delete">
               <input type="hidden" name="contenu" value="remonter">
               <button class="btn btn-primary" type="submit">Transférer dans « {{ folder.parent_label }} »</button>
             </form>
+            {% if folder.garde.is_none() %}
             <form method="post" action="/folders/{{ id }}/delete">
               <input type="hidden" name="contenu" value="supprimer">
               <button class="btn btn-danger" type="submit">Tout mettre à la corbeille</button>
             </form>
+            {% endif %}
             <button class="btn" type="button" popovertarget="pd-delete-{{ id }}" popovertargetaction="hide">Annuler</button>
           </div>
         </div>

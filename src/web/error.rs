@@ -164,7 +164,7 @@ pub async fn error_pages(request: Request, next: Next) -> Response {
     let title = match info.status {
         StatusCode::NOT_FOUND => "Page introuvable",
         StatusCode::FORBIDDEN => "Action refusée",
-        StatusCode::LOCKED => "Lecture seule",
+        StatusCode::LOCKED => "Action réservée",
         StatusCode::BAD_REQUEST => "Requête invalide",
         StatusCode::TOO_MANY_REQUESTS => "Trop de tentatives",
         StatusCode::PAYLOAD_TOO_LARGE => "Trop volumineux",

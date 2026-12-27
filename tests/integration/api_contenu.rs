@@ -723,14 +723,17 @@ async fn un_membre_supprime_dans_l_espace_partage_et_le_proprietaire_restaure() 
         )
         .await;
     let id = note["id"].as_i64().unwrap();
-    let (status, _) = app
-        .api(
-            Method::DELETE,
-            &format!("/api/v1/notes/{id}"),
-            None,
-            Some(&bob),
-        )
-        .await;
+    // Celle d'un autre reste ; la sienne part.
+    let chemin = format!("/api/v1/notes/{id}");
+    let (status, _) = app.api(Method::DELETE, &chemin, None, Some(&bob)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    sqlx::query("UPDATE notes SET user_id = ? WHERE id = ?")
+        .bind(app.user_id(BOB).await)
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (status, _) = app.api(Method::DELETE, &chemin, None, Some(&bob)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, trash) = app
         .api(Method::GET, "/api/v1/trash", None, Some(&alice))

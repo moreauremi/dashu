@@ -5,6 +5,12 @@
 //! fichier passe par [`verifier`] ou [`ecrire`] ; un dossier, par [`dossier`] ;
 //! la corbeille, par [`corbeille`]. L'auteur et le propriétaire de l'espace
 //! écrivent toujours : personne ne reste bloqué si l'auteur s'en va.
+//!
+//! Le seul endroit aussi qui décide qui supprime dans un espace partagé
+//! (SPEC, « Supprimer dans un espace partagé ») : l'auteur et le propriétaire
+//! de l'espace. Tout chemin qui met à la corbeille, efface, ou sort un élément
+//! de l'espace passe par [`retirer`], [`retirer_dossier`] ou [`corbeille`],
+//! dans la transaction qui écrit.
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,6 +25,27 @@ use crate::files::fichier_visible;
 use crate::spaces::nom_du_compte;
 use crate::web::{self, AppError, AppResult, see_other};
 
+/// Qui supprime, en SQL : l'élément `$t` est à un autre. Le compte `?1` n'en est
+/// pas l'auteur (colonne `$auteur` ; vide, personne ne l'est) et l'espace n'est
+/// pas à lui. Toujours faux dans un espace privé.
+macro_rules! a_un_autre {
+    ($t:literal) => {
+        $crate::verrou::a_un_autre!($t, "user_id")
+    };
+    ($t:literal, $auteur:literal) => {
+        concat!(
+            "(",
+            $t,
+            ".",
+            $auteur,
+            " IS NOT ?1 AND NOT EXISTS (SELECT 1 FROM spaces chez WHERE chez.id = ",
+            $t,
+            ".space_id AND chez.user_id = ?1))"
+        )
+    };
+}
+pub(crate) use a_un_autre;
+
 /// La règle, en SQL : l'élément `$t` (une ligne de `notes` ou de `files`) est
 /// en lecture seule pour le compte `?1`. La corbeille d'un espace a le même
 /// propriétaire que lui : la règle y vaut aussi.
@@ -28,10 +55,8 @@ macro_rules! verrouille {
             "(",
             $t,
             ".lecture_seule = 1 AND ",
-            $t,
-            ".user_id != ?1 AND NOT EXISTS (SELECT 1 FROM spaces chez WHERE chez.id = ",
-            $t,
-            ".space_id AND chez.user_id = ?1))"
+            $crate::verrou::a_un_autre!($t),
+            ")"
         )
     };
 }
@@ -103,7 +128,7 @@ pub(crate) async fn ecrire(
 }
 
 /// Refuse si le dossier, à tous ses niveaux, garde un élément en lecture seule
-/// pour ce compte : le supprimer ou le sortir de l'espace l'emporterait.
+/// pour ce compte : son contenu ne change pas de dossier.
 pub(crate) async fn dossier(db: impl SqliteExecutor<'_>, user: i64, folder: i64) -> AppResult<()> {
     let ferme: bool = sqlx::query_scalar(concat!(
         "WITH RECURSIVE dessous(id) AS (
@@ -129,21 +154,176 @@ pub(crate) const DOSSIER: &str = "Ce dossier contient une note ou un fichier en 
 
 pub(crate) const CORBEILLE: &str = "Lecture seule\u{a0}: seul l'auteur ou le propriétaire de l'espace peut restaurer ou effacer cet élément.";
 
+/// Les refus de [`retirer`] et de [`retirer_dossier`] : pour l'élément, puis
+/// pour un dossier à soi qui contient le travail d'un autre.
+type Refus = (&'static str, &'static str);
+pub(crate) const SUPPRIMER: Refus = (
+    "Seul l'auteur ou le créateur du groupe peut supprimer cet élément.",
+    "Ce dossier contient le travail d'un autre membre\u{a0}: seul le créateur du groupe peut le supprimer.",
+);
+pub(crate) const SORTIR: Refus = (
+    "Seul l'auteur ou le créateur du groupe peut sortir cet élément du groupe.",
+    "Ce dossier contient le travail d'un autre membre\u{a0}: seul le créateur du groupe peut le sortir du groupe.",
+);
+
+/// Ce qui se supprime un par un.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Sorte {
+    Note,
+    Fichier,
+    Tableau,
+    Tache,
+}
+
+/// Le compte peut-il supprimer cet élément (`vers` : `None`), ou le ranger dans
+/// l'espace `vers` ? 404 s'il ne le voit pas, [`AppError::Protege`] s'il est à un
+/// autre. Le ranger dans son propre espace ne le retire à personne : permis.
+pub(crate) async fn retirer(
+    db: impl SqliteExecutor<'_>,
+    user: i64,
+    sorte: Sorte,
+    id: i64,
+    vers: Option<i64>,
+) -> AppResult<()> {
+    let refuse: Option<bool> = sqlx::query_scalar(match sorte {
+        Sorte::Note => concat!(
+            "SELECT space_id IS NOT ?3 AND ",
+            a_un_autre!("notes"),
+            " FROM notes WHERE id = ?2
+                AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)"
+        ),
+        Sorte::Fichier => concat!(
+            "SELECT space_id IS NOT ?3 AND ",
+            a_un_autre!("files"),
+            " FROM files WHERE id = ?2 AND ",
+            fichier_visible!()
+        ),
+        Sorte::Tableau => concat!(
+            "SELECT space_id IS NOT ?3 AND ",
+            a_un_autre!("tableaux", "created_by"),
+            " FROM tableaux WHERE id = ?2
+                AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)"
+        ),
+        Sorte::Tache => concat!(
+            "SELECT space_id IS NOT ?3 AND ",
+            a_un_autre!("tasks"),
+            " FROM tasks WHERE id = ?2
+                AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)"
+        ),
+    })
+    .bind(user)
+    .bind(id)
+    .bind(vers)
+    .fetch_optional(db)
+    .await?;
+    let refus = if vers.is_some() { SORTIR } else { SUPPRIMER };
+    match refuse {
+        None => Err(AppError::NotFound),
+        Some(true) => Err(AppError::Protege(refus.0.into())),
+        Some(false) => Ok(()),
+    }
+}
+
+/// Parmi ces tâches ou ces tableaux que le compte voit déjà, ceux qu'il ne
+/// supprime pas : les pages n'y montrent pas le bouton.
+pub(crate) async fn aux_autres(
+    db: impl SqliteExecutor<'_>,
+    user: i64,
+    sorte: Sorte,
+    ids: &[i64],
+) -> AppResult<HashSet<i64>> {
+    let sql = match sorte {
+        Sorte::Tableau => concat!(
+            "SELECT id FROM tableaux WHERE id IN (SELECT value FROM json_each(?2)) AND ",
+            a_un_autre!("tableaux", "created_by")
+        ),
+        Sorte::Tache => concat!(
+            "SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?2)) AND ",
+            a_un_autre!("tasks")
+        ),
+        // Leur [`Etat`] le dit déjà.
+        Sorte::Note | Sorte::Fichier => return Ok(HashSet::new()),
+    };
+    let ids: Vec<i64> = sqlx::query_scalar(sql)
+        .bind(user)
+        .bind(serde_json::to_string(ids)?)
+        .fetch_all(db)
+        .await?;
+    Ok(ids.into_iter().collect())
+}
+
+/// Dans les espaces rejoints, les dossiers que le compte ne supprime pas avec
+/// leur contenu : vrai si le dossier lui-même est à un autre, faux si c'est ce
+/// qu'il contient, à n'importe quel niveau. Le `+` : par l'index des espaces,
+/// jamais par celui des dossiers de tous les comptes.
+pub(crate) async fn dossiers(
+    db: impl SqliteExecutor<'_>,
+    user: i64,
+) -> AppResult<HashMap<i64, bool>> {
+    let rows: Vec<(i64, bool)> = sqlx::query_as(concat!(
+        "WITH RECURSIVE rejoint(id) AS (SELECT space_id FROM space_members WHERE user_id = ?1),
+         touche(id) AS (
+           SELECT d.id FROM folders d WHERE d.space_id IN (SELECT id FROM rejoint) AND ",
+        a_un_autre!("d"),
+        " UNION SELECT n.folder_id FROM notes n
+             WHERE n.space_id IN (SELECT id FROM rejoint) AND +n.folder_id IS NOT NULL AND ",
+        a_un_autre!("n"),
+        " UNION SELECT f.folder_id FROM files f
+             WHERE f.space_id IN (SELECT id FROM rejoint) AND +f.folder_id IS NOT NULL AND ",
+        a_un_autre!("f"),
+        " UNION SELECT p.parent_id FROM touche t JOIN folders p ON p.id = t.id
+             WHERE p.parent_id IS NOT NULL
+         )
+         SELECT d.id, ",
+        a_un_autre!("d"),
+        " FROM touche t JOIN folders d ON d.id = t.id"
+    ))
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Le compte peut-il retirer ce dossier, qu'il voit déjà ? Avec son contenu
+/// (`contenu`), tout doit être à lui ; sans, le dossier seulement.
+pub(crate) async fn retirer_dossier(
+    db: impl SqliteExecutor<'_>,
+    user: i64,
+    folder: i64,
+    contenu: bool,
+    refus: Refus,
+) -> AppResult<()> {
+    match dossiers(db, user).await?.get(&folder) {
+        Some(true) => Err(AppError::Protege(refus.0.into())),
+        Some(false) if contenu => Err(AppError::Protege(refus.1.into())),
+        _ => Ok(()),
+    }
+}
+
 /// Dans les corbeilles que le compte voit, les opérations (`trash_op`) qui ont
-/// emporté un élément en lecture seule pour lui : il ne les restaure pas et ne
-/// les efface pas.
+/// emporté un élément d'un autre : il ne les efface pas. Vrai : l'un d'eux est en
+/// lecture seule pour lui, il ne les restaure pas non plus.
 pub(crate) async fn corbeille(
     db: impl SqliteExecutor<'_>,
     user: i64,
-) -> sqlx::Result<HashSet<i64>> {
-    let ops: Vec<i64> = sqlx::query_scalar(concat!(
-        "SELECT n.trash_op FROM notes n JOIN trash_access a ON a.trash_id = n.space_id
+) -> sqlx::Result<HashMap<i64, bool>> {
+    let ops: Vec<(i64, bool)> = sqlx::query_as(concat!(
+        "SELECT op, max(seule) FROM (
+         SELECT n.trash_op AS op, n.lecture_seule AS seule
+           FROM notes n JOIN trash_access a ON a.trash_id = n.space_id
           WHERE a.user_id = ?1 AND n.trash_op IS NOT NULL AND ",
-        verrouille!("n"),
-        " UNION
-         SELECT f.trash_op FROM files f JOIN trash_access a ON a.trash_id = f.space_id
+        a_un_autre!("n"),
+        " UNION ALL
+         SELECT f.trash_op, f.lecture_seule
+           FROM files f JOIN trash_access a ON a.trash_id = f.space_id
           WHERE a.user_id = ?1 AND f.trash_op IS NOT NULL AND ",
-        verrouille!("f")
+        a_un_autre!("f"),
+        " UNION ALL
+         SELECT d.trash_op, 0
+           FROM folders d JOIN trash_access a ON a.trash_id = d.space_id
+          WHERE a.user_id = ?1 AND d.trash_op IS NOT NULL AND ",
+        a_un_autre!("d"),
+        ") GROUP BY op"
     ))
     .bind(user)
     .fetch_all(db)
@@ -164,6 +344,14 @@ pub struct Etat {
     pub ferme: bool,
     /// Le compte choisit ; vrai : il a choisi « Lecture seule pour les autres ».
     pub choix: Option<bool>,
+}
+
+impl Etat {
+    /// Ce compte peut le supprimer et le sortir de l'espace : ceux qui
+    /// choisissent (l'auteur, le propriétaire), et chacun chez soi.
+    pub fn supprimable(&self) -> bool {
+        !self.partage || self.choix.is_some()
+    }
 }
 
 const NOTES: &str = "SELECT t.id, t.lecture_seule, t.user_id = ?1 OR s.user_id = ?1

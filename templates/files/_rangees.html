@@ -58,7 +58,7 @@
       {% let verrou_url = format!("/files/{}/lecture-seule", item.id) %}{% let la = "le" %}{% let next = here.as_str() %}
       {% include "files/_verrou.html" %}
       {% endif %}
-      {% if !item.verrou.ferme %}
+      {% if item.verrou.supprimable() %}
       <div class="pop-sep" role="separator"></div>
       <form method="post" action="/files/{{ item.id }}/delete"{% if item.expires.is_some() %} hx-confirm="Supprimer « {{ item.name }} » ? Un fichier pas encore rangé ne passe pas par la corbeille."{% else if item.verrou.partage %} hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Il disparaît pour tout le groupe."{% endif %}>
         <input type="hidden" name="next" value="{{ here }}">

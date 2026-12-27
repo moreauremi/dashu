@@ -387,7 +387,7 @@ async fn meme_nom_garde_les_deux() {
     let avant = etat(&c).await;
     let q = question(&mut c.bob, &["cours.pdf"], c.ecole).await.unwrap();
     let html = q["html"].as_str().unwrap();
-    assert!(html.contains("lecture seule"), "{html}");
+    assert!(html.contains("autre membre"), "{html}");
     assert!(!html.contains("value=\"remplacer\""), "{html}");
     // Une page qui demanderait quand même le remplacement.
     let suite = format!("&remplace=fichier-{}", c.fichier);
@@ -575,7 +575,12 @@ async fn le_connecteur_refuse() {
         let rendu: Value = tool(&c.app, &t, nom, arguments).await;
         assert_eq!(rendu["isError"], true, "{nom} : {rendu}");
         assert!(
-            rendu.to_string().contains("lecture seule"),
+            rendu
+                .to_string()
+                .contains(match nom.starts_with("supprimer") {
+                    true => "Seul l'auteur ou le créateur du groupe",
+                    false => "lecture seule",
+                }),
             "{nom} : {rendu}"
         );
         assert_eq!(avant, etat(&c).await, "{nom}");
@@ -742,7 +747,10 @@ async fn le_connecteur_refuse_les_liens_et_les_dossiers() {
         let rendu: Value = tool(&c.app, &t, nom, arguments).await;
         assert_eq!(rendu["isError"], true, "{nom} : {rendu}");
         assert!(
-            rendu.to_string().contains("lecture seule"),
+            rendu.to_string().contains(match nom {
+                "revoquer_lien" => "lecture seule",
+                _ => "ou le créateur du groupe peut",
+            }),
             "{nom} : {rendu}"
         );
         assert_eq!(avant, etat(&c).await, "{nom}");

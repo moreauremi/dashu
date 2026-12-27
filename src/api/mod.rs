@@ -45,7 +45,7 @@ use crate::notes::{self, markdown};
 use crate::registry;
 use crate::spaces::{self, Space};
 use crate::time;
-use crate::verrou::{self, Element};
+use crate::verrou::{self, Element, Sorte};
 use crate::web::AppError;
 
 pub(crate) mod agenda;
@@ -1036,6 +1036,9 @@ async fn task_update_with(
         None => None,
     };
     let current = fetch_task(&state.db, user, id).await?;
+    if target.is_some() {
+        verrou::retirer(&state.db, user.id, Sorte::Tache, id, target).await?;
+    }
     // `done` est une autre façon de dire la colonne : cocher, ou décocher une
     // tâche faite (une tâche en cours le reste).
     let status = match (status, changes.done) {
@@ -1220,18 +1223,12 @@ pub(crate) async fn delete_task(
 }
 
 pub(crate) async fn task_delete(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<()> {
-    let deleted = sqlx::query!(
-        "DELETE FROM tasks WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-        id,
-        user.id
-    )
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if deleted == 0 {
-        return Err(ApiError::not_found("tâche"));
-    }
-    Ok(())
+    crate::dashboard::remove_task(&state.db, user.id, id)
+        .await
+        .map_err(|e| match e {
+            AppError::NotFound => ApiError::not_found("tâche"),
+            other => other.into(),
+        })
 }
 
 // ---------------------------------------------------------------------
@@ -1592,6 +1589,9 @@ pub(crate) async fn note_update(
     .await?
     .ok_or_else(|| ApiError::not_found("note"))?;
     verrou::verifier(&state.db, user.id, Element::Note(id)).await?;
+    if let Some(space) = &target_space {
+        verrou::retirer(&state.db, user.id, Sorte::Note, id, Some(space.id)).await?;
+    }
     // Avant toute écriture : une note modifiée ailleurs ne reçoit rien (même
     // règle et même message que l'enregistrement du site).
     if changes.revision.is_some_and(|r| r != current.revision) {
@@ -1665,6 +1665,7 @@ pub(crate) async fn note_update(
         // Un dossier appartient à un espace : une note qui change d'espace va
         // à la racine du nouveau (SPEC, « Dossiers »).
         let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
+        verrou::retirer(&mut *tx, user.id, Sorte::Note, id, Some(space.id)).await?;
         crate::folders::target(&mut *tx, user.id, space.id, None).await?;
         sqlx::query!(
             "UPDATE notes SET folder_id = CASE WHEN space_id = ?1 THEN folder_id END, space_id = ?1
