@@ -313,6 +313,59 @@ async fn la_note_du_moment_en_cours_s_ouvre_prete_a_ecrire() {
 }
 
 #[tokio::test]
+async fn la_note_mene_a_son_moment_et_a_faire_donne_une_tache() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let s = source(&app, ALICE, ecole).await;
+    let (ici, apres) = (a_14h(0), a_14h(2));
+    let seances = [cours("b", RESEAUX, ici), cours("c", RESEAUX, apres)];
+    relire(&app, s, &seances).await;
+    let note = prendre(&mut alice, ecole, RESEAUX, ici).await;
+    let adresse = format!("/e/ecole/notes/{note}");
+    // L'agenda relu, ses lignes ont changé d'identifiant : le lien tient.
+    relire(&app, s, &seances).await;
+    let p = alice.get(&adresse).await.body;
+    let lien = q("", ecole, RESEAUX, ici).replace('&', "&#38;");
+    assert!(p.contains(&format!(r#"class="note-moment" href="{lien}""#)), "{p}");
+    assert!(p.contains(&format!(r#"data-tache-url="/notes/{note}/tache""#)));
+
+    let tache = format!("/notes/{note}/tache");
+    let dit = |r: crate::common::TestResponse| r.body.replace('\u{a0}', " ");
+    let r = alice.post(&tache, &[("titre", " Finir le TP ")]).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let jour = time::paris_date(apres);
+    let attendu = format!("Tâche créée pour {}", time::weekday_day_month(jour));
+    assert!(dit(r).starts_with(&attendu));
+    let due: String = sqlx::query_scalar("SELECT due_date FROM tasks WHERE title = 'Finir le TP'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(due, jour.format("%Y-%m-%d").to_string());
+    // Le même texte une seconde fois : pas de doublon, et c'est dit.
+    let r = alice.post(&tache, &[("titre", "Finir le TP")]).await;
+    assert_eq!(dit(r), "Cette tâche existe déjà.");
+    let r = alice.post(&tache, &[("titre", "  ")]).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(nombre(&app, "tasks").await, 1);
+    // Le moment la montre, comme une chose notée sur sa page.
+    let suite = page(&mut alice, ecole, RESEAUX, ici).await;
+    let suite = between(&suite, "Pour la prochaine fois", "</section>").unwrap();
+    assert!(suite.contains("Finir le TP"));
+
+    // Un autre compte, une note sans moment : rien.
+    let mut bob = app.logged_in(BOB).await;
+    let r = bob.post(&tache, &[("titre", "Intrus")]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    relire(&app, s, &[]).await;
+    let p = alice.get(&adresse).await.body;
+    assert!(!p.contains("note-moment") && !p.contains("data-tache-url"));
+    let r = alice.post(&tache, &[("titre", "Trop tard")]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(nombre(&app, "tasks").await, 1);
+}
+
+#[tokio::test]
 async fn une_serie_garde_une_note_par_date_meme_si_l_heure_change() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

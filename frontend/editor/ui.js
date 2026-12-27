@@ -19,6 +19,7 @@ import {
   deleteColumn,
   deleteTable,
 } from "prosemirror-tables";
+import { partieDe } from "./moment.js";
 import { schema, safeHref } from "./format.js";
 import { nueAt } from "./adresses.js";
 import { aTotal, ajouterLigne, basculerTotal, peutTotaliser } from "./total.js";
@@ -437,7 +438,7 @@ const looksLikeUrl = (text) =>
   /^(https?:|mailto:|tel:|\/|www\.)/i.test(text.trim()) || /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text.trim());
 
 /** En-têtes des requêtes de la page, comme htmx (voir tabHeaders, app.js). */
-function pageHeaders() {
+export function pageHeaders() {
   let tab = "";
   try {
     tab = JSON.parse(document.getElementById("app")?.getAttribute("hx-headers") || "{}")["X-Espace"] || "";
@@ -452,8 +453,8 @@ function pageHeaders() {
 const toolsKey = new PluginKey("tools");
 
 /** Barre de mise en forme, fiche et saisie des liens, barre des tableaux.
- *  Renvoie le plugin et `editLink(view)` (Ctrl K, menu « / »). */
-export function floatingTools(host) {
+ *  Renvoie le plugin et `editLink(view)` (Ctrl K, menu « / »). `creerTache(texte)` : la note d'un moment. */
+export function floatingTools(host, creerTache) {
   let tools = null;
   const editLink = () => tools?.editLink();
   const plugin = new Plugin({
@@ -493,7 +494,7 @@ export function floatingTools(host) {
       },
     },
     view(view) {
-      tools = new Tools(view, host);
+      tools = new Tools(view, host, creerTache);
       return tools;
     },
   });
@@ -511,7 +512,7 @@ export function openHref(href) {
 }
 
 class Tools {
-  constructor(view, host) {
+  constructor(view, host, creerTache) {
     this.view = view;
     this.pointer = false;
     this.editing = null;
@@ -538,6 +539,21 @@ class Tools {
       el("span", { class: "ed-sep", "aria-hidden": "true" }),
       linkButton,
     );
+    // Le texte choisi sous « À faire » devient une tâche.
+    this.tache = [];
+    if (creerTache) {
+      const bouton = el("button", { type: "button", class: "ed-tool", text: "Créer une tâche" });
+      bouton.addEventListener("click", async () => {
+        const { doc, selection } = this.view.state;
+        const texte = doc.textBetween(selection.from, selection.to, " ", " ").replace(/\s+/g, " ").trim();
+        if (!texte) return;
+        bouton.disabled = true;
+        await creerTache(texte);
+        bouton.disabled = false;
+      });
+      this.tache = [el("span", { class: "ed-sep", "aria-hidden": "true" }), bouton];
+      this.bubble.el.append(...this.tache);
+    }
 
     // --- Fiche d'un lien
     this.card = new Floater(host, "ed-link-card", "Lien");
@@ -654,6 +670,8 @@ class Tools {
         const type = M[button.dataset.mark];
         button.setAttribute("aria-pressed", String(state.doc.rangeHasMark(selection.from, selection.to, type)));
       }
+      const aFaire = partieDe(state.doc, selection.from) === "À faire";
+      for (const piece of this.tache) piece.hidden = !aFaire;
       const a = view.coordsAtPos(selection.from);
       const b = view.coordsAtPos(selection.to);
       // Sur écran tactile, sous la sélection : iOS met son propre menu dessus.

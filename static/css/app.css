@@ -6072,6 +6072,37 @@ input.note-title[type="text"],
 }
 }
 
+/* La note d'un moment : le lien vers lui, au-dessus du titre. */
+.note-moment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 20px;
+  color: var(--accent-text);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+.note-moment:hover {
+  text-decoration: underline;
+}
+}
+
+@media (max-width: 860px) {
+  .note-moment {
+    min-height: 44px;
+    margin-top: 0;
+    font: var(--f-body);
+  }
+}
+
+#app .note-moment ~ h1.note-title,
+.note-moment + #note-form .note-title {
+  padding-top: 0;
+}
+
 /* Dossier et tags de la note, sur une ligne, sous le titre. */
 .note-meta {
   display: flex;

@@ -773,6 +773,10 @@ struct EditPage {
     /// Ouverte depuis son moment, en cours, et rien d'écrit sous « Pendant » :
     /// prête à écrire à cet endroit.
     ecrire: bool,
+    /// Le moment auquel tient la note, s'il est dans l'agenda du compte.
+    moment: Option<moment::MomentDeNote>,
+    /// « Créer une tâche » avec le texte choisi sous « À faire ».
+    taches: bool,
     body_md: String,
     pinned: bool,
     /// Rendu du texte, déjà nettoyé par ammonia : affiché le temps que
@@ -897,6 +901,8 @@ pub async fn edit_page(
             && !ctx.lecture_seule
             && moment.as_ref().is_some_and(|m| m.en_cours)
             && moment::pendant_vide(&body_md),
+        taches: moment.is_some() && !ctx.tools.is_cut("tasks") && !ctx.lecture_seule,
+        moment,
         body_html: markdown::render(&body_md),
         saved_label: if neuve {
             "Nouvelle note".into()

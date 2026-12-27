@@ -30,7 +30,7 @@ import { schema, parseMarkdown, toMarkdown, sliceToMarkdown, safeHref, premiereL
 import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, editorKeys } from "./editor/commands.js";
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { totaux } from "./editor/total.js";
-import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref } from "./editor/ui.js";
+import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet, openHref, pageHeaders } from "./editor/ui.js";
 import { startLive, liveCursors, NOTE_TROP_LONGUE, PLUS_ACCES, A_COPIER } from "./editor/live.js";
 import { lireSession, suivreSession } from "./editor/session.js";
 import { ecrireSous } from "./editor/moment.js";
@@ -245,7 +245,14 @@ function initEditor() {
         canEdit: () => !readOnly,
       });
 
-  const tools = floatingTools(page);
+  const { tacheUrl } = form.dataset;
+  const creerTache = async (titre) => {
+    const body = new URLSearchParams({ titre, _csrf: form.dataset.csrf });
+    const r = await fetch(tacheUrl, { method: "POST", headers: pageHeaders(), body }).catch(() => null);
+    const [type, detail] = r?.ok ? ["dashu:message", await r.text()] : ["dashu:erreur", "La tâche n'est pas créée : réessaie."];
+    document.dispatchEvent(new CustomEvent(type, { detail }));
+  };
+  const tools = floatingTools(page, tacheUrl && creerTache);
   // App iPhone : la page n'envoie aucun fichier (files.js n'est pas chargé). L'app
   // envoie les photos elle-même, et ajoute ce choix au menu si elle sait le faire.
   const photo = { ...slashItems().find((item) => item.id === "image"), desc: "Prendre ou choisir une photo", run: () => pont.choisirPhoto() };

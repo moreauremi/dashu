@@ -2279,6 +2279,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   });
 
   // Les scripts d'une page (tasks.js) passent par cet événement pour dire une erreur.
+  document.addEventListener("dashu:message", (event) => showToast(event.detail));
   document.addEventListener("dashu:erreur", (event) => showToast(event.detail, "error"));
 
   // Formulaire refusé (« Un paquet porte déjà ce nom… ») : le serveur répond par

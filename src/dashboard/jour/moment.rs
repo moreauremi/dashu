@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use askama::Template;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use chrono::{Datelike, Days, NaiveDate};
 use serde::Deserialize;
@@ -427,6 +427,10 @@ async fn moment_lie(
 
 /// Ce que la page d'une note dit de son moment.
 pub(crate) struct MomentDeNote {
+    /// Celle de sa page, faite de ce qui le désigne ([`Cible`]) : jamais une ligne de l'agenda.
+    pub(crate) adresse: String,
+    pub(crate) nom: String,
+    pub(crate) cours: bool,
     pub(crate) en_cours: bool,
 }
 
@@ -440,6 +444,9 @@ pub(crate) async fn de_la_note(
     Ok(moment_lie(db, ctx, id, espace)
         .await?
         .map(|e| MomentDeNote {
+            adresse: adresse(e.space_id, e.starts_at, &e.title),
+            nom: e.nom(),
+            cours: e.cours(),
             en_cours: !e.all_day && e.starts_at <= now && e.ends_at > now,
         }))
 }
@@ -838,6 +845,13 @@ pub struct TacheForm {
     titre: String,
 }
 
+impl TacheForm {
+    fn titre(&self) -> String {
+        let max = crate::tasks::TITLE_MAX;
+        self.titre.trim().chars().take(max).collect()
+    }
+}
+
 /// `POST /moment/tache` : une chose pour la prochaine fois. C'est une tâche
 /// ordinaire, datée de la prochaine séance si elle est connue.
 pub async fn tache(
@@ -852,30 +866,90 @@ pub async fn tache(
         return Err(AppError::NotFound);
     }
     let sujets = Sujets::lire(db, ctx.user.id).await?;
-    let titre: String = form
-        .titre
-        .trim()
-        .chars()
-        .take(crate::tasks::TITLE_MAX)
-        .collect();
+    let titre = form.titre();
     if !titre.is_empty() {
-        let jour = date_prochaine(db, &ctx, &sujets, &e).await?;
-        let mut tx = db.begin().await?;
-        let id = sqlx::query(
-            "INSERT INTO tasks (user_id, space_id, title, due_date, created_at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(ctx.user.id)
-        .bind(e.fil)
-        .bind(&titre)
-        .bind(jour.map(|d| d.format("%Y-%m-%d").to_string()))
-        .bind(time::now())
-        .execute(&mut *tx)
-        .await?
-        .last_insert_rowid();
-        lier(&mut tx, ctx.user.id, (None, Some(id)), &e).await?;
-        tx.commit().await?;
+        noter(db, &ctx, &sujets, &e, &titre).await?;
     }
     Ok(web::html(choses(db, &ctx, &sujets, &e).await?))
+}
+
+/// Crée la tâche dans l'espace du fil, et rend son jour.
+async fn noter(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    sujets: &Sujets,
+    e: &Evenement,
+    titre: &str,
+) -> AppResult<Option<NaiveDate>> {
+    let jour = date_prochaine(db, ctx, sujets, e).await?;
+    let mut tx = db.begin().await?;
+    let id = sqlx::query(
+        "INSERT INTO tasks (user_id, space_id, title, due_date, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(ctx.user.id)
+    .bind(e.fil)
+    .bind(titre)
+    .bind(jour.map(|d| d.format("%Y-%m-%d").to_string()))
+    .bind(time::now())
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    lier(&mut tx, ctx.user.id, (None, Some(id)), e).await?;
+    tx.commit().await?;
+    Ok(jour)
+}
+
+/// `POST /notes/{id}/tache` : le texte choisi sous « À faire », dans la note
+/// d'un moment, devient une tâche pour la prochaine fois. Rend la phrase à
+/// montrer. Le même texte, pour le même moment, ne donne qu'une tâche.
+pub async fn tache_de_note(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    axum::Form(form): axum::Form<TacheForm>,
+) -> AppResult<String> {
+    let db = &state.db;
+    if ctx.tools.is_cut("tasks") {
+        return Err(AppError::NotFound);
+    }
+    let espace: i64 = sqlx::query_scalar(
+        "SELECT space_id FROM notes WHERE id = ?
+            AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+    )
+    .bind(id)
+    .bind(ctx.user.id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let e = moment_lie(db, &ctx, id, espace)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let titre = form.titre();
+    if titre.is_empty() {
+        return Err(AppError::BadRequest("Choisis d'abord du texte.".into()));
+    }
+    let deja: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM moment_liens l JOIN tasks t ON t.id = l.task_id
+          WHERE l.user_id = ? AND l.titre = ? AND l.debut = ? AND t.space_id = ? AND t.title = ?)",
+    )
+    .bind(ctx.user.id)
+    .bind(&e.title)
+    .bind(e.starts_at)
+    .bind(e.fil)
+    .bind(&titre)
+    .fetch_one(db)
+    .await?;
+    if deja {
+        return Ok("Cette tâche existe déjà.".into());
+    }
+    let sujets = Sujets::lire(db, ctx.user.id).await?;
+    Ok(match noter(db, &ctx, &sujets, &e, &titre).await? {
+        Some(jour) => format!(
+            "Tâche créée pour {}.",
+            jour_dit(jour, time::paris_date(time::now()))
+        ),
+        None => "Tâche créée, sans date.".into(),
+    })
 }
 
 #[derive(Deserialize)]

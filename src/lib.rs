@@ -511,6 +511,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/notes/{id}/delete", post(notes::delete))
         .route("/notes/{id}/lecture-seule", post(verrou::note))
         .route("/notes/{id}/copier", post(notes::copier))
+        .route(
+            "/notes/{id}/tache",
+            post(dashboard::jour::moment::tache_de_note),
+        )
         .route("/notes/{id}/download.md", get(notes::export::markdown))
         .route("/notes/{id}/download.pdf", get(notes::export::pdf))
         .route("/notes/{id}/download.docx", get(notes::export::docx))

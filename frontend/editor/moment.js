@@ -25,3 +25,12 @@ export function ecrireSous(view, nom) {
   if (!vide) tr.insert(fin, N.paragraph.create()).setMeta("addToHistory", false);
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, fin + 1)).scrollIntoView());
 }
+
+/** Le nom de la partie où se trouve `pos`, ou null. */
+export function partieDe(doc, pos) {
+  let nom = null;
+  doc.forEach((node, debut) => {
+    if (debut < pos) nom = nomDePartie(node) ?? nom;
+  });
+  return nom;
+}
