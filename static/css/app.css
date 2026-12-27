@@ -18156,6 +18156,12 @@ html {
   .cal-page .bar-cal {
     display: flex;
   }
+
+  /* Agenda vide : l'écran a déjà ses deux boutons. « + » les répéterait, « Aujourd'hui » n'a rien à montrer, et à
+     320 px en 112 % ils passaient sur « Ajouter un événement ». */
+  .cal-page > .empty-state ~ .bar-cal {
+    display: none;
+  }
 }
 
 /* Modules Candidatures, Minuteur et Révisions : les cartes (.card, qui prennent l'habit des Réglages au
