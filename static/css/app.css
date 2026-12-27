@@ -1551,6 +1551,21 @@ html.app-android {
   }
 }
 
+/* Ordinateur : le fond du choix glisse vers le nouveau (Jour, Semaine, Mois ; filtres de Tâches). Le choix en cours porte
+   le nom ; l'ancien et le nouveau se rejoignent par la View Transition de la navigation. Une seule page porte
+   [data-glisse] une fois (deux fois le même nom annulerait la transition entière). Même durée que le fondu de la page :
+   en quittant la page, le fond ne s'attarde pas. */
+@media (min-width: 861px) {
+  [data-glisse] > [aria-current="true"] {
+    view-transition-name: choix;
+  }
+
+  ::view-transition-group(choix) {
+    animation-duration: var(--fast);
+    animation-timing-function: var(--ease);
+  }
+}
+
 @keyframes vt-dessus {
   from {
     transform: translateX(100%);
@@ -5650,8 +5665,16 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 /* La ligne ajoutée apparaît en fondu à sa place dans la liste. */
-:is(.task, .board-card)[data-new] {
-  animation: atelier-reveal 280ms var(--ease) backwards;
+:is(.task, .board-card, .file-row)[data-new] {
+  animation: atelier-pose 260ms var(--ease) backwards;
+}
+
+/* Fondu et léger glissement, une seule fois : seulement transform et opacity. */
+@keyframes atelier-pose {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
 /* Liens de tête de carte (« Agenda → ») : un trait se trace sous le mot au
@@ -11718,6 +11741,34 @@ ol.setup-hint {
   .aide-corps {
     padding-inline: 16px;
     font: var(--f-body);
+  }
+}
+
+/* La touche pressée dans la fenêtre (app.js, « s'allume ») : un voile s'allume sur la capsule, une fois. */
+.aide kbd {
+  position: relative;
+}
+
+.aide kbd[data-presse]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--accent) 35%, transparent);
+  pointer-events: none;
+  animation: aide-touche 360ms var(--ease);
+}
+
+@keyframes aide-touche {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1.12);
   }
 }
 

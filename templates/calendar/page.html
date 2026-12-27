@@ -33,7 +33,7 @@
       <a class="btn" href="{{ today_href }}">Aujourd'hui</a>
       <a class="icon-btn" href="{{ next_href }}" aria-label="{% if is_week %}Semaine suivante{% else if is_month %}Mois suivant{% else %}Jour suivant{% endif %}">{{ crate::assets::icon("chevron-right")|safe }}</a>
     </div>
-    <div class="segmented" role="group" aria-label="Vue">
+    <div class="segmented" role="group" aria-label="Vue" data-glisse>
       <a href="{{ day_href }}"{% if !is_week && !is_month %} aria-current="true"{% endif %}>Jour</a>
       <a href="{{ week_href }}"{% if is_week %} aria-current="true"{% endif %}>Semaine</a>
       <a href="{{ month_href }}"{% if is_month %} aria-current="true"{% endif %}>Mois</a>
