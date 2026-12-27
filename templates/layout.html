@@ -137,7 +137,11 @@
     <p class="ro-banner" role="status">{{ crate::essai::MESSAGE }} <a href="/settings/donnees/export.zip" hx-boost="false" download>Exporter mes données</a></p>
     {% endif %}
     {% if let Some(flash) = shell.flash %}
+    {% if let Some((action, next)) = flash.annuler %}
+    <form class="toast toast-{{ flash.kind }}" method="post" action="{{ action }}" role="status" data-toast hx-disabled-elt="find button"><span>{{ flash.text }}</span><input type="hidden" name="next" value="{{ next }}"><button class="toast-lien" type="submit">Annuler</button></form>
+    {% else %}
     <p class="toast toast-{{ flash.kind }}" role="status" data-toast>{{ flash.text }}{% if let Some((href, label)) = flash.link %} <a href="{{ href }}">{{ label }}</a>{% endif %}</p>
+    {% endif %}
     {% endif %}
     {#- Rappel de l'espace au-dessus du titre (le dashboard le dit déjà sous
         la date). -#}

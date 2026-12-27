@@ -161,6 +161,10 @@ try {
   for (const sel of [".mnav", ".cal-strip", ".bar-cal", ".minibar"]) assert.equal(await visible(b, sel), false, `bureau : ${sel} caché`);
   assert.ok(await visible(b, ".cal-head"));
   assert.ok(await visible(b, ".segmented"));
+  await b.setViewportSize({ width: 900, height: 700 });
+  await b.goto(`${s.base}/e/perso/calendar`);
+  await b.waitForTimeout(600);
+  assert.equal(await b.locator(".cal-scroll").evaluate((e) => e.scrollLeft), 0, "fenêtre étroite : la semaine s'ouvre sur le lundi");
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");

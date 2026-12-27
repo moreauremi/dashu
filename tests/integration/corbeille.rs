@@ -203,13 +203,12 @@ async fn annuler_remet_au_meme_endroit_une_seule_fois() {
     let parti = alice
         .post(&format!("/files/{id}/delete"), &[("next", &ici)])
         .await;
-    assert!(
-        alice
-            .follow(parti)
-            .await
-            .body
-            .contains("Fichier « cours.pdf » mis dans la corbeille, pour 30 jours")
-    );
+    let page = alice.follow(parti).await.body;
+    assert!(page.contains("Fichier « cours.pdf » mis dans la corbeille, pour 30 jours"));
+    let bandeau = crate::common::between(&page, r#"<form class="toast"#, "</form>").unwrap();
+    assert!(bandeau.contains(&format!(r#"action="/settings/trash/fichier/{id}/restore""#)));
+    assert!(bandeau.contains(&format!(r#"name="next" value="{ici}""#)));
+    assert!(bandeau.contains(">Annuler</button>"));
 
     // Le même nom est repris entre-temps : les deux restent.
     let autre = upload(&app, &mut alice, "cours-2.pdf").await;

@@ -530,9 +530,12 @@ async fn la_corbeille_est_un_dossier_de_fichiers() {
     for id in [maths, devis] {
         let deleted = alice.post(&format!("/notes/{id}/delete"), &[]).await;
         let page = alice.follow(deleted).await;
-        // Le message mène à la corbeille.
+        // Le message dit où elle est, et propose de la reprendre.
         assert!(page.body.contains("» mise dans la corbeille"));
-        assert!(page.body.contains("href=\"/files?dossier=corbeille\""));
+        assert!(
+            page.body
+                .contains(&format!("action=\"/settings/trash/note/{id}/restore\""))
+        );
     }
 
     // À la racine de Fichiers, à côté de Temporaire.

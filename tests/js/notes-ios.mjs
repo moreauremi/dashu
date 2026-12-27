@@ -150,6 +150,19 @@ try {
   await p.waitForSelector(".file-list");
   assert.doesNotMatch(p.url(), /\/notes\/\d+/, "le retour arrière ne revient pas à la note supprimée");
 
+  // ---- « Annuler » du message la ramène, sans question ; un double clic n'envoie qu'une demande
+  await p.tap(".note-file-name >> nth=0");
+  await p.waitForSelector(".editor-page");
+  await p.tap("[data-sheet-open=sheet-note]");
+  await p.tap("#sheet-note form[action$='/delete'] button");
+  await p.waitForSelector("form.toast");
+  const nombre = await p.locator(".note-file-name").count();
+  let retours = 0;
+  p.on("request", (r) => r.method() === "POST" && r.url().endsWith("/restore") && retours++);
+  await p.locator("form.toast button").dblclick();
+  await p.waitForFunction((n) => document.querySelectorAll(".note-file-name").length === n + 1, nombre);
+  assert.equal(retours, 1, "Annuler : une seule demande");
+
   // ---- Une note neuve s'ouvre en édition
   await p.tap(".gbtn-note");
   await p.waitForSelector(".editor-page");

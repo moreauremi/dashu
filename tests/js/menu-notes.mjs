@@ -20,7 +20,7 @@ const page = `<!doctype html><html><body>
 <li class="note-item"><a class="note-row" href="/notes/41">Une</a><div class="note-actions"><button id="m41" class="icon-btn" type="button" popovertarget="pm-actions-note" data-note="41">…</button></div></li>
 <li class="note-item" data-pin><a class="note-row" href="/notes/42">Deux</a><div class="note-actions"><button id="m42" class="icon-btn" type="button" popovertarget="pm-actions-note" data-note="42">…</button></div></li>
 <li class="note-item" data-ferme><button id="m43" type="button" popovertarget="pm-actions-note" data-note="43">…</button></li>
-<li class="note-item" data-seule="oui"><button id="m44" type="button" popovertarget="pm-actions-note" data-note="44">…</button></li>
+<li class="note-item" data-seule="oui" data-groupe><button id="m44" type="button" popovertarget="pm-actions-note" data-note="44">…</button></li>
 </ul>
 <div id="pm-actions-note" class="pop-menu" popover>
   <form method="post" data-act="copier" hidden><button id="copier" type="submit">Copier</button></form>
@@ -32,7 +32,7 @@ const page = `<!doctype html><html><body>
     <form method="post" data-act="lecture-seule" data-seule="oui"><input type="hidden" name="seule" value="oui"><button id="fermer" type="submit">Lecture seule pour les autres</button></form>
   </div>
   <div class="pop-sep" role="separator"></div>
-  <form method="post" data-act="delete"><input type="hidden" name="next" value="/notes"><button id="del" type="submit">Supprimer</button></form>
+  <form method="post" data-act="delete" data-question="Pour tout le groupe ?" hx-confirm="Pour tout le groupe ?"><input type="hidden" name="next" value="/notes"><button id="del" type="submit">Supprimer</button></form>
 </div>
 <div id="picker" popover><div id="picker-body"></div></div>
 </div>
@@ -66,7 +66,16 @@ async function essai(ligne, choix) {
   return vus;
 }
 assert.deepEqual(await essai(41, "pin"), ["POST /notes/41/pin espace=ecole"]);
+// Supprimer : sans question, sauf pour une note de groupe ; refusée, rien ne part.
+const questions = [];
+p.on("dialog", (d) => {
+  questions.push(d.message());
+  d.dismiss();
+});
 assert.deepEqual(await essai(41, "del"), ["POST /notes/41/delete espace=ecole"]);
+assert.deepEqual(questions, []);
+assert.deepEqual(await essai(44, "del"), []);
+assert.deepEqual(questions, ["Pour tout le groupe ?"]);
 // La note 42 est épinglée : seul « Désépingler » est visible, et il vise la note 42.
 vus = [];
 await p.goto(url);

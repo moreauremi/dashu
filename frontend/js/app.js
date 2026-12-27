@@ -190,19 +190,19 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // a la feuille de partage du système (iPhone).
     $$("[data-share]").forEach((button) => (button.hidden = !navigator.share));
 
-    // Message flash : visible 4 secondes, 8 s'il porte un lien (le temps de
+    // Message flash : visible 4 secondes, 8 s'il porte un lien ou un bouton (le temps de
     // le suivre) ou dit une erreur (le temps de la lire).
     $$("[data-toast]").forEach((toast) => {
-      const delay = toast.matches(".toast-error, :has(a)") ? 8000 : 4000;
+      const delay = toast.matches(".toast-error, :has(a, button)") ? 8000 : 4000;
       setTimeout(() => toast.classList.add("is-leaving"), delay);
       setTimeout(() => toast.remove(), delay + 300);
     });
 
-    // Agenda sur petit écran : la semaine défile horizontalement, on amène
-    // la colonne d'aujourd'hui à l'écran.
+    // Agenda sur téléphone : la semaine défile horizontalement, on amène la colonne d'aujourd'hui à l'écran.
+    // Sur ordinateur, même dans une fenêtre étroite, elle s'ouvre sur le lundi.
     const today = $(".cal-dayhead.is-today");
     const scroller = $(".cal-scroll");
-    if (today && scroller) scroller.scrollLeft = today.offsetLeft - $(".cal-corner").offsetWidth;
+    if (today && scroller && matchMedia("(max-width: 860px)").matches) scroller.scrollLeft = today.offsetLeft - $(".cal-corner").offsetWidth;
 
     // Île des espaces : quand elle défile (beaucoup d'espaces), l'espace actif
     // reste visible. scrollLeft et non scrollIntoView : la page ne bouge pas.
@@ -2064,6 +2064,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
           form.querySelector("button[type=submit]").setAttribute("formaction", `/notes/${more.dataset.note}/${form.dataset.act}`);
           if (form.dataset.act === "copier") form.hidden = !ferme;
           else form.hidden = ferme || (form.dataset.act === "pin" && form.hasAttribute("data-on") !== pinned);
+          // La question ne vaut que pour une note partagée : sa suppression touche les autres.
+          // Un clic dans le menu repasse ici sans ligne : la question reste celle de la note ouverte.
+          if (ligne && form.dataset.question) form.setAttribute("hx-confirm", ligne.hasAttribute("data-groupe") ? form.dataset.question : "unset");
           if (form.dataset.seule) form.querySelector("button[type=submit]").toggleAttribute("aria-current", false);
         }
         menu.querySelector("[data-note-move]").hidden = ferme;
