@@ -190,11 +190,11 @@ try {
 
   // La recherche est entre le nom et les boutons ; quand la place manque, elle passe dessous, au bord gauche.
   const tete = () => p.evaluate(() => [".page-head h1", ".searchbar", ".files-actions"].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.left, d: r.right, y: r.top, b: r.bottom }; }));
-  let [nom, rech, boutons] = await tete();
-  assert.ok(rech.x >= nom.d && rech.d <= boutons.x && rech.y < nom.b, `une ligne : ${JSON.stringify([nom, rech, boutons])}`);
+  let [titreH, rech, boutons] = await tete();
+  assert.ok(rech.x >= titreH.d && rech.d <= boutons.x && rech.y < titreH.b, `une ligne : ${JSON.stringify([titreH, rech, boutons])}`);
   await p.setViewportSize({ width: 870, height: 800 });
-  [nom, rech, boutons] = await tete();
-  assert.ok(rech.y >= boutons.b && Math.abs(rech.x - nom.x) < 1, `dessous : ${JSON.stringify([nom, rech, boutons])}`);
+  [titreH, rech, boutons] = await tete();
+  assert.ok(rech.y >= boutons.b && Math.abs(rech.x - titreH.x) < 1, `dessous : ${JSON.stringify([titreH, rech, boutons])}`);
   await p.setViewportSize({ width: 1280, height: 800 });
 
   // Le nombre d'une tuile est au bord ; le menu prend sa place sans bouger le nom.

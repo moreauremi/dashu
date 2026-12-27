@@ -118,7 +118,7 @@ try {
   assert.equal(await auj.locator(".mb").count(), 4, "au plus quatre barres par jour");
   assert.equal(await p.locator(`.md[href$="date=${jourParis(1)}"] .mb`).count(), 1, "l'événement de plusieurs jours a sa barre le lendemain");
   assert.equal(await auj.evaluate((e) => e.classList.contains("is-today")), true);
-  assert.equal(await auj.locator(".mdn").evaluate((e) => getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"), true, "aujourd'hui dans l'accent");
+  assert.equal(await auj.locator(".mdn").evaluate((e) => getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"), true, "aujourd'hui dans une pastille pleine");
   assert.ok(await p.locator(".mb[data-space]").count() > 0, "barres dans la couleur de l'espace");
   await p.locator(`.md[href$="date=${jourParis(2)}"]`).scrollIntoViewIfNeeded();
   await p.tap(`.md[href$="date=${jourParis(2)}"]`);
