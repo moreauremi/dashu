@@ -54,7 +54,9 @@ async fn l_aide_liste_les_touches_du_clavier() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let accueil = alice.get("/").await.body;
-    assert!(accueil.contains(r##"<a href="/aide" data-key="?" data-aide hx-boost="false" hidden>"##));
+    assert!(
+        accueil.contains(r##"<a href="/aide" data-key="?" data-aide hx-boost="false" hidden>"##)
+    );
     let aide = alice.get("/aide").await.body;
     let touches = between(&aide, r#"<h2 id="clavier""#, "</section>").unwrap();
     for touche in ["/", "N", "J", "?", "Échap"] {
@@ -88,12 +90,18 @@ async fn la_fenetre_et_la_page_partagent_le_contenu() {
     let fenetre = visiteur.get_fragment("/aide").await;
     assert_eq!(fenetre.status, StatusCode::OK);
     assert!(!fenetre.body.contains("<html") && !fenetre.body.contains("<title>"));
-    assert!(fenetre.body.contains("data-aide-liste"), "la place des commandes");
+    assert!(
+        fenetre.body.contains("data-aide-liste"),
+        "la place des commandes"
+    );
     assert!(!page.body.contains("data-aide-liste"));
     // Les mêmes blocs, mot pour mot : les touches, puis « Pour commencer » et les questions.
     for (debut, fin) in [
         (r#"<h2 id="clavier""#, "</section>"),
-        (r#"<h2 id="aide-demarrer""#, "Qui contacter si ça ne marche pas ?"),
+        (
+            r#"<h2 id="aide-demarrer""#,
+            "Qui contacter si ça ne marche pas ?",
+        ),
     ] {
         let dans_la_page = between(&page.body, debut, fin).unwrap();
         assert_eq!(dans_la_page, between(&fenetre.body, debut, fin).unwrap());
