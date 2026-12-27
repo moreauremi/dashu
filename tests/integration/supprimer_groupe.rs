@@ -789,3 +789,55 @@ async fn ranger_pendant_la_suppression_ne_perd_rien() {
         .await;
     }
 }
+
+/// « Déplacer vers… » ne propose à chacun que ce que le serveur accepte : à qui
+/// n'est ni l'auteur ni le créateur, les dossiers du groupe seulement.
+#[tokio::test]
+async fn deplacer_vers_ne_propose_que_ce_qui_passe() {
+    let mut c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    let ecole = c.ecole.to_string();
+    let [note, fichier, dossier, ..] = c.choses.map(|(_, id)| id);
+    let autre = note_in(&c.app, ALICE, "ecole", "Rangée chez Ève").await;
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, parent_id, name, created_at) VALUES
+               (910, {eve}, {ecole}, NULL, 'Ève', 0), (911, {eve}, {ecole}, 910, 'TP', 0),
+               (912, {eve}, {ecole}, NULL, 'À elle', 0);
+             UPDATE notes SET folder_id = 911 WHERE id = {autre};"
+        ),
+    )
+    .await;
+    // Vrai si un autre espace est proposé ; le groupe l'est toujours.
+    async fn ailleurs(qui: &mut Client, ecole: &str, element: &str) -> bool {
+        let r = qui.get_fragment(&format!("/destinations?{element}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{element} : {}", r.body);
+        let espaces: Vec<&str> = r
+            .body
+            .split("name=\"space_id\" value=\"")
+            .skip(1)
+            .map(|suite| suite.split('"').next().unwrap())
+            .collect();
+        assert!(espaces.contains(&ecole), "{element} : {espaces:?}");
+        let ailleurs = espaces.iter().any(|id| *id != ecole);
+        assert_eq!(
+            r.body.contains("plus pour les autres membres"),
+            ailleurs,
+            "{element} : l'avertissement"
+        );
+        ailleurs
+    }
+    for element in [
+        format!("note={note}"),
+        format!("fichier={fichier}"),
+        format!("dossier={dossier}"),
+    ] {
+        assert!(!ailleurs(&mut c.eve, &ecole, &element).await, "{element}");
+        assert!(ailleurs(&mut c.bob, &ecole, &element).await, "{element}");
+        assert!(ailleurs(&mut c.alice, &ecole, &element).await, "{element}");
+    }
+    // Son dossier : pas avec le travail d'un autre dedans, à aucun niveau.
+    assert!(!ailleurs(&mut c.eve, &ecole, "dossier=910").await);
+    assert!(ailleurs(&mut c.eve, &ecole, "dossier=912").await);
+}

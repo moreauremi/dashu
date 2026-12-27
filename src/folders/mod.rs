@@ -24,6 +24,7 @@ use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::spaces::Space;
 use crate::time;
+use crate::verrou::{self, Sorte};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Longueur maximale d'un nom de dossier.
@@ -563,9 +564,9 @@ pub async fn delete(
     let space = ctx.space_by_id(folder.space_id).ok_or(AppError::NotFound)?;
     let back = view_url(&space.slug, folder.parent_id);
     let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
-    crate::verrou::retirer_dossier(&mut *tx, user, id, erase, crate::verrou::SUPPRIMER).await?;
+    verrou::retirer_dossier(&mut *tx, user, id, erase, verrou::SUPPRIMER).await?;
     if !erase {
-        crate::verrou::dossier(&mut *tx, user, id).await?;
+        verrou::dossier(&mut *tx, user, id).await?;
         // Le contenu va dans le dossier du dessus (la racine de l'espace pour
         // un dossier du premier niveau), envois en cours compris.
         let parent = folder.parent_id;
@@ -755,8 +756,7 @@ pub(crate) async fn move_to(
     }
 
     if target.id != folder.space_id {
-        match crate::verrou::retirer_dossier(&mut *tx, user, id, true, crate::verrou::SORTIR).await
-        {
+        match verrou::retirer_dossier(&mut *tx, user, id, true, verrou::SORTIR).await {
             Err(AppError::Protege(message)) => return Ok(Moved::Refused(message)),
             autre => autre?,
         }
@@ -1127,17 +1127,33 @@ pub async fn picker(
         }
         (None, None, None) => return Err(AppError::NotFound),
     };
+    // Sortir d'un espace partagé suit la règle de « Supprimer » : sans ce droit,
+    // seuls les dossiers du même espace sont proposés.
+    let droit = match (query.note, query.fichier, query.dossier) {
+        (Some(id), _, _) => verrou::retirer(&state.db, user, Sorte::Note, id, None).await,
+        (None, Some(id), _) => verrou::retirer(&state.db, user, Sorte::Fichier, id, None).await,
+        (None, None, Some(id)) => {
+            verrou::retirer_dossier(&state.db, user, id, true, verrou::SORTIR).await
+        }
+        (None, None, None) => Ok(()),
+    };
+    let sort = match droit {
+        Ok(()) => true,
+        Err(AppError::Protege(_)) => false,
+        Err(autre) => return Err(autre),
+    };
     // Les espaces partagés (rejoints, ou à soi avec des membres) : marqués,
     // et un avertissement quand l'élément en vient.
     let shared = shared_spaces(&ctx, &state.db).await?;
     let mut items = destinations(&ctx.spaces, &folders, &reach);
+    items.retain(|d| sort || reach.here.is_some_and(|(space, _)| space == d.space_id));
     for item in items.iter_mut().filter(|d| d.depth == 0) {
         item.shared = shared.contains(&item.space_id);
     }
     let leaving_shared = reach
         .here
         .map(|(space, _)| space)
-        .filter(|space| shared.contains(space))
+        .filter(|space| sort && shared.contains(space))
         .and_then(|space| ctx.space_by_id(space))
         .map(|space| space.name.clone());
     Ok(web::html(DestinationsFragment {
