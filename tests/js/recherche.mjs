@@ -109,7 +109,7 @@ try {
   assert.equal(await p.locator("#aide details[data-long]:not([hidden])").first().evaluate((d) => d.open), true, "un groupe long s'ouvre sur ce qu'il garde");
   const gardees = await p.locator("#aide .aide-cmd:visible").allTextContents();
   assert.ok(gardees.length >= 2 && gardees.every((t) => /t[aâ]che/i.test(t)), "seules les commandes de tâches restent");
-  assert.equal(await p.locator("#aide-contenu details[data-u]:visible", { hasText: "Hyperplanning" }).count(), 0, "une question sans le mot se cache");
+  assert.equal(await p.locator("#aide-contenu details[data-u]:visible", { hasText: "Combien de place" }).count(), 0, "une question sans le mot se cache");
   await p.fill("#aide-q", "hyperplanning");
   assert.equal(await p.locator("#aide .aide-cmd:visible").count(), 0);
   assert.equal(await p.locator("#aide-contenu details[data-u]:visible").count(), 1, "une question se trouve par son texte");
