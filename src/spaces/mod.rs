@@ -537,7 +537,7 @@ pub async fn create(
 }
 
 /// L'espace a un autre membre, ou une invitation en attente.
-async fn vu_par_d_autres(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+pub(crate) async fn vu_par_d_autres(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM space_members WHERE space_id = ?1)
              OR EXISTS (SELECT 1 FROM space_invitations WHERE space_id = ?1)",

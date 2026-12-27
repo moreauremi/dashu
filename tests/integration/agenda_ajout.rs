@@ -464,6 +464,7 @@ async fn le_lien_n_est_jamais_dans_les_journaux() {
 #[tokio::test]
 async fn l_ecran_s_ouvre_de_partout_et_propose_ecole() {
     let app = TestApp::new().await;
+    app.logged_in(BOB).await;
     let mut alice = app.logged_in(ALICE).await;
     for chemin in ["/", "/calendar", "/settings/agenda"] {
         assert!(
@@ -484,7 +485,27 @@ async fn l_ecran_s_ouvre_de_partout_et_propose_ecole() {
         assert!(page.body.contains(outil), "{outil}");
     }
 
+    // Dans un espace à soi, l'agenda y va ; Perso, qui montre tout, propose École.
+    let a_entreprise = format!("/e/entreprise{PAGE}");
+    let ici = alice.get(&a_entreprise).await;
+    assert!(ici.body.contains("dans l'espace Entreprise"));
+    let perso = alice.get(&format!("/e/perso{PAGE}")).await;
+    assert!(perso.body.contains("dans l'espace École"));
+    // Vu par quelqu'un d'autre, il ne reçoit pas un agenda à soi sans le dire.
+    sqlx::query(
+        "INSERT INTO space_members (space_id, user_id, slug, position, joined_at)
+         VALUES (?, ?, 'entreprise-2', 9, 0)",
+    )
+    .bind(app.space_id(ALICE, "entreprise").await)
+    .bind(app.user_id(BOB).await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let groupe = alice.get(&a_entreprise).await;
+    assert!(groupe.body.contains("dans l'espace École"));
+
     // Agenda coupé : la page n'existe pas.
+    alice.get("/e/perso/").await;
     alice.post("/settings/modules/calendar", &[]).await;
     assert_eq!(alice.get(PAGE).await.status, StatusCode::NOT_FOUND);
 }

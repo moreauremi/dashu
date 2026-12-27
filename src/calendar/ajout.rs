@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{Datelike, Timelike};
 use governor::DefaultKeyedRateLimiter;
 use serde::Deserialize;
+use sqlx::SqlitePool;
 use url::Url;
 
 use super::changements::Comparaison;
@@ -246,13 +247,23 @@ fn nom_devine(url: &str) -> &'static str {
     .map_or("Agenda", |(_, nom)| *nom)
 }
 
-/// L'espace proposé : École s'il existe, sinon Perso, qui montre tout.
-fn espace(ctx: &Ctx) -> &Space {
-    ctx.spaces
+/// L'espace proposé : celui où l'on est, s'il est à soi seul. Depuis Perso, qui
+/// montre tout, un groupe ou un espace archivé : École s'il existe, sinon Perso.
+async fn espace<'a>(db: &SqlitePool, ctx: &'a Ctx) -> AppResult<&'a Space> {
+    let ici = &ctx.active;
+    if ici.mine
+        && !ici.is_overview()
+        && !ici.archived
+        && !crate::spaces::vu_par_d_autres(db, ici.id).await?
+    {
+        return Ok(ici);
+    }
+    Ok(ctx
+        .spaces
         .iter()
         .find(|s| s.mine && s.slug == "ecole")
         .or_else(|| ctx.spaces.iter().find(|s| s.is_overview()))
-        .unwrap_or(&ctx.active)
+        .unwrap_or(&ctx.active))
 }
 
 /// « demain à 8 h 30 », « lundi à 10 h », « lundi 4 janvier à 8 h 30 » ; sans
@@ -361,10 +372,10 @@ pub(super) fn permis(ctx: &Ctx) -> AppResult<()> {
 }
 
 /// `GET /calendar/ajouter`
-pub async fn page(ctx: Ctx) -> AppResult<Response> {
+pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     permis(&ctx)?;
     Ok(web::html(AjouterPage {
-        espace: espace(&ctx).name.clone(),
+        espace: espace(&state.db, &ctx).await?.name.clone(),
         groupe: None,
         refus: None,
         shell: ctx.shell("calendar").await?,
@@ -384,9 +395,10 @@ pub async fn envoyer(
         Some(id) => Some(groupe::ouvert(&ctx, id)?),
         None => None,
     };
+    let chez = espace(&state.db, &ctx).await?;
     let url = lien(&form.lien).and_then(|lien| sync::validate_url(&lien).map_err(Refus::Adresse));
     let ajout = match url {
-        Ok(url) => ajouter(&state, ctx.user.id, espace(&ctx).id, &url).await?,
+        Ok(url) => ajouter(&state, ctx.user.id, chez.id, &url).await?,
         Err(refus) => Err(refus),
     };
     let refus = match (ajout, groupe) {
@@ -401,7 +413,7 @@ pub async fn envoyer(
         (Err(refus), _) => refus,
     };
     let page = AjouterPage {
-        espace: espace(&ctx).name.clone(),
+        espace: chez.name.clone(),
         groupe: groupe.map(|g| (g.id, g.name.clone())),
         refus: Some(refus),
         shell: ctx.shell("calendar").await?,
