@@ -11467,28 +11467,47 @@ ol.setup-hint {
 
 .aide-groupe h3 {
   margin: 12px 0 2px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
 }
 
+/* Un groupe long se replie : titre, nombre de commandes, chevron (le triangle du navigateur est retiré avec display: flex). */
 .aide-groupe summary {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 12px;
-  min-height: 32px;
+  min-height: 44px;
+  padding-block: 0;
 }
 
 .aide-groupe summary h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
+  margin: 0 auto 0 0;
 }
 
 .aide-groupe summary span {
   flex: none;
   color: var(--text-2);
   font-size: 13px;
+}
+
+.aide-groupe summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 2px solid var(--text-3);
+  border-bottom: 2px solid var(--text-3);
+  transform: rotate(45deg);
+}
+
+.aide-groupe[open] > summary::after {
+  margin-top: 6px;
+  transform: rotate(225deg);
+}
+
+.aide-groupe summary::-webkit-details-marker {
+  display: none;
 }
 
 .aide-groupe ul {

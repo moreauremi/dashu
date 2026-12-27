@@ -88,7 +88,7 @@ try {
   assert.equal(await saisie.inputValue(), "quoi ?", "le texte commencé reste");
   await p.locator("#aide .aide-cmd").first().waitFor({ state: "attached" });
   assert.equal(await p.evaluate(() => history.length), historique, "rien dans l'historique");
-  assert.equal(await p.evaluate(() => document.activeElement.id), "aide-corps", "le focus est dans la fenêtre, pas dans le champ de la page");
+  assert.equal(await p.evaluate(() => document.activeElement.id), "aide", "le focus est dans la fenêtre, pas dans le champ de la page");
   const boite = await p.locator("#aide").boundingBox();
   assert.ok(boite.height <= 844 && boite.width <= 640 && Math.abs(boite.x + boite.width / 2 - 600) < 2, "centrée, jamais plus haute que l'écran");
   assert.equal(await p.locator("#aide").getAttribute("aria-labelledby"), "aide-titre");

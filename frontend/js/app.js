@@ -1822,6 +1822,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       // Ouverte par « ? » (lien caché) : le focus revient où il était.
       sheetOpener = lien.hidden ? document.activeElement : lien;
       aide().showModal();
+      aide().focus({ preventScroll: true }); // la fenêtre, pas la croix ni le champ : « ? » la referme, Tab entre dedans
       $("#aide-q").value = "";
       return aideCharger();
     }

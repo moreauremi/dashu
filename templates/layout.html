@@ -307,7 +307,7 @@
   {#- L'Aide en fenêtre (app.js, « Aide en fenêtre ») : « ? », le lien Aide du menu et la ligne Aide de Plus l'ouvrent par-dessus la
       page, sans navigation. Le contenu est celui de la page publique /aide (GET /aide, requête htmx : aide_fenetre.html), chargé
       à la première ouverture ; les commandes viennent du catalogue de la barre. Ordinateur : fenêtre centrée ; téléphone : feuille. -#}
-  <dialog id="aide" class="sheet aide" aria-labelledby="aide-titre">
+  <dialog id="aide" class="sheet aide" aria-labelledby="aide-titre" tabindex="-1">
     <div class="sheet-group aide-in">
       <div class="aide-tete">
         <p class="aide-titre" id="aide-titre">Aide</p>
@@ -316,7 +316,7 @@
         <input id="aide-q" class="aide-q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chercher dans l'aide" aria-describedby="aide-live">
         <p id="aide-live" class="sr-only" role="status"></p>
       </div>
-      <div id="aide-corps" class="aide-corps prose" tabindex="0" autofocus role="region" aria-label="Contenu de l'aide">
+      <div id="aide-corps" class="aide-corps prose" tabindex="0" role="region" aria-label="Contenu de l'aide">
         <p id="aide-charge" class="muted" role="status">Chargement…</p>
         <div id="aide-echec" role="alert" hidden>
           <p>L'aide ne s'est pas chargée. Vérifie ta connexion.</p>
