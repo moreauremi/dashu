@@ -1432,4 +1432,4 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 ## Mémoire du service : 512 Mo (27 décembre 2026)
 
 - [x] Essai de 50 minutes, 150 pages ouvertes : pic à 192 Mio, sans erreur. `MemoryHigh` à 384 Mo et `MemoryMax` à 512 Mo dans l'unité (accord de Rémi). Les plafonds des notes et tableaux ouverts ne changent pas.
-- [ ] À poser sur le serveur en ligne par Rémi : `systemctl set-property dashu MemoryHigh=384M MemoryMax=512M`.
+- [x] Posé à chaud sur le serveur en ligne par Rémi le 27 décembre (`systemctl set-property`), valeurs relues.
