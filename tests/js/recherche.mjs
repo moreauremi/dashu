@@ -233,8 +233,9 @@ try {
     assert.ok((await p.evaluate(() => document.documentElement.scrollWidth)) <= largeur, `${largeur} : rien ne dépasse`);
     assert.ok(await p.locator("#aide-corps").evaluate((e) => e.scrollWidth <= e.clientWidth), `${largeur} : rien ne dépasse dans la feuille`);
     await p.fill("#aide-q", "agenda");
-    assert.ok((await p.locator("#aide .aide-cmd:visible").first().boundingBox()).height >= 44, "commandes de 44 px");
-    await p.locator("#aide .aide-cmd:visible").first().tap();
+    const agenda = p.locator("#aide .aide-cmd:visible", { hasText: "/aller agenda" });
+    assert.ok((await agenda.boundingBox()).height >= 44, "commandes de 44 px");
+    await agenda.tap();
     await p.waitForSelector("#cmdbar[open]");
     assert.match(await p.inputValue(champ), /^\/aller agenda $/);
     await p.close();
