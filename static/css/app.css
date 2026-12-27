@@ -4937,6 +4937,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   color: var(--danger);
 }
 
+.board-due.is-today {
+  color: var(--text);
+  font-weight: 700;
+}
+
 /* La poignée : on la glisse au doigt sans faire défiler la page. */
 /* La poignée : on la glisse au doigt sans faire défiler la page. À la souris,
    elle n'apparaît qu'au survol ou au clavier (la carte entière se glisse). */
