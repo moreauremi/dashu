@@ -2416,6 +2416,10 @@ pub async fn delete(
     )
     .fetch_optional(&state.db)
     .await?;
+    let retour = match form.next.as_deref() {
+        Some(next) => web::local_path(Some(next)),
+        None => "/files",
+    };
     match temporary {
         Some(key) => {
             if let Some(files) = &state.config.files {
@@ -2426,19 +2430,16 @@ pub async fn delete(
         None => {
             crate::trash::file(&state.db, crate::trash::Who::site(ctx.user.id), id).await?;
             let days = crate::trash::days_of_file(&state.db, id).await?;
-            ctx.flash_link(
-                "ok",
-                &format!("Fichier mis dans la corbeille, pour {days} jours"),
-                crate::trash::page::PLACE,
-                "Ouvrir la corbeille",
+            let nom = crate::trash::nom(&state.db, crate::trash::Kind::File, id).await?;
+            ctx.flash_annuler(
+                format!("Fichier « {nom} » mis dans la corbeille, pour {days} jours"),
+                format!("/settings/trash/fichier/{id}/restore"),
+                retour,
             )
             .await?;
         }
     }
-    Ok(see_other(match form.next.as_deref() {
-        Some(next) => web::local_path(Some(next)),
-        None => "/files",
-    }))
+    Ok(see_other(retour))
 }
 
 // ---------------------------------------------------------------------

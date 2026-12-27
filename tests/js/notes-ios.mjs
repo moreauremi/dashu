@@ -122,13 +122,9 @@ try {
   await p.waitForSelector("#picker:popover-open");
   assert.equal(await p.evaluate(() => document.querySelector("#sheet-note").open), false);
   await p.keyboard.press("Escape");
-  // Supprimer : une seconde feuille, et Annuler ne supprime rien.
   await p.tap("[data-sheet-open=sheet-note]");
-  await p.tap("#sheet-note [data-sheet-open=sheet-supprimer]");
-  await p.waitForSelector("#sheet-supprimer[open]");
-  assert.equal(await p.evaluate(() => document.querySelector("#sheet-note").open), false);
-  await p.tap("#sheet-supprimer [data-sheet-close]");
-  await p.waitForFunction(() => !document.querySelector("#sheet-supprimer").open);
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector("#sheet-note").open);
   assert.ok(await p.evaluate(() => document.activeElement?.matches("[data-sheet-open=sheet-note]")), "le focus revient au bouton « … »");
   assert.match(p.url(), /\/notes\/\d+/);
 
@@ -139,13 +135,12 @@ try {
   assert.equal(await p.evaluate(() => history.length), avant, "retour : pas de nouvelle entrée d'historique");
   assert.match(p.url(), /\/files\?type=notes$/);
 
-  // ---- Supprimer pour de bon, par la confirmation
+  // ---- Supprimer : tout de suite, la corbeille garde la note
   await p.tap(".note-file-name:has-text('Anglais')");
   await p.waitForSelector(".editor-page");
   await p.tap("[data-sheet-open=sheet-note]");
-  await p.tap("#sheet-note [data-sheet-open=sheet-supprimer]");
   const entrees = await p.evaluate(() => history.length);
-  await p.tap("#sheet-supprimer button[type=submit]");
+  await p.tap("#sheet-note form[action$='/delete'] button");
   await p.waitForSelector(".file-list");
   assert.equal(await p.locator(".note-file-name:has-text('Anglais')").count(), 0, "la note est à la corbeille");
   // La liste remplace la note dans l'historique : un retour arrière ne mène pas à une note supprimée (404).

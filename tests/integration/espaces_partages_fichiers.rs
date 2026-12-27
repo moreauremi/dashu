@@ -107,6 +107,8 @@ async fn un_membre_renomme_range_et_supprime() {
     // Supprimer.
     let deleted = bob.post(&format!("/files/{gone}/delete"), &[]).await;
     assert_eq!(deleted.status, StatusCode::SEE_OTHER, "{}", deleted.body);
+    // Le message le nomme, une fois.
+    assert!(bob.follow(deleted).await.body.contains("a-supprimer.pdf"));
     assert_eq!(
         alice.get(&format!("/files/{gone}/download")).await.status,
         StatusCode::NOT_FOUND

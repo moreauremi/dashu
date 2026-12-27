@@ -75,6 +75,20 @@ pub async fn days_of_file(db: &SqlitePool, file_id: i64) -> sqlx::Result<i64> {
         None => Ok(KEEP_DAYS),
     }
 }
+/// Le nom d'une note ou d'un fichier qu'on vient de mettre à la corbeille (pour le message). À n'appeler
+/// qu'après [`note`] ou [`file`], qui contrôlent l'accès.
+pub(crate) async fn nom(db: &SqlitePool, kind: Kind, id: i64) -> AppResult<String> {
+    let sql = match kind {
+        Kind::Note => "SELECT title FROM notes WHERE id = ?",
+        _ => "SELECT name FROM files WHERE id = ?",
+    };
+    let nom: String = sqlx::query_scalar(sql).bind(id).fetch_one(db).await?;
+    match kind {
+        Kind::Note => crate::notes::nom_de(db, id, crate::notes::cle::cle().titre(id, &nom)?).await,
+        _ => Ok(nom),
+    }
+}
+
 /// Ce qui passe par le site (par opposition à un jeton ou une application).
 pub const VIA_SITE: &str = "le site";
 

@@ -158,6 +158,8 @@ pub(crate) async fn corbeille(
 /// Ce qu'une page montre d'un élément. Rien, dans un espace privé.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Etat {
+    /// Dans un espace à plusieurs : le supprimer le retire aussi aux autres.
+    pub partage: bool,
     /// Un autre l'a mis en lecture seule : ce compte ne le modifie pas.
     pub ferme: bool,
     /// Le compte choisit ; vrai : il a choisi « Lecture seule pour les autres ».
@@ -193,6 +195,7 @@ async fn etats(
         .into_iter()
         .map(|(id, seule, decide)| {
             let etat = Etat {
+                partage: true,
                 ferme: seule && !decide,
                 choix: decide.then_some(seule),
             };

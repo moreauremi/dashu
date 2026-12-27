@@ -1282,6 +1282,7 @@ html.app-android {
   gap: 12px;
   max-width: calc((100vw - 32px) / var(--zoom, 1));
   padding: 12px 16px;
+  overflow-wrap: anywhere;
   translate: -50% 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);

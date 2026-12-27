@@ -97,7 +97,7 @@
       <a class="icon-btn" href="/signaler/note/{{ id }}" aria-label="Signaler la note" title="Signaler la note">{{ crate::assets::icon("alert")|safe }}</a>
       {% endif %}
       {% if !verrou.ferme %}
-      <form method="post" action="/notes/{{ id }}/delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
+      <form method="post" action="/notes/{{ id }}/delete"{% if verrou.partage %} hx-confirm="Mettre cette note à la corbeille ? Elle disparaît pour tout le groupe."{% endif %}>
         <input type="hidden" name="next" value="{{ back }}">
         <button class="icon-btn icon-btn-danger" type="submit" aria-label="Supprimer la note" title="Supprimer la note">{{ crate::assets::icon("trash")|safe }}</button>
       </form>
@@ -190,7 +190,15 @@
     {% if signalable %}
     <a class="ios-row has-icon" href="/signaler/note/{{ id }}" data-sheet-close>{{ crate::assets::icon("alert")|safe }}<span class="ios-t"><span class="ios-n">Signaler la note</span></span></a>
     {% endif %}
-    {% if !verrou.ferme %}<button class="ios-row has-icon ios-danger" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>{% endif %}
+    {% if verrou.partage && !verrou.ferme %}
+    <button class="ios-row has-icon ios-danger" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>
+    {% else if !verrou.ferme %}
+    {#- hx-replace-url : la liste prend la place de la note dans l'historique (un retour arrière ne mène pas à une note supprimée, 404). -#}
+    <form method="post" action="/notes/{{ id }}/delete" hx-replace-url="true">
+      <input type="hidden" name="next" value="{{ back }}">
+      <button class="ios-row has-icon ios-danger" type="submit">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>
+    </form>
+    {% endif %}
   </div>
   {% if let Some(seule) = verrou.choix %}
   {% let verrou_url = format!("/notes/{}/lecture-seule", self.id) %}{% let la = "la" %}{% let next = ici.as_str() %}
@@ -225,11 +233,10 @@
 </dialog>
 {% endif %}
 
-{% if !verrou.ferme %}
+{% if verrou.partage && !verrou.ferme %}
 <dialog id="sheet-supprimer" class="sheet" aria-labelledby="sheet-supprimer-t">
   <div class="sheet-group">
-    <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer cette note ?</b>Elle va dans la corbeille : tu pourras l'y restaurer.</p>
-    {#- hx-replace-url : la liste prend la place de la note dans l'historique (un retour arrière ne mène pas à une note supprimée, 404). -#}
+    <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer cette note ?</b>Elle va dans la corbeille et disparaît pour tout le groupe.</p>
     <form method="post" action="/notes/{{ id }}/delete" hx-replace-url="true">
       <input type="hidden" name="next" value="{{ back }}">
       <button class="ios-row ios-danger ios-centre" type="submit"><span class="ios-n">Supprimer la note</span></button>
@@ -239,7 +246,9 @@
     <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
   </div>
 </dialog>
+{% endif %}
 
+{% if !verrou.ferme %}
 {#- L'éditeur (ProseMirror) n'est chargé que sur cette page. -#}
 <script src="{{ crate::assets::url("js/editor.js") }}"></script>
 {% endif %}

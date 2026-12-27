@@ -1,7 +1,7 @@
 {%- for rangee in section.rangees -%}
 {%- match rangee -%}
 {%- when crate::files::Rangee::Note with (note) %}
-<li class="file-row note-file-row"{% if note.verrou.ferme %} data-ferme{% else %} draggable="true" data-drag-move="/notes/{{ note.id }}/move"{% endif %}{% if let Some(seule) = note.verrou.choix %} data-seule="{% if seule %}oui{% else %}non{% endif %}"{% endif %}{% if note.pinned %} data-pin{% endif %}>
+<li class="file-row note-file-row"{% if note.verrou.ferme %} data-ferme{% else %} draggable="true" data-drag-move="/notes/{{ note.id }}/move"{% endif %}{% if let Some(seule) = note.verrou.choix %} data-seule="{% if seule %}oui{% else %}non{% endif %}"{% endif %}{% if note.verrou.partage %} data-groupe{% endif %}{% if note.pinned %} data-pin{% endif %}>
   <a class="note-file-name" href="/notes/{{ note.id }}">
     <span class="file-thumb file-thumb-icon">{{ crate::assets::icon("notes")|safe }}</span>
     <span class="file-text"><span class="file-n">{% if note.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}<span>{{ note.title_html|safe }}</span></span>{% if !note.excerpt_html.is_empty() %} <span class="file-x">{{ note.excerpt_html|safe }}</span>{% endif %}</span>
@@ -60,7 +60,7 @@
       {% endif %}
       {% if !item.verrou.ferme %}
       <div class="pop-sep" role="separator"></div>
-      <form method="post" action="/files/{{ item.id }}/delete" hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Tu pourras l'y restaurer.">
+      <form method="post" action="/files/{{ item.id }}/delete"{% if item.expires.is_some() %} hx-confirm="Supprimer « {{ item.name }} » ? Un fichier pas encore rangé ne passe pas par la corbeille."{% else if item.verrou.partage %} hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Il disparaît pour tout le groupe."{% endif %}>
         <input type="hidden" name="next" value="{{ here }}">
         <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
       </form>

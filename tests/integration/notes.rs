@@ -153,7 +153,7 @@ async fn cycle_de_vie_d_une_note() {
             .follow(deleted)
             .await
             .body
-            .contains("Note mise dans la corbeille")
+            .contains("» mise dans la corbeille")
     );
     assert_eq!(alice.get(&url).await.status, StatusCode::NOT_FOUND);
     assert!(

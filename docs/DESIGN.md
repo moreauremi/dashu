@@ -75,6 +75,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 
 - On tutoie. Phrases courtes, mots de tous les jours, aucun jargon : « Ajoute ton emploi du temps », pas « Configurer une source iCal ».
 - Un message d'erreur dit ce qui s'est passé et quoi faire. La saisie reste.
+- **Pas de question avant la corbeille** : elle garde l'élément, et le message dit ce qui est parti, avec « Annuler ». La question reste pour ce qui est définitif, et pour une note ou un fichier d'un groupe, qui disparaît chez tout le monde.
 - Un écran vide propose la première action.
 - Porte d'entrée : une phrase avant le premier champ ; ce qu'il faut savoir avant de valider se lit près du bouton.
 - L'aide parle de l'appareil qu'on a en main : pas de molette ni de clavier au doigt.

@@ -80,6 +80,8 @@ async fn une_note_supprimee_disparait_de_partout_puis_revient_a_sa_place() {
 
     let deleted = alice.post(&format!("/notes/{id}/delete"), &[]).await;
     assert_eq!(deleted.status, StatusCode::SEE_OTHER);
+    // Le message la nomme, une fois.
+    assert!(alice.follow(deleted).await.body.contains("Note « Théorème"));
 
     // Nulle part : la note, la liste, la recherche, Perso, le dossier, le
     // widget, la barre de commandes, l'API.
@@ -177,6 +179,122 @@ async fn une_note_supprimee_disparait_de_partout_puis_revient_a_sa_place() {
     );
 }
 
+/// « Annuler » du bandeau : la restauration de la corbeille, retour à la page d'où l'on a supprimé.
+#[tokio::test]
+async fn annuler_remet_au_meme_endroit_une_seule_fois() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let math = create_folder(&app, &mut alice, ecole, "Math").await;
+    let ici = format!("/e/ecole/files?dossier={math}");
+
+    let id = upload(&app, &mut alice, "cours.pdf").await;
+    sqlx::query("UPDATE files SET space_id = ?, folder_id = ?, expires_at = NULL WHERE id = ?")
+        .bind(ecole)
+        .bind(math)
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    // À soi seul : aucune question avant la corbeille.
+    let liste = alice.get(&ici).await.body;
+    assert!(liste.contains(&format!(r#"action="/files/{id}/delete">"#)));
+    let parti = alice
+        .post(&format!("/files/{id}/delete"), &[("next", &ici)])
+        .await;
+    assert!(
+        alice
+            .follow(parti)
+            .await
+            .body
+            .contains("Fichier « cours.pdf » mis dans la corbeille, pour 30 jours")
+    );
+
+    // Le même nom est repris entre-temps : les deux restent.
+    let autre = upload(&app, &mut alice, "cours-2.pdf").await;
+    sqlx::query(
+        "UPDATE files SET name = 'cours.pdf', space_id = ?, folder_id = ?, expires_at = NULL WHERE id = ?",
+    )
+    .bind(ecole)
+    .bind(math)
+    .bind(autre)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+
+    let retour = format!("/settings/trash/fichier/{id}/restore");
+    // Ni sans jeton CSRF, ni par un autre compte.
+    let sans = alice.post_without_csrf(&retour, &[("next", &ici)]).await;
+    assert_ne!(sans.status, StatusCode::SEE_OTHER);
+    let intrus = bob.post(&retour, &[]).await;
+    assert_eq!(intrus.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        scalar(
+            &app,
+            "SELECT count(*) FROM files WHERE deleted_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+
+    let revenu = alice.post(&retour, &[("next", &ici)]).await;
+    assert_eq!(revenu.status, StatusCode::SEE_OTHER);
+    let page = alice.follow(revenu).await;
+    assert!(page.body.contains("« cours.pdf » est revenu dans"));
+    // Un second clic ne trouve plus rien à restaurer, et ne double rien.
+    let encore = alice.post(&retour, &[("next", &ici)]).await;
+    assert_eq!(encore.status, StatusCode::NOT_FOUND);
+    let ensemble: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM files WHERE name = 'cours.pdf' AND folder_id = ?")
+            .bind(math)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(ensemble, 2);
+}
+
+/// La question reste quand la suppression touche les autres, ou qu'elle est définitive.
+#[tokio::test]
+async fn la_question_reste_pour_le_groupe_et_pour_le_definitif() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let id = note(&mut alice, "Commune", "texte").await;
+    let fichier = upload(&app, &mut alice, "commun.pdf").await;
+    let provisoire = upload(&app, &mut alice, "provisoire.pdf").await;
+    for sql in [
+        "UPDATE notes SET space_id = ?1 WHERE id = ?2",
+        "UPDATE files SET space_id = ?1, expires_at = NULL WHERE id = ?3",
+        "UPDATE files SET expires_at = 4102444800 WHERE id = ?4 AND ?1 > 0",
+    ] {
+        sqlx::query(sql)
+            .bind(ecole)
+            .bind(id)
+            .bind(fichier)
+            .bind(provisoire)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    let groupe = "disparaît pour tout le groupe";
+    let page = alice.get(&format!("/notes/{id}")).await.body;
+    assert!(page.contains(&format!(r#"action="/notes/{id}/delete" hx-confirm="#)));
+    assert!(page.contains(r#"id="sheet-supprimer""#) && page.contains(groupe));
+    let page = alice.get(&format!("/files/{fichier}")).await.body;
+    assert!(page.contains(&format!(r#"action="/files/{fichier}/delete" hx-confirm="#)));
+    assert!(page.contains(groupe));
+    let liste = alice.get("/e/ecole/files?dossier=espace").await.body;
+    assert!(liste.contains(" data-groupe"));
+    // Temporaire ne passe pas par la corbeille.
+    let page = alice.get(&format!("/files/{provisoire}")).await.body;
+    assert!(page.contains(&format!(
+        r#"action="/files/{provisoire}/delete" hx-confirm="#
+    )));
+    assert!(page.contains("ne passe pas par la corbeille"));
+}
+
 #[tokio::test]
 async fn sans_son_dossier_un_element_revient_a_la_racine() {
     let app = TestApp::new().await;
@@ -217,7 +335,8 @@ async fn un_fichier_supprime_perd_ses_liens_de_partage() {
         StatusCode::OK
     );
 
-    alice.post(&format!("/files/{id}/delete"), &[]).await;
+    let deleted = alice.post(&format!("/files/{id}/delete"), &[]).await;
+    assert!(alice.follow(deleted).await.body.contains("devis.pdf"));
     assert_eq!(
         stranger.get(&format!("/s/{token}")).await.status,
         StatusCode::NOT_FOUND

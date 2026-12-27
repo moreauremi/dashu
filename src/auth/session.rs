@@ -155,6 +155,9 @@ pub struct Flash {
     /// Lien affiché après le texte : adresse et libellé.
     #[serde(default)]
     pub link: Option<(String, String)>,
+    /// Bouton « Annuler », à la place du lien : adresse du `POST`, et page où revenir.
+    #[serde(default)]
+    pub annuler: Option<(String, String)>,
 }
 
 pub struct Ctx {
@@ -387,6 +390,26 @@ impl Ctx {
                     kind: kind.into(),
                     text: text.into(),
                     link: Some((href.into(), label.into())),
+                    annuler: None,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Message d'une mise à la corbeille : « Annuler » (`POST` vers `action`) ramène l'élément, puis revient à `next`.
+    pub async fn flash_annuler(&self, text: String, action: String, next: &str) -> AppResult<()> {
+        self.session
+            .insert(
+                FLASH,
+                Flash {
+                    kind: "ok".into(),
+                    text,
+                    link: Some((
+                        crate::trash::page::PLACE.into(),
+                        "Ouvrir la corbeille".into(),
+                    )),
+                    annuler: Some((action, next.into())),
                 },
             )
             .await?;
@@ -432,6 +455,7 @@ pub async fn set_flash(session: &Session, kind: &str, text: impl Into<String>) -
                 kind: kind.into(),
                 text: text.into(),
                 link: None,
+                annuler: None,
             },
         )
         .await?;

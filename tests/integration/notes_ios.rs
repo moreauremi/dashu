@@ -52,12 +52,18 @@ async fn la_note_s_ouvre_en_lecture_et_sa_feuille_reprend_les_routes_du_bureau()
     // Exporter en Word, puis Supprimer en dernier.
     assert!(feuille.contains(&format!(r#"href="/notes/{id}/download.docx""#)));
     assert!(feuille.find("Exporter en Word") < feuille.find(">Supprimer<"));
-    assert!(feuille.contains(r#"data-sheet-open="sheet-supprimer""#));
-    // La confirmation : le formulaire du bureau, sans confirmation du navigateur.
-    let suppression = between(&page.body, r#"id="sheet-supprimer""#, "</dialog>").unwrap();
-    assert!(suppression.contains(&format!(r#"action="/notes/{id}/delete""#)));
-    assert!(suppression.contains(r#"name="next" value="/e/perso/files?dossier=espace""#));
-    assert!(!suppression.contains("hx-confirm"));
+    // Note à soi seul : pas de question, la corbeille la garde.
+    let suppression = between(
+        feuille,
+        &format!(r#"action="/notes/{id}/delete""#),
+        "</form>",
+    );
+    assert!(
+        suppression
+            .unwrap()
+            .contains(r#"name="next" value="/e/perso/files?dossier=espace""#)
+    );
+    assert!(!page.body.contains("sheet-supprimer"));
     // La barre de mise en forme : les commandes de l'éditeur.
     let barre = between(&page.body, r#"class="fmt-bar""#, "</div>").unwrap();
     for cmd in ["h1", "strong", "em", "bullet", "ordered", "task", "code"] {
@@ -67,7 +73,7 @@ async fn la_note_s_ouvre_en_lecture_et_sa_feuille_reprend_les_routes_du_bureau()
     assert!(page.body.contains(r#"id="pin-btn""#));
     assert!(
         page.body
-            .contains(&format!(r#"action="/notes/{id}/delete" hx-confirm"#))
+            .contains(&format!(r#"action="/notes/{id}/delete">"#))
     );
 
     // Une note vide s'ouvre en édition (la création passe par « + »).

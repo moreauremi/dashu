@@ -195,7 +195,7 @@ async fn les_messages_et_la_corbeille_donnent_la_vraie_duree() {
             .get("/")
             .await
             .body
-            .contains("Note mise dans la corbeille, pour 7 jours")
+            .contains("Note « Brouillon » mise dans la corbeille, pour 7 jours")
     );
     let page = alice.get("/files?dossier=corbeille").await;
     assert!(page.body.contains("Chaque élément reste 7 jours"));
@@ -208,7 +208,7 @@ async fn les_messages_et_la_corbeille_donnent_la_vraie_duree() {
         bob.get("/")
             .await
             .body
-            .contains("Note mise dans la corbeille, pour 7 jours")
+            .contains("Note « Commune » mise dans la corbeille, pour 7 jours")
     );
     // Et dans le sien, la sienne.
     let his = note(&app, BOB, "perso", "À lui").await;
@@ -217,7 +217,7 @@ async fn les_messages_et_la_corbeille_donnent_la_vraie_duree() {
         bob.get("/")
             .await
             .body
-            .contains("Note mise dans la corbeille, pour 90 jours")
+            .contains("Note « À lui » mise dans la corbeille, pour 90 jours")
     );
 }
 

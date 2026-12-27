@@ -531,7 +531,7 @@ async fn la_corbeille_est_un_dossier_de_fichiers() {
         let deleted = alice.post(&format!("/notes/{id}/delete"), &[]).await;
         let page = alice.follow(deleted).await;
         // Le message mène à la corbeille.
-        assert!(page.body.contains("Note mise dans la corbeille"));
+        assert!(page.body.contains("» mise dans la corbeille"));
         assert!(page.body.contains("href=\"/files?dossier=corbeille\""));
     }
 

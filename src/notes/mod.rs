@@ -1380,17 +1380,18 @@ pub async fn delete(
     // de l'espace (30 jours par défaut) pour la restaurer.
     crate::trash::note(&state.db, crate::trash::Who::site(ctx.user.id), id).await?;
     let days = crate::trash::days_of_note(&state.db, id).await?;
-    ctx.flash_link(
-        "ok",
-        &format!("Note mise dans la corbeille, pour {days} jours"),
-        crate::trash::page::PLACE,
-        "Ouvrir la corbeille",
-    )
-    .await?;
-    Ok(see_other(match form.next.as_deref() {
+    let nom = crate::trash::nom(&state.db, crate::trash::Kind::Note, id).await?;
+    let retour = match form.next.as_deref() {
         Some(next) => web::local_path(Some(next)),
         None => LISTE,
-    }))
+    };
+    ctx.flash_annuler(
+        format!("Note « {nom} » mise dans la corbeille, pour {days} jours"),
+        format!("/settings/trash/note/{id}/restore"),
+        retour,
+    )
+    .await?;
+    Ok(see_other(retour))
 }
 
 // ---------------------------------------------------------------------

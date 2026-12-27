@@ -27,7 +27,8 @@
     </form>
   </div>
   <div class="pop-sep" role="separator"></div>
-  <form method="post" data-act="delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
+  {#- La question ne vaut que pour une note partagée (`data-groupe` sur sa ligne) : app.js la retire pour les autres. -#}
+  <form method="post" data-act="delete" data-question="Mettre cette note à la corbeille ? Elle disparaît pour tout le groupe." hx-confirm="Mettre cette note à la corbeille ? Elle disparaît pour tout le groupe.">
     <input type="hidden" name="next" value="{{ here }}">
     <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
   </form>

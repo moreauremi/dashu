@@ -93,6 +93,7 @@ src/tools/mod.rs f07340f93846 : onglet Outils : Temporaire du compte (user_id)
 src/tools/mod.rs 0a2ec4f82a3f : remplacer l'original : réglage « lecture seule », dans la transaction où files::voir a contrôlé l'original et le résultat
 src/tools/telechargeur.rs b98b1d0008fc : arrivée d'un téléchargement, dans le Temporaire du compte de sa tâche
 src/trash/mod.rs 2c2f14c391cd : durée de garde d'un fichier (nombre de jours), après sa mise à la corbeille
+src/trash/mod.rs 7c7bd4cf4639 : nom du fichier que le compte vient de mettre à la corbeille, après le contrôle d'accès de `file`
 src/trash/mod.rs bf2be85f23c4 : prochain numéro d'opération, aucun fichier rendu
 src/trash/mod.rs 6b540db4ffb6 : mettre à la corbeille : rangé et space_access, dans la transaction qui déplace
 src/trash/mod.rs e86a4318492f : mettre à la corbeille : appelé après un contrôle dans la même transaction
