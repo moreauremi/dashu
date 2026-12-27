@@ -38,6 +38,7 @@ mod courrier;
 mod dashboard;
 mod documents;
 mod dossiers;
+mod droits;
 mod ecole;
 mod empreintes;
 mod espaces_classe;

@@ -726,7 +726,10 @@ async fn les_envois_et_les_conversions_en_cours_quittent_le_disque() {
     let restants = app.stored_files();
     assert_eq!(restants.len(), 1, "{restants:?}");
     assert!(restants[0].ends_with(format!("{garde}.part")));
-    assert_eq!([1, 2, 3].map(|id| dossier(id).exists()), [true, false, false]);
+    assert_eq!(
+        [1, 2, 3].map(|id| dossier(id).exists()),
+        [true, false, false]
+    );
 }
 
 /// Le nom d'un fichier effacé quitte aussi l'index de recherche, par la
