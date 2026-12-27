@@ -215,6 +215,8 @@ async fn filtres_tri_et_fait_sur_sept_jours() {
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
     assert!(todo.contains("Priorité haute"));
     assert!(todo.contains("board-due is-late"));
+    // Une seule en retard : le mot, pas la couleur seule.
+    assert_eq!(todo.matches("en retard · </span>hier").count(), 1);
     assert!(todo.contains("aujourd&#39;hui"));
 
     let cases = [

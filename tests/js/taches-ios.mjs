@@ -233,9 +233,21 @@ try {
   await b2.mouse.move(source.x + 80, source.y + 20);
   await b2.mouse.down();
   await b2.mouse.move(source.x + 120, source.y + 60, { steps: 4 });
-  await b2.mouse.move(cible.x + cible.width / 2, cible.y + 100, { steps: 6 });
+  // Tout en bas de la colonne, bien sous sa dernière carte.
+  const gauche = await b2.locator(".board-col[data-status=todo]").boundingBox();
+  assert.equal(cible.height, gauche.height, "bureau : les colonnes ont la même hauteur");
+  await b2.mouse.move(cible.x + cible.width / 2, cible.y + cible.height - 8, { steps: 6 });
+  assert.ok(await b2.locator(".board-col[data-status=doing].is-drop-target").count(), "bureau : toute la colonne s'allume");
   await envoye(b2, STATUT, () => b2.mouse.up());
   assert.equal(await statut(ids.semaine3), "doing", "bureau : glisser à la souris");
+  // Deux ajouts de suite sans quitter le champ, dits au lecteur d'écran.
+  await b2.click(".board-add input[name=title]");
+  for (const titre of ["Relire le contrat", "Rendre la clé"]) {
+    await b2.keyboard.type(titre);
+    await envoye(b2, /\/tasks\/quick$/, () => b2.keyboard.press("Enter"));
+    await b2.waitForFunction((t) => [...document.querySelectorAll("[role=status]")].some((e) => e.textContent === `Ajouté : ${t}`), titre);
+    assert.ok(await b2.evaluate(() => document.activeElement.matches(".board-add input[name=title]") && !document.activeElement.value), "bureau : le champ garde le focus");
+  }
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");

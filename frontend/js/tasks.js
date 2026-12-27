@@ -98,6 +98,30 @@
   armer();
   for (const type of ["htmx:afterSettle", "htmx:historyRestore"]) document.addEventListener(type, armer);
 
+  // Ajout : la page est remplacée, mais on enchaîne les tâches. Le champ reprend le focus avant que app.js ne le donne
+  // au contenu, et l'ajout est dit au lecteur d'écran.
+  let ajoute = "";
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    if (event.detail.target !== document.body) return;
+    const form = event.detail.requestConfig?.elt;
+    ajoute = event.detail.xhr?.status < 400 && form instanceof Element && form.matches(".board-add")
+      ? form.querySelector("input[type=text]").value.trim()
+      : "";
+  });
+  document.addEventListener("htmx:afterSwap", (event) => {
+    if (event.detail.target !== document.body) return;
+    const champ = document.querySelector(".board-add input[type=text]");
+    if (!ajoute || !champ) return;
+    champ.focus({ preventScroll: true });
+    const dit = document.createElement("p");
+    dit.className = "sr-only";
+    dit.setAttribute("role", "status");
+    document.body.append(dit);
+    // Une région vide d'abord, son texte ensuite : sinon beaucoup de lecteurs d'écran se taisent.
+    const texte = `Ajouté : ${ajoute}`;
+    setTimeout(() => (dit.textContent = texte), 150);
+  });
+
   function stop() {
     if (!press) return null;
     const { card, ghost, started, target } = press;

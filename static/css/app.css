@@ -4619,7 +4619,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  align-items: start;
   counter-reset: col;
 }
 
@@ -4763,9 +4762,12 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   height: 12px;
 }
 
-.board-high,
-.board-due.is-late {
+.board-high {
   color: var(--warn);
+}
+
+.board-due.is-late {
+  color: var(--danger);
 }
 
 /* La poignée : on la glisse au doigt sans faire défiler la page. */
@@ -4835,7 +4837,58 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: none;
 }
 
+/* Ordinateur : le titre prend toute la largeur, la poignée passe par-dessus (au doigt, elle est toujours là : elle garde sa place). */
+@media (min-width: 861px) and (hover: hover) {
+  .board-card:not(.board-ghost) {
+    position: relative;
+  }
+
+  .board-card {
+    padding-right: 16px;
+  }
+
+  .board-grip {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    margin-top: 0;
+    background: var(--surface-2);
+  }
+}
+
+@media (min-width: 861px) {
+  /* Le « + » vit dans le champ ; l'espace passe au-dessus quand la colonne est étroite. */
+  .board-add {
+    position: relative;
+    flex-wrap: wrap;
+  }
+
+  .board-add .btn.task-space {
+    max-width: 100%;
+  }
+
+  .board-add input[type="text"] {
+    flex: 1 1 176px;
+    min-width: 0;
+    padding-right: 40px;
+  }
+
+  .board-add .btn[type="submit"] {
+    position: absolute;
+    right: 20px;
+    bottom: 16px;
+    width: calc(var(--control) - 8px);
+    min-height: 0;
+    height: calc(var(--control) - 8px);
+  }
+}
+
 @media (max-width: 860px) {
+  /* Le téléphone range les retards dans leur section : la date seule suffit. */
+  .board-retard {
+    display: none;
+  }
+
   .board {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -19750,6 +19803,7 @@ form.color-picks {
 .rail-ligne .rail-nom > a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
 }
 }
 
