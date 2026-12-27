@@ -86,6 +86,7 @@ La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-
 
 **Téléphone** (« Interface du téléphone » dans `static/css/app.css`, `frontend/js/verre.js`) :
 
+- **L'Accueil dit chaque chose une seule fois**, comme le rail : la carte « En cours », puis la suite, sur deux lignes de texte par cours ; ce qui est fini tient en une ligne à déplier. « Modifier l'Accueil » est en bas de page.
 - Barre du bas : quatre raccourcis au choix (Accueil, Fichiers, Agenda, Tâches d'office), puis « Plus ». Retour par « < » ou le geste du bord, laissé à iOS.
 - On prend **le langage d'iOS** (listes en cartes, feuilles, verre, grands titres), jamais ses écrans signatures, ses couleurs ni ses icônes.
 - Le verre va aux barres et aux boutons, jamais au contenu.

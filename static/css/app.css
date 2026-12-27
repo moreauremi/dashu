@@ -15014,11 +15014,11 @@ html {
 }
 
 /* ---------- Accueil et barre de commandes, téléphone (lot 3 de la refonte v14) ---------- */
-.dash-ios-edit,
 .dash-ios-done {
   min-width: 0;
 }
 
+.dash-ios-edit,
 .dash-ios-date,
 .jour,
 .dash-tel,
@@ -15048,10 +15048,20 @@ html {
     display: inline-flex;
   }
 
-  .dash-ios-edit,
   .dash-ios-done {
     padding: 0 14px;
     font-size: 16px;
+  }
+
+  /* En bas de page, sous les sections. */
+  .dash-ios-edit {
+    display: flex;
+    width: fit-content;
+    min-height: 44px;
+    margin: 28px auto 0;
+    padding-inline: 16px;
+    border-radius: 22px;
+    font: 600 15px/20px var(--font-sys);
   }
 
   /* Mode Modifier : chaque widget est une carte « − » · titre · poignée ; le corps reste lisible (plus d'opacité). */
@@ -17886,6 +17896,7 @@ li > .msg-boutons {
     font: 600 15px/20px var(--font-sys);
   }
 
+  /* Deux lignes de texte par cours : le nom, puis le lieu et l'espace. */
   .jour-ligne {
     display: flex;
     align-items: center;
@@ -17894,32 +17905,17 @@ li > .msg-boutons {
     padding: 6px 8px 6px 14px;
   }
 
-  .jour-ligne + .jour-ligne {
+  .jour-ligne + .jour-ligne,
+  .jour-cours + .jour-finis {
     background: linear-gradient(var(--border), var(--border)) no-repeat 14px 0 / calc(100% - 14px) 1px;
   }
 
   .jour-heure {
     flex: none;
-    width: 44px;
+    width: 48px;
     color: var(--text-2);
     font: 500 15px/20px var(--font-sys);
     font-variant-numeric: tabular-nums;
-  }
-
-  .jour-signe {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 18px;
-  }
-
-  /* Pas en cours : un petit rond. */
-  .jour-signe:empty::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    border: 1.5px solid var(--text-3);
-    border-radius: 50%;
   }
 
   .jour-nom {
@@ -17927,30 +17923,39 @@ li > .msg-boutons {
     min-width: 0;
   }
 
-  .jour-nom strong {
-    display: -webkit-box;
+  .jour-nom strong,
+  .jour-detail > span {
     overflow: hidden;
-    overflow-wrap: break-word;
-    hyphens: auto;
-    font: 600 17px/22px var(--font-sys);
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .jour-nom > span,
+  .jour-nom strong {
+    display: block;
+    font: 600 17px/22px var(--font-sys);
+  }
+
+  .jour-detail {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .jour-detail .aile {
+    width: 14px;
+    height: 14px;
+    margin-right: -2px;
+  }
+
+  .jour-detail > .space-of {
+    max-width: 50%;
+  }
+
+  .jour-detail > span,
   .jour .task .jour-date {
     color: var(--text-2);
     font: 400 15px/20px var(--font-sys);
     letter-spacing: 0;
-  }
-
-  .jour-nom > span:not(.space-of) {
-    display: block;
-  }
-
-  .jour-nom > span:empty {
-    display: none;
   }
 
   .jour-ligne.is-past :is(strong, .jour-heure) {
@@ -17958,9 +17963,44 @@ li > .msg-boutons {
     font-weight: 500;
   }
 
-  .jour-ligne.is-now :is(.jour-heure, .jour-nom > span:not(.space-of)) {
+  .jour-ligne.is-now :is(.jour-heure, .jour-detail > span:not(.space-of)) {
     color: var(--accent-text);
     font-weight: 600;
+  }
+
+  .jour-finis > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    color: var(--text-2);
+    font: 400 15px/20px var(--font-sys);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .jour-finis > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .jour-finis > summary:focus-visible {
+    outline-offset: -2px;
+    border-radius: 14px;
+  }
+
+  .jour-finis > summary .i {
+    width: 14px;
+    height: 14px;
+    transition: rotate var(--fast) var(--ease);
+  }
+
+  .jour-finis[open] > summary .i {
+    rotate: 90deg;
+  }
+
+  .jour-seul {
+    margin-top: 16px;
   }
 
   .jour-note {
@@ -19677,7 +19717,7 @@ form.color-picks {
   border-radius: 8px;
 }
 
-:is(.jour-ligne, .rail-ligne) > .i {
+.rail-ligne > .i {
   flex: none;
   width: 14px;
   height: 14px;

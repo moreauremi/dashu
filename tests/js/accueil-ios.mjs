@@ -7,6 +7,7 @@
 // Le CSS et le JS sont lus dans static/ (DASHU_STATIC_DIR) : pas de recompilation après un changement du front.
 import assert from "node:assert/strict";
 import { demarrer } from "./serveur.mjs";
+import { jourParis, paris, sql } from "./graines.mjs";
 
 const [bin, port = "3982"] = process.argv.slice(2);
 const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
@@ -51,10 +52,10 @@ try {
   assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date de l'en-tête est entière");
   assert.equal(await visible(p, "#jour"), false, "des widgets réglés : pas d'« Aujourd'hui »");
   // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
-  // « Modifier » et le titre en dépendent.
+  // « OK » et le titre en dépendent.
   assert.equal(await visible(p, ".dash-head h1"), false, "le titre du bureau est caché : l'en-tête de verre le remplace");
   assert.ok(await visible(p, ".dash-ios-date"), "le titre de l'Accueil est visible");
-  assert.ok(await visible(p, "[data-dash-edit]"), "« Modifier » est visible");
+  assert.ok(await visible(p, ".dash-ios-edit"), "« Modifier » est visible");
   assert.equal(await visible(p, "[data-dash-done]"), false, "« OK » ne l'est pas hors du mode");
   assert.equal(await visible(p, ".dash-ios-add"), false, "le « + » n'est que dans le mode");
   await p.goto(`${s.base}/e/perso/files`);
@@ -92,12 +93,13 @@ try {
   assert.ok(faite, "la tâche est cochée côté serveur");
 
   // ---- « Modifier » : « − », poignée, « OK » ; « + » ouvre le catalogue (une feuille) ; l'ordre se règle et s'enregistre.
-  await p.tap("[data-dash-edit]");
+  await p.tap(".dash-ios-edit");
   await p.waitForSelector(".dash.editing");
+  await p.waitForFunction(() => scrollY === 0, null, { timeout: 3000 }); // le bouton est en bas de page : on commence en haut
   await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length));
-  assert.equal(await visible(p, "[data-dash-edit]"), false, "« Modifier » laisse la place à « OK »");
+  assert.equal(await visible(p, ".dash-ios-edit"), false, "« Modifier » laisse la place à « OK »");
   assert.ok(await visible(p, "[data-dash-done]"), "« OK »");
-  assert.ok(await visible(p, ".dash-ios-add"), "le « + »");
+  await p.waitForSelector(".dash-ios-add button", { state: "visible" }); // il revient avec la barre, une fois en haut
   const carte = p.locator(".dw").first();
   const moins = carte.locator('[data-dw="remove"]');
   const m = await moins.boundingBox();
@@ -163,16 +165,47 @@ try {
   // ---- « Revenir à Aujourd'hui » : la journée reprend la place des widgets, et l'ordinateur n'a pas bougé.
   await p.goto(`${s.base}/e/perso/`);
   await p.waitForSelector('.bento[data-ecran="tel"]');
-  await p.tap("[data-dash-edit]");
+  await p.tap(".dash-ios-edit");
   p.once("dialog", (d) => d.accept());
   await p.locator("[data-dash-reset]").tap();
   await p.waitForSelector("#jour .jour-tete");
   assert.equal(await visible(p, ".bento"), false);
+
+  // ---- La journée : le cours en tête n'est pas redit, ce qui est fini se replie, chaque ligne tient sur deux lignes.
+  const long = "Administration des systèmes et des réseaux informatiques de l'entreprise";
+  for (const [title, location] of [["Bloc 2", "Labo 3"], [long, "Bâtiment des sciences, amphithéâtre Marguerite-Perey"]])
+    await s.api("POST", "/events", { title, location, date: jourParis(0), start: "00:00", end: "23:59", space: "ecole" });
+  const fini = Math.floor(Date.now() / 1000);
+  sql(s.dir, `INSERT INTO events (user_id, space_id, title, location, starts_at, ends_at, all_day, created_at, updated_at)
+    VALUES ((SELECT id FROM users LIMIT 1), (SELECT id FROM spaces WHERE slug = 'ecole'), 'Oral blanc', '', ${paris(-1, 23)}, ${fini}, 0, 0, 0);`);
+  await p.goto(`${s.base}/e/perso/`);
+  await p.addStyleTag({ content: calme });
+  await p.waitForSelector("#jour .jour-finis");
+  const noms = await p.locator("#jour .jour-tete h2, #jour .jour-lien").evaluateAll((l) => l.map((e) => e.textContent.trim()));
+  assert.deepEqual([...noms].sort(), [long, "Bloc 2", "Oral blanc"].sort(), "chaque chose une seule fois");
+  const suite = await p.locator(".jour-ligne").first().boundingBox();
+  assert.ok(suite.height >= 44 && suite.height <= 60, `deux lignes de texte : ${suite.height}`);
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "un nom long ne déborde pas");
+  const pli = p.locator(".jour-finis > summary");
+  assert.equal((await pli.innerText()).trim(), "1 événement terminé");
+  assert.ok((await pli.boundingBox()).height >= 44, "le pli se touche");
+  assert.equal(await visible(p, ".jour-finis .jour-ligne"), false, "replié");
+  await pli.tap();
+  assert.ok(await visible(p, ".jour-finis .jour-ligne"), "déplié au doigt");
+  await pli.focus();
+  await p.keyboard.press("Enter");
+  assert.equal(await visible(p, ".jour-finis .jour-ligne"), false, "replié au clavier");
+  // En fin de page, « Note rapide » ne couvre rien.
+  await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const bas = await p.locator(".dash-ios-edit").boundingBox();
+  const rapide = await p.locator(".gbtn-note").boundingBox();
+  assert.ok(bas.height >= 44 && bas.y + bas.height <= rapide.y, `« Modifier l'Accueil » au-dessus de « Note rapide » : ${JSON.stringify([bas, rapide])}`);
   await tel.close();
 
   // ---- Bureau : la grille, la date en titre et la semaine.
   const bureau = await contexte(1280);
   const b = await ouvrir(bureau);
+  assert.equal(await visible(b, ".dash-ios-edit"), false, "« Modifier l'Accueil » du bas : téléphone seulement");
   assert.equal(await b.locator(".bento").evaluate((e) => getComputedStyle(e).display), "grid");
   assert.equal(await visible(b, ".dash-ios-title"), false);
   assert.ok(await visible(b, ".dash-head .semaine .courbe-trait"), "la semaine en tête");

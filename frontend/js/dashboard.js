@@ -129,6 +129,7 @@
   }
 
   async function setEditing(on) {
+    const entree = on && !editing();
     dash()?.classList.toggle("editing", on);
     // Téléphone jamais réglé : on part de sa grille, une copie de celle de l'ordinateur que le serveur prépare.
     if (on && grid()?.dataset.ecran !== ecran()) {
@@ -151,8 +152,11 @@
       else widgets().forEach(reloadBody);
     }
     status("");
-    if (on) $('[data-dw="move"]', grid())?.focus();
-    else [...document.querySelectorAll("[data-dash-edit]")].find((button) => button.getClientRects().length)?.focus();
+    // Téléphone : « Modifier l'Accueil » est en bas de page. On commence en haut, et « OK » laisse la page où elle est.
+    const focus = { preventScroll: telephone.matches };
+    if (entree && telephone.matches) scrollTo(0, 0);
+    if (on) $('[data-dw="move"]', grid())?.focus(focus);
+    else [...document.querySelectorAll("[data-dash-edit]")].find((button) => button.getClientRects().length)?.focus(focus);
   }
 
   // --- Téléphone : « Aujourd'hui » (src/dashboard/jour.rs) à la place des widgets -----

@@ -316,7 +316,7 @@ fn bref(tete: Option<&Evenement>, j: &Journee) -> Option<Bref> {
 }
 
 /// « 3 cours terminés aujourd'hui », « 1 cours et 2 événements terminés »
-fn finis(lignes: &[Ligne], aujourdhui: bool) -> String {
+pub(super) fn finis(lignes: &[Ligne], aujourdhui: bool) -> String {
     let cours = lignes.iter().filter(|l| l.cours).count();
     let autres = lignes.len() - cours;
     let s = |n: usize| if n > 1 { "s" } else { "" };
@@ -351,27 +351,12 @@ pub(super) async fn fragment(
     let mut termines = None;
     if page != Page::Agenda && ouverte.is_none() {
         let tete_du_jour = en_tete.is_some_and(|e| e.starts_at < j.demain);
-        let (passes, reste): (Vec<&Evenement>, Vec<&Evenement>) = j
-            .jour
-            .iter()
-            .filter(|e| !en_tete.is_some_and(|t| std::ptr::eq(*e, t)))
-            .partition(|e| !e.all_day && e.ends_at <= j.now);
-        // Plus rien d'autre à heure fixe aujourd'hui : le premier cours d'après.
-        let ensuite = if tete_du_jour && reste.iter().all(|e| e.all_day) {
-            super::premier(db, ctx, j.demain).await?
-        } else {
-            None
-        };
-        let lignes = |evenements: &[&Evenement]| -> Vec<Ligne> {
-            evenements
-                .iter()
-                .map(|e| super::ligne(ctx, &j.notes, (*e).clone(), j.now))
-                .collect()
-        };
+        let (passes, reste) = j.partage();
+        let ensuite = j.ensuite(db, ctx, &reste).await?;
         if !reste.is_empty() {
             suites.push(Suite {
                 titre: "Ta journée".into(),
-                lignes: lignes(&reste[..reste.len().min(LIGNES)]),
+                lignes: j.lignes(ctx, &reste[..reste.len().min(LIGNES)]),
                 plus: autres(&reste),
                 ..Suite::default()
             });
@@ -379,12 +364,12 @@ pub(super) async fn fragment(
         if let Some(e) = &ensuite {
             suites.push(Suite {
                 titre: time::relative_day(time::paris_date(e.starts_at), j.aujourdhui),
-                lignes: lignes(&[e]),
+                lignes: j.lignes(ctx, &[e]),
                 ..Suite::default()
             });
         }
         if !passes.is_empty() {
-            let lignes = lignes(&passes);
+            let lignes = j.lignes(ctx, &passes);
             if tete_du_jour {
                 termines = Some((finis(&lignes, reste.is_empty()), lignes));
             } else {

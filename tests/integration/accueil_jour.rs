@@ -325,6 +325,44 @@ async fn sans_cours_l_etat_dit_quoi_faire() {
 }
 
 #[tokio::test]
+async fn la_liste_ne_redit_pas_la_carte_et_replie_ce_qui_est_fini() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/e/ecole/").await;
+    cours(&app, "ecole", "RESEAUX", -60, 60).await;
+    // Seul, déjà dans la carte : aucune liste.
+    let page = jour(&mut alice).await;
+    assert!(!page.contains("jour-ligne") && !page.contains("jour-finis"));
+
+    // Un autre en même temps, et un qui vient de finir (commencé hier : aucune heure à éviter).
+    let minuit = time::day_start(time::paris_date(time::now())) - time::now();
+    cours(&app, "ecole", "CEJM", -120, 60).await;
+    cours(&app, "ecole", "MATHS", minuit - 3600, 0).await;
+    let page = jour(&mut alice).await;
+    let fois = |page: &str, nom: &str| page.matches(&format!("{nom}</")).count();
+    for nom in ["RESEAUX", "CEJM", "MATHS"] {
+        assert_eq!(fois(&page, nom), 1, "{nom}");
+    }
+    let (carte, suite) = page.split_once("Ta journée").expect("la suite");
+    let (suite, finis) = suite.split_once("<details").expect("les cours finis");
+    assert_eq!(fois(carte, "RESEAUX") + fois(suite, "RESEAUX"), 1);
+    assert!(suite.contains("en cours · B204"));
+    assert!(finis.contains("1 cours terminé<") && fois(finis, "MATHS") == 1);
+    assert!(finis.starts_with(r#" class="jour-finis">"#), "replié");
+
+    // Rien d'autre aujourd'hui : le premier cours d'après, sous son jour.
+    sqlx::query("DELETE FROM calendar_events WHERE title = 'CEJM'")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let debut = cours(&app, "ecole", "ANGLAIS", 9 * 86_400, 9 * 86_400 + 60).await;
+    let page = jour(&mut alice).await;
+    assert!(page.contains(&time::date_short(time::paris_date(debut))));
+    assert_eq!(fois(&page, "ANGLAIS"), 1);
+    assert!(page.contains("1 cours terminé aujourd'hui<") && !page.contains("Ta journée"));
+}
+
+#[tokio::test]
 async fn a_rendre_est_trie_sans_les_taches_sans_date() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

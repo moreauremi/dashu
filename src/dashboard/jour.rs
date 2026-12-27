@@ -167,7 +167,10 @@ struct Aujourdhui {
     /// « Agenda mis à jour il y a 12 min » ; vide sans agenda reçu par lien.
     maj: String,
     tete: Option<Tete>,
-    lignes: Vec<Ligne>,
+    /// Ce qui suit le cours en tête : « Ta journée », puis « Demain ».
+    suites: Vec<(String, Vec<Ligne>)>,
+    /// « 1 cours terminé », et ces cours.
+    finis: Option<(String, Vec<Ligne>)>,
     /// Le module Agenda est allumé, et affiché dans cet espace.
     agenda: bool,
     agenda_outil: bool,
@@ -357,6 +360,39 @@ impl Journee {
             .or(self.suivant.as_ref())
     }
 
+    /// La journée sans le cours en tête, qui a déjà sa carte : ce qui est fini,
+    /// puis ce qui reste, journées entières comprises.
+    fn partage(&self) -> (Vec<&Evenement>, Vec<&Evenement>) {
+        let en_tete = self.en_tete();
+        self.jour
+            .iter()
+            .filter(|e| !en_tete.is_some_and(|t| std::ptr::eq(*e, t)))
+            .partition(|e| !e.all_day && e.ends_at <= self.now)
+    }
+
+    /// Plus rien d'autre à heure fixe aujourd'hui : le premier cours d'après.
+    async fn ensuite(
+        &self,
+        db: &SqlitePool,
+        ctx: &Ctx,
+        reste: &[&Evenement],
+    ) -> AppResult<Option<Evenement>> {
+        let tete_du_jour = self.en_tete().is_some_and(|e| e.starts_at < self.demain);
+        if !tete_du_jour || reste.iter().any(|e| !e.all_day) {
+            return Ok(None);
+        }
+        // Un cours en tête qui passe minuit n'est pas le suivant.
+        let suivant = premier(db, ctx, self.demain).await?;
+        Ok(suivant.filter(|e| e.starts_at >= self.demain))
+    }
+
+    fn lignes(&self, ctx: &Ctx, evenements: &[&Evenement]) -> Vec<Ligne> {
+        evenements
+            .iter()
+            .map(|e| ligne(ctx, &self.notes, (*e).clone(), self.now))
+            .collect()
+    }
+
     fn tete(&self, ctx: &Ctx, e: &Evenement) -> Tete {
         let ligne = ligne(ctx, &self.notes, e.clone(), self.now);
         let date = time::paris_date(e.starts_at);
@@ -414,25 +450,30 @@ pub async fn page(
         None
     };
     let tete = journee.en_tete().map(|e| journee.tete(&ctx, e));
+    let (passes, reste) = journee.partage();
+    let ensuite = journee.ensuite(db, &ctx, &reste).await?;
+    let mut suites = Vec::new();
+    if !reste.is_empty() {
+        suites.push(("Ta journée".to_string(), journee.lignes(&ctx, &reste)));
+    }
+    if let Some(e) = &ensuite {
+        suites.push((
+            time::relative_day(time::paris_date(e.starts_at), journee.aujourdhui),
+            journee.lignes(&ctx, &[e]),
+        ));
+    }
+    let finis = (!passes.is_empty()).then(|| {
+        let lignes = journee.lignes(&ctx, &passes);
+        // Dans « Ta journée », « aujourd'hui » serait dit deux fois.
+        let ailleurs = reste.is_empty() || ensuite.is_some();
+        (rail::finis(&lignes, ailleurs), lignes)
+    });
     let Journee {
-        now,
-        jour,
-        sources,
-        notes: toutes,
-        ..
+        now, jour, sources, ..
     } = journee;
 
     let cours = jour.iter().filter(|e| !e.all_day && e.cours()).count();
     let autres = jour.iter().filter(|e| !e.all_day && !e.cours()).count();
-    // Un seul cours, déjà en tête : la liste le répéterait.
-    let seul = matches!(jour.as_slice(), [e] if !e.all_day && e.ends_at > now);
-    let lignes = if seul {
-        Vec::new()
-    } else {
-        jour.into_iter()
-            .map(|e| ligne(&ctx, &toutes, e, now))
-            .collect()
-    };
     let deja_propose = agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
     Ok(web::html(Aujourdhui {
         changements: changements::section(&state, &ctx, now, false).await?,
@@ -446,7 +487,8 @@ pub async fn page(
         },
         courbe,
         tete,
-        lignes,
+        suites,
+        finis,
         agenda,
         agenda_outil,
         sources,
@@ -603,6 +645,61 @@ mod tests {
         assert_eq!(titre_de_note("CEJM", jour), "CEJM – 24 décembre 2026");
         let long = titre_de_note(&matiere(&"é".repeat(400)), jour);
         assert!(long.chars().count() <= crate::notes::TITLE_MAX_CHARS);
+    }
+
+    #[test]
+    fn chaque_cours_de_la_journee_une_seule_fois() {
+        let h = 3600;
+        let e = |nom: &str, de: i64, a: i64| Evenement {
+            space_id: 1,
+            title: nom.into(),
+            location: String::new(),
+            starts_at: de * h,
+            ends_at: a * h,
+            all_day: a - de == 24,
+            event_id: None,
+            ecole: true,
+            fil: 1,
+        };
+        // (en tête, finis, la suite) à cette heure-là.
+        let a = |heure: i64, jour: &[Evenement], suivant: Option<Evenement>| {
+            let j = Journee {
+                now: heure * h,
+                aujourdhui: NaiveDate::from_ymd_opt(2026, 12, 24).unwrap(),
+                demain: 24 * h,
+                jour: jour.to_vec(),
+                suivant,
+                sources: true,
+                notes: Vec::new(),
+                sujets: Sujets::default(),
+            };
+            let noms = |l: &[&Evenement]| {
+                let noms: Vec<&str> = l.iter().map(|e| e.title.as_str()).collect();
+                noms.join(" ")
+            };
+            let (passes, reste) = j.partage();
+            let tete = j.en_tete().map(|e| e.title.clone()).unwrap_or_default();
+            format!("{tete} | {} | {}", noms(&passes), noms(&reste))
+        };
+        let jour = [
+            e("férié", 0, 24),
+            e("maths", 8, 10),
+            e("réseaux", 10, 12),
+            e("oral", 11, 13),
+            e("sport", 18, 19),
+        ];
+        assert_eq!(a(9, &jour, None), "maths |  | férié réseaux oral sport");
+        // Deux en même temps : le dernier commencé en tête, l'autre dans la liste.
+        assert_eq!(a(11, &jour, None), "oral | maths | férié réseaux sport");
+        // Entre deux cours, puis la journée finie.
+        assert_eq!(a(14, &jour, None), "sport | maths réseaux oral | férié");
+        let lundi = Some(e("lundi", 80, 82));
+        assert_eq!(
+            a(20, &jour, lundi.clone()),
+            "lundi | maths réseaux oral sport | férié"
+        );
+        assert_eq!(a(9, &[], lundi), "lundi |  | ");
+        assert_eq!(a(9, &[], None), " |  | ");
     }
 
     #[test]

@@ -1,5 +1,47 @@
 {#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À faire ».
     Au-dessus, la courbe de la semaine. -#}
+{%- macro cours(lignes, notes) %}
+<ul class="jour-cours" role="list">
+  {% for l in lignes %}
+  <li class="jour-ligne{% if l.en_cours %} is-now{% endif %}{% if l.fini %} is-past{% endif %}">
+    <span class="jour-heure">{{ l.heure }}</span>
+    <div class="jour-nom">
+      <a class="jour-lien" href="{{ l.moment }}"><strong>{{ l.nom }}</strong></a>
+      {% if l.journee || l.en_cours || !l.lieu.is_empty() || l.space.is_some() %}
+      <span class="jour-detail">
+        {%- if l.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}
+        {%- if l.journee || l.en_cours || !l.lieu.is_empty() %}<span>
+          {%- if l.journee %}toute la journée{% else if l.en_cours %}en cours{% endif %}
+          {%- if !l.lieu.is_empty() %}{% if l.journee || l.en_cours %} · {% endif %}{{ l.lieu }}{% endif -%}
+        </span>{% endif %}
+        {%- if let Some(space) = l.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif -%}
+      </span>
+      {% endif %}
+    </div>
+    {% if notes && !l.journee %}
+    {% if let Some(id) = l.note %}
+    <a class="jour-note" href="/notes/{{ id }}" aria-label="Ma note : {{ l.nom }}">Ma note</a>
+    {% else %}
+    <form method="post" action="/widgets/aujourdhui/note">
+      <input type="hidden" name="espace" value="{{ l.space_id }}">
+      <input type="hidden" name="debut" value="{{ l.debut }}">
+      <input type="hidden" name="empreinte" value="{{ l.empreinte }}">
+      <button class="jour-note" type="submit" aria-label="+ Note : {{ l.nom }}">+ Note</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro -%}
+{%- macro termines(finis, notes) %}
+{% if let Some((mots, passes)) = finis %}
+<details class="jour-finis">
+  <summary>{{ crate::assets::icon("chevron-right")|safe }}{{ mots }}</summary>
+  {% call cours(passes, notes) %}{% endcall %}
+</details>
+{% endif %}
+{% endmacro -%}
 <div id="jour-corps">
   {% if !salut.is_empty() || !resume.is_empty() %}<p class="jour-resume">{% if !salut.is_empty() %}<b>{{ salut }}</b> {% endif %}{{ resume }}{% if !salut.is_empty() && !resume.is_empty() %}.{% endif %}</p>{% endif %}
   {% if let Some(c) = courbe %}<section class="courbe" aria-label="Ta semaine">{% include "_courbe.html" %}</section>{% endif %}
@@ -42,42 +84,21 @@
   </section>
   {% endif %}
 
-  {% if !lignes.is_empty() %}
-  <section class="dw" aria-labelledby="jour-cours-t">
+  {#- Chaque chose une seule fois, comme le rail : le cours en tête n'est pas redit, ce qui est fini se replie. -#}
+  {% for (titre, lignes) in suites %}
+  <section class="dw" aria-labelledby="jour-suite-{{ loop.index }}">
     <header class="card-head">
-      <h2 id="jour-cours-t">Ta journée</h2>
-      {% if agenda_outil %}<a class="card-link" href="/calendar?view=day"><span>Agenda</span></a>{% endif %}
+      <h2 id="jour-suite-{{ loop.index }}" class="cap-first">{{ titre }}</h2>
+      {% if agenda_outil && loop.first %}<a class="card-link" href="/calendar?view=day"><span>Agenda</span></a>{% endif %}
     </header>
-    <ul class="widget-body jour-cours" role="list">
-      {% for l in lignes %}
-      <li class="jour-ligne{% if l.en_cours %} is-now{% endif %}{% if l.fini %} is-past{% endif %}">
-        <span class="jour-heure">{{ l.heure }}</span>
-        <span class="jour-signe">{% if l.en_cours %}<svg class="aile" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>{% endif %}</span>
-        <div class="jour-nom">
-          <a class="jour-lien" href="{{ l.moment }}"><strong>{{ l.nom }}</strong></a>
-          <span>
-            {%- if l.journee %}toute la journée{% else if l.en_cours %}en cours{% else if l.fini %}terminé{% endif %}
-            {%- if !l.lieu.is_empty() %}{% if l.journee || l.en_cours || l.fini %} · {% endif %}{{ l.lieu }}{% endif -%}
-          </span>
-          {% if let Some(space) = l.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
-        </div>
-        {% if notes && !l.journee %}
-        {% if let Some(id) = l.note %}
-        <a class="jour-note" href="/notes/{{ id }}" aria-label="Ma note : {{ l.nom }}">Ma note</a>
-        {% else %}
-        <form method="post" action="/widgets/aujourdhui/note">
-          <input type="hidden" name="espace" value="{{ l.space_id }}">
-          <input type="hidden" name="debut" value="{{ l.debut }}">
-          <input type="hidden" name="empreinte" value="{{ l.empreinte }}">
-          <button class="jour-note" type="submit" aria-label="+ Note : {{ l.nom }}">+ Note</button>
-        </form>
-        {% endif %}
-        {% endif %}
-        {{ crate::assets::icon("chevron-right")|safe }}
-      </li>
-      {% endfor %}
-    </ul>
+    <div class="widget-body">
+      {% call cours(lignes, notes) %}{% endcall %}
+      {% if loop.last %}{% call termines(finis, notes) %}{% endcall %}{% endif %}
+    </div>
   </section>
+  {% endfor %}
+  {% if suites.is_empty() && finis.is_some() %}
+  <div class="dw jour-seul"><div class="widget-body">{% call termines(finis, notes) %}{% endcall %}</div></div>
   {% endif %}
 
   {% if !maj.is_empty() %}<p class="hint jour-maj">{{ maj }}</p>{% endif %}
