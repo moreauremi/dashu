@@ -86,7 +86,7 @@ try {
   await p.waitForSelector("#aide[open]");
   assert.match(p.url(), /\/tasks$/, "l'adresse ne change pas");
   assert.equal(await saisie.inputValue(), "quoi ?", "le texte commencé reste");
-  await p.locator("#aide .aide-cmd").first().waitFor();
+  await p.locator("#aide .aide-cmd").first().waitFor({ state: "attached" });
   assert.equal(await p.evaluate(() => history.length), historique, "rien dans l'historique");
   assert.equal(await p.evaluate(() => document.activeElement.id), "aide-corps", "le focus est dans la fenêtre, pas dans le champ de la page");
   const boite = await p.locator("#aide").boundingBox();
@@ -130,7 +130,7 @@ try {
   await p.keyboard.press("Escape");
   // Une commande touchée s'écrit dans la barre, sans partir : rien n'est créé.
   await p.keyboard.press("?");
-  await p.locator("#aide .aide-cmd").first().waitFor();
+  await p.locator("#aide .aide-cmd").first().waitFor({ state: "attached" });
   await p.locator("#aide .aide-cmd", { hasText: "/ajouter tâche" }).click();
   await p.waitForFunction(() => !document.querySelector("#aide[open]") && document.querySelector("#cmdbar[open]"));
   assert.equal(await p.inputValue(champ), "/ajouter tâche ", "la commande est écrite, sans le titre");
@@ -144,6 +144,7 @@ try {
   await p.goto(`${s.base}/notes/${note.id}`);
   await p.keyboard.press("Escape");
   await p.keyboard.press("?");
+  await p.fill("#aide-q", "epingler");
   await p.locator("#aide .aide-cmd", { hasText: "/épingler" }).click();
   await p.waitForFunction(() => document.querySelector("#cmdbar[open]"));
   assert.equal(await p.inputValue(champ), "/épingler ");
@@ -190,7 +191,7 @@ try {
   assert.match(await p.locator("#aide-echec").innerText(), /ne s'est pas chargée/);
   coupe = false;
   await p.click("[data-aide-reessayer]");
-  await p.locator("#aide .aide-cmd").first().waitFor();
+  await p.locator("#aide .aide-cmd").first().waitFor({ state: "attached" });
   assert.equal(await p.locator("#aide-echec").isHidden(), true);
   await p.close();
 
@@ -223,16 +224,16 @@ try {
     await p.goto(`${s.base}/plus`);
     await p.tap(".ios-list a[data-aide]");
     await p.waitForSelector("#aide[open]");
-    await p.locator("#aide .aide-cmd").first().waitFor();
+    await p.locator("#aide .aide-cmd").first().waitFor({ state: "attached" });
     assert.match(p.url(), /\/plus$/);
     const feuille = await p.locator("#aide").boundingBox();
     assert.ok(feuille.width <= largeur && feuille.y + feuille.height >= 843, `${largeur} : une feuille qui monte du bas`);
     assert.equal(await p.locator("#clavier").isVisible(), false, "les touches ne sont pas pour le téléphone");
     assert.ok((await p.locator("#aide-q").evaluate((e) => parseFloat(getComputedStyle(e).fontSize))) >= 16, "champ de 16 px");
-    assert.ok((await p.locator("#aide .aide-cmd").first().boundingBox()).height >= 44, "commandes de 44 px");
     assert.ok((await p.evaluate(() => document.documentElement.scrollWidth)) <= largeur, `${largeur} : rien ne dépasse`);
     assert.ok(await p.locator("#aide-corps").evaluate((e) => e.scrollWidth <= e.clientWidth), `${largeur} : rien ne dépasse dans la feuille`);
     await p.fill("#aide-q", "agenda");
+    assert.ok((await p.locator("#aide .aide-cmd:visible").first().boundingBox()).height >= 44, "commandes de 44 px");
     await p.locator("#aide .aide-cmd:visible").first().tap();
     await p.waitForSelector("#cmdbar[open]");
     assert.match(await p.inputValue(champ), /^\/aller agenda $/);
