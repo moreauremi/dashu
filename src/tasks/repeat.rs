@@ -259,7 +259,15 @@ pub(crate) async fn drop_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
     )
     .fetch_one(&mut *tx)
     .await?;
-    if pair.same && items_same && expected.is_some() && pair.next_due == expected {
+    // Commencée au Minuteur, ou déjà suivie d'une autre : quelqu'un y a touché.
+    let servie: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND next_id IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM minuteur_seances WHERE task_id = ?1)",
+    )
+    .bind(pair.next)
+    .fetch_one(&mut *tx)
+    .await?;
+    if pair.same && items_same && !servie && expected.is_some() && pair.next_due == expected {
         sqlx::query!("DELETE FROM tasks WHERE id = ?", pair.next)
             .execute(&mut *tx)
             .await?;

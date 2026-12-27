@@ -949,3 +949,54 @@ async fn un_envoi_en_cours_survit_au_dossier_sorti() {
         assert_eq!(nombre(&c.app, &la).await, 1, "{email}");
     }
 }
+
+/// Décocher la tâche qu'un autre a faite retire la suivante, sauf si quelqu'un y
+/// a touché, de quelque façon que ce soit.
+#[tokio::test]
+async fn decocher_garde_la_suivante_qu_un_autre_a_touchee() {
+    let mut perdues = Vec::new();
+    for touche in [
+        "",
+        "UPDATE tasks SET title = 'Autre' WHERE id = {n}",
+        "UPDATE tasks SET note = 'Vu' WHERE id = {n}",
+        "UPDATE tasks SET doing = 1 WHERE id = {n}",
+        "UPDATE tasks SET due_date = '2030-01-01' WHERE id = {n}",
+        "INSERT INTO task_items (task_id, title, position) VALUES ({n}, 'Étape', 0)",
+        // Une séance du Minuteur, puis une suite que la suivante a déjà.
+        "INSERT INTO minuteur_seances (user_id, task_id, duree_s, pause_s, created_at)
+           VALUES ({bob}, {n}, 1500, 300, 0)",
+        "INSERT INTO tasks (id, user_id, space_id, title, created_at)
+           SELECT 790, user_id, space_id, 'La suite', 0 FROM tasks WHERE id = {n};
+         UPDATE tasks SET next_id = 790 WHERE id = {n}",
+    ] {
+        let mut c = cas().await;
+        let bob = c.app.user_id(BOB).await;
+        executer(
+            &c.app,
+            "UPDATE tasks SET repeat = 'daily', due_date = '2026-12-04' WHERE id = 700",
+        )
+        .await;
+        let statut = "/tasks/700/status";
+        c.bob.post(statut, &[("status", "done")]).await;
+        let suivante = nombre(
+            &c.app,
+            "SELECT ifnull(next_id, 0) FROM tasks WHERE id = 700",
+        )
+        .await;
+        assert_ne!(suivante, 0, "la suivante");
+        if !touche.is_empty() {
+            let sql = touche
+                .replace("{n}", &suivante.to_string())
+                .replace("{bob}", &bob.to_string());
+            executer(&c.app, &sql).await;
+        }
+        c.eve.post(statut, &[("status", "todo")]).await;
+        let faite = "SELECT done FROM tasks WHERE id = 700";
+        assert_eq!(nombre(&c.app, faite).await, 0, "{touche}");
+        let la = format!("SELECT count(*) FROM tasks WHERE id = {suivante}");
+        if nombre(&c.app, &la).await != i64::from(!touche.is_empty()) {
+            perdues.push(touche);
+        }
+    }
+    assert!(perdues.is_empty(), "{perdues:#?}");
+}

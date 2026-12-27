@@ -2668,7 +2668,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests :
 ## Lot 3 — Tâches récurrentes
 
 - Répéter : chaque jour, chaque jour de semaine (lundi à vendredi), chaque semaine (jours choisis), chaque mois (le même jour ; le 31 devient le dernier jour des mois courts).
-- Cocher une tâche récurrente la garde cochée et crée la suivante (titre, note, priorité, heure, sous-tâches décochées, rappel), à la prochaine date après son échéance (ou après aujourd'hui sans échéance). Décocher retire la suivante si elle n'a pas été touchée. Arrêter la répétition ne supprime rien.
+- Cocher une tâche récurrente la garde cochée et crée la suivante (titre, note, priorité, heure, sous-tâches décochées, rappel), à la prochaine date après son échéance (ou après aujourd'hui sans échéance). Décocher retire la suivante si personne n'y a touché (ni modifiée, ni commencée, ni travaillée au Minuteur, ni déjà suivie d'une autre). Arrêter la répétition ne supprime rien.
 
 ## Lot 4 — Rappels avancés
 
