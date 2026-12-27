@@ -3921,7 +3921,7 @@ EOF
   tous="$(sed -n '/^jobs:/,$p' .github/workflows/ci.yml | grep -oE '^  [a-z][a-z0-9-]*:$' | tr -d ' :')"
   for c in $tous; do
     case "$c" in changements | publier | demo) continue ;; esac
-    if [ "$c" = memoire ]; then v="[changements, binaires]"; else v=changements; fi
+    case "$c" in memoire) v="[changements, binaires]" ;; scripts) v="[changements, rust]" ;; *) v=changements ;; esac
     job_ci "$c" | grep -qxF "    needs: $v" || fail "ci.yml, job $c : attend changements"
     for v in publier demo; do
       # demo (relancer dashu.dev) n'attend pas binaires, comme avant.
@@ -3942,7 +3942,7 @@ EOF
   ! job_ci scripts | grep -qE 'cargo|rustup|target/' || fail "ci.yml, job scripts : du bash seulement, sans cargo (il tourne en même temps que rust)"
   ! job_ci rust | grep -qE 'tests/deploy/(sauvegarde-fichiers|cle-notes|comptes|chemins|memoire|atelier|valideur|valider)\.sh' || fail "ci.yml, job rust : les scripts de déploiement sont dans le job scripts"
   for c in sauvegarde-fichiers cle-notes comptes chemins memoire atelier valideur valider tri-ci; do
-    job_ci scripts | grep -qE "bash tests/deploy/$c\.sh\$" || fail "ci.yml, job scripts : tests/deploy/$c.sh"
+    job_ci scripts | grep -qE "bash tests/deploy/$c\.sh( \|\| code=1)?\$" || fail "ci.yml, job scripts : tests/deploy/$c.sh"
   done
   job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 3 ] ||
     fail "ci.yml, job demo-statique : cache du PC et cas d'abus, sur le PC seulement"
