@@ -117,6 +117,22 @@ async fn l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre() {
     alice
         .post("/tasks", &[("title", "Rendre le TP; vite")])
         .await;
+    for sql in [
+        "UPDATE tasks SET note = 'Avec le schéma', due_time = '09:30', priority = 'high', repeat = 'weekdays'
+          WHERE user_id = ?",
+        "INSERT INTO task_items (task_id, title, done, position)
+         SELECT t.id, i.title, i.done, i.position FROM tasks t,
+                (SELECT 'Relire' AS title, 0 AS done, 1 AS position UNION ALL SELECT 'Écrire', 1, 0) i
+          WHERE t.user_id = ?",
+        "INSERT INTO note_templates (user_id, name, body_md, created_at)
+         VALUES (?, 'Compte rendu', '## Présents', 0)",
+    ] {
+        sqlx::query(sql)
+            .bind(alice_id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
     sqlx::query(
         "INSERT INTO events (user_id, space_id, title, starts_at, ends_at, created_at, updated_at)
          VALUES (?, ?, 'Cours, réseau', 1765184400, 1765188000, 0, 0)",
@@ -173,6 +189,12 @@ async fn l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre() {
     assert_eq!(md, "# VLAN\n\nUn VLAN découpe un commutateur.\n");
     let csv = String::from_utf8(entries["taches.csv"].clone()).unwrap();
     assert!(csv.contains("\"Rendre le TP; vite\""), "{csv}");
+    assert!(csv.contains(";09:30;haute;"), "{csv}");
+    assert!(
+        csv.contains(";Avec le schéma;\"[x] Écrire\n[ ] Relire\"\r\n"),
+        "{csv}"
+    );
+    assert_eq!(entries["modeles/Compte rendu.md"], "## Présents".as_bytes());
     let ics = String::from_utf8(entries["agenda.ics"].clone()).unwrap();
     assert!(ics.contains("SUMMARY:Cours\\, réseau\r\n"), "{ics}");
     assert!(ics.contains("DTSTART:20251208T090000Z\r\n"), "{ics}");

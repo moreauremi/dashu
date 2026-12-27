@@ -7,6 +7,7 @@
 //! * `fichiers/<espace>/<dossier>/…/<nom>` : chaque fichier, tel quel ;
 //! * `taches.csv` (séparateur `;`, pour Excel en français) ;
 //! * `agenda.ics` : les événements créés dans dashu ;
+//! * `modeles/<nom>.md` : les modèles de notes ;
 //! * `moments.csv` : les notes et les tâches rattachées à un événement, et les
 //!   sujets corrigés ;
 //! * `LISEZMOI.txt` : ce qu'il y a dedans, et ce qui n'y est pas.
@@ -155,6 +156,22 @@ fn modified(ts: i64) -> (u16, u16) {
     dos_time(time::paris(ts).naive_local())
 }
 
+/// Une ligne de `taches.csv`.
+#[derive(sqlx::FromRow)]
+struct Tache {
+    space_id: i64,
+    title: String,
+    due_date: Option<String>,
+    done: bool,
+    done_at: Option<i64>,
+    created_at: i64,
+    due_time: Option<String>,
+    priority: String,
+    repeat: Option<String>,
+    note: String,
+    etapes: Option<String>,
+}
+
 /// Écrit l'archive du compte dans `out`.
 async fn write<W: AsyncWrite + Unpin>(
     state: &AppState,
@@ -287,35 +304,62 @@ async fn write<W: AsyncWrite + Unpin>(
     }
 
     // Tâches.
-    let tasks = sqlx::query!(
-        r#"SELECT t.space_id, t.title, t.due_date, t.done AS "done!: bool", t.done_at, t.created_at
+    let tasks: Vec<Tache> = sqlx::query_as(
+        "SELECT t.space_id, t.title, t.due_date, t.done, t.done_at, t.created_at,
+                t.due_time, t.priority, t.repeat, t.note,
+                (SELECT group_concat(iif(i.done, '[x] ', '[ ] ') || i.title, char(10)
+                                     ORDER BY i.position, i.id)
+                   FROM task_items i WHERE i.task_id = t.id) AS etapes
            FROM tasks t JOIN spaces s ON s.id = t.space_id
-           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
-           ORDER BY t.space_id, t.done, t.due_date, t.created_at"#,
-        user
+          WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+          ORDER BY t.space_id, t.done, t.due_date, t.created_at",
     )
+    .bind(user)
     .fetch_all(db)
     .await?;
-    let mut csv = String::from("\u{feff}espace;titre;échéance;faite;cochée le;créée le\r\n");
-    for task in &tasks {
+    let mut csv = String::from(
+        "\u{feff}espace;titre;échéance;faite;cochée le;créée le;heure;priorité;répétition;note;étapes\r\n",
+    );
+    for task in tasks {
         let day = |ts: i64| time::paris(ts).format("%Y-%m-%d %H:%M").to_string();
+        let priorite = match task.priority.as_str() {
+            "low" => "basse",
+            "high" => "haute",
+            _ => "normale",
+        };
         let row = [
             space_names.get(&task.space_id).cloned().unwrap_or_default(),
-            task.title.clone(),
-            task.due_date.clone().unwrap_or_default(),
+            task.title,
+            task.due_date.unwrap_or_default(),
             if task.done { "oui" } else { "non" }.to_string(),
             task.done_at.map(day).unwrap_or_default(),
             day(task.created_at),
+            task.due_time.unwrap_or_default(),
+            priorite.to_string(),
+            task.repeat
+                .and_then(|r| crate::tasks::repeat::Rule::parse(&r))
+                .map(|r| r.label())
+                .unwrap_or_default(),
+            task.note,
+            task.etapes.unwrap_or_default(),
         ];
-        csv.push_str(
-            &row.iter()
-                .map(|v| csv_field(v))
-                .collect::<Vec<_>>()
-                .join(";"),
-        );
+        csv.push_str(&row.map(|v| csv_field(&v)).join(";"));
         csv.push_str("\r\n");
     }
     zip.add_bytes("taches.csv", stamp, csv.as_bytes()).await?;
+
+    // Modèles de notes.
+    let modeles: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT name, body_md, created_at FROM note_templates WHERE user_id = ? ORDER BY id",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    for (nom, texte, cree_le) in modeles {
+        let path = names.unique(&format!("modeles/{}.md", clean(&nom, "Sans titre")));
+        zip.add_bytes(&path, modified(cree_le), texte.as_bytes())
+            .await?;
+    }
 
     // Événements créés dans dashu : ceux du compte, espaces rejoints compris.
     // Lui seul les voit (`agenda_items`), même dans un espace partagé.
@@ -421,7 +465,7 @@ async fn write<W: AsyncWrite + Unpin>(
     let candidatures = crate::candidatures::toutes(db, user).await?;
     if !candidatures.is_empty() {
         let mut csv = String::from(
-            "\u{feff}organisme;poste;lien;étape;envoyée le;entretien le;heure;réponse le;contact;e-mail du contact;note\r\n",
+            "\u{feff}organisme;poste;lien;étape;envoyée le;entretien le;heure;réponse le;contact;e-mail du contact;note;relance le\r\n",
         );
         for c in &candidatures {
             let vide = String::new();
@@ -437,6 +481,7 @@ async fn write<W: AsyncWrite + Unpin>(
                 &c.contact_nom,
                 &c.contact_email,
                 &c.note,
+                c.relance_le.as_ref().unwrap_or(&vide),
             ];
             csv.push_str(&row.map(|v| csv_field(v)).join(";"));
             csv.push_str("\r\n");
@@ -581,6 +626,7 @@ fn readme(email: &str, now: i64) -> String {
          notes/      une note par fichier Markdown (.md), rangées par espace et par dossier\r\n\
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
+         modeles/    tes modèles de notes, si tu en as\r\n\
          agenda.ics  les événements que tu as créés dans {app}, à importer dans un agenda\r\n\
          moments.csv  tes notes et tes tâches rattachées à un événement, et les sujets que tu as corrigés, s'il y en a\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même outil éteint)\r\n\
@@ -596,7 +642,9 @@ fn readme(email: &str, now: i64) -> String {
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
          propriétaire), la corbeille, Temporaire, les agendas iCal importés (Pronote),\r\n\
-         les réglages et les jetons.\r\n",
+         les étiquettes, les réactions, les signalements et les blocages, ton profil,\r\n\
+         tes appareils, tes invitations, les réglages et les jetons. Pour les avoir, demande-les :\r\n\
+         support@survol.dev.\r\n",
         app = crate::assets::APP_NAME,
     )
 }
