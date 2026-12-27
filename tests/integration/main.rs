@@ -60,6 +60,7 @@ mod jetons;
 mod journal;
 mod journaux;
 mod lecture_seule;
+mod liens_agenda;
 mod mcp;
 mod md_depose;
 mod md_en_note;

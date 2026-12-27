@@ -70,15 +70,15 @@ fn demain_midi() -> i64 {
 async fn agenda(app: &TestApp, qui: &str, espace: i64, lien: &str, titre: &str) -> i64 {
     let source: i64 = sqlx::query_scalar(
         "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, last_fetched_at, created_at)
-         VALUES ((SELECT dernier + 1 FROM calendar_numero), ?, ?, 'Agenda commun', ?, ?, 0) RETURNING id",
+         VALUES ((SELECT dernier + 1 FROM calendar_numero), ?, ?, 'Agenda commun', '', ?, 0) RETURNING id",
     )
     .bind(app.user_id(qui).await)
     .bind(espace)
-    .bind(lien)
     .bind(time::now())
     .fetch_one(&app.state.db)
     .await
     .unwrap();
+    app.set_link(source, lien).await;
     sqlx::query(
         "INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at)
          VALUES (?, 'uid-' || ?, ?, 'Salle A03', ?, ?)",
@@ -1136,7 +1136,8 @@ async fn un_membre_signale_l_agenda_partage_sans_livrer_son_lien() {
     // Même si le lien a servi de nom, sans son https://, il n'est ni montré ni gardé.
     let vu = g.claire.web.get(&page).await.body;
     assert!(vu.contains("L'agenda «\u{a0}Agenda commun\u{a0}»"), "{vu}");
-    sqlx::query("UPDATE calendar_sources SET name = substr(ical_url, 9) WHERE id = ?")
+    sqlx::query("UPDATE calendar_sources SET name = substr(?, 9) WHERE id = ?")
+        .bind(lien(1))
         .bind(source)
         .execute(&app.state.db)
         .await
@@ -1320,7 +1321,7 @@ async fn un_agenda_partage_qui_grossit_garde_ses_anciennes_dates() {
 }
 
 /// Une date demain à midi, servie en local.
-async fn une_date() -> String {
+pub(crate) async fn une_date() -> String {
     let date = format!(
         "BEGIN:VEVENT\r\nUID:a\r\nDTSTART:{}\r\nSUMMARY:Cours\r\nEND:VEVENT\r\n",
         heure()
@@ -1553,12 +1554,7 @@ async fn l_agenda_laisse_s_efface_quand_l_espace_est_verse_ailleurs() {
     let (d_alice, laisse) = laisse_par_bob(&app, &mut g, espace).await;
     // Le même lien, collé par Alice elle-même : le sien, à part.
     let url = une_date().await;
-    sqlx::query("UPDATE calendar_sources SET ical_url = ? WHERE id = ?")
-        .bind(&url)
-        .bind(laisse)
-        .execute(&app.state.db)
-        .await
-        .unwrap();
+    app.set_link(laisse, &url).await;
     let (alice, perso) = (app.user_id(ALICE).await, app.space_id(ALICE, "perso").await);
     let ajout = ajout::ajouter(&app.state, alice, perso, &url)
         .await

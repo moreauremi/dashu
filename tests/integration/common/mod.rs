@@ -847,6 +847,22 @@ impl TestApp {
             .await
             .expect("chiffrement des notes");
     }
+
+    /// Chiffre les liens d'agenda insérés en clair par un test, comme le
+    /// démarrage le fait pour ceux d'avant 0091.
+    pub async fn seal_plain_links(&self) {
+        dashu::calendar::liens::chiffrer_existants(&self.state.db)
+            .await
+            .expect("chiffrement des liens");
+    }
+
+    /// Change le lien d'un agenda.
+    pub async fn set_link(&self, source: i64, url: &str) {
+        let mut conn = self.state.db.acquire().await.unwrap();
+        dashu::calendar::liens::poser(&mut conn, source, url)
+            .await
+            .unwrap();
+    }
 }
 
 /// Clé des notes de tous les tests : une seule par processus (`notes::cle`).

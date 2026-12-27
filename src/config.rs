@@ -798,7 +798,9 @@ impl Config {
             .with_context(|| format!("DATABASE_URL invalide : {database_url}"))?;
         let cle = crate::notes::cle::chemin(env.get("NOTES_KEY_FILE"), options.get_filename());
         crate::notes::cle::installer(crate::notes::cle::charger(&cle, &db).await?)?;
-        if crate::notes::cle::chiffrer_existantes(&db).await? > 0 {
+        let notes = crate::notes::cle::chiffrer_existantes(&db).await?;
+        crate::calendar::liens::chiffrer_existants(&db).await?;
+        if crate::notes::cle::clair_a_effacer(&db).await? || notes > 0 {
             // VACUUM seul sur la base, puis un pool neuf (voir effacer_le_clair).
             db.close().await;
             crate::notes::cle::effacer_le_clair(&database_url).await;

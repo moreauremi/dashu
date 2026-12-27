@@ -18,6 +18,7 @@ const NUMERO: i64 = 987_654_321;
 const SANS_PERSONNE: &[&str] = &[
     "_sqlx_migrations",
     "calendar_numero",
+    "clair_a_effacer",
     "courrier_envois",
     "empreintes_suspension",
     "instance_settings",
@@ -86,8 +87,8 @@ INSERT INTO share_links (user_id, file_id, token_hash, expires_at, created_at) V
 INSERT INTO events (id, user_id, space_id, title, location, starts_at, ends_at, created_at, updated_at) VALUES (9001, {b}, {pb}, 'zqevenement', 'zqlieu', 0, 9, 0, 0);
 INSERT INTO events (user_id, space_id, title, starts_at, ends_at, created_at, updated_at) VALUES ({b}, {ea}, 'zqevenementchezalice', 0, 9, 0, 0);
 INSERT INTO google_deletions (user_id, google_event_id) VALUES ({b}, 'zqgoogle');
-INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at) VALUES (9001, {b}, {pb}, 'zqagenda', 'zqical', 0);
-INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, partagee, created_at) VALUES (9002, {b}, {ea}, 'legsagenda', 'legsical', 1, 0);
+INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, ical_empreinte, created_at) VALUES (9001, {b}, {pb}, 'zqagenda', 'zqical', 'zqempreinte', 0);
+INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, ical_empreinte, partagee, created_at) VALUES (9002, {b}, {ea}, 'legsagenda', 'legsical', 'legsempreinte', 1, 0);
 INSERT INTO calendar_events (source_id, uid, title, starts_at, ends_at) VALUES (9001, 'u', 'zqcours', 0, 9);
 INSERT INTO calendar_changes (id, source_id, uid, etat, avant_title, avant_location, avant_starts_at, avant_ends_at, avant_all_day, lu_avant, lu_a) VALUES (9001, 9002, 'u', 'change', 'legscours', '', 0, 9, 0, 0, 0);
 INSERT INTO calendar_changes_vus (change_id, user_id) VALUES (9001, {b});
@@ -207,6 +208,10 @@ const RESTE: &[(&str, &str)] = &[
     ),
     (
         "calendar_sources.ical_url",
+        "L'adresse iCal reste au groupe si tu quittes l'espace ou si tu supprimes ton compte",
+    ),
+    (
+        "calendar_sources.ical_empreinte",
         "L'adresse iCal reste au groupe si tu quittes l'espace ou si tu supprimes ton compte",
     ),
     (

@@ -121,7 +121,8 @@ Deux méthodes de connexion qui mènent au même compte. Le site est exposé sur
 **Notes chiffrées au repos** (décision de Rémi, 17 décembre 2026, « option C »)
 
 - Titre et texte de chaque note (corbeille comprise) sont rangés chiffrés : AES-256-GCM (`ring`), nonce aléatoire, données associées = identifiant de la note et champ, format versionné (`c1:`) pour pouvoir changer de clé.
-- Clé du serveur dans un fichier à part (`/var/lib/dashu/cle-notes`, `NOTES_KEY_FILE`), lisible par le service seul, à côté de la base (même disque), jamais dans la base ni dans ses sauvegardes ; copiée dans `/var/backups/dashu-cle` (root, 700) par `dashu-cle-notes` (installation, mise à jour, chaque nuit) ; `dashu-restore` met en place la clé qui ouvre la sauvegarde ou s'arrête. Sans clé alors que des notes chiffrées existent : dashu refuse de démarrer, sans en créer une autre.
+- Clé du serveur dans un fichier à part (`/var/lib/dashu/cle-notes`, `NOTES_KEY_FILE`), lisible par le service seul, à côté de la base (même disque), jamais dans la base ni dans ses sauvegardes ; copiée dans `/var/backups/dashu-cle` (root, 700) par `dashu-cle-notes` (installation, mise à jour, chaque nuit) ; `dashu-restore` met en place la clé qui ouvre la sauvegarde ou s'arrête. Sans clé alors que des notes, des tableaux ou des liens d'agenda chiffrés existent : dashu refuse de démarrer, sans en créer une autre.
+- La même clé chiffre le lien iCal des agendas (accord de Rémi, 27 décembre 2026) : données associées = numéro de l'agenda ; toute comparaison (déjà ajouté, déjà partagé dans l'espace, lecture à ranger) passe par une empreinte à clé, jamais par le clair. Un lien qui ne s'ouvre pas met son agenda en échec, sans rien effacer.
 - Les notes d'avant sont chiffrées au démarrage, par lots, avec reprise ; puis index compacté (`optimize`) et `VACUUM` ; `secure_delete` toujours actif.
 - Tout continue de marcher : recherche (index FTS5 sans contenu, `detail=column` : les mots sans leur position ; compacté après purge de la corbeille et suppression de compte ; extraits et surlignage calculés après déchiffrement), API, MCP, Hermès, 1Life, export, direct, démo.
 - Ce n'est pas un chiffrement de bout en bout : **l'administrateur peut techniquement accéder aux notes** ; il s'engage à ne le faire que pour le support demandé ou une obligation légale. Restent lisibles sans la clé : les mots de chaque note dans l'index de recherche (pas leur ordre), étiquettes, dossiers, fichiers, modèles de notes, tâches, métadonnées ; les sauvegardes d'avant le chiffrement jusqu'à leur purge.
@@ -139,7 +140,7 @@ Chaque contenu appartient à un utilisateur et à un espace. L'espace actif est 
 | `notes_fts` | table virtuelle FTS5 sans contenu (`detail=column`) sur title + body\_md | Remplie par dashu à chaque écriture (`notes::cle::indexer`), vidée par trigger à la suppression |
 | `tags` / `note_tags` | id, user\_id, name / note\_id, tag\_id | Relation plusieurs-à-plusieurs |
 | `tasks` | id, user\_id, space\_id, title, done, due\_date, created\_at | Minimaliste en v1 : sert au widget « tâches du jour » |
-| `calendar_sources` | id, user\_id, space\_id, name, ical\_url, last\_fetched\_at | L'URL Pronote est un secret : jamais affichée en entier |
+| `calendar_sources` | id, user\_id, space\_id, name, ical\_url, ical\_empreinte, last\_fetched\_at | L'URL Pronote est un secret : chiffrée au repos, comparée par son empreinte à clé, jamais affichée en entier |
 | `calendar_events` | id, source\_id, uid, title, location, starts\_at, ends\_at | Cache local, remplacé à chaque synchro |
 
 Règles :

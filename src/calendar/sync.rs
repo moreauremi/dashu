@@ -2,7 +2,8 @@
 //! du cache local. Tourne toutes les heures en tâche de fond, et à la demande
 //! (bouton « Relire »).
 //!
-//! L'URL d'un flux Pronote contient un jeton d'accès : elle n'apparaît ni
+//! L'URL d'un flux Pronote contient un jeton d'accès : elle est chiffrée dans
+//! la base ([`super::liens`]) et n'apparaît ni
 //! dans les logs, ni dans les messages d'erreur, ni en entier dans l'interface.
 
 use std::net::{IpAddr, SocketAddr};
@@ -15,7 +16,9 @@ use url::{Host, Url};
 use super::changements::{self, AFFICHER_CHANGEMENTS, Comparaison};
 use super::groupe::DATES_MAX;
 use super::ical::{self, Flux, ParsedEvent};
+use super::liens;
 use crate::AppState;
+use crate::notes::cle::cle;
 use crate::time;
 
 /// Taille maximale d'un flux (un an d'emploi du temps pèse quelques centaines de Ko).
@@ -140,7 +143,7 @@ async fn sync_all(state: &AppState) {
     };
     par_quatre(sources, |source| async move {
         // Les erreurs sont enregistrées sur la source par sync_source.
-        let _ = sync_source(state, source.id, &source.ical_url).await;
+        let _ = relire_un(state, source.id, &source.ical_url).await;
     })
     .await;
 }
@@ -161,6 +164,7 @@ async fn par_quatre<T, F: Future<Output = ()>>(liste: Vec<T>, faire: impl Fn(T) 
 #[derive(sqlx::FromRow)]
 pub(crate) struct ARelire {
     id: i64,
+    /// Chiffré (`calendar::liens`).
     ical_url: String,
     en_echec: bool,
 }
@@ -209,9 +213,7 @@ pub(crate) async fn relire(state: &AppState, agendas: &[ARelire]) -> usize {
     let mut echecs = 0;
     for agenda in agendas {
         let echec = match reserver(&state.db, agenda.id).await {
-            Ok(true) => sync_source(state, agenda.id, &agenda.ical_url)
-                .await
-                .is_err(),
+            Ok(true) => relire_un(state, agenda.id, &agenda.ical_url).await.is_err(),
             Ok(false) => agenda.en_echec,
             Err(error) => {
                 tracing::error!(%error, "réservation d'une lecture d'agenda impossible");
@@ -221,6 +223,33 @@ pub(crate) async fn relire(state: &AppState, agendas: &[ARelire]) -> usize {
         echecs += usize::from(echec);
     }
     echecs
+}
+
+/// [`sync_source`], d'après le lien chiffré de l'agenda. S'il ne s'ouvre pas,
+/// l'agenda est en échec et garde ses dates.
+async fn relire_un(state: &AppState, id: i64, lien: &str) -> Result<usize, String> {
+    match cle().lien_d_agenda(id, lien) {
+        Ok(url) => sync_source(state, id, &url).await,
+        Err(_) => {
+            noter_echec(&state.db, id, None, time::now(), liens::ILLISIBLE).await;
+            Err(liens::ILLISIBLE.to_string())
+        }
+    }
+}
+
+/// Note l'échec d'une lecture ; avec `url`, seulement si l'agenda a encore ce lien.
+async fn noter_echec(db: &SqlitePool, id: i64, url: Option<&str>, now: i64, message: &str) {
+    tracing::warn!(error = %message, "échec de synchro de l'agenda");
+    let _ = sqlx::query(
+        "UPDATE calendar_sources SET last_attempt_at = ?1, last_error = ?2
+          WHERE id = ?3 AND (?4 IS NULL OR ical_empreinte = ?4)",
+    )
+    .bind(now)
+    .bind(message)
+    .bind(id)
+    .bind(url.map(liens::empreinte))
+    .execute(db)
+    .await;
 }
 
 /// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
@@ -262,16 +291,7 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
         }
         Err(echec) => {
             let message = echec.to_string();
-            tracing::warn!(error = %message, "échec de synchro de l'agenda");
-            let _ = sqlx::query(
-                "UPDATE calendar_sources SET last_attempt_at = ?, last_error = ? WHERE id = ? AND ical_url = ?",
-            )
-            .bind(now)
-            .bind(&message)
-            .bind(source_id)
-            .bind(url)
-            .execute(&state.db)
-            .await;
+            noter_echec(&state.db, source_id, Some(url), now, &message).await;
             Err(message)
         }
     }
@@ -336,13 +356,13 @@ pub async fn ranger(
     // lecture commencée après celle-ci est déjà rangée.
     let prise = sqlx::query(
         "UPDATE calendar_sources SET last_attempt_at = ?1
-          WHERE id = ?2 AND (?3 IS NULL OR ical_url = ?3)
+          WHERE id = ?2 AND (?3 IS NULL OR ical_empreinte = ?3)
             AND (partagee = 0 OR ?4 <= ?5)
             AND (NOT ?6 OR last_fetched_at IS NULL OR last_fetched_at <= ?1)",
     )
     .bind(now)
     .bind(source_id)
-    .bind(url)
+    .bind(url.map(liens::empreinte))
     .bind(events.len() as i64)
     .bind(DATES_MAX)
     .bind(comparaison == Comparaison::Noter)

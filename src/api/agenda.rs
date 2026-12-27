@@ -19,6 +19,7 @@ use super::{ApiError, ApiResult, ApiUser, iso};
 use crate::AppState;
 use crate::auth::ratelimit;
 use crate::calendar::{events, sync};
+use crate::notes::cle::cle;
 use crate::time;
 
 pub fn routes() -> Router<AppState> {
@@ -254,7 +255,7 @@ pub(crate) async fn sources(state: &AppState, user: &ApiUser) -> ApiResult<Vec<S
         id: s.id,
         name: s.name,
         space: user.slug_of(s.space_id),
-        host: sync::mask_url(&s.ical_url),
+        host: sync::mask_url(&cle().lien_d_agenda(s.id, &s.ical_url).unwrap_or_default()),
         last_sync: s.last_fetched_at.map(iso),
         last_error: s.last_error,
     })

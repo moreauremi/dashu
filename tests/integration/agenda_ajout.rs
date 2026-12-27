@@ -214,6 +214,7 @@ async fn un_lien_deja_ajoute_mene_a_son_emploi_du_temps() {
     .fetch_one(&app.state.db)
     .await
     .unwrap();
+    app.seal_plain_links().await;
     // Le même lien en webcal://, au milieu d'une phrase.
     let page = refuse(
         &mut alice,
@@ -402,6 +403,7 @@ async fn rafraichir_trop_souvent_attend_sur_le_site_et_par_l_api() {
     .execute(&app.state.db)
     .await
     .unwrap();
+    app.seal_plain_links().await;
     for essai in 0..10 {
         assert_eq!(par_api().await.0, StatusCode::OK, "essai {essai}");
     }

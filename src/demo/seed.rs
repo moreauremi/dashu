@@ -434,16 +434,20 @@ pub async fn load(
         .await?;
     // Une adresse en .invalid : elle ne peut mener nulle part, et la démo ne
     // la demande jamais (aucune synchro n'est lancée).
+    let mut tx = state.db.begin().await?;
     let source_id: i64 = sqlx::query_scalar(
         "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, last_fetched_at, last_attempt_at, created_at)
-         VALUES ((SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, 'https://emploi-du-temps.invalid/demo.ics', ?4, ?4, ?4) RETURNING id",
+         VALUES ((SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, '', ?4, ?4, ?4) RETURNING id",
     )
     .bind(user_id)
     .bind(space_id)
     .bind(&timetable.name)
     .bind(now)
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
+    let lien = "https://emploi-du-temps.invalid/demo.ics";
+    crate::calendar::liens::poser(&mut tx, source_id, lien).await?;
+    tx.commit().await?;
     let monday = shift(today, -i64::from(today.weekday().num_days_from_monday()))?;
     let mut courses = Vec::new();
     for week in -timetable.weeks_before..=timetable.weeks_after {

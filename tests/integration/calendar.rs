@@ -227,16 +227,6 @@ async fn vue_jour_et_navigation() {
     );
 }
 
-/// Une lecture ne note rien sur un agenda qui n'a plus cette adresse.
-async fn adresse(app: &TestApp, source: i64, url: &str) {
-    sqlx::query("UPDATE calendar_sources SET ical_url = ? WHERE id = ?")
-        .bind(url)
-        .bind(source)
-        .execute(&app.state.db)
-        .await
-        .unwrap();
-}
-
 #[tokio::test]
 async fn synchro_en_echec_le_cache_reste_affiche() {
     let app = TestApp::new().await;
@@ -245,7 +235,7 @@ async fn synchro_en_echec_le_cache_reste_affiche() {
 
     // Le serveur du flux est injoignable.
     let url = "http://127.0.0.1:1/pronote.ics";
-    adresse(&app, source_id, url).await;
+    app.set_link(source_id, url).await;
     let result = sync::sync_source(&app.state, source_id, url).await;
     assert!(result.is_err());
 
@@ -318,7 +308,7 @@ async fn synchro_ne_suit_pas_une_redirection_vers_le_reseau_local() {
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
     let url = format!("{origin}/feed.ics");
-    adresse(&app, source_id, &url).await;
+    app.set_link(source_id, &url).await;
     let error = sync::sync_source(&app.state, source_id, &url)
         .await
         .expect_err("une redirection doit faire échouer la synchro");

@@ -32,7 +32,7 @@ Deux modèles de menace complets sont dans [SPEC.md](../SPEC.md) :
 - **On fait confiance à GitHub, à Cloudflare et à l'hôte du serveur.** S'en passer n'est pas l'objet du projet.
 - **Rémi administre le serveur.** Le chiffrement au repos protège une copie de la base, pas contre l'administrateur ; la page Confidentialité le dit.
 - **Un seul serveur, à la maison.** On ne promet pas l'absence de coupure.
-- **Perdre la clé des notes, c'est perdre les notes** : Survol refuse de démarrer plutôt que d'en créer une autre (`src/notes/cle.rs`).
+- **Perdre la clé des notes, c'est perdre les notes, les tableaux et les liens des agendas** : Survol refuse de démarrer plutôt que d'en créer une autre (`src/notes/cle.rs`).
 
 ## Jamais négociable
 

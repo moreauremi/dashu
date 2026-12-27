@@ -355,7 +355,8 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
             })
         }
         // L'agenda partagé d'un groupe, géré par un autre. Son lien est un secret :
-        // un nom qui en reprend le site ou une adresse n'est ni montré, ni gardé.
+        // un nom qui en reprend le site ou une adresse n'est ni montré, ni gardé ;
+        // un lien illisible non plus, faute de pouvoir comparer.
         "agenda" => {
             let (space, gere, nom, lien): (i64, i64, String, String) = sqlx::query_as(
                 "SELECT c.space_id, c.user_id, c.name, c.ical_url FROM calendar_sources c
@@ -368,11 +369,13 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
             .fetch_optional(db)
             .await?
             .ok_or(AppError::NotFound)?;
-            let site = url::Url::parse(&lien)
+            let site = cle()
+                .lien_d_agenda(id, &lien)
                 .ok()
+                .and_then(|lien| url::Url::parse(&lien).ok())
                 .and_then(|url| url.host_str().map(str::to_string));
             let adresse =
-                nom.contains("://") || site.is_some_and(|site| nom.to_lowercase().contains(&site));
+                nom.contains("://") || site.is_none_or(|site| nom.to_lowercase().contains(&site));
             Ok(Cible {
                 space: Some(space),
                 vise: Some(gere),

@@ -12,6 +12,7 @@
 //! crée au premier démarrage, seulement si aucune note chiffrée n'existe :
 //! sinon il refuse de démarrer, au lieu de créer une clé qui ne déchiffrerait
 //! rien. Perdre ce fichier, c'est perdre les notes (README, « Clé des notes »).
+//! La même clé protège les tableaux et les liens des agendas (`calendar::liens`).
 //!
 //! La recherche passe par un index FTS5 sans contenu (`content=''`,
 //! `detail=column`) : il garde les mots de chaque note, sans leur ordre ni le
@@ -76,6 +77,7 @@ enum Champ {
     Texte,
     TableauTitre,
     TableauContenu,
+    LienAgenda,
 }
 
 impl CleNotes {
@@ -92,6 +94,7 @@ impl CleNotes {
             Champ::Texte => format!("dashu note {id} texte"),
             Champ::TableauTitre => format!("dashu tableau {id} titre"),
             Champ::TableauContenu => format!("dashu tableau {id} contenu"),
+            Champ::LienAgenda => format!("dashu agenda {id} lien"),
         }
     }
 
@@ -121,10 +124,11 @@ impl CleNotes {
             return Ok(String::new());
         }
         let illisible = || {
-            // Le numéro d'un tableau ne va pas dans les journaux.
+            // Le numéro d'un tableau ou d'un agenda ne va pas dans les journaux.
             let quoi = match champ {
                 Champ::Titre | Champ::Texte => format!("note {note}"),
                 Champ::TableauTitre | Champ::TableauContenu => "tableau".to_string(),
+                Champ::LienAgenda => "lien d'agenda".to_string(),
             };
             anyhow::anyhow!("{quoi} : texte chiffré illisible (clé des notes ou données abîmées)")
         };
@@ -195,6 +199,15 @@ impl CleNotes {
     pub fn contenu_de_tableau(&self, id: i64, range: &str) -> anyhow::Result<String> {
         self.ouvrir(id, Champ::TableauContenu, range)
     }
+
+    /// Lien iCal de l'agenda `id` (`calendar::liens`), sous sa forme rangée.
+    pub fn lien_d_agenda_scelle(&self, id: i64, clair: &str) -> String {
+        self.sceller(id, Champ::LienAgenda, clair)
+    }
+
+    pub fn lien_d_agenda(&self, id: i64, range: &str) -> anyhow::Result<String> {
+        self.ouvrir(id, Champ::LienAgenda, range)
+    }
 }
 
 /// Chemin du fichier de la clé : `NOTES_KEY_FILE`, sinon `cle-notes` à côté
@@ -209,8 +222,8 @@ pub fn chemin(fichier: Option<String>, base: &Path) -> PathBuf {
     }
 }
 
-/// Lit la clé, ou la crée s'il n'y a encore aucune note chiffrée ; vérifie
-/// qu'elle ouvre les notes chiffrées de la base. Les messages ne contiennent
+/// Lit la clé, ou la crée s'il n'y a encore rien de chiffré ; vérifie qu'elle
+/// ouvre ce que la base a de chiffré. Les messages ne contiennent
 /// que le chemin du fichier, jamais la clé.
 pub async fn charger(chemin: &Path, db: &SqlitePool) -> anyhow::Result<CleNotes> {
     let mut conn = db.acquire().await?;
@@ -220,8 +233,8 @@ pub async fn charger(chemin: &Path, db: &SqlitePool) -> anyhow::Result<CleNotes>
     } else {
         if temoin.is_some() {
             bail!(
-                "clé des notes absente ({}) alors que la base contient des notes chiffrées : \
-                 sans elle, elles sont illisibles. Remets la copie sauvegardée \
+                "clé des notes absente ({}) alors que la base contient des notes chiffrées \
+                 ou des liens d'agenda chiffrés : sans elle, ils sont illisibles. Remets la copie sauvegardée \
                  (/var/backups/dashu-cle, README « Clé des notes ») ; dashu n'en crée pas une autre.",
                 chemin.display()
             );
@@ -233,8 +246,8 @@ pub async fn charger(chemin: &Path, db: &SqlitePool) -> anyhow::Result<CleNotes>
 }
 
 /// `dashu cle-notes verifier <base> <clé>` (dashu-restore) : la clé ouvre-t-elle
-/// les notes chiffrées de cette base ? Une base sans note chiffrée (d'avant
-/// 0051, ou vide) s'ouvre avec n'importe quelle clé, même absente. La base est
+/// les notes et les liens chiffrés de cette base ? Une base sans rien de chiffré
+/// (d'avant 0051, ou vide) s'ouvre avec n'importe quelle clé, même absente. La base est
 /// ouverte en lecture seule : une sauvegarde n'est pas touchée.
 pub async fn ouvre_la_base(base: &Path, chemin: &Path) -> anyhow::Result<()> {
     let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
@@ -243,16 +256,7 @@ pub async fn ouvre_la_base(base: &Path, chemin: &Path) -> anyhow::Result<()> {
         .connect()
         .await
         .with_context(|| format!("ouverture de {}", base.display()))?;
-    let chiffree: bool = sqlx::query_scalar(
-        "SELECT count(*) > 0 FROM pragma_table_info('notes') WHERE name = 'encrypted'",
-    )
-    .fetch_one(&mut conn)
-    .await?;
-    let temoin = if chiffree {
-        temoin(&mut conn).await?
-    } else {
-        None
-    };
+    let temoin = temoin(&mut conn).await?;
     conn.close().await?;
     if temoin.is_some() {
         verifier(&lire(chemin)?, temoin, chemin)?;
@@ -260,47 +264,76 @@ pub async fn ouvre_la_base(base: &Path, chemin: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// De quoi vérifier la clé : un numéro et ses deux textes chiffrés.
-struct Temoin {
-    id: i64,
-    champs: [(Champ, String); 2],
+/// De quoi vérifier la clé.
+enum Temoin {
+    /// Une note ou un tableau : son numéro et ses deux textes chiffrés.
+    Contenu(i64, [(Champ, String); 2]),
+    /// Tous les liens d'agenda. Un seul qui s'ouvre suffit : un lien abîmé parmi
+    /// d'autres n'empêche pas de démarrer.
+    Liens(Vec<(i64, String)>),
 }
 
-/// Une note chiffrée non vide, sinon un tableau (src/tableaux) : une base sans
-/// note mais avec des tableaux a besoin de la même clé.
+impl Temoin {
+    fn ouvert_par(&self, cle: &CleNotes) -> bool {
+        match self {
+            Temoin::Contenu(id, champs) => champs
+                .iter()
+                .all(|(champ, range)| cle.ouvrir(*id, *champ, range).is_ok()),
+            Temoin::Liens(liens) => liens
+                .iter()
+                .any(|(id, range)| cle.lien_d_agenda(*id, range).is_ok()),
+        }
+    }
+}
+
+/// Une note chiffrée non vide, sinon un tableau (src/tableaux), sinon les liens
+/// des agendas : une base sans note a besoin de la même clé. Une sauvegarde
+/// ancienne n'a pas toutes ces colonnes.
 async fn temoin(conn: &mut SqliteConnection) -> sqlx::Result<Option<Temoin>> {
-    let note: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT id, title, body_md FROM notes WHERE encrypted = 1 AND (title != '' OR body_md != '') LIMIT 1",
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    if let Some((id, titre, texte)) = note {
-        return Ok(Some(Temoin {
-            id,
-            champs: [(Champ::Titre, titre), (Champ::Texte, texte)],
-        }));
+    if colonne(conn, "notes", "encrypted").await? {
+        let note: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT id, title, body_md FROM notes WHERE encrypted = 1 AND (title != '' OR body_md != '') LIMIT 1",
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some((id, titre, texte)) = note {
+            let champs = [(Champ::Titre, titre), (Champ::Texte, texte)];
+            return Ok(Some(Temoin::Contenu(id, champs)));
+        }
     }
-    // Une sauvegarde d'avant 0074 n'a pas la table.
-    let tableaux: bool = sqlx::query_scalar(
-        "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'tableaux'",
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if !tableaux {
-        return Ok(None);
+    if colonne(conn, "tableaux", "contenu").await? {
+        let tableau: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT id, titre, contenu FROM tableaux WHERE titre != '' OR contenu != '' LIMIT 1",
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some((id, titre, contenu)) = tableau {
+            let champs = [
+                (Champ::TableauTitre, titre),
+                (Champ::TableauContenu, contenu),
+            ];
+            return Ok(Some(Temoin::Contenu(id, champs)));
+        }
     }
-    let tableau: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT id, titre, contenu FROM tableaux WHERE titre != '' OR contenu != '' LIMIT 1",
-    )
-    .fetch_optional(conn)
-    .await?;
-    Ok(tableau.map(|(id, titre, contenu)| Temoin {
-        id,
-        champs: [
-            (Champ::TableauTitre, titre),
-            (Champ::TableauContenu, contenu),
-        ],
-    }))
+    if colonne(conn, "calendar_sources", "ical_empreinte").await? {
+        let liens: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT id, ical_url FROM calendar_sources WHERE ical_empreinte IS NOT NULL",
+        )
+        .fetch_all(conn)
+        .await?;
+        if !liens.is_empty() {
+            return Ok(Some(Temoin::Liens(liens)));
+        }
+    }
+    Ok(None)
+}
+
+async fn colonne(conn: &mut SqliteConnection, table: &str, nom: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT count(*) > 0 FROM pragma_table_info(?) WHERE name = ?")
+        .bind(table)
+        .bind(nom)
+        .fetch_one(conn)
+        .await
 }
 
 /// Lit le fichier de la clé : 64 caractères hexadécimaux.
@@ -328,14 +361,9 @@ fn lire(chemin: &Path) -> anyhow::Result<CleNotes> {
 }
 
 fn verifier(cle: &CleNotes, temoin: Option<Temoin>, chemin: &Path) -> anyhow::Result<()> {
-    if let Some(temoin) = temoin
-        && temoin
-            .champs
-            .iter()
-            .any(|(champ, range)| cle.ouvrir(temoin.id, *champ, range).is_err())
-    {
+    if temoin.is_some_and(|temoin| !temoin.ouvert_par(cle)) {
         bail!(
-            "la clé des notes ({}) n'ouvre pas les notes chiffrées de cette base : \
+            "la clé des notes ({}) n'ouvre pas les notes chiffrées ni les liens d'agenda de cette base : \
              remets la bonne clé (README « Clé des notes »)",
             chemin.display()
         );
@@ -483,6 +511,16 @@ pub async fn compacter_index(conn: &mut SqliteConnection) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Le clair des liens d'agenda reste-t-il à effacer (`calendar::liens`) ? Vrai
+/// aussi après une coupure, trois fois au plus : un nettoyage que le serveur ne
+/// supporte pas ne doit pas l'empêcher de démarrer.
+pub async fn clair_a_effacer(db: &SqlitePool) -> sqlx::Result<bool> {
+    let a_faire = sqlx::query("UPDATE clair_a_effacer SET essais = essais + 1 WHERE essais < 3")
+        .execute(db)
+        .await?;
+    Ok(a_faire.rows_affected() > 0)
+}
+
 /// Index compacté, VACUUM puis journal WAL vidé, pour que l'ancien clair ne
 /// reste pas dans les pages libres (les pages réécrites ensuite sont mises à zéro par
 /// `secure_delete`, `db.rs`). Sur une connexion à part, aucune autre ouverte :
@@ -497,6 +535,9 @@ pub async fn effacer_le_clair(database_url: &str) {
         let vacuum = sqlx::query("VACUUM").execute(&mut conn).await;
         // Le journal est vidé même si VACUUM échoue : il garde aussi du clair.
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut conn)
+            .await?;
+        sqlx::query("DELETE FROM clair_a_effacer")
             .execute(&mut conn)
             .await?;
         conn.close().await?;
@@ -529,6 +570,10 @@ mod tests {
         let erreur = cle.titre_de_tableau(17, &tableau).unwrap_err().to_string();
         assert!(erreur.starts_with("tableau :") && !erreur.contains("17"));
         assert!(cle.texte(1, &tableau).is_err());
+        // Un lien d'agenda ne s'ouvre qu'avec son agenda.
+        let lien = cle.lien_d_agenda_scelle(1, "https://e.test/a.ics");
+        assert_eq!(cle.lien_d_agenda(1, &lien).unwrap(), "https://e.test/a.ics");
+        assert!(cle.lien_d_agenda(2, &lien).is_err() && cle.texte(1, &lien).is_err());
         // Nonce aléatoire : deux chiffrements du même texte diffèrent.
         assert_ne!(range, cle.texte_scelle(1, "Réseau : VLAN 10"));
         // Autre clé, texte modifié, clair sans préfixe : refusés.

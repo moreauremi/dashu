@@ -187,6 +187,7 @@ async fn les_agendas_sont_cloisonnes() {
     .await
     .unwrap()
     .last_insert_rowid();
+    app.seal_plain_links().await;
     let event = ParsedEvent {
         uid: "1".into(),
         title: format!("Rendez-vous {SECRET}"),

@@ -267,6 +267,7 @@ async fn l_ecole_ne_voit_que_le_motif_d_un_agenda_signale() {
     .fetch_one(&app.state.db)
     .await
     .unwrap();
+    app.seal_plain_links().await;
     let form = [("motif", "sexuel"), ("ecole", "1")];
     let r = signaler(&mut a1, &format!("agenda/{agenda}"), &form).await;
     assert_eq!(r, StatusCode::SEE_OTHER);

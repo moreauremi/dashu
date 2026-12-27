@@ -208,7 +208,7 @@ pub async fn partager(
             AND (SELECT count(*) FROM calendar_sources g WHERE g.space_id = ?2 AND g.partagee = 1) < ?4
             AND (SELECT count(*) FROM calendar_events WHERE source_id = ?1) <= ?5
             AND NOT EXISTS (SELECT 1 FROM calendar_sources g
-                             WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = calendar_sources.ical_url)",
+                             WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_empreinte = calendar_sources.ical_empreinte)",
     )
     .bind(id)
     .bind(espace.id)
@@ -228,7 +228,7 @@ pub async fn partager(
     }
     let deja: Option<(bool, bool, bool)> = sqlx::query_as(
         "SELECT s.partagee, EXISTS (SELECT 1 FROM calendar_sources g
-                                     WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_url = s.ical_url),
+                                     WHERE g.space_id = ?2 AND g.partagee = 1 AND g.ical_empreinte = s.ical_empreinte),
                 (SELECT count(*) FROM calendar_events WHERE source_id = s.id) > ?4
            FROM calendar_sources s WHERE s.id = ?1 AND s.user_id = ?3",
     )

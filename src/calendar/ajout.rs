@@ -21,6 +21,7 @@ use super::changements::Comparaison;
 use super::events::calendar_url;
 use super::groupe;
 use super::ical;
+use super::liens;
 use super::sync::{self, Echec};
 use crate::AppState;
 use crate::auth::ratelimit;
@@ -290,10 +291,10 @@ fn quand(debut: i64, journee: bool, now: i64) -> String {
 /// laissée : elle s'effacera avec le groupe, la sienne lui restera.
 async fn deja(state: &AppState, user: i64, url: &str) -> AppResult<Option<i64>> {
     Ok(sqlx::query_scalar(
-        "SELECT id FROM calendar_sources WHERE user_id = ? AND ical_url = ? AND confie = 0",
+        "SELECT id FROM calendar_sources WHERE user_id = ? AND ical_empreinte = ? AND confie = 0",
     )
     .bind(user)
-    .bind(url)
+    .bind(liens::empreinte(url))
     .fetch_optional(&state.db)
     .await?)
 }
@@ -340,25 +341,29 @@ pub async fn ajouter(
     };
     let now = time::now();
     // Deux envois en même temps : un seul entre, et le plafond tient.
+    let mut tx = state.db.begin().await?;
     let ajout = sqlx::query(
         "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at)
-         SELECT (SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, ?4, ?5
-          WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_url = ?4 AND confie = 0)
+         SELECT (SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, '', ?5
+          WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_empreinte = ?4 AND confie = 0)
             AND (SELECT count(*) FROM calendar_sources WHERE user_id = ?1) < ?6",
     )
     .bind(user)
     .bind(space)
     .bind(nom_devine(url))
-    .bind(url)
+    .bind(liens::empreinte(url))
     .bind(now)
     .bind(SOURCES_MAX)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
     if ajout.rows_affected() == 0 {
+        drop(tx);
         let refus = deja(state, user, url).await?;
         return Ok(Err(refus.map_or(Refus::Complet, Refus::Deja)));
     }
     let id = ajout.last_insert_rowid();
+    liens::poser(&mut tx, id, url).await?;
+    tx.commit().await?;
     let comparaison = Comparaison::de(state.config.changements);
     sync::ranger(&state.db, id, Some(url), &flux, now, comparaison).await?;
     tracing::info!(events = flux.events.len(), "agenda iCal ajouté");
