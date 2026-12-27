@@ -471,8 +471,8 @@ pub async fn chiffrer_existantes(db: &SqlitePool) -> anyhow::Result<u64> {
 
 /// Fusionne chaque index de recherche (notes, noms des fichiers) en un seul
 /// segment : les mots d'une note supprimée ou réécrite n'y restent pas en
-/// attendant une fusion (FTS5 garde les anciens segments jusque-là). Après le chiffrement, la purge de la
-/// corbeille et la suppression d'un compte.
+/// attendant une fusion (FTS5 garde les anciens segments jusque-là). Après le
+/// chiffrement, la purge de la corbeille et la suppression d'un compte.
 pub async fn compacter_index(conn: &mut SqliteConnection) -> sqlx::Result<()> {
     sqlx::query("INSERT INTO notes_fts (notes_fts) VALUES ('optimize')")
         .execute(&mut *conn)

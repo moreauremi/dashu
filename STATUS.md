@@ -1421,3 +1421,9 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] « Cours annulé : MATHS » garde le sujet et la couleur de MATHS, sans devenir « La dernière fois » ni « La prochaine fois ». « Dates trouvées » au lieu de « cours trouvés ».
 - [x] Audit d'accessibilité refait, l'Accueil compris : 0 violation sur 204 écrans.
 - [ ] L'espace où arrive un agenda collé (toujours École) : à décider par Rémi.
+
+## Droits des personnes : export et suppression (27 décembre 2026)
+
+- [x] 89 tables vérifiées contre la page Confidentialité, sept écarts corrigés (événements et tâches à l'export, restes d'un compte supprimé, durée des sauvegardes et des journaux). `tests/integration/droits.rs` échoue dès qu'une table neuve n'est ni exportée, ni effacée, ni nommée.
+- [ ] À décider par Rémi : quatre phrases à préciser (Confidentialité et page de suppression) ; étiquettes, profil et réactions dans l'export ou non.
+- [ ] Rotation des sauvegardes et des journaux : pas observée sur le vrai serveur.
