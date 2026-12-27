@@ -117,6 +117,7 @@ Un mouvement dit d'où vient une chose et où elle va. Une seule courbe (`--ease
 
 - Contraste WCAG AA dans les six thèmes, clair et sombre (vérifié sur les valeurs du CSS par `src/settings/palette.rs`) ; contour des champs à 3 pour 1.
 - Tout se fait au clavier, le focus se voit, Échap ferme et rend le focus au bouton d'origine.
+- **Une touche se montre** dans sa capsule (`kbd`) à droite de la ligne du menu, cachée au lecteur d'écran ; « ? » ouvre l'Aide sur « Clavier », qui les liste toutes. Une nouvelle touche va aux deux endroits.
 - Une couleur ou l'aile ne porte jamais seule une information : le texte la dit aussi.
 - La taille d'interface va jusqu'à 112 % : une largeur en `vw` se divise par `var(--zoom, 1)`.
 

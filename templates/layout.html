@@ -116,8 +116,10 @@
         {% if let Some(n) = shell.messages %}<li><a href="/messages"{% if shell.nav == "messages" %} aria-current="page"{% endif %}>{{ crate::assets::icon("chat")|safe }}<span>Messages</span><b class="nav-n" data-non-lus{% if *n == 0 %} hidden{% endif %}><span data-n>{{ n }}</span><span class="sr-only"> à lire</span></b></a></li>{% endif %}
         {% if shell.has_ecole %}<li><a href="/mon-ecole"{% if shell.nav == "mon-ecole" %} aria-current="page"{% endif %}>{{ crate::assets::icon("school")|safe }}<span>Mon école</span></a></li>{% endif %}
         <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span>{% if shell.invitations > 0 %}<b class="nav-n">{{ shell.invitations }}<span class="sr-only"> invitation{% if shell.invitations > 1 %}s{% endif %} en attente</span></b>{% endif %}</a></li>
-        <li><a href="/aide">{{ crate::assets::icon("info")|safe }}<span>Aide</span></a></li>
+        <li><a href="/aide">{{ crate::assets::icon("info")|safe }}<span>Aide</span><kbd aria-hidden="true">?</kbd></a></li>
       </ul>
+      {#- La touche « ? » : l'Aide, sur ses touches. -#}
+      <a href="/aide#clavier" data-key="?" hidden></a>
       <div class="account">
         <a class="account-link" href="/settings/compte" title="{{ shell.email }}">
           {% include "_avatar.html" %}

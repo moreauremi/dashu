@@ -343,9 +343,14 @@ async fn chaque_outil_du_registre_apparait_partout() {
             continue;
         }
         assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
+        // Sa touche se voit, sans entrer dans le nom du lien.
+        let touche = match tool.key.to_uppercase() {
+            k if k.is_empty() => k,
+            k => format!(r#"<kbd aria-hidden="true">{k}</kbd>"#),
+        };
         assert!(
             page.body
-                .contains(&format!(">{}</span></a></li>", tool.nom_long())),
+                .contains(&format!(">{}</span>{touche}</a></li>", tool.nom_long())),
             "nom : {}",
             tool.id
         );

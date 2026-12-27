@@ -3,7 +3,7 @@
 
 use axum::http::StatusCode;
 
-use crate::common::{ALICE, TestApp};
+use crate::common::{ALICE, TestApp, between};
 
 #[tokio::test]
 async fn la_page_aide_est_publique_et_accessible() {
@@ -45,4 +45,33 @@ async fn la_page_aide_est_publique_et_accessible() {
     assert!(login.body.contains("href=\"/mot-de-passe-oublie\""));
     let mut alice = app.logged_in(ALICE).await;
     assert!(alice.get("/").await.body.contains("href=\"/aide\""));
+}
+
+/// « ? » ouvre l'Aide sur ses touches ; chaque touche du registre y est, et
+/// app.js la connaît.
+#[tokio::test]
+async fn l_aide_liste_les_touches_du_clavier() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let accueil = alice.get("/").await.body;
+    assert!(accueil.contains(r##"<a href="/aide#clavier" data-key="?" hidden>"##));
+    let aide = alice.get("/aide").await.body;
+    let touches = between(&aide, r#"<h2 id="clavier">"#, "</section>").unwrap();
+    for touche in ["/", "N", "J", "?", "Échap"] {
+        assert!(
+            touches.contains(&format!("<kbd>{touche}</kbd>")),
+            "{touche}"
+        );
+    }
+    let app_js = include_str!("../../frontend/js/app.js");
+    let lettres = between(app_js, "< 1000 && [", "]").unwrap();
+    for tool in dashu::registry::TOOLS.iter().filter(|t| !t.key.is_empty()) {
+        assert!(
+            touches.contains(&format!("<kbd>{}</kbd>", tool.key.to_uppercase())),
+            "{}",
+            tool.id
+        );
+        let lettre = tool.key.strip_prefix("g ").expect("« g », puis une lettre");
+        assert!(lettres.contains(&format!("\"{lettre}\"")), "{}", tool.id);
+    }
 }

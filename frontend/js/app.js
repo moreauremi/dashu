@@ -2002,6 +2002,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     } else if (key === "n") {
       event.preventDefault();
       go("n");
+    } else if (key === "?") {
+      go("?");
     } else if (key === "j") {
       basculerRail();
     }

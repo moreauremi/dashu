@@ -1023,6 +1023,24 @@ html.app-android {
   transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
+/* La touche de la page, à droite ; un nom long se coupe avant elle. */
+.nav a:has(> kbd) > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav a > kbd {
+  flex: none;
+  margin-right: -3px; /* sous celles de « Rechercher » et de « Note rapide » */
+}
+
+.nav a[aria-current="page"] > kbd {
+  color: var(--text-2);
+}
+
 .nav a .i {
   color: var(--text-3);
   transition: color var(--fast) var(--ease);
