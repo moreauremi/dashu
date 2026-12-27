@@ -10737,12 +10737,16 @@ ol.setup-hint {
   .hublot {
     width: 112px;
   }
+
+  .hublot > .hublot-ciel {
+    clip-path: path("M-118.4 134.8C8.8 80.5 103.7 60.9 142.3 103.1C149.7 111.2 154.8 121.4 158.1 133.3V-9.3H-118.4Z");
+  }
 }
 
 .hublot-ciel {
   position: absolute;
   inset: 0;
-  clip-path: url("#hublot-colline");
+  clip-path: path("M-101.5 115.5C7.6 69 88.9 52.2 122 88.4C128.3 95.3 132.7 104 135.5 114.2V-8H-101.5Z");
 }
 
 /* Le bord fin, tout autour : le rond se lit même quand le ciel et le fond se ressemblent. */
