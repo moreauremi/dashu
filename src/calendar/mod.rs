@@ -1,4 +1,4 @@
-//! Emploi du temps : vues jour et semaine des événements importés par iCal.
+//! Emploi du temps : vues jour, semaine et mois des événements importés par iCal.
 
 pub mod a_rendre;
 pub mod ajout;
@@ -9,6 +9,7 @@ pub mod google;
 pub mod groupe;
 pub mod ical;
 pub mod liens;
+pub mod mois;
 pub mod rrule;
 pub mod sync;
 pub mod view;
@@ -39,7 +40,7 @@ pub fn is_overview(space: &Space) -> bool {
 
 #[derive(Deserialize)]
 pub struct PageQuery {
-    /// `week` (par défaut), `day` ou `month` (téléphone : le Jour et le Mois ; la semaine y retombe sur le Jour).
+    /// `week` (par défaut), `day` ou `month` (téléphone : la semaine y retombe sur le Jour).
     view: Option<String>,
     /// Jour affiché, `AAAA-MM-JJ` (par défaut : aujourd'hui).
     date: Option<String>,
@@ -89,6 +90,9 @@ struct CalendarPage {
     months: Vec<MonthBlock>,
     earlier_href: String,
     later_href: String,
+    /// Ordinateur, vue Mois : le mois demandé, en semaines entières.
+    cases: Vec<mois::Case>,
+    mois_vide: bool,
     /// Bascule Jour ↔ Mois de l'en-tête du téléphone.
     toggle_href: String,
     grid: Grid,
@@ -97,6 +101,7 @@ struct CalendarPage {
     today_href: String,
     week_href: String,
     day_href: String,
+    month_href: String,
     /// URL de la page courante, pour y revenir après « Relire ».
     self_href: String,
     has_sources: bool,
@@ -369,7 +374,6 @@ pub async fn page(
         view::build_day(date, &events, now, prefs.hours)
     };
 
-    let step = if is_week { 7 } else { 1 };
     let href = |view: &str, day: NaiveDate| {
         format!("/calendar?view={view}&date={}", day.format("%Y-%m-%d"))
     };
@@ -400,16 +404,27 @@ pub async fn page(
             ),
         )
     };
+    // Précédent, suivant : un jour, une semaine, ou le premier du mois voisin.
+    let voisin = |sens: i32| {
+        if is_month {
+            month_start(date, sens)
+        } else {
+            date + Duration::days(i64::from(sens) * if is_week { 7 } else { 1 })
+        }
+    };
     // La semaine en courbe, au-dessus de la grille : téléphone, vue Jour ; ordinateur, vue Semaine.
     let courbe = if is_month {
         None
     } else {
         Some(courbe::semaine(&state.db, &ctx, date, now, !is_week).await?)
     };
-    let months = if is_month {
-        month_blocks(&events, &taches, date, today)
+    let (months, cases) = if is_month {
+        (
+            month_blocks(&events, &taches, date, today),
+            mois::cases(&events, &taches, date, today),
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     if !is_month {
         let au_plus = if is_week {
@@ -430,18 +445,13 @@ pub async fn page(
     // Mois : le premier mois affiché (bouton « précédents ») et celui d'après le dernier.
     let earlier = month_start(date, -(MONTHS_BEFORE + MONTHS_AFTER));
     let later = month_start(date, MONTHS_AFTER + MONTHS_BEFORE);
-    let toggle_href = if is_month {
-        href(
-            "day",
-            if month_start(today, 0) == month_start(date, 0) {
-                today
-            } else {
-                date
-            },
-        )
+    // Quitter le mois en cours mène à aujourd'hui, pas au jour de l'adresse.
+    let vise = if is_month && month_start(today, 0) == month_start(date, 0) {
+        today
     } else {
-        href("month", date)
+        date
     };
+    let toggle_href = href(if is_month { "day" } else { "month" }, vise);
 
     let sources = sqlx::query!(
         r#"SELECT name AS "name!: String", last_fetched_at AS "last_fetched_at?: i64",
@@ -503,15 +513,18 @@ pub async fn page(
         title_sub,
         courbe,
         months,
+        mois_vide: cases.iter().all(|c| c.hors_mois || c.lignes.is_empty()),
+        cases,
         earlier_href: href("month", earlier),
         later_href: href("month", later),
         toggle_href,
         grid,
-        prev_href: href(view_name, date - Duration::days(step)),
-        next_href: href(view_name, date + Duration::days(step)),
+        prev_href: href(view_name, voisin(-1)),
+        next_href: href(view_name, voisin(1)),
         today_href: href(view_name, today),
-        week_href: href("week", date),
-        day_href: href("day", date),
+        week_href: href("week", vise),
+        day_href: href("day", vise),
+        month_href: href("month", date),
         self_href: href(view_name, date),
         has_sources: !sources.is_empty(),
         groupe_href: if groupe::ouvert(&ctx, space).is_ok()

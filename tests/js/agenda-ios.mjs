@@ -109,6 +109,7 @@ try {
   assert.deepEqual(await p.locator(".cal-strip .cl").allInnerTexts(), ["L", "M", "M", "J", "V", "S", "D"]);
   assert.equal(await p.locator("[data-mois-courant] .mbars").evaluateAll((l) => Math.max(...l.map((e) => e.offsetHeight))), 6, "une seule barre fine par jour");
   assert.equal(await p.locator(".mois-m").count(), 8, "huit mois d'une même grille");
+  assert.equal(await visible(p, ".mois-ordi"), false, "le Mois de l'ordinateur reste sur l'ordinateur");
   assert.match(await p.locator(".mnav-t h1").innerText(), /^\p{Lu}\p{L}+$/u);
   assert.match(await p.locator(".mnav-t span").innerText(), /^\d{4}$/);
   const moisCourant = await p.locator("[data-mois-courant] .mois-t").innerText();
@@ -177,6 +178,17 @@ try {
   await b.goto(`${s.base}/e/perso/calendar`);
   await b.waitForTimeout(600);
   assert.equal(await b.locator(".cal-scroll").evaluate((e) => e.scrollLeft), 0, "fenêtre étroite : la semaine s'ouvre sur le lundi");
+
+  // ---- Bureau, Mois : des semaines entières dans l'écran, sans le Mois du téléphone ; « suivant » avance d'un mois
+  await b.setViewportSize({ width: 1280, height: 720 });
+  await Promise.all([b.waitForURL(/view=month/), b.click(".segmented a:has-text('Mois')")]);
+  await b.addStyleTag({ content: calme });
+  assert.deepEqual([await visible(b, ".mois-ordi"), await visible(b, ".mois")], [true, false], "bureau : son propre Mois");
+  assert.equal((await b.locator(".mj").count()) % 7, 0, "des semaines entières");
+  assert.ok(await visible(b, ".mj.is-today .mj-l"), "les événements d'aujourd'hui, par leur nom");
+  await b.goto(`${s.base}/calendar?view=month&date=2026-10-15`);
+  assert.ok(await b.evaluate(() => document.documentElement.scrollHeight <= innerHeight), "cinq semaines tiennent à 1280 × 720");
+  await Promise.all([b.waitForURL(/date=2026-11-01/), b.click("[aria-label='Mois suivant']")]);
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");

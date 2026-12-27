@@ -9102,6 +9102,234 @@ html:has(.cal-rendre) {
   color: inherit;
 }
 
+/* Le Mois a deux dessins (page.html), un par appareil. */
+@media (max-width: 860px) {
+  .mois-ordi {
+    display: none;
+  }}
+
+/* Mois, ordinateur : la grille prend la hauteur de l'écran, sans la dépasser tant que ses rangées gardent 76 px
+   (le numéro et trois lignes). */
+@media (min-width: 861px) {
+  .cal-page > .mois {
+    display: none;
+  }
+
+  .main:has(.mois-ordi) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 24px;
+  }
+
+  .cal-page:has(> .mois-ordi) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .cal-page:has(> .mois-ordi) > .cal-head {
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+  }
+
+  .mois-ordi {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .mo-noms,
+  .mo-g {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .mo-noms {
+    color: var(--text-2);
+    font: 400 var(--fs-meta)/24px var(--font-ui);
+  }
+
+  .mo-noms > span {
+    padding-left: 8px;
+  }
+
+  .mo-g {
+    flex: 1;
+    grid-auto-rows: minmax(76px, 1fr);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mj {
+    container: mj / size;
+    --filet: 1px solid color-mix(in oklab, var(--text) 10%, transparent); /* --border se perd sur --surface dans Nuit, en sombre */
+    padding: 2px 3px 0;
+    overflow: hidden;
+    border-top: var(--filet);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .mj:not(:nth-child(7n + 1)) {
+    border-left: var(--filet);
+  }
+
+  .mj.is-hors {
+    background: var(--bg);
+  }
+
+  .mj a {
+    text-decoration: none;
+  }
+
+  .mj-n {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    color: var(--text);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mj.is-hors > .mj-n {
+    color: var(--text-3);
+  }
+
+  /* Aujourd'hui : en gras et en encre, jamais en couleur. */
+  .mj.is-today > .mj-n {
+    background: var(--text);
+    color: var(--bg);
+    font-weight: 700;
+  }
+
+  .mj > ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mj-l {
+    display: block;
+    overflow: hidden;
+    padding: 0 3px 0 4px;
+    border-left: 3px solid var(--ev-bar);
+    border-radius: 3px;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mj-l.is-entiere {
+    background: var(--ev-bg);
+    color: var(--ev-fg);
+  }
+
+  /* Une tâche : la case vide de la bande « À faire », à la place de la barre. */
+  .mj-l.is-tache {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .mj-l.is-tache::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border: 1.5px solid var(--accent);
+    border-radius: 3px;
+    vertical-align: -1px;
+  }
+
+  .mj-h {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .is-entiere > .mj-h {
+    color: inherit;
+  }
+
+  .mj-plus {
+    display: block;
+    margin-top: 1px;
+    padding-left: 7px;
+    border-radius: 3px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  .mj-haut {
+    display: none;
+  }
+
+  /* Seul dans son jour, un nom long passe à la ligne. */
+  .mj > ul > :only-child > .mj-l {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mj a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  /* Le numéro, cinq lignes et leurs filets. */
+  @container mj (min-height: 105px) {
+    .mj-haut { display: block; }
+    .mj-court { display: none; }
+
+    .mj > ul:has(> :nth-child(2)):not(:has(> :nth-child(3))) .mj-l {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* Case étroite : quand chacun n'a qu'une ligne, le nom d'abord ; l'heure reste dans l'infobulle, l'ordre est celui
+     du jour. */
+  @container mj (max-width: 84px) {
+    .mj > ul:has(> :nth-child(2)) .mj-h { display: none; }
+  }
+
+  @container mj (max-width: 84px) and (min-height: 105px) {
+    .mj > ul:not(:has(> :nth-child(3))) .mj-h { display: inline; }
+  }
+
+  .mois-ordi > .empty-state.cal-empty {
+    padding: 4px 16px;
+  }
+
+  @media (hover: hover) {
+    .mj-l:hover,
+    .mj-plus:hover {
+      background: color-mix(in oklab, var(--text) 8%, transparent);
+      color: var(--text);
+    }
+
+    .mj-n:hover {
+      box-shadow: 0 0 0 1px var(--border-strong);
+    }
+  }}
+
 /* ---------- 10. Réglages, connexion, erreurs ---------- */
 
 .settings {
@@ -16403,8 +16631,7 @@ html {
  * templates/calendar/page.html : Jour (frise L–D, grille horaire, ligne de l'heure dans l'accent,
  * événements dans la couleur de leur espace) et Mois (grille continue, barres fines sous chaque jour).
  * « Aujourd'hui » et « + » au-dessus de la barre (.bar-cal). Au-dessus de 860 px, l'en-tête, la frise
- * et ces boutons sont cachés : l'agenda du bureau ne change pas ; seul le Mois (adresse view=month,
- * que seul le téléphone propose) a ses styles de base. */
+ * et ces boutons sont cachés ; le Mois du bureau est à part (.mois-ordi, section 9). */
 .mois-m {
   margin-bottom: 8px;
 }

@@ -1,0 +1,26 @@
+{#- Mois, ordinateur (src/calendar/mois.rs) : des semaines entières. Une case courte montre trois lignes, une case
+    haute cinq (.mj-haut) ; « + N autres » compte ce qui manque et mène au Jour. -#}
+<div class="mois-ordi">
+  <div class="mo-noms" aria-hidden="true">{% for c in cases.iter().take(7) %}<span>{{ c.nom_jour }}</span>{% endfor %}</div>
+  <ol class="mo-g" role="list" aria-label="{{ title }}">
+    {%- for c in cases %}
+    <li class="mj{% if c.is_today %} is-today{% endif %}{% if c.hors_mois %} is-hors{% endif %}">
+      <a class="mj-n" href="/calendar?view=day&amp;date={{ c.iso }}" aria-label="{{ c.label }}"{% if c.is_today %} aria-current="date"{% endif %}>{{ c.jour }}</a>
+      {%- if !c.lignes.is_empty() %}
+      <ul role="list" aria-label="{{ c.label }}">
+        {%- for l in c.lignes %}
+        <li{% if c.reste > 0 && loop.index > 2 %} class="mj-haut"{% endif %}><a class="mj-l{% if l.entiere %} is-entiere{% endif %}{% if let Some(e) = l.espace %} is-tache" data-accent="{{ e }}{% else %} ev-c{{ l.color }}{% endif %}" href="{{ l.href }}" title="{{ l.detail }}">{% if l.espace.is_some() %}<span class="sr-only">À faire : </span>{% endif %}{% if !l.heure.is_empty() %}<span class="mj-h">{{ l.heure }}</span> {% endif %}{{ l.nom }}</a></li>
+        {%- endfor %}
+      </ul>
+      {%- if c.reste > 0 %}
+      <a class="mj-plus mj-court" href="/calendar?view=day&amp;date={{ c.iso }}" aria-label="+ {{ c.reste }} autres, {{ c.label }}">+ {{ c.reste }} autres</a>
+      {%- endif %}
+      {%- if c.reste_haut > 0 %}
+      <a class="mj-plus mj-haut" href="/calendar?view=day&amp;date={{ c.iso }}" aria-label="+ {{ c.reste_haut }} autres, {{ c.label }}">+ {{ c.reste_haut }} autres</a>
+      {%- endif %}
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ol>
+  {% if mois_vide %}<p class="empty-state is-compact cal-empty">Rien de prévu ce mois-ci</p>{% endif %}
+</div>

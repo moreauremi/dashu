@@ -106,6 +106,8 @@ La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-
 
 **Ordinateur** : le clavier va partout, et la largeur sert à montrer la suite, pas à étirer le texte.
 
+- **L'Agenda a Jour, Semaine et Mois** (Rémi, 27 décembre 2026). Le Mois de l'ordinateur (`src/calendar/mois.rs`, `templates/calendar/_mois.html`) n'est pas celui du téléphone étiré : des semaines entières qui tiennent dans l'écran, l'heure et le nom dans chaque jour, puis « + 3 autres », qui mène au Jour. Dans un jour, l'ordre de la Semaine : ce qui prend la journée, les tâches à faire, les heures.
+
 ## Mouvement
 
 Un mouvement dit d'où vient une chose et où elle va. Une seule courbe (`--ease`, 120 et 240 ms) sur ordinateur ; les valeurs d'iOS sur téléphone (`--push` 420 ms, `--morph` 360 ms). Un onglet change sans animation. Rien ne bouge pendant qu'on lit ou qu'on navigue. Avec `prefers-reduced-motion` ou le réglage de Survol (`data-motion="reduced"`), tout apparaît d'un coup : prévoir **les deux**.

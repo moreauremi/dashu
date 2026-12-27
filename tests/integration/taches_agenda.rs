@@ -299,6 +299,16 @@ async fn mois_et_module_coupe() {
     let mois = alice.get(&format!("/e/ecole{agenda}")).await.body;
     assert_eq!(mois.matches("· tâches à faire\"").count(), 1);
     assert_eq!(mois.matches("<i class=\"mb ").count(), 1);
+    // Le Mois de l'ordinateur, dans la même page : la tâche dans la case d'aujourd'hui.
+    let case = between(&mois, "<li class=\"mj is-today", "</ul>").expect("aujourd'hui");
+    assert!(
+        case.contains("aria-current=\"date\"")
+            && case.contains("title=\"À faire\u{a0}: Rendre le TP\"")
+    );
+    assert!(
+        mois.contains("aria-label=\"Mois suivant\"")
+            && mois.contains("aria-current=\"true\">Mois</a>")
+    );
 
     // Module coupé.
     alice.post("/settings/modules/tasks", &[]).await;

@@ -26,7 +26,7 @@ const MAX_COLUMNS: u8 = 4;
 /// 17 h dans un planning d'entreprise) s'affiche dans le bandeau « journée
 /// entière » de chaque jour qu'il couvre, comme le fait Google Agenda : dans
 /// la grille, il remplirait des colonnes entières et la ferait commencer à 0 h.
-const LONG_EVENT_SECONDS: i64 = 24 * 3600;
+pub(super) const LONG_EVENT_SECONDS: i64 = 24 * 3600;
 /// Dans la vue Jour, un événement de 7 h ou plus (une formation de 9 h à
 /// 17 h 30) va déjà dans le bandeau : il remplirait la page.
 const LONG_DAY_MINUTES: i64 = 7 * 60;

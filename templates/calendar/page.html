@@ -4,7 +4,7 @@
 {#- Téléphone (moins de 861 px) : l'agenda a deux vues, Jour (courbe de la semaine, grille horaire) et
     Mois (grille continue, barres fines) ; la semaine reste sur ordinateur et y retombe sur
     le Jour (verre.js). En-tête de verre, « Aujourd'hui » et « + » en bas. Style :
-    « Agenda, téléphone » (app.css). Le bureau garde l'en-tête et la grille ci-dessous. -#}
+    « Agenda, téléphone » (app.css). Le bureau garde l'en-tête et les grilles ci-dessous (Mois : _mois.html). -#}
 <div class="cal-page" data-vue="{% if is_month %}mois{% else if is_week %}semaine{% else %}jour{% endif %}" data-day-href="{{ day_href }}">
 <div class="ios-head">
   {#- data-sc d'office, sans sentinelle : la pastille d'espace reste un rond, le titre en deux lignes a sa place. -#}
@@ -28,16 +28,15 @@
 
   <div class="toolbar">
     <a class="btn btn-primary" href="{{ new_href }}">{{ crate::assets::icon("plus")|safe }}<span>Nouvel événement</span></a>
-    {% if !is_month %}
     <div class="btn-group" role="group" aria-label="Période affichée">
-      <a class="icon-btn" href="{{ prev_href }}" aria-label="{% if is_week %}Semaine précédente{% else %}Jour précédent{% endif %}">{{ crate::assets::icon("chevron-left")|safe }}</a>
+      <a class="icon-btn" href="{{ prev_href }}" aria-label="{% if is_week %}Semaine précédente{% else if is_month %}Mois précédent{% else %}Jour précédent{% endif %}">{{ crate::assets::icon("chevron-left")|safe }}</a>
       <a class="btn" href="{{ today_href }}">Aujourd'hui</a>
-      <a class="icon-btn" href="{{ next_href }}" aria-label="{% if is_week %}Semaine suivante{% else %}Jour suivant{% endif %}">{{ crate::assets::icon("chevron-right")|safe }}</a>
+      <a class="icon-btn" href="{{ next_href }}" aria-label="{% if is_week %}Semaine suivante{% else if is_month %}Mois suivant{% else %}Jour suivant{% endif %}">{{ crate::assets::icon("chevron-right")|safe }}</a>
     </div>
-    {% endif %}
     <div class="segmented" role="group" aria-label="Vue">
       <a href="{{ day_href }}"{% if !is_week && !is_month %} aria-current="true"{% endif %}>Jour</a>
       <a href="{{ week_href }}"{% if is_week %} aria-current="true"{% endif %}>Semaine</a>
+      <a href="{{ month_href }}"{% if is_month %} aria-current="true"{% endif %}>Mois</a>
     </div>
     {% if !groupe_href.is_empty() %}<a class="btn" href="{{ groupe_href }}">{{ crate::assets::icon("users")|safe }}<span>Agenda du groupe</span></a>{% endif %}
     {% if has_sources %}
@@ -67,6 +66,7 @@
   </div>
 </div>
 {% else if is_month %}
+{% include "calendar/_mois.html" %}
 <div class="mois">
   <a class="mois-plus" href="{{ earlier_href }}">Mois précédents</a>
   {%- for m in months %}
