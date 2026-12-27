@@ -123,6 +123,30 @@ async function jusqua(id, test, quoi) {
   assert.fail(`${quoi} : ${JSON.stringify(await enBase(id))}`);
 }
 
+/** Le site : une page restée coupée plus d'une minute n'écrase pas ce qu'un autre a enregistré entre-temps. */
+async function siteCoupe() {
+  const id = await note("Site", "Départ.");
+  const r = await reseau();
+  const ctx = await s.nav.newContext({ viewport: { width: 1200, height: 800 }, storageState: s.etat });
+  const p = await ctx.newPage();
+  await p.goto(`${r.base}/e/perso/notes/${id}`);
+  await p.waitForSelector(".ProseMirror");
+  await p.click(".ProseMirror");
+  r.passer("coupe");
+  await p.keyboard.type("Hors ligne. ");
+  await pause(63000);
+  await s.api("PATCH", `/notes/${id}`, { body_md: "Texte du collègue." });
+  r.passer("ok");
+  await p.waitForFunction(() => /Modifiée ailleurs/.test(document.querySelector("#save-status").textContent), null, { timeout: 25000 });
+  assert.equal((await enBase(id)).body_md, "Texte du collègue.");
+  await ctx.close();
+  r.arreter();
+  console.log("ok : le site n'écrase rien");
+}
+
+// Sur sa propre note, pendant que le reste se joue : une minute d'attente de moins.
+const site = siteCoupe();
+site.catch(() => {});
 try {
   // ---- La page : vide, stricte, en lecture tant que l'app n'a pas demandé à écrire
   let id = await note("Réseaux", "Premier paragraphe.\n\nSecond paragraphe.");
@@ -683,25 +707,7 @@ try {
   await f.fermer();
   console.log("ok : coupure longue");
 
-  // ---- Le site : une page restée coupée plus d'une minute n'écrase pas ce qu'un autre a enregistré entre-temps
-  id = await note("Site", "Départ.");
-  const r = await reseau();
-  const ctx = await s.nav.newContext({ viewport: { width: 1200, height: 800 }, storageState: s.etat });
-  const p = await ctx.newPage();
-  await p.goto(`${r.base}/e/perso/notes/${id}`);
-  await p.waitForSelector(".ProseMirror");
-  await p.click(".ProseMirror");
-  r.passer("coupe");
-  await p.keyboard.type("Hors ligne. ");
-  await pause(63000);
-  await s.api("PATCH", `/notes/${id}`, { body_md: "Texte du collègue." });
-  r.passer("ok");
-  await p.waitForFunction(() => /Modifiée ailleurs/.test(document.querySelector("#save-status").textContent), null, { timeout: 25000 });
-  assert.equal((await enBase(id)).body_md, "Texte du collègue.");
-  await ctx.close();
-  r.arreter();
-  console.log("ok : le site n'écrase rien");
-
+  await site;
   assert.deepEqual(erreurs, []);
   console.log("editeur-app.mjs : ok");
 } catch (e) {

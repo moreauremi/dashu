@@ -192,21 +192,28 @@ jobs:
       - name: Test JS des notifications après une reconnexion
         run: node tests/js/notifications.mjs
       # Les tests dans un vrai navigateur (menu des notes, préchargement, tableau de
-      # l'éditeur, feuille des espaces) : chaque test lance son propre petit serveur sur static/. Chromium
-      # vient de Debian (la machine du PC, ci-base, est une Debian 13 ; Ubuntu n'a pas
-      # ce paquet), playwright-core de npm sans télécharger de navigateur. Sur le PC
-      # seulement : GitHub (ubuntu-latest) n'a pas le paquet. Version de playwright-core
-      # essayée avec le Chromium 156 de Debian 13 (atelier, 21 déc. 2026).
-      - name: Tests navigateur (Chromium du système, playwright-core)
-        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+      # l'éditeur, feuille des espaces) : chaque test lance son propre petit serveur sur
+      # static/. Chez GitHub, le Chromium que playwright-core épingle (celui d'Ubuntu change
+      # tout seul) ; sur le PC (ci-base, Debian 13), le paquet de Debian.
+      - name: Tests navigateur (playwright-core)
         timeout-minutes: 10
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          SUR_LE_PC: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER != '' }}
         run: |
-          sudo apt-get update -q
-          sudo apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends chromium-headless-shell fonts-liberation
-          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund playwright-core@1.66.0
-          export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.66.0
+          export PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
+          if [ "$SUR_LE_PC" = true ]; then
+            sudo apt-get update -q
+            sudo apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends chromium-headless-shell fonts-liberation
+            export CHROMIUM=/usr/bin/chromium-headless-shell
+          else
+            export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/navigateur"
+            node "$PLAYWRIGHT_CORE/cli.js" install --with-deps --no-progress chromium-headless-shell
+            CHROMIUM="$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f -perm -u+x -name '*headless*shell*' | head -n 1)"
+            export CHROMIUM
+          fi
+          "$CHROMIUM" --version
+          printf 'CHROMIUM=%s\nPLAYWRIGHT_CORE=%s\n' "$CHROMIUM" "$PLAYWRIGHT_CORE" >> "$GITHUB_ENV"
           for t in menu-notes precharge editeur-tableau photo feuille verre; do node "tests/js/$t.mjs"; done
       # À chaque envoi : tout le code, `vecteurs` et `demo` compris.
       - name: cargo clippy
@@ -225,10 +232,8 @@ jobs:
       # son port et sa base ; editeur-app part en premier, il attend de vraies coupures
       # (environ 4 minutes). Un échec n'arrête pas les autres : xargs finit, puis rend 123.
       - name: Tests navigateur des pages et de l'éditeur de l'app iPhone (le vrai binaire)
-        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
         timeout-minutes: 15
         run: |
-          export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
           port=3900
           for t in editeur-app notes-ios accueil-ios verre-ios taches-ios agenda-ios fichiers-ios note-rapide depot-md \
             lecture-seule reglages-ios recherche pages-ios messages-ios deconnexion ordinateur-partage rail; do
@@ -406,9 +411,7 @@ jobs:
   # même temps que `rust` (README, « La CI sur le PC »). `publier` l'attend aussi.
   scripts:
     name: scripts de déploiement
-    # Après `rust`, pour l'ordre seulement : le PC n'a que deux machines, et `rust` et
-    # `binaires`, les plus longs, doivent les prendre dès le début.
-    needs: [changements, rust]
+    needs: changements
     if: needs.changements.outputs.scripts == 'true'
     runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
@@ -691,10 +694,9 @@ jobs:
   # (rien qu'un job puisse écrire n'est relu) et aucun droit d'écriture sur ghcr.io.
   memoire:
     name: binaire de la mémoire (${{ matrix.arch }})
-    # Après `binaires`, pour l'ordre seulement : le PC n'a que deux machines, et `rust`
-    # (le plus long) doit en avoir une dès le début. À chaque envoi : ce binaire porte
-    # presque tout le code de Survol, et memoire-update exige le commit de canal-v1.
-    needs: [changements, binaires]
+    # À chaque envoi : ce binaire porte presque tout le code de Survol, et memoire-update
+    # exige le commit de canal-v1.
+    needs: changements
     if: needs.changements.outputs.code == 'true'
     strategy:
       fail-fast: false

@@ -3921,8 +3921,7 @@ EOF
   tous="$(sed -n '/^jobs:/,$p' .github/workflows/ci.yml | grep -oE '^  [a-z][a-z0-9-]*:$' | tr -d ' :')"
   for c in $tous; do
     case "$c" in changements | publier | demo) continue ;; esac
-    case "$c" in memoire) v="[changements, binaires]" ;; scripts) v="[changements, rust]" ;; *) v=changements ;; esac
-    job_ci "$c" | grep -qxF "    needs: $v" || fail "ci.yml, job $c : attend changements"
+    job_ci "$c" | grep -qxF "    needs: changements" || fail "ci.yml, job $c : attend changements"
     for v in publier demo; do
       # demo (relancer dashu.dev) n'attend pas binaires, comme avant.
       case "$v$c" in demobinaires | demomemoire) continue ;; esac
