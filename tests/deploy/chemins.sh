@@ -80,6 +80,7 @@ done
 # La page Confidentialité promet des journaux gardés 14 jours : le réglage
 # de journald existe et les deux installeurs le posent.
 grep -qx 'MaxRetentionSec=14day' deploy/lxc/journald-dashu.conf || fail "journald-dashu.conf ne règle plus MaxRetentionSec=14day"
+grep -qx 'MaxFileSec=1day' deploy/lxc/journald-dashu.conf || fail "journald-dashu.conf ne règle plus MaxFileSec=1day"
 for installeur in deploy/lxc/dashu-update deploy/lxc/install.sh; do
   grep -q 'journald-dashu.conf' "$installeur" || fail "$installeur ne pose plus le réglage de journald"
 done
