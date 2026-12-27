@@ -249,6 +249,7 @@ try {
     assert.ok(await b2.evaluate(() => document.activeElement.matches(".board-add input[name=title]") && !document.activeElement.value), "bureau : le champ garde le focus");
   }
   // La carte ajoutée se pose (une seule, sans toucher aux autres) ; un filtre ou un rechargement n'animent rien.
+  await b2.locator(".board-card[data-new]").waitFor({ timeout: 5000 });
   assert.equal(await b2.locator(".board-card[data-new]").count(), 1, "bureau : une seule carte se pose");
   assert.equal(await b2.locator(".board-card[data-new]").evaluate((c) => getComputedStyle(c).animationName), "atelier-pose");
   // Le choix en cours porte le nom de la transition, une fois sur la page.
