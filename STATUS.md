@@ -30,6 +30,8 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 - [x] Téléphone : l'Accueil dit chaque cours une seule fois (terminés repliés, « Modifier l'Accueil » en bas) et une tâche a la même ligne sur l'Accueil, dans Tâches et sur la page d'un moment — `accueil_ios::*`, `accueil-ios.mjs`, `taches-ios.mjs`.
 - [x] CI chez GitHub, tous les jobs ensemble : 16 min 30 publication comprise (run 536).
 - [x] Le hublot (le ciel de l'heure dans un rond, avec l'aile qui vole ou se pose) à la place de l'icône grise des pages entièrement vides : Fichiers, Tâches, Agenda, Messages ; page hors ligne au ciel éteint ; bleu du jour ravivé en sombre — `hublot::*`.
+- [x] Le hublot est allumé et bouge : la colline défile sous l'aile en 45 s, halo de la couleur du ciel, lumière qui dérive, allumage en 600 ms ; aile posée, le paysage s'arrête ; image fixe avec « Réduire les animations »
+- [x] Petits effets : la ligne ajoutée se pose (tâches, fichiers), la touche pressée s'allume dans l'aide, le choix glisse sur ordinateur (vues de l'Agenda, filtres de Tâches)
 
 ## Ordinateur partagé (25 décembre 2026)
 

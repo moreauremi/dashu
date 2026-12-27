@@ -10742,10 +10742,10 @@ ol.setup-hint {
    fait) : le ciel dit l'heure, l'aile dit l'état. Sa position est dans le cadre 240 de
    l'aile ; 96 px sur téléphone, 112 px sur ordinateur.
 
-   Il est allumé et il vit, très lentement (rien ne dépasse un mouvement de 2,5 px par
+   Il est allumé et il vit, lentement (rien ne dépasse un mouvement de 5 px par
    seconde ; seuls `transform` et `opacity` bougent, aucune mise en page ne se recalcule) :
    - le paysage défile sous l'aile : un fond trois fois plus large que le rond, découpé par
-     une colline qui se répète tous les 200 % du rond, glisse d'une période en 90 s, puis
+     une colline qui se répète tous les 200 % du rond, glisse d'une période en 45 s, puis
      recommence au même point : on ne voit pas le raccord. Le ciel est un dégradé vertical :
      il ne bouge pas, seule la colline passe ;
    - une clarté tombe du haut et deux nappes de lumière dérivent à des vitesses différentes
@@ -10844,7 +10844,7 @@ ol.setup-hint {
   background:
     linear-gradient(var(--voile) 0 0),
     linear-gradient(var(--ciel));
-  animation: hublot-defile 90s linear infinite;
+  animation: hublot-defile 45s linear infinite;
 }
 
 /* Le gris de la page hors ligne, qui s'efface à l'allumage : le ciel s'« allume ». */
