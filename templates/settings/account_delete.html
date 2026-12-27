@@ -18,7 +18,7 @@
     <div class="space-actions"><a class="btn" href="{{ back }}">Retour aux réglages</a></div>
     {% else %}
     {% if own %}
-    <p>Avant tout, garde une copie de ce qui compte : <a href="/settings/donnees/export.zip" hx-boost="false" download>télécharge l'archive de tes données</a> (Réglages › Données › Exporter). Les espaces que tu as rejoints et ta mémoire n'y sont pas.</p>
+    <p>Avant tout, garde une copie de ce qui compte : <a href="/settings/donnees/export.zip" hx-boost="false" download>télécharge l'archive de tes données</a> (Réglages › Données › Exporter). Les espaces que tu as rejoints n'y sont pas.</p>
     {% endif %}
     <div class="alert alert-warn" role="alert">
       {{ crate::assets::icon("alert")|safe }}
