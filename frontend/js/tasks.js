@@ -136,6 +136,52 @@
     setTimeout(() => (dit.textContent = texte), 150);
   });
 
+  // Date d'une tâche neuve (feuille du téléphone, champ de l'ordinateur) : « Aujourd'hui » et « Demain » remplissent
+  // le champ de date, un second appui le vide. Le jour se lit au moment du clic : la page a pu rester ouverte la nuit.
+  const jourParis = (decalage) => {
+    const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()).split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + decalage)).toISOString().slice(0, 10);
+  };
+
+  function montrerQuand(form) {
+    const jour = form.elements.due_date.value;
+    let mot = jour && new Date(jour).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+    for (const choix of form.querySelectorAll("[data-quand]")) {
+      const bon = jour === jourParis(Number(choix.dataset.quand));
+      choix.setAttribute("aria-pressed", String(bon));
+      if (bon) mot = choix.textContent;
+    }
+    const bouton = form.querySelector("[data-quand-bouton]");
+    if (!bouton) return;
+    bouton.querySelector("[data-quand-mot]").textContent = mot;
+    bouton.title = mot ? `Pour : ${mot}` : "Choisir une date";
+    bouton.setAttribute("aria-label", bouton.title);
+  }
+
+  document.addEventListener("click", (event) => {
+    const choix = event.target instanceof Element && event.target.closest("[data-quand]");
+    if (!choix) return;
+    const { form } = choix;
+    const jour = jourParis(Number(choix.dataset.quand));
+    form.elements.due_date.value = form.elements.due_date.value === jour ? "" : jour;
+    montrerQuand(form);
+    const menu = choix.closest("[popover]");
+    if (!menu) return;
+    menu.hidePopover();
+    form.elements.title.focus();
+  });
+  document.addEventListener("input", (event) => {
+    if (event.target.matches?.('[action="/tasks/quick"] [name="due_date"]')) montrerQuand(event.target.form);
+  });
+
+  // Entrée dans la date : elle est choisie, le curseur revient au titre.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !event.target.matches?.(".board-add [name='due_date']")) return;
+    event.preventDefault();
+    event.target.closest("[popover]").hidePopover();
+    event.target.form.elements.title.focus();
+  });
+
   function stop() {
     if (!press) return null;
     const { card, ghost, started, target } = press;

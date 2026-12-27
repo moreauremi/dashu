@@ -4827,6 +4827,32 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   padding: 0;
 }
 
+/* La date de la tâche neuve : un calendrier seul, puis le jour choisi. */
+.task-add .btn.task-quand {
+  gap: 6px;
+  width: auto;
+  min-width: var(--control);
+  padding: 0 9px;
+  color: var(--text-2);
+}
+
+.task-quand span:empty {
+  display: none;
+}
+
+.task-quand-date {
+  padding: 6px 8px 8px;
+}
+
+.pop-menu [data-quand][aria-pressed="true"] {
+  font-weight: 600;
+}
+
+/* Dans la feuille du téléphone. */
+.task-quand-ligne .segmented {
+  margin-left: auto;
+}
+
 /* Le bouton d'ajout est le bouton principal. */
 .task-add .btn[type="submit"] {
   border-color: var(--btn);
@@ -5112,7 +5138,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   }
 
   .board-add input[type="text"] {
-    flex: 1 1 176px;
+    flex: 1 1 120px;
     min-width: 0;
     padding-right: 40px;
   }

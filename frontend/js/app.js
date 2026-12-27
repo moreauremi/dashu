@@ -2115,7 +2115,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const r = opener.getBoundingClientRect();
     const right = Math.max(8, innerWidth - r.right) / z;
     const top = above ? (r.top - 4 - menu.getBoundingClientRect().height) / z : (r.bottom + 4) / z;
-    menuSheet.replaceSync(`#${CSS.escape(menu.id)} { top: ${Math.max(8 / z, top)}px; right: ${right}px; }`);
+    menuSheet.replaceSync(`#${CSS.escape(menu.id)} { top: ${Math.max(8 / z, top)}px; ${"gauche" in menu.dataset ? `left: ${r.left / z}px; right: auto` : `right: ${right}px`}; }`);
   }
 
   // Ces événements ne remontent pas : on les écoute à la capture.

@@ -58,6 +58,14 @@
       {%- else %}
       <input type="hidden" name="space_id" value="{{ space_id }}">
       {%- endif %}
+      {#- La date, facultative : un calendrier seul, puis le jour choisi (tasks.js, « Date d'une tâche neuve »). -#}
+      <button class="btn task-quand" type="button" popovertarget="pm-board-date" aria-label="Choisir une date" title="Choisir une date" data-quand-bouton>{{ crate::assets::icon("calendar")|safe }}<span data-quand-mot></span></button>
+      <div id="pm-board-date" class="pop-menu" popover data-gauche aria-label="Date de la tâche">
+        <p class="pop-title">Pour quand ?</p>
+        <button type="button" data-quand="0" aria-pressed="false">Aujourd'hui</button>
+        <button type="button" data-quand="1" aria-pressed="false">Demain</button>
+        <label class="pop-field task-quand-date"><span>Une date</span><input type="date" name="due_date"></label>
+      </div>
       <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Ajouter une tâche" aria-label="Nouvelle tâche">
       <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>
     </form>
@@ -130,6 +138,13 @@
     <p class="sheet-head"><b id="sheet-tache-t">Nouvelle tâche</b></p>
     <input type="hidden" name="next" value="{{ here }}">
     <label class="ios-row"><span class="ios-n">Titre</span><input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Rendre le dossier"></label>
+    <div class="ios-row task-quand-ligne" role="group" aria-label="Pour quand ?"><span class="ios-n">Pour</span>
+      <div class="segmented">
+        <button type="button" data-quand="0" aria-pressed="false">Aujourd'hui</button>
+        <button type="button" data-quand="1" aria-pressed="false">Demain</button>
+      </div>
+    </div>
+    <label class="ios-row"><span class="ios-n">Date</span><input type="date" name="due_date"></label>
     <label class="ios-row"><span class="ios-n">Espace</span>
       <select name="space_id">
         {%- for space in spaces %}

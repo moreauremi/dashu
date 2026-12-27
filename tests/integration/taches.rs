@@ -163,6 +163,31 @@ async fn ajout_rapide() {
             .unwrap();
     assert_eq!((space, due), (ecole, None));
 
+    // Datée dès l'ajout : la feuille du téléphone et le champ de l'ordinateur ont le champ.
+    let page = alice.get("/e/ecole/tasks").await.body;
+    for (de, a) in [("board-add", "</form>"), ("sheet-tache-t", "</form>")] {
+        let ajout = between(&page, de, a).unwrap();
+        assert!(ajout.contains(r#"type="date" name="due_date""#), "{ajout}");
+        assert!(ajout.contains("Aujourd'hui") && ajout.contains("Demain"));
+    }
+    let demain = day(1);
+    alice
+        .post(
+            "/tasks/quick",
+            &[
+                ("title", "Rendre le plan"),
+                ("space_id", &id),
+                ("due_date", &demain),
+            ],
+        )
+        .await;
+    let due: Option<String> =
+        sqlx::query_scalar("DELETE FROM tasks WHERE title = 'Rendre le plan' RETURNING due_date")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(due, Some(demain));
+
     // Titre vide : rien. Espace d'un autre compte : 404.
     alice
         .post("/tasks/quick", &[("title", "  "), ("space_id", &id)])
