@@ -69,10 +69,9 @@
   /* Le bouton principal. */
   --btn: var(--text);
   --btn-texte: var(--bg);
-  /* Ce qu'Atelier laisse aux couleurs de la page et de l'espace, et qu'un autre thème règle : le bouton principal
-     survolé, la barre latérale, la carte « En cours » et son trait, la courbe, et « dark » pour une barre et une
+  --btn-survol: color-mix(in oklab, var(--btn) 85%, var(--bg));
+  /* Ce qu'Atelier laisse aux couleurs de la page et de l'espace, et qu'un autre thème règle : la barre latérale, la carte « En cours » et son trait, la courbe, et « dark » pour une barre et une
      carte foncées même en clair. « initial » : la règle qui lit le jeton prend sa valeur de secours. */
-  --btn-survol: initial;
   --cote: initial;
   --now: initial;
   --trait: 0px;
@@ -1497,6 +1496,14 @@ html.app-android {
     letter-spacing: 0;
   }}
 
+/* Au téléphone, un bouton se lit comme le texte autour. */
+@media (max-width: 860px) {
+  .btn {
+    font: 600 15px/20px var(--font-sys);
+    letter-spacing: 0;
+  }
+}
+
 /* Appui : la pastille s'enfonce un peu (au doigt, le survol n'existe pas). */
 .btn:not(:disabled):active {
   scale: 0.97;
@@ -1510,7 +1517,7 @@ html.app-android {
 }
 }
 
-/* Bouton principal : plein, couleur du texte, puis l'accent au survol. */
+/* Bouton principal : un seul habit partout, celui du thème ; jamais la couleur de l'espace. */
 .btn-primary {
   border-color: var(--btn);
   background: var(--btn);
@@ -1519,9 +1526,9 @@ html.app-android {
 
 @media (hover: hover) {
 .btn-primary:hover {
-  border-color: var(--btn-survol, var(--accent));
-  background: var(--btn-survol, var(--accent));
-  color: var(--on-accent);
+  border-color: var(--btn-survol);
+  background: var(--btn-survol);
+  color: var(--btn-texte);
 }
 }
 
@@ -4585,7 +4592,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   padding: 0;
 }
 
-/* Le bouton d'ajout est le bouton principal : plein, l'accent au survol. */
+/* Le bouton d'ajout est le bouton principal. */
 .task-add .btn[type="submit"] {
   border-color: var(--btn);
   background: var(--btn);
@@ -4594,9 +4601,9 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 @media (hover: hover) {
 .task-add .btn[type="submit"]:hover {
-  border-color: var(--btn-survol, var(--accent));
-  background: var(--btn-survol, var(--accent));
-  color: var(--on-accent);
+  border-color: var(--btn-survol);
+  background: var(--btn-survol);
+  color: var(--btn-texte);
 }
 }
 
@@ -9121,7 +9128,7 @@ html:has(.cal-rendre) {
 }
 
 .btn-primary:active:not(:disabled) {
-  background: color-mix(in oklab, var(--btn-survol, var(--accent)) 80%, var(--text));
+  background: color-mix(in oklab, var(--btn-survol) 80%, var(--text));
 }
 
 .btn-danger:active:not(:disabled) {
@@ -10145,7 +10152,7 @@ ol.setup-hint {
 
 @media (max-width: 860px) {
   /* Bouton rond de verre (44) : « < », partage, « … » ; avec du texte : capsule ;
-     « prom » : l'action principale, sur l'accent. */
+     « prom » : le bouton principal. */
   .gbtn {
     display: inline-flex;
     align-items: center;
@@ -10186,10 +10193,11 @@ ol.setup-hint {
 
   .gbtn-prom,
   .gbtn-prom:active {
-    background: var(--accent);
+    background: var(--btn);
     background-image: none;
-    box-shadow: 0 6px 16px -8px var(--accent);
-    color: var(--on-accent);
+    box-shadow: 0 6px 16px -8px var(--btn);
+    color: var(--btn-texte);
+    font-size: 15px;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -13357,9 +13365,9 @@ ol.month-grid {
 
 @media (hover: hover) {
 .note-add .btn[type="submit"]:hover {
-  border-color: var(--btn-survol, var(--accent));
-  background: var(--btn-survol, var(--accent));
-  color: var(--on-accent);
+  border-color: var(--btn-survol);
+  background: var(--btn-survol);
+  color: var(--btn-texte);
 }
 }
 
@@ -13859,12 +13867,13 @@ html {
     display: none;
   }
 
-  /* En édition, « OK » est l'action principale : sur l'accent. */
+  /* En édition, « OK » est le bouton principal. */
   .editor-page[data-mode="edition"] .ios-nav-fort {
-    background: var(--accent);
+    background: var(--btn);
     background-image: none;
-    box-shadow: 0 6px 16px -8px var(--accent);
-    color: var(--on-accent);
+    box-shadow: 0 6px 16px -8px var(--btn);
+    color: var(--btn-texte);
+    font-size: 15px;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -14205,21 +14214,15 @@ html {
     height: auto;
     min-height: 44px;
     padding-block: 10px;
-    font: 600 16px/20px var(--font-sys);
+    font: 600 15px/20px var(--font-sys);
     letter-spacing: 0;
     text-align: center;
     text-transform: none;
     white-space: normal;
   }
 
-  :is(.settings, :where(.main:has(> .ios-head))) .btn-primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
-
   /* Réglages et pages à en-tête de verre, même langage que Plus : lignes de 50 px, filets de 0,7 px, marge de 20 px,
-     boutons en pilule (l'action principale de la carte dans l'accent, le reste en gris), champs pleins, choix en pilules. */
+     boutons en pilule (l'action principale de la carte dans l'habit du thème, le reste en gris), champs pleins, choix en pilules. */
   #app {
     --fill: light-dark(rgb(120 120 128 / 0.12), rgb(120 120 128 / 0.24));
   }
@@ -14249,8 +14252,8 @@ html {
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) .btn-primary {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--btn);
+    color: var(--btn-texte);
   }
 
   /* Une seule action principale par carte : la dernière ; les boutons « principaux » des formulaires d'avant restent gris. */
@@ -14698,15 +14701,15 @@ html {
     height: 44px;
     padding: 0 18px;
     border: 0;
-    font: 600 16px/20px var(--font-sys);
+    font: 600 15px/20px var(--font-sys);
     letter-spacing: 0;
     text-transform: none;
   }
 
   .ios-keep .btn-primary,
   .file-view-actions .btn-primary {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--btn);
+    color: var(--btn-texte);
   }
 
   /* Fichier ouvert : « Télécharger » reste, les autres actions sont dans la feuille « … », qui ouvre les mêmes
@@ -15392,8 +15395,8 @@ html {
   }
 
   .ios-keep .btn-primary {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--btn);
+    color: var(--btn-texte);
   }
 
   /* Contraste : le lien d'un avertissement reprend sa couleur. */
@@ -16627,7 +16630,7 @@ html {
 .min-btn,
 .min-go {
   min-height: 48px;
-  font-size: 17px;
+  font-size: 15px;
 }
 
 .min-btn {
@@ -16924,7 +16927,7 @@ form[action$="/lecture-seule"] .ios-n,
   width: 100%;
   min-height: 64px;
   border-radius: 20px;
-  font: 600 17px/22px var(--font-sys);
+  font: 600 15px/20px var(--font-sys);
   letter-spacing: 0;
   cursor: pointer;
 }
@@ -16938,7 +16941,7 @@ form[action$="/lecture-seule"] .ios-n,
 .rev-choix .btn {
   min-height: 64px;
   border-radius: 20px;
-  font: 600 17px/22px var(--font-sys);
+  font: 600 15px/20px var(--font-sys);
   letter-spacing: 0;
   white-space: normal;
 }
@@ -17710,7 +17713,7 @@ li > .msg-boutons {
   }
 
   .msg-envoi .i {
-    color: var(--on-accent);
+    color: var(--btn-texte);
   }
 
   /* Capsule de recherche. */

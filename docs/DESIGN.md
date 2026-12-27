@@ -61,7 +61,8 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
   - **La couleur de l'espace garde son sens** : sur la carte « En cours », elle reste le trait, l'aile et l'heure ; sur la courbe, ce qui est passé.
   - Nuit et Forêt ont une barre latérale et une carte « En cours » **foncées même en clair** (`--fonce`, lu par `color-scheme`) : ce qu'on y pose passe tout seul aux jetons sombres.
   - Ce qui ne suit pas : la connexion et les pages sans compte (Atelier), le code, le tableau blanc, les PDF, les teintes des cours dans l'Agenda.
-- **L'accent est celui de l'espace** (`--accent`), rare : sélection, action principale, élément actif. Dans Réglages, il est neutre.
+- **L'accent est celui de l'espace** (`--accent`), rare : où je suis et maintenant (aile, jour, sélection, liens, focus). Dans Réglages, il est neutre.
+- **Un seul bouton principal** (Rémi, 27 décembre 2026) : l'habit du thème (`--btn`, noir dans Atelier), écrit en 15 px sur téléphone. Jamais la couleur de l'espace.
 - **Le rouge (`--danger`) veut dire** retard, erreur ou suppression. « Aujourd'hui » s'écrit en gras, pas en couleur : dans Perso, l'orange se confondrait avec le rouge.
 
 ## Typographie

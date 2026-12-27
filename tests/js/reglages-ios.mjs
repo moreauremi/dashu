@@ -82,11 +82,11 @@ try {
     assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings", `${chemin} : « < » vers Réglages`);
     await tient(p, chemin);
     await ecarts(p, chemin);
-    // Une seule action principale (fond d'accent) par carte.
+    // Une seule action principale (fond du bouton du thème) par carte.
     const doubles = await p.evaluate(() => {
-      const e = document.createElement("i"); e.style.background = "var(--accent)"; document.querySelector("#app").append(e);
-      const accent = getComputedStyle(e).backgroundColor; e.remove();
-      return [...document.querySelectorAll("main .card-body")].filter((c) => [...c.querySelectorAll(".btn")].filter((b) => b.checkVisibility({ contentVisibilityAuto: true }) && getComputedStyle(b).backgroundColor === accent).length > 1).map((c) => c.parentElement.id);
+      const e = document.createElement("i"); e.style.background = "var(--btn)"; document.querySelector("#app").append(e);
+      const plein = getComputedStyle(e).backgroundColor; e.remove();
+      return [...document.querySelectorAll("main .card-body")].filter((c) => [...c.querySelectorAll(".btn")].filter((b) => b.checkVisibility({ contentVisibilityAuto: true }) && getComputedStyle(b).backgroundColor === plein).length > 1).map((c) => c.parentElement.id);
     });
     assert.deepEqual(doubles, [], `${chemin} : une action principale par carte`);
     // Les champs : 16 px au moins (sinon Safari zoome à la saisie).
@@ -159,11 +159,13 @@ try {
   const accent = (sel) => p.locator(sel).evaluate((e) => getComputedStyle(e).getPropertyValue("--accent").trim());
   assert.equal(await accent("#tabbar"), await accent("#app"), "sur téléphone, Réglages a la couleur de l'espace, comme la barre");
   assert.notEqual(await accent("#app"), await p.evaluate(() => getComputedStyle(document.body).color), "l'accent n'est pas le texte (neutre du bureau)");
-  // Un interrupteur allumé et le bouton principal de la carte prennent l'accent (une sonde le résout).
+  // Un interrupteur allumé prend l'accent, le bouton principal l'habit du thème (une sonde les résout).
   const fond = (sel) => p.evaluate((q) => { const e = document.querySelector(q); return getComputedStyle(e).backgroundColor; }, sel);
   const accentRendu = await p.evaluate(() => { const e = document.createElement("i"); e.style.background = "var(--accent)"; document.querySelector("#app").append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; });
   assert.equal(await fond("#affichage input[type=checkbox]:checked"), accentRendu, "interrupteur allumé : l'accent");
-  assert.equal(await fond("#affichage button[type=submit]"), accentRendu, "bouton principal : l'accent");
+  const plein = await p.evaluate(() => { const e = document.createElement("i"); e.style.background = "var(--btn)"; document.querySelector("#app").append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; });
+  assert.notEqual(plein, accentRendu);
+  assert.equal(await fond("#affichage button[type=submit]"), plein, "bouton principal : l'habit du thème");
   assert.equal(await visible(p, "[data-tab-picker]"), false, "la barre se règle sur sa page");
 
   // ---- Barre du bas : sa page, ouverte depuis Personnaliser
