@@ -841,3 +841,50 @@ async fn deplacer_vers_ne_propose_que_ce_qui_passe() {
     assert!(!ailleurs(&mut c.eve, &ecole, "dossier=910").await);
     assert!(ailleurs(&mut c.eve, &ecole, "dossier=912").await);
 }
+
+/// Un élément en lecture seule d'un autre, rangé dans son dossier, n'empêche pas
+/// de le supprimer : il remonte comme le reste, toujours fermé et à son auteur.
+#[tokio::test]
+async fn un_element_ferme_remonte_quand_son_dossier_part() {
+    let mut c = cas().await;
+    let eve = c.app.user_id(EVE).await;
+    let bob = c.app.user_id(BOB).await;
+    let [note, fichier, ..] = c.choses.map(|(_, id)| id);
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, parent_id, name, created_at) VALUES
+               (910, {eve}, {ecole}, NULL, 'Ève', 0), (911, {eve}, {ecole}, 910, 'TP', 0);
+             UPDATE notes SET lecture_seule = 1, folder_id = 910 WHERE id = {note};
+             UPDATE files SET lecture_seule = 1, folder_id = 911 WHERE id = {fichier};",
+            ecole = c.ecole
+        ),
+    )
+    .await;
+    // Tout supprimer reste refusé.
+    let avant = photo(&c.app).await;
+    let r = c
+        .eve
+        .post("/folders/910/delete", &[("contenu", "supprimer")])
+        .await;
+    assert_eq!(r.status, StatusCode::LOCKED, "{}", r.body);
+    assert_eq!(photo(&c.app).await, avant);
+    for dossier in [910, 911] {
+        let r = c
+            .eve
+            .post(
+                &format!("/folders/{dossier}/delete"),
+                &[("contenu", "remonter")],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{dossier} : {}", r.body);
+    }
+    for (table, id) in [("notes", note), ("files", fichier)] {
+        let intact = format!(
+            "SELECT count(*) FROM {table} WHERE id = {id} AND user_id = {bob} AND space_id = {}
+               AND folder_id IS NULL AND lecture_seule = 1 AND deleted_at IS NULL",
+            c.ecole
+        );
+        assert_eq!(nombre(&c.app, &intact).await, 1, "{table}");
+    }
+}

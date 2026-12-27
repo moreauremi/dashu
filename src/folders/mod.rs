@@ -566,9 +566,9 @@ pub async fn delete(
     let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
     verrou::retirer_dossier(&mut *tx, user, id, erase, verrou::SUPPRIMER).await?;
     if !erase {
-        verrou::dossier(&mut *tx, user, id).await?;
         // Le contenu va dans le dossier du dessus (la racine de l'espace pour
-        // un dossier du premier niveau), envois en cours compris.
+        // un dossier du premier niveau), envois en cours compris. Ce qu'un autre
+        // a mis en lecture seule aussi : changé de place, jamais modifié.
         let parent = folder.parent_id;
         sqlx::query!(
             "UPDATE notes SET folder_id = ? WHERE folder_id = ?",

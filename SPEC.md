@@ -452,7 +452,7 @@ Tests : `tests/integration/lecture_seule.rs`, `tests/js/direct.mjs`, `tests/js/l
 Dans un espace partagé, **seuls l'auteur d'un élément et le propriétaire de l'espace le suppriment** : notes, fichiers, dossiers, tableaux et tâches, à la corbeille comme pour de bon. Le code : `src/verrou.rs`, contrôlé dans la transaction qui écrit. Un espace privé ne change pas.
 
 - **Partout** : site, `/api/v1`, app iPhone, connecteur Claude, barre de commandes. 423 sur le site, 403 en JSON, avec « Seul l'auteur ou le créateur du groupe peut supprimer cet élément. » ; sans accès à l'espace, 404. Les pages ne montrent pas le bouton.
-- **Dossier** : avec son contenu, il part si tout est à la personne, sous-dossiers compris. Sinon, elle transfère le contenu dans le dossier du dessus, puis le dossier, s'il est à elle, part vide ; pas s'il contient un élément en lecture seule pour elle.
+- **Dossier** : avec son contenu, il part si tout est à la personne, sous-dossiers compris. Sinon, elle transfère le contenu dans le dossier du dessus, puis le dossier, s'il est à elle, part vide. Un élément en lecture seule remonte comme le reste : il reste à son auteur, et fermé.
 - **Sortir du groupe** (ranger dans un autre espace) retire l'élément aux autres : même règle. Le ranger dans un dossier du même espace reste permis à tous. « Déplacer vers… » ne propose que ce qui est permis.
 - **Remplacer** met l'ancien à la corbeille, donc même règle : « Même nom » garde les deux, « Remplacer l'original » et « Modifier » un `.md` sont refusés sur le fichier d'un autre.
 - **Corbeille** : chaque membre voit et restaure, comme avant (sauf la lecture seule). « Vider » n'efface que ce que la personne a supprimé et a le droit d'effacer, et dit combien il en reste.
