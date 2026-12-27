@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Survol · l'appli étudiante : emploi du temps, notes de cours</title>
-<meta name="description" content="Survol réunit l'emploi du temps (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers des étudiants et alternants. Démo sans compte.">
+<title>Survol · agenda, emploi du temps, notes et tâches</title>
+<meta name="description" content="Survol réunit l'agenda (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers. Pour tes cours, ta maison ou ton asso. Démo sans compte.">
 <link rel="canonical" href="https://survol.dev/">
 <meta name="color-scheme" content="light dark">
-<meta property="og:title" content="Survol · l'appli étudiante : emploi du temps, notes de cours">
-<meta property="og:description" content="Survol réunit l'emploi du temps (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers des étudiants et alternants. Démo sans compte.">
+<meta property="og:title" content="Survol · agenda, emploi du temps, notes et tâches">
+<meta property="og:description" content="Survol réunit l'agenda (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers. Pour tes cours, ta maison ou ton asso. Démo sans compte.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://survol.dev/">
 <meta property="og:image" content="https://survol.dev/og.jpg?v=courbe">
@@ -16,8 +16,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Survol : « Toute ta semaine, au même endroit. », posé sur la courbe d'une couette à l'aube">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Survol · l'appli étudiante : emploi du temps, notes de cours">
-<meta name="twitter:description" content="Survol réunit l'emploi du temps (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers des étudiants et alternants. Démo sans compte.">
+<meta name="twitter:title" content="Survol · agenda, emploi du temps, notes et tâches">
+<meta name="twitter:description" content="Survol réunit l'agenda (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers. Pour tes cours, ta maison ou ton asso. Démo sans compte.">
 <meta name="twitter:image" content="https://survol.dev/og.jpg?v=courbe">
 <link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
@@ -39,32 +39,54 @@
 </defs></svg>
 
 <main>
-  <div class="ciel">
+  <div class="ciel tete">
     <header class="haut">
       <a class="marque" href="./" aria-label="Survol, accueil"><span></span></a>
       <nav aria-label="Navigation principale">
         <a class="lien" href="ecoles">Écoles</a>
         <a class="lien" href="tarifs">Tarifs</a>
         <a class="lien" href="captures.html">Captures</a>
-        <a class="ouvrir" href="https://app.survol.dev">Ouvrir l'app</a>
+        <a class="ouvrir" href="https://app.survol.dev">Se connecter</a>
       </nav>
     </header>
-    <p class="qui">L'appli des étudiants et des alternants. Agenda, notes, tâches, fichiers.</p>
-    <div class="matiere">
-      <h1><span class="sr-only">Toute ta semaine, au même endroit.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><text class="l1"><textPath href="#bord" startOffset="134">Toute ta semaine,</textPath></text><text class="l2"><textPath href="#bord" startOffset="134">au même endroit.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h1>
+    <div class="dire">
+      <h1><span>Agenda, notes, tâches.</span> <span>Un seul endroit.</span></h1>
+      <p class="qui">Pour tes cours, ta maison ou ton asso. <span>Seul ou à plusieurs.</span></p>
+      <p class="suite"><a class="gros" href="/demo/e/perso/">Essayer la démo, sans compte</a> <span><a href="#invitation">Demander une invitation</a> <a href="ecoles">Pour une école</a></span></p>
     </div>
-    <p class="essai"><a class="gros" href="/demo/e/perso/">Essayer la démo, sans compte</a></p>
+    <div class="scene">
+      <div class="horizon" aria-hidden="true"><svg viewBox="0 940 1080 181"><use href="#sol"/></svg></div>
+      <svg class="aile" viewBox="-60 -58 106 108" aria-hidden="true"><use href="#aile"/></svg>
+      <picture class="grande"><source media="(max-width:999px)" srcset="courbe/ecran-agenda-tel.webp" width="804" height="1648"><img src="courbe/ecran-agenda.webp" width="1840" height="1150" fetchpriority="high" alt="L'emploi du temps dans Survol, un cours par case, avec l'heure et la salle"></picture>
+    </div>
   </div>
   <section class="tour" id="fonctions" aria-labelledby="titre-tour">
-    <picture class="grande"><source media="(max-width:999px)" srcset="courbe/ecran-agenda-tel.webp" width="804" height="1648"><img src="courbe/ecran-agenda.webp" width="1840" height="1150" loading="lazy" decoding="async" alt="L'emploi du temps dans Survol, un cours par case, avec l'heure et la salle"></picture>
     <h2 id="titre-tour">Ce que tu fais dans Survol</h2>
     <ul class="blocs">
-      <li class="large"><div class="demo semaine" role="img" aria-label="Une semaine en courbe : l'aile monte jusqu'à jeudi, le jour le plus rempli."><p class="puce">10:10 Anglais, salle B12</p><p class="puce">18:30 Réunion de l'asso</p><div class="piste"><svg viewBox="0 0 700 100" preserveAspectRatio="none"><path d="M0 82C17 78.7 33 74.5 50 72C83 67.0 117 65.3 150 60C183 54.7 217 41.3 250 36C283 30.7 317 24.0 350 24C383 24.0 417 38.4 450 48C483 57.6 517 84.0 550 84C583 84.0 617 84.0 650 84C667 84.0 683 86.7 700 88V100H0Z"/></svg><div class="pos"><svg viewBox="-60 -58 106 108"><use href="#aile"/></svg></div></div><div class="jours"><span>lun.<b>2</b></span><span>mar.<b>3</b></span><span>mer.<b>5</b></span><span class=auj>jeu.<b>6</b></span><span>ven.<b>4</b></span><span>sam.<b>1</b></span><span>dim.<b>1</b></span></div></div><h3>Tes cours, toujours à jour.</h3></li>
-      <li><div class="demo" role="img" aria-label="Une note de rendez-vous qui s'écrit, ligne après ligne."><div class="fiche"><p class="titre">Rendez-vous Mme Perrin</p><p class="tape p1"><span>Peinture du salon, en blanc</span></p><p class="tape p2"><span>Elle veut un devis lundi</span></p><p class="tape p3"><span>La rappeler jeudi, 14 h</span></p></div></div><h3>Tes notes, au propre.</h3></li>
-      <li><div class="demo" role="img" aria-label="Trois tâches cochées l'une après l'autre ; l'aile se pose quand tout est fait."><div class="fiche"><p class="tache t1"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Appeler le plombier</span></p><p class="tache t2"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Relire l'exposé</span></p><p class="tache t3"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Réserver la salle</span></p></div><p class="fini"><svg viewBox="-60 -58 106 108"><use href="#aile"/></svg><span>Tout est fait.</span></p></div><h3>Tes tâches, une par une.</h3></li>
-      <li class="large"><div class="demo" role="img" aria-label="Une note partagée : Inès et Karim écrivent chacun leur ligne en même temps."><div class="fiche duo"><p class="titre">Fête du quartier</p><p class="tape ines"><span>Tables : la mairie</span><i><b>Inès</b></i></p><p class="tape karim"><span>Gâteaux : la classe</span><i><b>Karim</b></i></p></div></div><h3>La même note, à deux.</h3></li>
-      <li class="large"><div class="demo" role="img" aria-label="Trois espaces séparés, École, Entreprise et Perso, chacun avec ses affaires."><div class="choix"><i></i><span>École</span><span>Entreprise</span><span>Perso</span></div><div class="espaces"><div class="fiche e1"><p>Exposé d'histoire<small>vendredi</small></p><p>Anglais, salle B12<small>10:10</small></p></div><div class="fiche e2"><p>Devis Mme Perrin<small>lundi</small></p><p>Réunion d'équipe<small>9:00</small></p></div><div class="fiche e3"><p>Anniversaire de Lou<small>samedi</small></p><p>Plombier<small>jeudi</small></p></div></div></div><h3>École, entreprise, perso.</h3></li>
-      <li><div class="demo" role="img" aria-label="Un fichier arrive en haut de la liste ; les autres lui laissent la place."><div class="liste-f"><p class="fiche neuf">Statuts de l'asso<small>PDF</small></p><p class="fiche">Exposé, plan<small>DOCX</small></p><p class="fiche">Bail de l'appartement<small>PDF</small></p></div></div><h3>Tes fichiers, à leur place.</h3></li>
+      <li class="large"><div class="demo semaine" role="img" aria-label="Une semaine en courbe : l'aile monte jusqu'à jeudi, le jour le plus rempli."><p class="puce">10:10 Anglais, salle B12</p><p class="puce">18:30 Réunion de l'asso</p><div class="piste"><svg viewBox="0 0 700 100" preserveAspectRatio="none"><path d="M0 82C17 78.7 33 74.5 50 72C83 67.0 117 65.3 150 60C183 54.7 217 41.3 250 36C283 30.7 317 24.0 350 24C383 24.0 417 38.4 450 48C483 57.6 517 84.0 550 84C583 84.0 617 84.0 650 84C667 84.0 683 86.7 700 88V100H0Z"/></svg><div class="pos"><svg viewBox="-60 -58 106 108"><use href="#aile"/></svg></div></div><div class="jours"><span>lun.<b>2</b></span><span>mar.<b>3</b></span><span>mer.<b>5</b></span><span class=auj>jeu.<b>6</b></span><span>ven.<b>4</b></span><span>sam.<b>1</b></span><span>dim.<b>1</b></span></div></div><h3>Tes cours, toujours à jour.</h3><p>Ton lien Pronote ou Hyperplanning, et tes propres rendez-vous.</p></li>
+      <li><div class="demo" role="img" aria-label="Trois tâches cochées l'une après l'autre ; l'aile se pose quand tout est fait."><div class="fiche"><p class="tache t1"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Appeler le plombier</span></p><p class="tache t2"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Relire l'exposé</span></p><p class="tache t3"><i><svg viewBox="0 0 24 24"><path d="M19 7 10 17l-5-5"/></svg></i><span>Réserver la salle</span></p></div><p class="fini"><svg viewBox="-60 -58 106 108"><use href="#aile"/></svg><span>Tout est fait.</span></p></div><h3>Tes tâches, une par une.</h3><p>Avec une date, et un rappel sur ton téléphone.</p></li>
+      <li class="f"><div class="demo" role="img" aria-label="Un fichier arrive en haut de la liste ; les autres lui laissent la place."><div class="liste-f"><p class="fiche neuf">Statuts de l'asso<small>PDF</small></p><p class="fiche">Exposé, plan<small>DOCX</small></p><p class="fiche">Bail de l'appartement<small>PDF</small></p></div></div><h3>Tes fichiers, à leur place.</h3><p>Par matière, à côté de tes notes.</p></li>
+      <li class="large"><div class="demo" role="img" aria-label="Une note partagée : Inès et Karim écrivent chacun leur ligne en même temps."><div class="fiche duo"><p class="titre">Fête du quartier</p><p class="tape ines"><span>Tables : la mairie</span><i><b>Inès</b></i></p><p class="tape karim"><span>Gâteaux : la classe</span><i><b>Karim</b></i></p></div></div><h3>La même note, à deux.</h3><p>Tes notes, au propre. À plusieurs, tu vois qui écrit.</p></li>
+    </ul>
+  </section>
+
+  <section class="tour" aria-labelledby="titre-pour">
+    <h2 id="titre-pour">Pour qui</h2>
+    <p class="chapo">École, entreprise, perso. Un espace pour chaque chose, et tu choisis ce que tu partages.</p>
+    <ul class="scenes">
+      <li><div class="fiche"><p>Exposé d'histoire<small>vendredi</small></p><p>Anglais, salle B12<small>10:10</small></p></div><h3>Tes cours</h3><p>Inès suit ses cours, écrit ses notes et rend son exposé vendredi. Son alternance a son propre espace.</p></li>
+      <li><div class="fiche maison"><p>Plombier<small>jeudi</small></p><p>Anniversaire de Lou<small>samedi</small></p></div><h3>Ta maison</h3><p>Karim et Lou partagent un espace : le plombier de jeudi, la liste des courses et le bail.</p></li>
+      <li><div class="fiche asso"><p>Fête du quartier<small>2 mai</small></p><p>Réserver la salle<small>lundi</small></p></div><h3>Ton asso</h3><p>Le bureau prépare la fête : une note écrite ensemble, les tâches de chacun et les statuts.</p></li>
+    </ul>
+  </section>
+
+  <section class="tour" aria-labelledby="titre-toi">
+    <h2 id="titre-toi">Ce qui est à toi</h2>
+    <ul class="atoi">
+      <li><h3>Tu peux partir avec tout.</h3><p>Un export ZIP : tes notes en Markdown, tes fichiers, tes tâches et ton agenda.</p></li>
+      <li><h3>Ni publicité, ni profilage.</h3><p>Rien n'est vendu. Un seul cookie : celui qui te garde connecté. <a href="https://app.survol.dev/confidentialite">Lire la page Confidentialité</a></p></li>
+      <li><h3>Le code est public.</h3><p>Chacun peut le lire, ou installer Survol chez soi. <a href="https://github.com/moreauremi/dashu">Voir le code</a></p></li>
+      <li><h3>Une seule personne derrière.</h3><p>C'est elle qui fait tourner Survol, et c'est elle qui répond au support.</p></li>
     </ul>
   </section>
 
@@ -111,15 +133,25 @@ docker run -d --name dashu -p 3000:3000 -v dashu:/data ghcr.io/moreauremi/dashu<
     </div></details>
   </section>
 
-  <section class="fin-page" aria-labelledby="titre-fin">
-    <div class="matiere">
-      <h2 id="titre-fin"><span class="sr-only">Prends de la hauteur.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><use class="sol" href="#sol"/><text class="l2"><textPath href="#bord" startOffset="134">Prends de la hauteur.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h2>
+  <section class="tour invitation" id="invitation" aria-labelledby="titre-invitation">
+    <h2 id="titre-invitation">Demander une invitation</h2>
+    <div>
+      <p>La démo t'a plu ? Écris ton prénom et ce que tu veux faire avec Survol, rien de plus.</p>
+      <p>Les places sont données peu à peu. Chaque demande est lue, puis acceptée une par une, sans délai promis. Aucun paiement n'est demandé aujourd'hui.</p>
+      <p><a class="gros" href="mailto:support@survol.dev?subject=Demande%20d%27invitation%20%C3%A0%20Survol&amp;body=Bonjour%2C%0D%0A%0D%0AMon%20pr%C3%A9nom%20%3A%20%0D%0ACe%20que%20je%20veux%20faire%20avec%20Survol%20%3A%20%0D%0A">Écrire ma demande</a></p>
+      <p class="secours">Rien ne s'ouvre ? Copie cette adresse : <span class="adresse">support@survol.dev</span></p>
     </div>
+  </section>
+
+  <section class="ciel fin-page" aria-labelledby="titre-fin">
+    <div class="matiere">
+      <h2 id="titre-fin"><span class="sr-only">Prends de la hauteur.</span><svg class="courbe" viewBox="0 880 1080 240" aria-hidden="true"><text class="l2"><textPath href="#bord" startOffset="134">Prends de la hauteur.</textPath></text><g class="vol"><use href="#aile"/></g></svg></h2>
+    </div>
+    <p class="essai"><a class="gros" href="/demo/e/perso/">Essayer la démo, sans compte</a> <a class="gros" href="#invitation">Demander une invitation</a></p>
   </section>
 </main>
 
 <footer class="pied">
-  <p><a class="gros" href="/demo/e/perso/">Essayer la démo</a></p>
   <nav aria-label="Pied de page">
     <a href="emploi-du-temps.html">Emploi du temps</a>
     <a href="notes-de-cours.html">Notes de cours</a>
