@@ -484,6 +484,25 @@ async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Opt
     sqlx::query!("DELETE FROM quota_changes WHERE lower(email) = ?", email)
         .execute(&mut *tx)
         .await?;
+    // Le lien de vérification d'une école ne connaît que l'adresse. Ouvert, il
+    // part ; utilisé, il compte encore dans le plafond du lien, sans l'adresse.
+    sqlx::query("DELETE FROM email_tokens WHERE email = ? AND used_at IS NULL")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE email_tokens SET email = '' WHERE email = ?")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+    // Son numéro peut resservir : il part aussi de là où la cascade ne va pas.
+    for sql in [
+        "UPDATE notes SET deleted_by = NULL WHERE deleted_by = ?",
+        "UPDATE files SET deleted_by = NULL WHERE deleted_by = ?",
+        "UPDATE folders SET deleted_by = NULL WHERE deleted_by = ?",
+        "UPDATE signalements SET cible_id = -id WHERE cible_type = 'profil' AND cible_id = ?",
+    ] {
+        sqlx::query(sql).bind(user).execute(&mut *tx).await?;
+    }
     // Suspendu : l'empreinte de son adresse reste (`empreintes`), rien d'autre.
     // Éteint (`SIGNALEMENT_ACTIF`), rien : la Confidentialité ne l'annonce pas.
     if state.config.signalement {

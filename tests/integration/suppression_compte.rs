@@ -620,3 +620,64 @@ async fn ni_l_api_ni_mcp_ne_suppriment_un_compte() {
     );
     assert!(exists(&app, BOB).await);
 }
+
+/// Là où la cascade ne va pas : l'adresse d'un lien de vérification déjà
+/// utilisé, « supprimé par » dans la corbeille d'un autre, et le profil signalé.
+#[tokio::test]
+async fn ni_l_adresse_ni_le_numero_du_compte_ne_restent() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (alice_id, bob_id) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let slug = app.share_space(ALICE, "ecole", BOB).await;
+    let note = note_in(&mut bob, &slug, "Jetée par Bob").await;
+    bob.post(&format!("/notes/{note}/delete"), &[]).await;
+    let supprime_par = "SELECT count(*) FROM notes WHERE deleted_by = ?";
+    assert_eq!(count(&app, supprime_par, bob_id).await, 1);
+    let ecole = app.space_id(ALICE, "ecole").await;
+    for sql in [
+        "INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, created_at,
+                            updated_at, deleted_at, deleted_by)
+         VALUES (?1, ?3, 'a', 'b', 0, 'c', 'd', 0, 0, 1, ?2)",
+        "INSERT INTO folders (user_id, space_id, name, created_at, deleted_at, deleted_by)
+         VALUES (?1, ?3, 'a', 0, 1, ?2)",
+        "INSERT INTO signalements (created_at, auteur_id, cible_type, cible_id, vise_id, motif)
+         VALUES (0, ?1, 'profil', ?2, ?2, 'autre')",
+        "INSERT INTO email_tokens (token_hash, kind, email, created_at, expires_at, used_at)
+         VALUES ('utilise', 'inscription_org', 'bob@example.test', 0, 1, 1),
+                ('ouvert', 'inscription_org', 'bob@example.test', 0, 9999999999, NULL),
+                ('autre', 'inscription_org', 'alice@example.test', 0, 1, 1)",
+    ] {
+        sqlx::query(sql)
+            .bind(alice_id)
+            .bind(bob_id)
+            .bind(ecole)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+
+    let done = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(done.location(), "/login?compte=supprime", "{}", done.body);
+
+    for sql in [
+        supprime_par,
+        "SELECT count(*) FROM files WHERE deleted_by = ?",
+        "SELECT count(*) FROM folders WHERE deleted_by = ?",
+        "SELECT count(*) FROM signalements WHERE cible_id = ?1 OR vise_id = ?1",
+    ] {
+        assert_eq!(count(&app, sql, bob_id).await, 0, "{sql}");
+    }
+    // Le signalement et la corbeille d'Alice restent ; le lien utilisé compte
+    // encore, sans l'adresse.
+    let n = "SELECT (SELECT count(*) FROM signalements WHERE auteur_id = ?1)
+                  + (SELECT count(*) FROM files WHERE deleted_at = 1 AND user_id = ?1)";
+    assert_eq!(count(&app, n, alice_id).await, 2);
+    let liens: Vec<(String, String)> =
+        sqlx::query_as("SELECT token_hash, email FROM email_tokens ORDER BY token_hash")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    let attendu = [("autre", ALICE), ("utilise", "")].map(|(a, b)| (a.into(), b.into()));
+    assert_eq!(liens, attendu);
+}
