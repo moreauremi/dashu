@@ -6,7 +6,7 @@
 //! dans les logs, ni dans les messages d'erreur, ni en entier dans l'interface.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use sqlx::SqlitePool;
@@ -27,6 +27,8 @@ const PARTAGE_RELU: i64 = 5 * 60;
 /// Au plus 3 redirections (Hyperplanning et d'autres serveurs de campus en
 /// font une ou deux), suivies à la main par [`fetch`].
 const MAX_REDIRECTIONS: usize = 3;
+/// Un agenda entier, redirections comprises (chaque requête a déjà ses 20 s).
+const DELAI_FLUX: Duration = Duration::from_secs(30);
 
 /// Résolveur DNS du client iCal : il refuse toute adresse non publique.
 /// `validate_url` ne juge que le nom saisi ; seule l'adresse réellement
@@ -129,10 +131,23 @@ async fn sync_all(state: &AppState) {
             return;
         }
     };
-    for source in sources {
+    par_quatre(sources, |source| async move {
         // Les erreurs sont enregistrées sur la source par sync_source.
         let _ = sync_source(state, source.id, &source.ical_url).await;
-    }
+    })
+    .await;
+}
+
+/// Quatre à la fois : le serveur d'une école en panne ne retarde plus d'autant les agendas de tous les autres.
+async fn par_quatre<T, F: Future<Output = ()>>(liste: Vec<T>, faire: impl Fn(T) -> F) {
+    let file = Mutex::new(liste.into_iter());
+    let suivant = || file.lock().expect("file des agendas").next();
+    let travailler = || async {
+        while let Some(element) = suivant() {
+            faire(element).await;
+        }
+    };
+    tokio::join!(travailler(), travailler(), travailler(), travailler());
 }
 
 /// Un agenda que « Relire » relit.
@@ -203,7 +218,9 @@ pub(crate) async fn relire(state: &AppState, agendas: &[ARelire]) -> usize {
 
 /// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
 pub async fn lire(url: &str) -> Result<Flux, Echec> {
-    let text = fetch(&ICAL_HTTP, url).await?;
+    let text = tokio::time::timeout(DELAI_FLUX, fetch(&ICAL_HTTP, url))
+        .await
+        .map_err(|_| Echec::Delai)??;
     ical::analyser(&text, time::now()).map_err(|message| {
         if message == ical::INCOMPLET {
             Echec::Incomplet
@@ -501,6 +518,28 @@ pub fn mask_url(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn quatre_agendas_a_la_fois_et_chacun_une_fois() {
+        let en_cours = Mutex::new((0, 0));
+        let faits = Mutex::new(Vec::new());
+        let (en_cours, faits) = (&en_cours, &faits);
+        par_quatre((0..10).collect(), |n: i32| async move {
+            {
+                let mut e = en_cours.lock().unwrap();
+                e.0 += 1;
+                e.1 = e.1.max(e.0);
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            en_cours.lock().unwrap().0 -= 1;
+            faits.lock().unwrap().push(n);
+        })
+        .await;
+        assert_eq!(en_cours.lock().unwrap().1, 4);
+        let mut faits = faits.lock().unwrap().clone();
+        faits.sort();
+        assert_eq!(faits, (0..10).collect::<Vec<_>>());
+    }
 
     #[test]
     fn url_https_publique_acceptee() {
