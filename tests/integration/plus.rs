@@ -139,6 +139,10 @@ async fn un_outil_reserve_n_apparait_que_pour_un_compte_autorise() {
     );
     // Pas de droit : rien, nulle part.
     assert!(!plus(&bob.get("/e/entreprise/plus").await.body).contains(&"1life".to_string()));
+    // L'export le dit à ce compte seulement : ses fiches n'y sont pas.
+    let fiches = "Les fiches 1Life n'y sont pas.";
+    assert!(alice.get("/settings/donnees").await.body.contains(fiches));
+    assert!(!bob.get("/settings/donnees").await.body.contains(fiches));
 }
 
 #[tokio::test]

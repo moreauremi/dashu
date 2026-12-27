@@ -804,7 +804,7 @@
     <div class="card-body">
       <p>Une archive ZIP de tout ce qui t'appartient : tes notes en Markdown, tes fichiers avec leur nom, rangés par espace et par dossier, tes tâches (tableur) et tes événements (agenda à importer).</p>
       <div><a class="btn" href="/settings/donnees/export.zip" hx-boost="false" download>{{ crate::assets::icon("download")|safe }}Télécharger l'archive</a></div>
-      <p class="hint">Les espaces que tu as rejoints, la corbeille et Temporaire n'y sont pas. Sans compression : l'archive fait à peu près la taille de tes fichiers ; elle s'écrit pendant le téléchargement.</p>
+      <p class="hint">Les espaces que tu as rejoints, la corbeille et Temporaire n'y sont pas.{% if onelife %} Les fiches 1Life n'y sont pas.{% endif %} Sans compression : l'archive fait à peu près la taille de tes fichiers ; elle s'écrit pendant le téléchargement.</p>
     </div>
   </section>
 

@@ -1448,3 +1448,16 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 
 - [x] Essai de 50 minutes, 150 pages ouvertes : pic à 192 Mio, sans erreur. `MemoryHigh` à 384 Mo et `MemoryMax` à 512 Mo dans l'unité (accord de Rémi). Les plafonds des notes et tableaux ouverts ne changent pas.
 - [x] Posé à chaud sur le serveur en ligne par Rémi le 27 décembre (`systemctl set-property`), valeurs relues.
+
+## Version ordinateur revue (27 décembre 2026)
+
+- [x] Tâches : colonnes de même hauteur et de 240 px au moins, retard en toutes lettres, ajout à la suite.
+- [x] Supprimer une note ou un fichier : plus de question, « Annuler » dans le message. La question reste dans un groupe et pour un fichier de Temporaire.
+- [x] Agenda : vue Mois sur ordinateur ; noms de cours entiers dans la semaine. Limite : trois cours de front ou plus restent coupés.
+- [x] Formulaires d'un événement et d'une tâche sur deux colonnes, erreur sous le champ. Un formulaire validé avant htmx attend au lieu de partir dans l'adresse.
+- [x] En-têtes sur une ligne, filtres à l'habit du sélecteur, aujourd'hui en gras et en encre, île des espaces centrée sur l'écran.
+- [x] Touches visibles dans le menu, « ? » ouvre leur liste, commandes en français, « / » cherche.
+- [x] Téléphone : un seul « + » dans Fichiers, page Plus et Agenda allégés.
+- [x] Deux envois rapprochés : la jauge ne prend plus la place de la liste (cause de l'essai `fichiers-ios` instable).
+- [x] La page d'export dit que les fiches 1Life n'y sont pas, à qui a cet outil.
+- [ ] Non essayé : Safari, Firefox, vrai iPhone, lecteur d'écran.

@@ -153,6 +153,8 @@ struct SettingsPage {
     menus: Vec<MenuEntry>,
     /// Administrateur d'une école : le menu « Gérer l'école » (`/ecole`) s'ajoute.
     ecole: bool,
+    /// Le compte a l'outil 1Life : l'export dit que ses fiches n'y sont pas.
+    onelife: bool,
     /// Le compte a des applications autorisées et des jetons (menu Connexions).
     connexions: bool,
     /// Écran de lancement gardé (menu Personnaliser).
@@ -403,6 +405,7 @@ async fn render(
         index,
         menus,
         ecole: crate::ecole::require_org_admin(&ctx).is_ok(),
+        onelife: ctx.tools.tool("1life").is_some(),
         launch_screen: ctx.user.launch_screen,
         compte_ecole: ctx.user.organisation_id.is_some(),
         ma_couleur: String::new(),
