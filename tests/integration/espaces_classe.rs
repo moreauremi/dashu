@@ -49,7 +49,7 @@ async fn un_vrai_nom_avant_la_premiere_invitation() {
     let page = alice.get(&membres).await.body;
     assert!(page.contains(r#"name="nom""#));
     // Ce que chaque membre pourra faire se lit avant le bouton, une seule fois.
-    let phrase = "chaque membre peut supprimer ou partager le contenu des autres";
+    let phrase = "chaque membre peut modifier ou partager le contenu des autres";
     assert_eq!(page.matches(phrase).count(), 1);
     assert!(page.find(phrase) < page.find(">Inviter</button>"));
 

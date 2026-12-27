@@ -41,7 +41,7 @@
                   hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">{{ essai.membre }}</textarea>
         <span id="invite-hint" class="hint">Par @nom ou par adresse, une personne par ligne (60 au plus à la fois). Chacune doit déjà s'être connectée une fois, et accepte l'invitation depuis son Accueil.</span>
       </label>
-      <p class="hint">Dans un groupe, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>
+      <p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres ; seuls l'auteur et le créateur du groupe peuvent le supprimer.</p>
       <div><button class="btn btn-primary" type="submit">Inviter</button></div>
     </form>
     <div id="invite-results" aria-live="polite"></div>
@@ -71,7 +71,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% if !space.mine %}<p class="hint">Dans un groupe, chaque membre peut supprimer ou partager le contenu des autres ; la corbeille permet de restaurer.</p>{% endif %}
+    {% if !space.mine %}<p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres ; seuls l'auteur et le créateur du groupe peuvent le supprimer.</p>{% endif %}
 
     {% if space.mine %}
     {% if !pending.is_empty() %}

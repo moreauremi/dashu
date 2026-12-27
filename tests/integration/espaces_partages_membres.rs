@@ -298,7 +298,7 @@ async fn un_membre_ne_gere_pas_l_espace() {
     assert!(
         members
             .body
-            .contains("chaque membre peut supprimer ou partager le contenu des autres")
+            .contains("chaque membre peut modifier ou partager le contenu des autres")
     );
     // Le propriétaire, lui, ne « quitte » pas.
     let mut alice = app.logged_in(ALICE).await;
