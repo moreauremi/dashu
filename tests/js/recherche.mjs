@@ -153,7 +153,7 @@ try {
   await p.keyboard.press("Escape");
   await p.goto(`${s.base}/e/perso/tasks`);
   // Le focus revient où il était : au lien du menu qui l'a ouverte (Entrée).
-  const lien = p.locator(".sidebar a[data-aide]");
+  const lien = p.locator(".sidebar a[data-aide]:not([hidden])");
   await lien.focus();
   await p.keyboard.press("Enter");
   await p.waitForSelector("#aide[open]");
@@ -204,7 +204,7 @@ try {
   const connecte = await s.nav.newContext({ javaScriptEnabled: false, storageState: s.etat });
   p = await connecte.newPage();
   await p.goto(`${s.base}/e/perso/tasks`);
-  await Promise.all([p.waitForURL(/\/aide$/), p.click(".sidebar a[data-aide]")]);
+  await Promise.all([p.waitForURL(/\/aide$/), p.click(".sidebar a[data-aide]:not([hidden])")]);
   assert.ok((await p.locator("details").count()) >= 5);
   await connecte.close();
 
