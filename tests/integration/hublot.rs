@@ -90,6 +90,9 @@ async fn agenda_et_messages_vides() {
     .execute(&app.state.db)
     .await
     .unwrap();
-    let rempli = alice.get("/e/ecole/calendar?view=week&date=2026-12-07").await.body;
+    let rempli = alice
+        .get("/e/ecole/calendar?view=week&date=2026-12-07")
+        .await
+        .body;
     assert_eq!(hublots(&rempli), 0);
 }
