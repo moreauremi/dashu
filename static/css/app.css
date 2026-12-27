@@ -527,9 +527,8 @@ mark {
 }
 
 /* La barre latérale occupe la colonne de gauche, le contenu celle de droite.
-   L'île flotte par-dessus (voir .island) et s'étend sur les deux colonnes :
-   elle se centre ainsi sur toute la fenêtre, au même endroit que la barre
-   soit fixée, flottante ou, sur téléphone, cachée. */
+   L'île flotte par-dessus (voir .island), centrée sur l'écran : elle ne bouge
+   pas quand la barre se détache ou que le rail du jour s'ouvre. */
 .app > .sidebar {
   grid-column: 1;
   grid-row: 1;
@@ -646,7 +645,6 @@ html.app-android {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .app[data-sidebar="floating"] > .island,
   .app[data-sidebar="floating"] > .main {
     grid-column: 1;
   }
@@ -713,6 +711,10 @@ html.app-android {
   align-items: center;
   gap: 2px;
   height: 44px;
+  /* Beaucoup d'espaces, peu de place : elle défile au lieu de passer sur la barre ou sous le rail. */
+  max-width: calc(100vw / var(--zoom, 1) - 2 * max(var(--sidebar-w), var(--rail-w, 0px)) - 32px);
+  overflow-x: auto;
+  scrollbar-width: none;
   margin-top: 16px;
   padding: 4px;
   border-radius: 999px;
@@ -18496,11 +18498,6 @@ li > .msg-boutons {
 
   .app[data-rail][data-sidebar="floating"] {
     grid-template-columns: minmax(0, 1fr) var(--rail-w);
-  }
-
-  /* L'île se centre sur la page, sans le rail. */
-  .app[data-rail] > .island {
-    grid-column: 1 / -2;
   }
 
   .app[data-rail] > .jobs-indicator {
