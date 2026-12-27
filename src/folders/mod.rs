@@ -672,10 +672,14 @@ pub async fn move_folder(
         .as_deref()
         .map(|n| web::local_path(Some(n)).to_string())
         .unwrap_or_else(|| view_url(&target.slug, parent_id));
-    match move_to(&state.db, user, id, target, parent_id).await? {
-        Moved::Same => {}
-        Moved::Done(message) => ctx.flash_ok(message).await?,
-        Moved::Refused(message) => ctx.flash_error(message).await?,
+    match move_to(&state.db, user, id, target, parent_id).await {
+        Ok(Moved::Same) => {}
+        Ok(Moved::Done(message)) => ctx.flash_ok(message).await?,
+        // Le glisser recharge la page sans lire la réponse : le refus s'y dit.
+        Ok(Moved::Refused(message)) | Err(AppError::Protege(message)) => {
+            ctx.flash_error(message).await?
+        }
+        Err(autre) => return Err(autre),
     }
     Ok(see_other(&back))
 }
@@ -694,7 +698,8 @@ pub(crate) enum Moved {
 /// Déplace un dossier accessible, avec ses notes, ses fichiers et ses
 /// sous-dossiers, à la racine d'un espace accessible (`target`) ou dans un
 /// dossier de cet espace. 404 si le dossier ou le dossier de destination
-/// n'est pas accessible. Aussi pour l'API.
+/// n'est pas accessible, [`AppError::Protege`] si le compte n'a pas le droit de
+/// le sortir de son espace. Aussi pour l'API.
 pub(crate) async fn move_to(
     db: &SqlitePool,
     user: i64,
@@ -756,10 +761,7 @@ pub(crate) async fn move_to(
     }
 
     if target.id != folder.space_id {
-        match verrou::retirer_dossier(&mut *tx, user, id, true, verrou::SORTIR).await {
-            Err(AppError::Protege(message)) => return Ok(Moved::Refused(message)),
-            autre => autre?,
-        }
+        verrou::retirer_dossier(&mut *tx, user, id, true, verrou::SORTIR).await?;
     }
     sqlx::query!(
         "UPDATE folders SET space_id = ?, parent_id = ? WHERE id = ?",

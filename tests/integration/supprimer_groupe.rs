@@ -354,7 +354,7 @@ async fn sortir_du_groupe_suit_la_meme_regle() {
                 Some(&t),
             )
             .await;
-        assert!(statut.is_client_error(), "{sorte} : {corps}");
+        assert_eq!(statut, StatusCode::FORBIDDEN, "{sorte} : {corps}");
         assert!(corps.to_string().contains("sortir"), "{sorte} : {corps}");
         assert_eq!(photo(&c.app).await, avant, "{sorte}");
     }
