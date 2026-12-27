@@ -3,7 +3,7 @@
 //! recherche ou un filtre sans résultat. Rien ici ne dépend de l'heure : on
 //! compte les hublots, on ne lit pas leur ciel.
 
-use crate::common::{ALICE, TestApp};
+use crate::common::{ALICE, BOB, TestApp};
 
 fn hublots(page: &str) -> usize {
     page.matches("class=\"hublot\"").count()
@@ -77,9 +77,6 @@ async fn agenda_et_messages_vides() {
     let agenda = alice.get("/e/ecole/calendar").await.body;
     assert!(agenda.contains("Aucun agenda dans l"));
     assert_eq!(hublots(&agenda), 1);
-    // Messages : la liste se remplit côté navigateur, le bloc « aucune conversation » porte le hublot.
-    assert_eq!(hublots(&alice.get("/messages").await.body), 1);
-
     // Une tâche datée suffit à remplir l'Agenda.
     let (user, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
     sqlx::query(
@@ -95,4 +92,27 @@ async fn agenda_et_messages_vides() {
         .await
         .body;
     assert_eq!(hublots(&rempli), 0);
+}
+
+#[tokio::test]
+async fn messages_sans_conversation() {
+    // La messagerie s'ouvre entre deux comptes qui partagent un espace.
+    let app = TestApp::new().await;
+    for (email, prenom) in [(ALICE, "Alice"), (BOB, "Bob")] {
+        app.logged_in(email).await;
+        sqlx::query(
+            "UPDATE users SET first_name = ?, last_name = 'Test', username = ? WHERE email = ?",
+        )
+        .bind(prenom)
+        .bind(format!("{}.test", prenom.to_lowercase()))
+        .bind(email)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
+    app.share_space(ALICE, "ecole", BOB).await;
+    let app = app.avec_messagerie().await;
+    let mut bob = app.logged_in(BOB).await;
+    // La liste se remplit côté navigateur : le bloc « aucune conversation » porte le hublot.
+    assert_eq!(hublots(&bob.get("/messages").await.body), 1);
 }
