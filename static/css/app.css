@@ -9334,6 +9334,12 @@ html:has(.cal-rendre) {
     min-height: 30dvh;
   }
 
+  /* Inscription et invitation : le formulaire est long, le ciel se tasse autour de l'aile, sous l'encoche. */
+  .auth-porte:has([name="adulte"]) > .erreur-ciel {
+    min-height: 0;
+    padding-top: calc(min(12vw, 54px) + env(safe-area-inset-top, 0px));
+  }
+
   .auth-porte > .auth-card {
     padding: 20px 24px calc(24px + env(safe-area-inset-bottom, 0px));
     border: 0;
