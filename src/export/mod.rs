@@ -317,12 +317,13 @@ async fn write<W: AsyncWrite + Unpin>(
     }
     zip.add_bytes("taches.csv", stamp, csv.as_bytes()).await?;
 
-    // Événements créés dans dashu.
+    // Événements créés dans dashu : ceux du compte, espaces rejoints compris.
+    // Lui seul les voit (`agenda_items`), même dans un espace partagé.
     let events = sqlx::query!(
         r#"SELECT e.id AS "id!", e.space_id, e.title, e.location, e.starts_at, e.ends_at,
                   e.all_day AS "all_day!: bool", e.updated_at
            FROM events e JOIN spaces s ON s.id = e.space_id
-           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+           WHERE e.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
            ORDER BY e.starts_at"#,
         user
     )
@@ -580,7 +581,7 @@ fn readme(email: &str, now: i64) -> String {
          notes/      une note par fichier Markdown (.md), rangées par espace et par dossier\r\n\
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
-         agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
+         agenda.ics  les événements que tu as créés dans {app}, à importer dans un agenda\r\n\
          moments.csv  tes notes et tes tâches rattachées à un événement, et les sujets que tu as corrigés, s'il y en a\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même outil éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT e.id AS \"id!\", e.space_id, e.title, e.location, e.starts_at, e.ends_at,\n                  e.all_day AS \"all_day!: bool\", e.updated_at\n           FROM events e JOIN spaces s ON s.id = e.space_id\n           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL\n           ORDER BY e.starts_at",
+  "query": "SELECT e.id AS \"id!\", e.space_id, e.title, e.location, e.starts_at, e.ends_at,\n                  e.all_day AS \"all_day!: bool\", e.updated_at\n           FROM events e JOIN spaces s ON s.id = e.space_id\n           WHERE e.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL\n           ORDER BY e.starts_at",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "2c827aefed1e5d0dcbb7bfead0bac6ca389cfc95978d455826523bc62ccec75f"
+  "hash": "2ce3d075c37c8fa95eaa43a83b9df719e220aa49060738c0f9411dd18a7260dc"
 }

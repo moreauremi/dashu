@@ -131,6 +131,16 @@ async fn l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre() {
     note(&app, BOB, "perso", None, "Secret de Bob", "x").await;
     app.share_space(BOB, "ecole", ALICE).await;
     note(&app, BOB, "ecole", None, "Note de Bob partagée", "x").await;
+    // Un événement d'Alice chez Bob : elle seule le voit, il va dans son export.
+    sqlx::query(
+        "INSERT INTO events (user_id, space_id, title, starts_at, ends_at, created_at, updated_at)
+         VALUES (?, ?, 'Rendez-vous privé', 0, 3600, 0, 0)",
+    )
+    .bind(alice_id)
+    .bind(app.space_id(BOB, "ecole").await)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
 
     let response = alice.get("/settings/donnees/export.zip").await;
     assert_eq!(response.status, StatusCode::OK);
@@ -166,6 +176,7 @@ async fn l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre() {
     let ics = String::from_utf8(entries["agenda.ics"].clone()).unwrap();
     assert!(ics.contains("SUMMARY:Cours\\, réseau\r\n"), "{ics}");
     assert!(ics.contains("DTSTART:20251208T090000Z\r\n"), "{ics}");
+    assert!(ics.contains("SUMMARY:Rendez-vous privé\r\n"), "{ics}");
 
     // Rien de Bob, ni de la corbeille.
     let everything: String = entries
@@ -188,6 +199,7 @@ async fn l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre() {
             .any(|n| n.ends_with("Note de Bob partagée.md"))
     );
     assert!(!entries.keys().any(|n| n.contains("VLAN")));
+    assert!(!String::from_utf8_lossy(&entries["agenda.ics"]).contains("Rendez-vous"));
 }
 
 #[tokio::test]
