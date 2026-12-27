@@ -26,8 +26,8 @@
 }
 
 /* Premier écran */
-.ciel{--mots:var(--encre);--haut:#fff;--ciel:#42598c,#596c9c 18%,#a293b2 34%,#b39aae 47%,#caa09b 78%;
-  position:relative;display:flex;flex-direction:column;min-height:max(100svh,calc(36vw + 195px));overflow:hidden;background:linear-gradient(var(--ciel));color:var(--haut)}
+.ciel{--mots:var(--encre);--haut:#fff;--ciel:#42598c,#596c9c 150px,#a293b2 225px,#b39aae 50%,#caa09b 78%;
+  position:relative;display:flex;flex-direction:column;min-height:max(calc(100svh - 110px),calc(36vw + 235px));overflow:hidden;background:linear-gradient(var(--ciel));color:var(--haut)}
 .haut{display:flex;align-items:center;justify-content:space-between;padding:20px var(--marge) 0}
 .marque{display:block;margin-left:-8px;padding:6px 0}
 .marque span{display:block;width:116px;height:40px;background:currentColor;-webkit-mask:url(logo-noir.svg) center/contain no-repeat;mask:url(logo-noir.svg) center/contain no-repeat}
@@ -37,9 +37,18 @@
 .haut .ouvrir{padding:9px 18px;border:1.5px solid;border-radius:999px}
 .ciel :focus-visible{outline-color:currentColor}
 .qui{padding:20px var(--marge) 0;font-size:clamp(18px,1.6vw,24px);font-weight:500;letter-spacing:-.02em;line-height:1.3;text-wrap:balance}
-.ciel .matiere{margin-top:auto;aspect-ratio:1080/390;background:var(--large) 50% 0/100% auto no-repeat}
+.ciel .matiere{position:relative;margin-top:auto;aspect-ratio:1080/390;background:var(--large) 50% 0/100% auto no-repeat}
 .essai{position:absolute;left:var(--marge);bottom:clamp(28px,5vh,56px)}
 .ciel{--large:url(courbe/couette-large.webp);--tel:url(courbe/couette-tel.webp)}
+/* La lumière du ciel, derrière le titre et le sommet : elle dérive très lentement. Quatre teintes, celles des ciels de l'application (accueil.js, data-ciel). */
+.ciel{isolation:isolate;--halo:#ecd2c6}
+[data-ciel="jour"] .ciel{--halo:color-mix(in oklab,#66aee1 45%,#fff)}
+[data-ciel="soir"] .ciel{--halo:color-mix(in oklab,#f6bfa0 70%,#fff)}
+[data-ciel="nuit"] .ciel{--halo:color-mix(in oklab,#1d2350 55%,#3273ac)}
+.ciel .matiere::before,.ciel .matiere::after{content:"";position:absolute;z-index:-1;left:-12%;top:-11vw;width:96%;aspect-ratio:3;background:radial-gradient(closest-side,var(--halo),color-mix(in oklab,var(--halo) 78%,transparent) 28%,color-mix(in oklab,var(--halo) 30%,transparent) 62%,transparent)}
+.ciel .matiere::after{left:52%;top:-8vw;width:56%;aspect-ratio:2;opacity:.8}
+@keyframes derive-g{from{transform:translate(-5%,3%)}to{transform:translate(10%,-3%) scale(1.06)}}
+@keyframes derive-d{from{transform:translate(8%,-5%) scale(1.1)}to{transform:translate(-14%,6%)}}
 /* Une matière par heure : quinze photos ; la nuit et le soir, neuf heures en reprennent une sous un autre ciel. Sans règle (6 h) ou sans JavaScript : la couette à l'aube. */
 :is([data-heure="1"],[data-heure="3"],[data-heure="5"],[data-heure="23"]) .ciel{--large:url(courbe/ville-large.webp);--tel:url(courbe/ville-tel.webp)}
 :is([data-heure="2"],[data-heure="10"]) .ciel{--large:url(courbe/tranche-large.webp);--tel:url(courbe/tranche-tel.webp)}
@@ -63,36 +72,158 @@
 [data-heure="7"] .ciel{--ciel:#cf8f68,#c98058;--haut:var(--encre)}
 :is([data-heure="8"],[data-heure="18"]) .ciel{--ciel:#b3d2f0,#c3ddf4;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="9"] .ciel{--ciel:#cfccc7,#dad7d2;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
-[data-heure="10"] .ciel{--ciel:#003272,#003372;--mots:#fff}
+[data-heure="10"] .ciel{--halo:#24609f;--ciel:#003272,#003372;--mots:#fff}
 [data-heure="11"] .ciel{--ciel:#f5efe1,#f3ede0;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="12"] .ciel{--ciel:#f3eeeb,#f1edea;--haut:var(--encre)}
 [data-heure="13"] .ciel{--ciel:#f2ecd8,#f4efdb;--haut:var(--encre)}
-[data-heure="14"] .ciel{--ciel:#2c6aa2,#3273ac 20%,#5aa3db 37%,#66aee1}
+[data-heure="14"] .ciel{--ciel:#2c6aa2,#3273ac 150px,#5aa3db 225px,#66aee1}
 [data-heure="15"] .ciel{--ciel:#9bcdab,#a0d1ac;--haut:var(--encre)}
 [data-heure="16"] .ciel{--ciel:#e3cedf,#e3d1dd;--haut:var(--encre)}
 [data-heure="17"] .ciel{--ciel:#f07400,#fc7f08;--haut:var(--encre)}
-[data-heure="19"] .ciel{--ciel:#005fe0,#0063e6;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
+[data-heure="19"] .ciel{--halo:#1c70ea;--ciel:#005fe0,#0063e6;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="20"] .ciel{--ciel:#f0a48c,#f6bfa0;--haut:var(--encre);--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="21"] .ciel{--ciel:#22183f,#3a2a5e;--mots:#fff}
 [data-heure="22"] .ciel{--ciel:#050a1c,#0c1a44;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
 [data-heure="23"] .ciel{--ciel:#000207,#0a101d;--mots:#fff;--bouton:#fff;--sur-bouton:var(--encre)}
 
-/* La visite : cinq phrases, une capture. Sans JavaScript, sur un écran très bas ou avec moins d'animations : une simple suite. */
-.tour{padding:clamp(72px,9vw,140px) var(--marge)}
-.tour ol{display:grid;gap:64px;max-width:920px;margin:auto}
-.tour h3{font-size:clamp(24px,2.15vw,40px);font-weight:600;line-height:1.2;letter-spacing:-.04em}
-.tour li h3{margin-bottom:20px}
-.tour img{display:block;width:100%;height:auto;border-radius:clamp(12px,1.1vw,18px);border:1px solid var(--border)}
-@media (min-height:540px) and (prefers-reduced-motion:no-preference){
-  [data-heure] .tour{height:calc(100svh + 4*22svh);padding-block:0}
-  [data-heure] .tour ol{--rang:clamp(46px,4.2vw,76px);position:sticky;top:0;display:block;height:100svh;max-width:none;margin:0;padding-top:calc(50svh - 2.5*var(--rang))}
-  /* L'aile montre la phrase du moment et glisse d'une ligne à l'autre. */
-  [data-heure] .tour ol::before{content:"";position:absolute;left:0;top:calc(50svh - 2.5*var(--rang));width:clamp(22px,1.9vw,34px);height:var(--rang);background:var(--text);-webkit-mask:url(symbole-noir.svg) center/contain no-repeat;mask:url(symbole-noir.svg) center/contain no-repeat;transform:translateY(calc(var(--n,0)*var(--rang)));transition:transform 420ms var(--ease)}
-  [data-heure] .tour h3{display:flex;align-items:center;height:var(--rang);margin:0;padding-left:clamp(36px,3.1vw,56px);color:light-dark(#8f8f8f,#7a7a78);white-space:nowrap;transition:color 260ms}
-  [data-heure] .tour .vu h3{color:var(--text)}
-  [data-heure] .tour picture{position:absolute;right:0;top:50%;width:min(62%,calc(80svh*1.6));transform:translateY(-50%);opacity:0;transition:opacity 0s 260ms}
-  /* La nouvelle capture se pose sur l'ancienne, qui ne s'efface qu'ensuite : jamais de blanc entre deux. */
-  [data-heure] .tour .vu picture{opacity:1;z-index:1;transition:opacity 260ms}
+/* La capture : couchée en arrivant, à plat au centre de l'écran. Sans animation liée au défilement : à plat. */
+.tour{padding:clamp(20px,2.5vw,36px) var(--marge) clamp(72px,9vw,140px)}
+.grande{display:block;width:min(100%,1180px,calc(84svh*1.6));margin:auto}
+.grande img{display:block;width:100%;height:auto;border-radius:clamp(12px,1.1vw,18px);border:1px solid var(--border);box-shadow:0 30px 60px -30px rgb(0 0 0/.35)}
+@keyframes redresse{from{transform:perspective(1200px) rotateX(26deg) scale(.86)}to{transform:perspective(1200px) rotateX(0) scale(1)}}
+@media (prefers-reduced-motion:no-preference){
+  @supports (animation-timeline:view()){
+    .grande{view-timeline:--capture}
+    .grande img{transform-origin:50% 0;animation:redresse linear both;animation-timeline:--capture;animation-range:cover 8% cover 48%}
+  }
+}
+
+/* Les blocs. L'état écrit ici est l'état final : c'est lui qu'on voit sans JavaScript ou avec moins d'animations. */
+.tour h2{margin:clamp(72px,9vw,140px) 0 clamp(28px,3vw,48px)}
+.blocs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,1.4vw,20px)}
+.blocs li{--carte:light-dark(#fff,#1f1e1c);display:flex;flex-direction:column;overflow:hidden;border-radius:clamp(18px,1.6vw,26px);background:var(--surface)}
+.blocs .large{grid-column:span 2}
+.blocs h3{padding:0 24px 24px;font-size:clamp(22px,1.8vw,30px);font-weight:600;line-height:1.2;letter-spacing:-.035em}
+.demo{position:relative;flex:1;display:flex;flex-direction:column;justify-content:center;min-height:300px;padding:28px 24px;font-size:16px;line-height:1.35;letter-spacing:-.01em}
+.fiche{width:100%;max-width:460px;margin-inline:auto;padding:18px;border-radius:14px;background:var(--carte);box-shadow:0 1px 2px rgb(0 0 0/.06),0 10px 24px -14px rgb(0 0 0/.25)}
+.titre{margin-bottom:12px;font-size:19px;font-weight:600;letter-spacing:-.025em}
+.large .fiche,.large .choix{max-width:600px}
+.large .fiche{padding:24px 28px;font-size:20px}
+.large .titre{font-size:26px}
+.demo small{font-size:14px;color:var(--text-2);white-space:nowrap}
+.demo use{fill:currentColor}
+
+/* La semaine : le ciel de l'heure, la colline des sept jours, l'aile sur le jour le plus rempli. */
+.semaine{--c:#42598c,#a293b2 55%,#caa09b;--voile:light-dark(transparent,rgb(0 0 0/.35));justify-content:flex-end;padding:0;background:linear-gradient(var(--voile) 0 0),linear-gradient(var(--c));color:light-dark(var(--encre),#fff);margin-bottom:24px}
+[data-ciel="jour"] .semaine{--c:#3273ac,#66aee1;--voile:light-dark(transparent,rgb(0 0 0/.15))}
+[data-ciel="soir"] .semaine{--c:#f0a48c,#f6bfa0}
+[data-ciel="nuit"] .semaine{--c:#080b1f,#1d2350;color:#fff}
+.puce{position:absolute;left:20px;top:20px;padding:6px 14px;border-radius:999px;background:var(--carte);color:var(--text);font-size:15px;font-weight:500}
+.puce+.puce{left:auto;right:20px}
+.piste{position:relative;height:190px;margin-bottom:-1px}
+.piste>svg{display:block;width:calc(100% + 2px);margin-left:-1px;height:100%;fill:var(--surface)}
+.pos{position:absolute;inset:0;transform:translate(50%,24%)}
+.pos svg{position:absolute;left:-26px;top:-60px;width:52px;height:52px}
+.jours{display:grid;grid-template-columns:repeat(7,1fr);padding-top:4px;background:var(--surface);color:var(--text-2);font-size:14px;text-align:center}
+.jours b{display:block;font-size:17px;font-weight:600;color:var(--text)}
+.jours .auj{color:var(--text);font-weight:600}
+.semaine+h3{padding-top:0}
+
+/* Une ligne qui s'écrit : un cache de la couleur de la fiche recule, son bord est le curseur. */
+.tape{position:relative;width:fit-content;max-width:100%;overflow-x:clip;white-space:nowrap;line-height:1.75}
+.tape::after,.tape i{content:"";position:absolute;inset:3px 0;border-left:2px solid;background:var(--carte);transform:translateX(101%)}
+.duo .tape{padding-right:64px;margin-top:22px}
+.duo .titre{margin:0}
+.duo .tape::after{content:none}
+.tape i{border-color:var(--qui);transform:translateX(calc(100% - 60px))}
+.tape b{position:absolute;left:-2px;bottom:100%;padding:0 7px;border-radius:6px 6px 6px 0;background:var(--qui);color:light-dark(#fff,#0b0b0a);font:600 13px/20px var(--font);letter-spacing:0}
+.ines{--qui:var(--blue)}.karim{--qui:var(--green)}
+
+.tache{display:flex;align-items:center;gap:12px;padding:9px 0}
+.tache i{position:relative;flex:none;width:22px;height:22px;border:2px solid var(--text-3);border-radius:50%}
+.tache i svg{position:absolute;inset:-2px;width:22px;height:22px;border-radius:50%;background:var(--green);padding:3px;fill:none;stroke:light-dark(#fff,#0b0b0a);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.tache span{position:relative;opacity:.68}
+.tache span::after{content:"";position:absolute;left:0;right:0;top:54%;height:1.5px;background:currentColor;transform-origin:0 50%}
+.fini{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:18px;font-weight:600}
+.fini svg{width:30px;height:30px}
+
+.choix{position:relative;display:grid;grid-template-columns:repeat(3,1fr);width:100%;max-width:460px;margin:0 auto 16px;padding:4px;border-radius:999px;background:var(--surface-2);font-size:15px;font-weight:600;text-align:center}
+.choix span{position:relative;padding:8px 0}
+.choix i{position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/3);border-radius:999px;background:light-dark(#fff,#3f3c37);box-shadow:0 1px 4px rgb(0 0 0/.16)}
+.espaces{display:grid}
+.espaces .fiche{grid-area:1/1;border-left:5px solid var(--blue)}
+.espaces .e2{border-color:var(--green)}
+.espaces .e3{border-color:var(--orange)}
+.espaces .fiche:not(.e1){opacity:0}
+.espaces p,.liste-f p{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.espaces p{padding:7px 0;font-weight:500}
+.liste-f{display:grid;gap:10px}
+.liste-f p{font-weight:500}
+
+/* Les démos jouent une fois, moins de 5 s, quand le bloc arrive à l'écran ; accueil.js les lance et les remet au début hors de l'écran. */
+@keyframes survole{0%{transform:translate(-10.0%,96.0%)}8.333%{transform:translate(0.5%,81.4%)}16.67%{transform:translate(9.8%,69.5%)}25%{transform:translate(18.1%,63.2%)}33.33%{transform:translate(25.4%,54.0%)}41.67%{transform:translate(31.7%,42.1%)}50%{transform:translate(36.9%,34.6%)}58.33%{transform:translate(41.3%,29.7%)}66.67%{transform:translate(44.6%,26.4%)}75%{transform:translate(47.2%,24.7%)}83.33%{transform:translate(48.8%,24.1%)}91.67%{transform:translate(49.7%,24.0%)}100%{transform:translate(50.0%,24.0%)}}
+@keyframes aplat{from{transform:rotate(-16deg)}}
+@keyframes parait{from{opacity:0}}
+@keyframes monte{from{opacity:0;transform:translateY(8px)}}
+@keyframes ecrit{from{transform:translateX(0)}}
+@keyframes coche{from{opacity:0;transform:scale(.4)}}
+@keyframes eteint{from{opacity:1}}
+@keyframes raye{from{transform:scaleX(0)}}
+@keyframes pose{from{opacity:0;transform:translate(-110px,-46px) rotate(-22deg)}40%{opacity:1}}
+@keyframes choisit{0%,20%,100%{transform:none}28%,52%{transform:translateX(100%)}60%,90%{transform:translateX(200%)}}
+@keyframes e1{0%,20%,100%{opacity:1}24%,95%{opacity:0}}
+@keyframes e2{0%,24%,56%,100%{opacity:0}29%,52%{opacity:1}}
+@keyframes e3{0%,56%,95%,100%{opacity:0}61%,90%{opacity:1}}
+@keyframes arrive{from{opacity:0;transform:translate(30%,-120px) rotate(9deg)}35%{opacity:1}}
+@keyframes pousse{from{transform:translateY(-68px)}}
+@media (prefers-reduced-motion:no-preference){
+  [data-vivant]{
+    .ciel .matiere::before{animation:derive-g 28s ease-in-out infinite alternate paused}
+    .ciel .matiere::after{animation:derive-d 36s ease-in-out infinite alternate paused}
+    .pos{animation:survole 3.4s linear both paused}
+    .pos svg{animation:aplat 3.4s ease-in both paused}
+    .puce{animation:monte .5s .9s var(--ease) both paused}
+    .puce+.puce{animation-delay:2.7s}
+    .tape::after{animation:ecrit 1.1s .3s steps(27) both paused}
+    .p2::after{animation-delay:1.6s}
+    .p3::after{animation-delay:2.9s}
+    .p2,.p3{animation:parait 1ms 1.6s both paused}
+    .p3{animation-delay:2.9s}
+    .tape i{animation:ecrit 2.6s .3s steps(18) both paused}
+    .karim i{animation:ecrit 2.2s 1s steps(19) both paused}
+    .tache i svg{animation:coche .3s .5s var(--ease) both paused}
+    .tache span{animation:eteint .35s .6s both paused}
+    .t2 span{animation-delay:1.5s}.t3 span{animation-delay:2.4s}
+    .tache span::after{animation:raye .35s .6s var(--ease) both paused}
+    .t2 i svg{animation-delay:1.4s}.t2 span::after{animation-delay:1.5s}
+    .t3 i svg{animation-delay:2.3s}.t3 span::after{animation-delay:2.4s}
+    .fini svg{animation:pose 1.1s 2.8s var(--ease) both paused}
+    .fini span{animation:parait .4s 3.4s both paused}
+    .choix i{animation:choisit 4.8s var(--ease) both paused}
+    .e1{animation:e1 4.8s both paused}
+    .e2{animation:e2 4.8s both paused}
+    .e3{animation:e3 4.8s both paused}
+    .neuf{animation:arrive .9s .7s var(--ease) both paused}
+    .neuf~.fiche{animation:pousse .6s .7s var(--ease) both paused}
+  }
+}
+@media (max-width:999px){
+  .grande{width:min(100%,400px)}
+  .blocs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .blocs li:nth-child(n+5){grid-column:auto}
+}
+@media (max-width:699px){
+  .blocs{grid-template-columns:minmax(0,1fr)}
+  .blocs li{grid-column:auto!important}
+  .demo{min-height:250px;padding:24px 18px}
+  .blocs h3{padding:0 20px 22px;font-size:min(22px,6.2vw)}
+  .semaine{min-height:330px;padding:0}
+  .large .fiche{padding:18px;font-size:16px}
+  .large .titre{font-size:19px}
+  .pos svg{left:-22px;top:-50px;width:44px;height:44px}
+  .puce,.puce+.puce{left:16px;right:auto;top:16px;font-size:14px}
+  .puce+.puce{top:54px}
+  .piste{height:150px}
 }
 
 /* Le reste : une ligne chacun, toutes pareilles. */
@@ -127,7 +258,9 @@
 /* Écran debout : mots plus grands, photo plus haute. */
 @media (max-aspect-ratio:1/1){
   .ciel .matiere{aspect-ratio:1080/1000;background-image:var(--tel)}
-  .ciel{min-height:max(100svh,150vw)}
+  .ciel{min-height:max(calc(100svh - 120px),150vw)}
+  .ciel .matiere::before{left:-25%;top:-34vw;width:135%;aspect-ratio:1.5}
+  .ciel .matiere::after{left:35%;top:-24vw;width:90%}
 }
 @media (max-aspect-ratio:1/1){
   .courbe text{font-size:106px}
@@ -139,17 +272,4 @@
 @media (max-width:999px){
   .haut .lien{display:none}
   .ligne{grid-template-columns:1fr}
-  .tour ol{max-width:420px}
-  [data-heure] .tour ol{--rang:clamp(36px,5.2svh,44px)}
 }
-/* Téléphone et tablette : les phrases en haut, la capture dessous. */
-@media (max-width:999px) and (min-height:540px) and (prefers-reduced-motion:no-preference){
-  [data-heure] .tour ol,[data-heure] .tour ol::before{padding-top:0;top:0}
-  [data-heure] .tour ol{padding-top:32px}
-  [data-heure] .tour ol::before{top:32px;width:22px}
-  [data-heure] .tour h3{padding-left:36px;font-size:min(24px,6.3vw)}
-  [data-heure] .tour picture{top:calc(56px + 5*var(--rang));right:auto;left:50%;transform:translateX(-50%);width:auto;height:calc(100svh - 88px - 5*var(--rang))}
-  [data-heure] .tour img{width:auto;height:100%;max-width:none}
-}
-/* Sous 24 px, un gris plus soutenu : 4,5 pour 1. */
-@media (max-width:381px){[data-heure] .tour li:not(.vu) h3{color:light-dark(#737373,#8a8a88)}}
