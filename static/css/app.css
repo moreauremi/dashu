@@ -546,15 +546,15 @@ mark {
 
 @media (min-width: 1920px) {
   .app {
-    --zoom: 1.25;
+    --zoom: 1.15;
   }
 
   .app[data-size="small"] {
-    --zoom: 1.125;
+    --zoom: 1.035;
   }
 
   .app[data-size="large"] {
-    --zoom: 1.4;
+    --zoom: 1.29;
   }
 }
 

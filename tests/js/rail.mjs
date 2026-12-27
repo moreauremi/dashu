@@ -126,7 +126,7 @@ try {
   // ---- Très grands écrans : un palier de zoom par largeur (1,1 dès 1 680 px, 1,25 dès 1 920, 1,5 dès 2 400), la taille
   // réglée par l'utilisateur le multiplie encore, la page grandit d'autant, et l'île reste au milieu de l'écran.
   const zoom = (p) => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--zoom")));
-  for (const [largeur, attendu, grand] of [[1600, 1, 1.12], [1679, 1, 1.12], [1680, 1.1, 1.23], [1920, 1.25, 1.4], [2560, 1.5, 1.68]]) {
+  for (const [largeur, attendu, grand] of [[1600, 1, 1.12], [1679, 1, 1.12], [1680, 1.1, 1.23], [1920, 1.15, 1.29], [2560, 1.5, 1.68]]) {
     p = await ouvrir(largeur, "/e/ecole/");
     assert.equal(await zoom(p), attendu, `zoom à ${largeur} px`);
     assert.equal(await p.evaluate(() => Math.round(document.querySelector("#sidebar").getBoundingClientRect().width)), Math.round(240 * attendu), "la page grandit vraiment");
