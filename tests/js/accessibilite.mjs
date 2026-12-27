@@ -140,6 +140,9 @@ for (const f of fx.files.filter((f) => f.kind === "text" || f.name.endsWith(".tx
   await api("PUT", `/files/uploads/${e.upload}?offset=0`, undefined, octets);
 }
 
+// Camille a déjà choisi son nom : sinon la fenêtre de profil, modale, couvre l'Accueil et Entrée l'envoie (src/profil.rs).
+sql(dir, `UPDATE users SET username = 'camille.essai' WHERE email = '${EMAIL}';`);
+
 // --- Données de plus : une note de l'espace École partagée en lecture seule avec Sacha, un fichier, un dossier. ---
 const lire = (requete) => {
   const r = spawnSync("python3", ["-I", "-c", "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone()[0])", `${dir}/dashu.db`, requete], { encoding: "utf8" });
@@ -362,7 +365,7 @@ const OUVERTURES = [
   ["partager", `/files/${fichier}`, "button[popovertarget=pm-share]", 1280],
   ["verrou-note", `/e/ecole/notes/${noteLS}`, "button[popovertarget=pm-verrou]", 1280],
   // Laissés à la main : « Télécharger » d'une note (l'éditeur reprend le focus : l'ordre des Tab change d'un essai à l'autre)
-  // et « Inviter » de l'île (le focus n'y tient pas dans l'essai) ; la page Membres, elle, est auditée en entier.
+  // et « Inviter » de l'île (retiré quand la fenêtre de profil couvrait l'Accueil, à remettre) ; la page Membres, elle, est auditée en entier.
   ["nouvel-espace", "/", ".isl-plus[popovertarget=nouvel-espace]", 1280],
   ["barre-de-recherche", "/", null, 1280],
   ["feuille-fichiers", "/e/ecole/files?dossier=espace", "[data-sheet-open=sheet-fichiers]", 390],
@@ -379,7 +382,7 @@ if (!SEUL || process.env.OUVERTURES) {
     try {
       await page.goto(`${BASE}${chemin}`, { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
-      await attendre(600); // plus long, l'Accueil se recharge ou reprend le focus pendant l'essai (cause non trouvée)
+      await attendre(600);
       let cible;
       if (selecteur) {
         const bouton = visible(page, selecteur);
