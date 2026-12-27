@@ -551,7 +551,12 @@ async fn un_compte_d_ecole_n_invite_pas_sur_survol_pendant_le_pilote() {
         .unwrap();
     let mut bob = banc.app.logged_in(BOB).await;
     // Ni l'entrée du menu, ni la page, ni l'envoi : et rien n'est créé ni envoyé.
-    assert!(!bob.get("/settings").await.body.contains("href=\"/inviter\""));
+    assert!(
+        !bob.get("/settings")
+            .await
+            .body
+            .contains("href=\"/inviter\"")
+    );
     assert_eq!(bob.get("/inviter").await.status, StatusCode::NOT_FOUND);
     let envoi = bob.post("/inviter", &[("email", NOUVEAU)]).await;
     assert_eq!(envoi.status, StatusCode::NOT_FOUND);
@@ -562,7 +567,13 @@ async fn un_compte_d_ecole_n_invite_pas_sur_survol_pendant_le_pilote() {
     );
     // Un compte personnel garde le sien.
     let mut alice = banc.app.logged_in(ALICE).await;
-    assert!(alice.get("/settings").await.body.contains("href=\"/inviter\""));
+    assert!(
+        alice
+            .get("/settings")
+            .await
+            .body
+            .contains("href=\"/inviter\"")
+    );
     assert_eq!(alice.get("/inviter").await.status, StatusCode::OK);
 }
 

@@ -163,7 +163,10 @@ async fn allumer_puis_eteindre_garde_les_donnees() {
         let page = alice.get(adresse).await.body;
         assert!(page.contains("class=\"journal-pourquoi\""), "{adresse}");
         assert!(page.contains("<details class=\"alert alert-warn journal-bandeau\">"));
-        assert!(page.contains("pas chez <strong>ton employeur</strong>"), "{adresse}");
+        assert!(
+            page.contains("pas chez <strong>ton employeur</strong>"),
+            "{adresse}"
+        );
     }
 
     // Éteint : 404 de nouveau, la ligne reste en base.
