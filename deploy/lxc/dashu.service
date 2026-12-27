@@ -11,11 +11,11 @@ WorkingDirectory=/var/lib/dashu
 ExecStart=/usr/local/bin/dashu
 Restart=on-failure
 RestartSec=3
-MemoryMax=256M
+MemoryMax=512M
 # Avant la limite dure, une limite douce : au-delà, le noyau récupère la
 # mémoire de dashu (pages de fichiers comprises) et le ralentit, au lieu de
 # le tuer en arrivant à MemoryMax.
-MemoryHigh=192M
+MemoryHigh=384M
 # Descripteurs ouverts (connexions, canaux en direct, fichiers) : 1024 par
 # défaut. Le serveur relève aussi sa limite au démarrage (src/descripteurs.rs),
 # pour les installations dont l'unité date d'avant cette ligne.

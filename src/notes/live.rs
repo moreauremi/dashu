@@ -70,7 +70,7 @@ const PHOTO_RELANCE: usize = 64 * 1024;
 /// repart de la version enregistrée.
 const MAX_ROOM: usize = 8 * 1024 * 1024;
 /// Mémoire de toutes les notes ouvertes, `MAX_HELD` compris (le service a
-/// 256 Mo). Au-delà, la plus lourde repart de sa version enregistrée.
+/// 512 Mo). Au-delà, la plus lourde repart de sa version enregistrée.
 const MAX_OPEN: usize = 48 * 1024 * 1024;
 /// Messages en attente au plus vers une page ; au-delà elle est coupée, et
 /// rattrape ce qui lui manque en revenant.
@@ -81,7 +81,7 @@ const GRACE: Duration = Duration::from_secs(60);
 /// recaler : la prochaine ouverture de la note les retrouve.
 const GRACE_DEPARTS: Duration = Duration::from_secs(24 * 3600);
 /// Mémoire que ces sessions sans personne prennent au plus, toutes réunies (le
-/// service a 256 Mo). Au-delà, la dernière quittée ne reste qu'une minute.
+/// service a 512 Mo). Au-delà, la dernière quittée ne reste qu'une minute.
 const MAX_HELD: usize = 32 * 1024 * 1024;
 /// Taille gardée des dernières étapes d'une page : recalées, elles doivent
 /// tenir dans un message.

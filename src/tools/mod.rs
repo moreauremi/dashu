@@ -3,7 +3,7 @@
 //! MP4, son en MP3, pages d'un PDF). L'original est toujours gardé. L'onglet
 //! Outils reçoit en plus des fichiers pas encore rangés (voir [`page`]).
 //!
-//! dashu ne lance aucune conversion lui-même : il est limité à 256 Mo et n'a
+//! dashu ne lance aucune conversion lui-même : il est limité à 512 Mo et n'a
 //! aucun droit. Le travail passe par un dossier partagé `WORK_DIR/jobs/<id>/` :
 //!   1. dashu y copie le fichier (`input.<ext>`) et écrit `job.json` en
 //!      dernier : le dossier n'est visible qu'une fois prêt ;
@@ -892,7 +892,7 @@ const COPY_SYNC_EVERY: u64 = 32 << 20;
 /// Copie un fichier par morceaux de 1 Mo, en forçant l'écriture sur le disque
 /// tous les 32 Mo.
 ///
-/// dashu est limité à 256 Mo de mémoire (`MemoryMax`), et les pages écrites
+/// dashu est limité à 512 Mo de mémoire (`MemoryMax`), et les pages écrites
 /// mais pas encore parties sur le disque comptent dedans. Le 25 novembre 2026,
 /// une vidéo de 160 Mo venue du téléchargeur de liens, copiée d'un coup vers
 /// les fichiers puis vers le dossier de sa vignette, a fait tuer dashu par le

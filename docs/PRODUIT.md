@@ -61,7 +61,7 @@ Quand deux solutions se valent :
 - **Un nouvel outil naît éteint** (`actif_par_defaut: false`) et ne prend pas de place chez ceux qui ne l'ont pas demandé.
 - **Ce que la personne a réglé ne bouge pas.** Une nouvelle disposition par défaut ne touche que les comptes qui n'ont rien réglé (exemple : `DEFAULT` dans `src/dashboard/layout.rs`).
 - **Le même mot partout.** « Outil » à l'écran, pas « module » ; « Inviter sur Survol » n'est pas « inviter dans un espace ».
-- **Le serveur est petit** : 256 Mo pour le service. Un traitement lourd va dans un service à part, ou ne se fait pas.
+- **Le serveur est petit** : 512 Mo pour le service. Un traitement lourd va dans un service à part, ou ne se fait pas.
 
 ## Ce qu'on refuse
 

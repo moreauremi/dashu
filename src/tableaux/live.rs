@@ -50,7 +50,7 @@ const PAGES_MAX: usize = 40;
 /// Pages au plus par compte, tous tableaux réunis, et sur un même tableau.
 const PAGES_PAR_COMPTE: usize = 8;
 const PAGES_PAR_TABLEAU: usize = 4;
-/// Tous les tableaux ouverts réunis : le service a 256 Mo de mémoire.
+/// Tous les tableaux ouverts réunis : le service a 512 Mo de mémoire.
 const OUVERTS_MAX: usize = 48 * 1024 * 1024;
 /// Ce que coûte un objet en mémoire, en plus de son JSON.
 const OBJET_COUT: usize = 256;

@@ -32,7 +32,7 @@ use sqlx::{ConnectOptions, Connection, SqliteConnection, SqlitePool};
 /// Préfixe de la version 1 du format (clé `cle-notes`, AES-256-GCM).
 const PREFIXE: &str = "c1:";
 /// Notes chiffrées par transaction au démarrage : peu à la fois, une note peut
-/// peser près d'un Mo et le service n'a que 256 Mo.
+/// peser près d'un Mo et le service n'a que 512 Mo.
 const LOT: i64 = 20;
 
 pub struct CleNotes {
@@ -369,7 +369,7 @@ fn creer(chemin: &Path) -> anyhow::Result<CleNotes> {
 
 /// Titre et texte en clair de la note `id` (`None` si elle vient d'être
 /// supprimée). Les listes trient les identifiants seuls puis lisent ainsi
-/// chaque note : une note peut peser près d'un Mo, le service a 256 Mo.
+/// chaque note : une note peut peser près d'un Mo, le service a 512 Mo.
 pub async fn lire_note(db: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, String)>> {
     Lecteur::ouvrir(db).await?.lire(id).await
 }
