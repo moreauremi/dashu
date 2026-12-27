@@ -10791,7 +10791,7 @@ ol.setup-hint {
   box-shadow: 0 0 18px 3px var(--halo);
   pointer-events: none;
   animation:
-    hublot-allume 600ms ease-out backwards,
+    hublot-allume 600ms ease-out,
     hublot-respire 9s ease-in-out 600ms infinite alternate;
 }
 
@@ -10838,9 +10838,7 @@ ol.setup-hint {
   position: absolute;
   inset: 0;
   background: radial-gradient(ellipse 80% 55% at 50% 0%, var(--clarte), transparent);
-  animation:
-    hublot-allume 600ms ease-out backwards,
-    hublot-respire 11s ease-in-out 600ms infinite alternate;
+  animation: hublot-allume 600ms ease-out;
 }
 
 .hublot-lueur::before,
@@ -10855,7 +10853,9 @@ ol.setup-hint {
   left: -18%;
   width: 75%;
   height: 58%;
-  animation: hublot-nappe-a 29s ease-in-out infinite alternate;
+  animation:
+    hublot-nappe-a 29s ease-in-out infinite alternate,
+    hublot-souffle 17s ease-in-out infinite alternate;
 }
 
 .hublot-lueur::after {
@@ -10863,7 +10863,9 @@ ol.setup-hint {
   right: -22%;
   width: 85%;
   height: 54%;
-  animation: hublot-nappe-b 37s ease-in-out infinite alternate;
+  animation:
+    hublot-nappe-b 37s ease-in-out infinite alternate,
+    hublot-souffle 23s ease-in-out infinite alternate;
 }
 
 /* La nuit : quatre points d'un pixel, loin de l'aile, qui scintillent à peine. */
@@ -10876,9 +10878,7 @@ ol.setup-hint {
     radial-gradient(circle at 36% 9%, rgb(255 255 255 / 0.5) 0 0.6px, transparent 1.3px),
     radial-gradient(circle at 82% 40%, rgb(255 255 255 / 0.6) 0 0.7px, transparent 1.4px),
     radial-gradient(circle at 74% 14%, rgb(255 255 255 / 0.45) 0 0.6px, transparent 1.3px);
-  animation:
-    hublot-allume 600ms ease-out backwards,
-    hublot-respire 13s ease-in-out 600ms infinite alternate;
+  animation: hublot-scintille 13s ease-in-out infinite alternate;
 }
 
 /* Le bord fin, tout autour : le rond se lit même quand le ciel et le fond se ressemblent. */
@@ -10890,8 +10890,8 @@ ol.setup-hint {
   box-shadow: inset 0 0 0 1.5px light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.2));
 }
 
-/* L'aile : on anime la boîte du <svg>, pas la forme (la forme ne change jamais) ; deux
-   flottements de durées différentes (une montée de 0,8 px, un roulis de 0,5°). */
+/* L'aile : on anime la boîte du <svg>, pas la forme (la forme ne change jamais) : un
+   flottement de moins d'un pixel et un roulis d'un demi-degré, pas à pas inégaux. */
 .hublot svg {
   position: absolute;
   inset: 0;
@@ -10899,9 +10899,7 @@ ol.setup-hint {
   height: 100%;
   fill: currentColor;
   transform-origin: 48% 38%;
-  animation:
-    hublot-flotte 7.3s ease-in-out infinite alternate,
-    hublot-roule 11.1s ease-in-out infinite alternate;
+  animation: hublot-flotte 8.3s ease-in-out infinite alternate;
 }
 
 .hublot use {
@@ -10919,9 +10917,12 @@ ol.setup-hint {
   animation: none;
 }
 
-.hublot[data-pose] .hublot-lueur::before,
+.hublot[data-pose] .hublot-lueur::before {
+  animation: hublot-souffle 17s ease-in-out infinite alternate;
+}
+
 .hublot[data-pose] .hublot-lueur::after {
-  animation: none;
+  animation: hublot-souffle 23s ease-in-out infinite alternate;
 }
 
 /* La dernière tâche vient d'être cochée : l'aile se pose, une fois (sans animation : d'un coup),
@@ -10960,17 +10961,52 @@ ol.setup-hint {
   from {
     opacity: 1;
   }
-}
 
-@keyframes hublot-allume {
-  from {
+  to {
     opacity: 0;
   }
 }
 
-@keyframes hublot-respire {
+/* Toujours un `from` et un `to` écrits, et jamais deux animations sur la même propriété d'un
+   même élément (l'allumage est une opacité, la respiration une échelle) : sans cela, Chrome
+   quitte le compositeur et recalcule le style à chaque image. */
+@keyframes hublot-allume {
+  from {
+    opacity: 0;
+  }
+
   to {
-    opacity: 0.72;
+    opacity: 1;
+  }
+}
+
+@keyframes hublot-respire {
+  from {
+    transform: scale(1);
+  }
+
+  to {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes hublot-souffle {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.5;
+  }
+}
+
+@keyframes hublot-scintille {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.35;
   }
 }
 
@@ -10988,21 +11024,15 @@ ol.setup-hint {
 
 @keyframes hublot-flotte {
   from {
-    translate: 0 0.4px;
+    transform: translateY(0.4px) rotate(-0.5deg);
+  }
+
+  40% {
+    transform: translateY(-0.5px) rotate(0.2deg);
   }
 
   to {
-    translate: 0 -0.5px;
-  }
-}
-
-@keyframes hublot-roule {
-  from {
-    rotate: -0.5deg;
-  }
-
-  to {
-    rotate: 0.5deg;
+    transform: translateY(0.1px) rotate(0.5deg);
   }
 }
 
