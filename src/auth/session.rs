@@ -899,7 +899,12 @@ impl FromRequestParts<AppState> for Ctx {
         };
 
         // Le cadre du rail ne sert qu'à une page entière.
-        let rail = match rail::cadre(parts.uri.path(), &tools, user.rail_replie) {
+        let rail = match rail::cadre(
+            parts.uri.path(),
+            parts.uri.query(),
+            &tools,
+            user.rail_replie,
+        ) {
             Some(cadre)
                 if !web::is_fragment_request(&parts.headers)
                     && !rail::compte_neuf(&state.db, &user)

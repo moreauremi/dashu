@@ -19811,6 +19811,11 @@ form.color-picks {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Toute la ligne répond, comme les lignes des listes. */
+.rail-ligne:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 }
 
 /* Toute la ligne ouvre le moment ; le bouton de la note reste au-dessus. */

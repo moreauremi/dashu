@@ -41,7 +41,8 @@ pub enum Page {
 }
 
 impl Page {
-    fn adresse(self, note: Option<i64>) -> String {
+    /// `moment` : ce que l'adresse de la page d'un moment dit de lui (`espace=…&debut=…&empreinte=…`).
+    fn adresse(self, note: Option<i64>, moment: Option<&str>) -> String {
         let nom = match self {
             Self::Accueil => "accueil",
             Self::Autre => "autre",
@@ -50,7 +51,11 @@ impl Page {
             Self::Taches => "taches",
         };
         let note = note.map(|id| format!("&note={id}")).unwrap_or_default();
-        format!("/widgets/aujourdhui?page={nom}{note}")
+        let moment = moment
+            .map(|m| form_urlencoded::byte_serialize(m.as_bytes()).collect::<String>())
+            .map(|m| format!("&moment={m}"))
+            .unwrap_or_default();
+        format!("/widgets/aujourdhui?page={nom}{note}{moment}")
     }
 }
 
@@ -67,13 +72,19 @@ pub struct Cadre {
 
 /// Le rail de cette adresse (sans le préfixe d'espace). `None` : cette page
 /// n'en a pas, ou les modules coupés ne lui laissent rien à dire.
-pub fn cadre(chemin: &str, tools: &crate::registry::Shown, choix: Option<bool>) -> Option<Cadre> {
+pub fn cadre(
+    chemin: &str,
+    requete: Option<&str>,
+    tools: &crate::registry::Shown,
+    choix: Option<bool>,
+) -> Option<Cadre> {
     let (page, note) = page_de(chemin)?;
+    let moment = requete.filter(|_| chemin == "/moment");
     if tools.is_cut("calendar") && (tools.is_cut("tasks") || page == Page::Taches) {
         return None;
     }
     Some(Cadre {
-        src: page.adresse(note),
+        src: page.adresse(note, moment),
         replie: choix.unwrap_or(false),
         large: matches!(page, Page::Agenda | Page::Taches),
     })
@@ -233,6 +244,8 @@ struct Maintenant {
     seances: Vec<Seance>,
     /// La note ouverte est celle de ce cours.
     ici: bool,
+    /// La page ouverte est celle de ce moment : elle a déjà ses boutons.
+    sa_page: bool,
     /// La page parle d'un autre cours : une ligne suffit.
     compact: bool,
     /// Proposer de créer sa note : aujourd'hui et demain seulement.
@@ -335,6 +348,7 @@ pub(super) async fn fragment(
     ctx: &Ctx,
     page: Page,
     note: Option<i64>,
+    moment: Option<&str>,
 ) -> AppResult<Response> {
     let db = &state.db;
     let note = note.filter(|_| page == Page::Note);
@@ -346,7 +360,10 @@ pub(super) async fn fragment(
     let agenda = !ctx.tools.is_cut("calendar");
 
     let en_tete = j.en_tete();
-    let maintenant = en_tete.map(|e| maintenant(ctx, &j, e, ouverte.as_ref()));
+    let maintenant = en_tete.map(|e| Maintenant {
+        sa_page: moment.is_some_and(|m| m == moment::requete(e.space_id, e.starts_at, &e.title)),
+        ..maintenant(ctx, &j, e, ouverte.as_ref())
+    });
     let mut suites = Vec::new();
     let mut termines = None;
     if page != Page::Agenda && ouverte.is_none() {
@@ -425,7 +442,7 @@ pub(super) async fn fragment(
     Ok(web::html(Rail {
         changements,
         maj,
-        src: page.adresse(note),
+        src: page.adresse(note, moment),
         recharge: recharge(en_tete, &j),
         date: time::date_short(j.aujourdhui),
         dit: match &maintenant {
@@ -502,6 +519,7 @@ fn maintenant(ctx: &Ctx, j: &Journee, e: &Evenement, ouverte: Option<&Ouverte>) 
         }),
         seances: seances(tete.notes.clone(), j.aujourdhui),
         ici,
+        sa_page: false,
         compact: ouverte.is_some() && !ici,
         creer: jour <= j.aujourdhui + Days::new(1),
         second: jour > j.aujourdhui,

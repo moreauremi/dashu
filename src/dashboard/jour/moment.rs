@@ -67,7 +67,7 @@ pub(super) fn empreinte(titre: &str) -> String {
     hex
 }
 
-fn requete(espace: i64, debut: i64, titre: &str) -> String {
+pub(super) fn requete(espace: i64, debut: i64, titre: &str) -> String {
     format!(
         "espace={espace}&debut={debut}&empreinte={}",
         empreinte(titre)

@@ -427,6 +427,8 @@ pub struct PageQuery {
     page: Option<rail::Page>,
     /// La note ouverte, avec `page=note`.
     note: Option<i64>,
+    /// Le moment ouvert (la requête de son adresse), avec `page=autre`.
+    moment: Option<String>,
 }
 
 /// `GET /widgets/aujourdhui` : tout l'Accueil du téléphone, sous la date. Avec
@@ -438,7 +440,7 @@ pub async fn page(
 ) -> AppResult<Response> {
     let db = &state.db;
     if let Some(page) = q.page {
-        return rail::fragment(&state, &ctx, page, q.note).await;
+        return rail::fragment(&state, &ctx, page, q.note, q.moment.as_deref()).await;
     }
     let agenda = !ctx.tools.is_cut("calendar");
     let journee = Journee::lire(db, &ctx, false).await?;

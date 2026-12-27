@@ -467,6 +467,36 @@ async fn rail(client: &mut Client, page: &str) -> Option<String> {
     Some(r.body.replace("&#39;", "'"))
 }
 
+/// La page d'un moment a déjà ses boutons : le rail ne les répète pas, sauf si son cours est un autre.
+#[tokio::test]
+async fn a_cote_d_un_moment_le_rail_ne_repete_pas_ses_boutons() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    cours(&app, "ecole", "RESEAUX", -60, 60).await;
+    let debut = cours(&app, "ecole", "CEJM", 86_400 * 8, 86_400 * 8 + 60).await;
+    let accueil = rail(&mut alice, "/e/ecole/").await.unwrap();
+    assert!(accueil.contains("Prendre des notes") && accueil.contains(">Ouvrir</a>"));
+    let ici = between(&accueil, r#"<h3 id="rail-now-t""#, "</h3>").unwrap();
+    let ici = between(ici, r#"href=""#, "\"")
+        .unwrap()
+        .replace("&#38;", "&");
+
+    let page = alice.get(&ici).await.body;
+    assert_eq!(page.matches(">Prendre des notes</button>").count(), 1);
+    let r = rail(&mut alice, &ici).await.unwrap();
+    assert!(r.contains("rail-now is-now") && !r.contains("Prendre des notes"));
+    assert!(!r.contains(">Ouvrir</a>"));
+
+    // La page d'un autre moment : le rail garde le bouton du cours en cours.
+    let espace = app.space_id(ALICE, "ecole").await;
+    let autre = format!(
+        "/moment?espace={espace}&debut={debut}&empreinte={}",
+        &dashu::auth::tokens::hash("CEJM")[..12]
+    );
+    let r = rail(&mut alice, &autre).await.unwrap();
+    assert!(r.contains("Prendre des notes") && r.contains(">Ouvrir</a>"));
+}
+
 /// Une note titrée de ce compte, dans cet espace.
 async fn note(app: &TestApp, email: &str, slug: &str, titre: &str) -> i64 {
     let jeton = crate::common::token(app, email, "rail").await;

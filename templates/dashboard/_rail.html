@@ -43,8 +43,10 @@
         <p><span>{{ f.de }}</span><span>{{ f.a }}</span></p>
       </div>
       {% endif %}
+      {% if !m.sa_page || (notes && !m.seances.is_empty()) %}
       <div class="rail-actes">
-        {% if notes && m.ici %}
+        {% if m.sa_page %}
+        {% else if notes && m.ici %}
         <p class="rail-mot">Tu écris la note de ce {% if l.cours %}cours{% else %}moment{% endif %}.</p>
         {% else if notes %}
         {% if m.creer || l.note.is_some() %}
@@ -54,7 +56,7 @@
         {% include "dashboard/_rail_note.html" %}
         {% endif %}
         {% endif %}
-        <a class="btn" href="{{ l.moment }}" aria-label="Ouvrir : {{ l.nom }}">Ouvrir</a>
+        {% if !m.sa_page %}<a class="btn" href="{{ l.moment }}" aria-label="Ouvrir : {{ l.nom }}">Ouvrir</a>{% endif %}
         {% if notes && !m.ici && !m.seances.is_empty() %}
         <details class="rail-plis">
           <summary class="rail-lien">{% if l.cours %}Séances d'avant{% else %}Les fois d'avant{% endif %} ({{ m.seances.len() }})</summary>
@@ -63,6 +65,7 @@
         </details>
         {% endif %}
       </div>
+      {% endif %}
     </section>
     {% endif %}
     {% else if vide %}
