@@ -248,6 +248,20 @@ try {
     await b2.waitForFunction((t) => [...document.querySelectorAll("[role=status]")].some((e) => e.textContent === `Ajouté : ${t}`), titre);
     assert.ok(await b2.evaluate(() => document.activeElement.matches(".board-add input[name=title]") && !document.activeElement.value), "bureau : le champ garde le focus");
   }
+  // La carte ajoutée se pose (une seule, sans toucher aux autres) ; un filtre ou un rechargement n'animent rien.
+  await b2.locator(".board-card[data-new]").waitFor({ timeout: 5000 });
+  assert.equal(await b2.locator(".board-card[data-new]").count(), 1, "bureau : une seule carte se pose");
+  assert.equal(await b2.locator(".board-card[data-new]").evaluate((c) => getComputedStyle(c).animationName), "atelier-pose");
+  // Le choix en cours porte le nom de la transition, une fois sur la page.
+  const noms = () => b2.evaluate(() => [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).viewTransitionName === "choix").length);
+  assert.equal(await noms(), 1, "bureau : un seul « choix » par page");
+  const courant = await b2.locator(".board-filters .chip[aria-current]").innerText();
+  await b2.click(".board-filters .chip:not([aria-current])");
+  await b2.waitForFunction((avant) => document.querySelector(".board-filters .chip[aria-current]")?.textContent !== avant, courant);
+  assert.equal(await b2.locator(".board-card[data-new]").count(), 0, "bureau : un filtre n'anime rien");
+  assert.equal(await noms(), 1, "bureau : toujours un seul « choix »");
+  await b2.reload();
+  assert.equal(await b2.locator(".board-card[data-new]").count(), 0, "bureau : un rechargement n'anime rien");
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");

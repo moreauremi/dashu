@@ -400,7 +400,15 @@
         // L'adresse entière : dans l'onglet Fichiers, ?dossier=… dit quel dossier.
         const page = location.pathname + location.search;
         const quoi = { source: liste, target: liste, select: `#${liste?.id}`, selectOOB: "#quota-gauge", swap: "outerHTML" };
-        return liste && window.htmx.ajax("GET", page, quoi);
+        // Les lignes d'avant : celles qui arrivent seules se posent en douceur (app.css, [data-new]) ; la liste, elle, ne bouge pas.
+        const lignes = () => [...document.querySelectorAll("#file-results .file-row")];
+        const avant = new Set(lignes().map((ligne) => ligne.querySelector("a")?.getAttribute("href")));
+        return (
+          liste &&
+          window.htmx.ajax("GET", page, quoi).then(() => {
+            if (liste.id === "file-results") lignes().filter((ligne) => !avant.has(ligne.querySelector("a")?.getAttribute("href"))).forEach((ligne) => ligne.setAttribute("data-new", ""));
+          })
+        );
       })
       .catch(() => {});
   }

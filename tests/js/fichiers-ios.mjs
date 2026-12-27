@@ -245,6 +245,17 @@ try {
   }
   for (const nom of ["envoi-un.txt", "envoi-deux.txt"]) await p.waitForSelector(`.file-list a:has-text("${nom}")`, { timeout: 10000 });
   await p.unrouteAll({ behavior: "ignoreErrors" });
+  // La ligne arrivée se pose en douceur (une fois) ; celles d'avant, non.
+  const posee = p.locator(".file-row[data-new]");
+  await posee.filter({ hasText: "envoi-deux.txt" }).waitFor({ timeout: 10000 });
+  assert.equal(await posee.filter({ hasText: "Séance" }).count(), 0, "les lignes d'avant ne bougent pas");
+  assert.equal(await posee.first().evaluate((l) => getComputedStyle(l).animationName), "atelier-pose");
+  // Un rechargement et une recherche n'animent rien.
+  await p.reload();
+  assert.equal(await p.locator(".file-row[data-new]").count(), 0, "rechargement : rien ne se pose");
+  await p.fill("input[type=search][name=q]", "envoi");
+  await p.waitForFunction(() => location.search.includes("q=envoi") && !document.querySelector(".file-list a[href^='/notes/']"));
+  assert.equal(await p.locator(".file-row[data-new]").count(), 0, "recherche : rien ne se pose");
   await p.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur de page");

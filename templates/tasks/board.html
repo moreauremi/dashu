@@ -18,7 +18,7 @@
 </div>
 <header class="page-head">
   <h1>Tâches</h1>
-  <nav class="chips board-filters" aria-label="Filtrer les tâches">
+  <nav class="chips board-filters" aria-label="Filtrer les tâches" data-glisse>
     {%- for filter in filters %}
     <a class="chip" href="{{ filter.href }}"{% if filter.active %} aria-current="true"{% endif %}>{{ filter.label }}</a>
     {%- endfor %}

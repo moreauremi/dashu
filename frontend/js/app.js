@@ -2155,6 +2155,18 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     $(`[data-key="${key}"]`)?.click();
   }
 
+  /** Dans l'aide ouverte, la touche pressée éclaire sa capsule (CSS : aide-touche). Sans défilement, sans rien lancer. */
+  function allumer(touche) {
+    const lettre = touche.toUpperCase();
+    for (const kbd of $$("#aide kbd")) {
+      if (kbd.textContent.trim() !== lettre || !kbd.getClientRects().length) continue;
+      kbd.removeAttribute("data-presse");
+      void kbd.offsetWidth; // l'animation repart si la touche revient vite
+      kbd.setAttribute("data-presse", "");
+      setTimeout(() => kbd.removeAttribute("data-presse"), 400);
+    }
+  }
+
   document.addEventListener("keydown", (event) => {
     if (bar()?.open) return cmdKey(event);
 
@@ -2163,7 +2175,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       if (event.key === "?" && !isTyping(event) && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         aide().close();
-      }
+      } else if (event.key.length === 1 && !isTyping(event) && !event.ctrlKey && !event.metaKey && !event.altKey) allumer(event.key);
       return;
     }
 

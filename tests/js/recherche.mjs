@@ -89,6 +89,20 @@ try {
   await p.locator("#aide .aide-cmd").first().waitFor({ state: "attached" });
   assert.equal(await p.evaluate(() => history.length), historique, "rien dans l'historique");
   assert.equal(await p.evaluate(() => document.activeElement.id), "aide", "le focus est dans la fenêtre, pas dans le champ de la page");
+  // La touche pressée éclaire sa capsule, sans rien lancer (« N » écrirait une note) ni faire défiler ; dans le champ, rien ne s'allume.
+  const defile = await p.locator("#aide-corps, #aide-contenu").first().evaluate((e) => e.scrollTop);
+  await p.keyboard.press("n");
+  await p.waitForSelector("#aide kbd[data-presse]");
+  assert.deepEqual(await p.locator("#aide kbd[data-presse]").allTextContents(), ["N"], "seule la capsule N");
+  assert.match(p.url(), /\/tasks$/, "N n'ouvre pas de note");
+  assert.equal(await p.locator("#aide kbd[data-presse]").evaluate((k) => getComputedStyle(k, "::after").animationName), "aide-touche");
+  await p.waitForFunction(() => !document.querySelector("#aide kbd[data-presse]"));
+  assert.equal(await p.locator("#aide-corps, #aide-contenu").first().evaluate((e) => e.scrollTop), defile, "pas de défilement");
+  await p.focus("#aide-q");
+  await p.keyboard.type("j");
+  assert.equal(await p.locator("#aide kbd[data-presse]").count(), 0, "pendant la saisie, rien ne s'allume");
+  await p.fill("#aide-q", "");
+  await p.locator("#aide").focus({ preventScroll: true });
   const boite = await p.locator("#aide").boundingBox();
   assert.ok(boite.height <= 844 && boite.width <= 640 && Math.abs(boite.x + boite.width / 2 - 600) < 2, "centrée, jamais plus haute que l'écran");
   assert.equal(await p.locator("#aide").getAttribute("aria-labelledby"), "aide-titre");
