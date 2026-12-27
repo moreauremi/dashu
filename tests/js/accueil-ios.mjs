@@ -212,6 +212,9 @@ try {
   assert.ok((await b.locator(".task .task-move, .task .task-delete").evaluateAll((l) => l.filter((e) => getComputedStyle(e).display !== "none").length)) >= 4, "Déplacer et Supprimer restent sur ordinateur");
   assert.ok(await b.locator(".dw").first().evaluate((e) => getComputedStyle(e).borderTopWidth === "1px"), "les widgets restent des cartes");
   assert.equal((await b.locator(".dash-head h1").innerText()).includes("Accueil"), false);
+  // Dernières notes : le nom, puis la date dessous.
+  const note = await b.locator("#w-notes .note-links a").first().evaluate((a) => [a.querySelector(".note-link-title"), a.querySelector(".row-date")].map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  assert.ok(note[1][0] >= note[0][1] - 1, `deux niveaux : ${JSON.stringify(note)}`);
   // reloadBody (source: "#w-<type>") : au redimensionnement, chaque widget se recharge une fois. Sans `source`, htmx
   // lançait les requêtes depuis <body> et n'en gardait que la première et la dernière.
   const rechargements = [];

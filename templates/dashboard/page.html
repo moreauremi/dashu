@@ -24,11 +24,9 @@
     <div>
       <h1 class="cap-first"><span class="dash-date">{{ date }}</span></h1>
       {% if !salut.is_empty() || courbe.is_some() %}<p class="dash-semaine">{% if !salut.is_empty() %}<b>{{ salut }}</b> {% endif %}{% if let Some(c) = courbe %}{{ c.phrase() }}{% if !salut.is_empty() %}.{% endif %}{% endif %}</p>{% endif %}
-    </div>
-    <div class="dash-head-end">
       {% include "dashboard/_personnes.html" %}
-      <button class="btn dash-edit" type="button" data-dash-edit>Modifier l'Accueil</button>
     </div>
+    <button class="btn dash-edit" type="button" data-dash-edit>Modifier l'Accueil</button>
     {% if let Some(c) = courbe %}{% if !c.vide %}
     <div class="semaine">
       {% let d = c.dessin(7, true) %}{% include "_courbe_dessin.html" %}

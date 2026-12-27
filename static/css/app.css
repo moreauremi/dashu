@@ -2343,7 +2343,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   position: relative;
 }
 
-/* « Avec Inès et Sami · Inviter », à droite de la date ; dessous sur téléphone. */
+/* « Avec Inès et Sami · Inviter », sous la date et sa phrase. */
 .personnes {
   display: flex;
   align-items: center;
@@ -2375,17 +2375,27 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   text-decoration: underline;
 }
 
-.dash-head-end {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-/* À côté de la date même quand le rail est ouvert : la phrase de la semaine passe à la ligne avant ce groupe. */
+/* « Modifier l'Accueil » sert une fois par mois : à côté de la date, sans cadre, en gris. */
 @media (min-width: 861px) {
+  .dash-head {
+    align-items: flex-start;
+  }
+
   .dash-head > :first-child {
     flex: 1 1 300px;
     min-width: 0;
+  }
+
+  .dash-head .personnes > button {
+    min-height: 28px;
+  }
+
+  .dash-edit {
+    margin-right: -12px;
+    padding: 0 12px;
+    border-color: transparent;
+    color: var(--text-2);
+    font-weight: 500;
   }}
 
 /* Dashboard en bento : 4 colonnes, des rangées de 140 px. Chaque widget
@@ -2594,7 +2604,12 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 }
 
 .dash-bar .hint {
-  flex: 1 1 240px;
+  flex: 1 1 100%;
+}
+
+/* Vide, l'état ne décale pas les boutons ; il s'écrit après eux. */
+.dash-bar .dash-status {
+  order: 1;
 }
 
 .dash-bar .hint .i {
@@ -2839,10 +2854,24 @@ ul.dash-options {
   color: var(--text-2);
 }
 
-.w3 .file-links,
-.w4 .file-links {
-  columns: 2;
-  column-gap: 8px;
+/* Deux colonnes selon la largeur du widget, pas celle de l'écran ni le nombre de colonnes qu'il couvre. */
+@container dw (min-width: 760px) {
+  .file-links {
+    columns: 2;
+    column-gap: 8px;
+  }
+
+  /* Le même filet en tête des deux colonnes, sur celui du titre de la carte. */
+  .dw .file-links {
+    margin-top: -1px;
+  }
+
+  .dw .file-links li {
+    border-top: 1px solid var(--border);
+  }}
+
+.file-links li {
+  break-inside: avoid;
 }
 
 .quick-settings {
@@ -3051,6 +3080,64 @@ ul.note-links {
   .dw .note-links .space-of {
     gap: 0;
     font-size: 0;
+  }}
+
+/* Dernières notes et Fichiers récents, ordinateur : deux niveaux, comme dans le rail. Le nom, puis l'espace, le type et
+   la date dessous ; la vignette tient sur les deux. */
+@media (min-width: 861px) {
+  :is(#w-notes, #w-files) .note-links a {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 0;
+    padding-block: 5px;
+  }
+
+  #w-files .note-links a {
+    grid-template-columns: 40px auto auto minmax(0, 1fr);
+  }
+
+  :is(#w-notes, #w-files) .note-links a::after {
+    display: none;
+  }
+
+  #w-files .note-links a > :first-child {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  :is(#w-notes, #w-files) .note-links .note-link-title {
+    grid-column: 1 / -1;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  #w-files .note-links .note-link-title {
+    grid-column: 2 / -1;
+  }
+
+  :is(#w-notes, #w-files) .note-links a > :is(.space-of, .row-kind, .row-date) {
+    position: static;
+    grid-row: 2;
+    width: auto;
+    height: auto;
+    margin-left: 0;
+    overflow: hidden;
+    clip-path: none;
+    color: var(--text-2);
+    font: 400 12px/16px var(--font-ui);
+    letter-spacing: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :is(#w-notes, #w-files) .note-links a > :is(.space-of, .row-kind) + .muted::before {
+    content: " · ";
+    white-space: pre;
+  }
+
+  /* Sur une rangée, deux fichiers valent mieux qu'un seul et le compte. */
+  .dw.h1 #w-files .widget-count {
+    display: none;
   }}
 
 .dw .course::before {
@@ -11122,10 +11209,6 @@ ol.setup-hint {
   .w3,
   .w4 {
     grid-column: span 2;
-  }
-
-  .dash-head-end {
-    gap: 12px;
   }
 
   /* Éditeur : la page prend toute la largeur. */
