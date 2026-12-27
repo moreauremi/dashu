@@ -39,11 +39,24 @@ OUT="$("$SCRIPT" restore 2026-11-16_033000)"
 [ -f "$DASHU_FILES_DIR/ab/abzz" ] || fail "un fichier arrivé depuis a été effacé"
 case "$OUT" in "1 fichier(s) remis en place"*) ;; *) fail "message inattendu : $OUT" ;; esac
 
-# Purge : un instantané de plus de 14 jours disparaît, les récents restent.
-touch -t 202601010000 "$N1"
+# Purge : aucun instantané n'atteint 14 jours, même si la purge ne passe que la
+# nuit suivante ; un de 12 jours reste.
+touch -d '13 days ago' "$N1"
+touch -d '12 days ago' "$N2"
 "$SCRIPT" 2026-11-17_033000 >/dev/null
 [ ! -d "$N1" ] || fail "le vieil instantané n'a pas été effacé"
 [ -d "$N2" ] || fail "un instantané récent a été effacé"
+
+# De même pour la base : les deux lignes de purge de dashu-backup, 14 et 30 jours.
+DIR="$TMP/base"
+mkdir "$DIR"
+touch -d '13 days ago' "$DIR/dashu-vieille.db"
+touch -d '12 days ago' "$DIR/dashu-recente.db"
+touch -d '29 days ago' "$DIR/avant-maj-vieille.db" "$DIR/avant-restauration-vieille.db"
+touch -d '28 days ago' "$DIR/avant-maj-recente.db" "$DIR/avant-restauration-recente.db"
+eval "$(grep '^find "$DIR"' "$(dirname "$SCRIPT")/dashu-backup")"
+[ "$(find "$DIR" -name '*-vieille.db' | wc -l)" = 0 ] || fail "une vieille sauvegarde de la base est restée"
+[ "$(find "$DIR" -name '*-recente.db' | wc -l)" = 3 ] || fail "une sauvegarde récente de la base a été effacée"
 
 # Entrées refusées : horodatage invalide, instantané absent.
 if "$SCRIPT" "../../etc" 2>/dev/null; then fail "un horodatage invalide est accepté"; fi

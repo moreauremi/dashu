@@ -30,8 +30,10 @@ runuser -u dashu -- env DATABASE_URL=sqlite:///var/lib/dashu/dashu.db /usr/local
 if [ -f /var/lib/dashu/secret ]; then
   install -m 600 /var/lib/dashu/secret "$DIR/secret"
 fi
-find "$DIR" -name 'dashu-*.db' -mtime +14 -delete
-find "$DIR" \( -name 'avant-maj-*.db' -o -name 'avant-restauration-*.db' \) -mtime +30 -delete
+# 14 et 30 jours au plus (page Confidentialité) : « +12 » veut dire 13 jours
+# pleins, et la purge ne passe qu'une fois par nuit.
+find "$DIR" -name 'dashu-*.db' -mtime +12 -delete
+find "$DIR" \( -name 'avant-maj-*.db' -o -name 'avant-restauration-*.db' \) -mtime +28 -delete
 echo "$DEST"
 # La première mise à jour qui l'apporte n'installe pas encore ce script
 # (dashu-update installe la liste de sa propre version) : la copie du dépôt

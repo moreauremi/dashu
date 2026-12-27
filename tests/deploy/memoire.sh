@@ -434,10 +434,10 @@ if command -v rsync >/dev/null 2>&1; then
   [ "$(inode "$C1/$LA/vault/user/a.md")" = "$(inode "$C2/$LA/vault/user/a.md")" ] || fail "comptes : fichier inchangé recopié (pas de lien dur)"
   [ "$(cat "$C1/$LB/vault/user/b.md")" = b1 ] && [ "$(cat "$C2/$LB/vault/user/b.md")" = "b2, modifiée" ] || fail "comptes : les nuits se mélangent"
   # Garde de 30 jours : un instantané plus vieux (et une copie « avant
-  # restauration ») disparaît, un de 29 jours reste.
+  # restauration ») disparaît, un de 28 jours reste.
   mkdir -p "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500"
-  touch -d '31 days ago' "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500"
-  touch -d '29 days ago' "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500"
+  touch -d '29 days ago' "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500"
+  touch -d '28 days ago' "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500"
   bash deploy/memoire/memoire-backup comptes 2026-12-03_034500 >/dev/null
   [ ! -e "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" ] && [ ! -e "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500" ] ||
     fail "comptes : un instantané de plus de 30 jours est resté"

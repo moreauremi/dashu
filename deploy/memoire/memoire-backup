@@ -45,8 +45,10 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 DIR="${MEMOIRE_BACKUP_DIR:-/var/backups/memoire}"
 VAULT="${MEMOIRE_VAULT_DIR:-/srv/memoire/vault}"
 COMPTES="${MEMOIRE_COMPTES_DIR:-/srv/memoire/comptes}"
-KEEP_DAYS=14
-KEEP_SAFE_DAYS=30
+# 14 et 30 jours au plus : « -mtime +12 » veut dire 13 jours pleins, et la purge
+# ne passe qu'une fois par nuit.
+KEEP_DAYS=12
+KEEP_SAFE_DAYS=28
 # Un instantané de la nuit : vault-AAAA-MM-JJ_HHMMSS (ni partiel, ni « avant
 # restauration »).
 NUIT='.*/vault-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
