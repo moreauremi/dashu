@@ -6,7 +6,7 @@
 #
 # Une ligne « nom=true|false » par décision :
 #   code     l'image et le binaire de la mémoire (jobs binaires, memoire, publier) ;
-#   rust     fmt, clippy, tests, essais navigateur ;
+#   rust     fmt, clippy (job à part), tests, essais navigateur ;
 #   scripts  les scripts du serveur (tests/deploy/) ;
 #   demo     l'export de la démo ;
 #   complet  ce que `rust` ne rejoue sinon que la nuit (clippy sans vecteurs).

@@ -3783,11 +3783,11 @@ EOF
   attendu_code 0 "memoire-vm etat, dmesg en échec"
   memvm nimporte
   attendu_code 2 "memoire-vm, geste inconnu"
-  # ci.yml : les 4 jobs lourds (rust, demo-statique, binaires, mémoire) préparent la mémoire puis la relèvent, sur le PC seulement.
-  [ "$(grep -c 'memoire-vm.sh preparer' .github/workflows/ci.yml)" = 4 ] && [ "$(grep -c 'memoire-vm.sh etat' .github/workflows/ci.yml)" = 4 ] ||
-    fail "ci.yml : memoire-vm.sh preparer et etat dans les 4 jobs lourds"
-  [ "$(grep -B1 'memoire-vm.sh preparer' .github/workflows/ci.yml | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 4 ] &&
-    [ "$(grep -B1 'memoire-vm.sh etat' .github/workflows/ci.yml | grep -c "if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 4 ] ||
+  # ci.yml : les 5 jobs lourds (rust, clippy, demo-statique, binaires, mémoire) préparent la mémoire puis la relèvent, sur le PC seulement.
+  [ "$(grep -c 'memoire-vm.sh preparer' .github/workflows/ci.yml)" = 5 ] && [ "$(grep -c 'memoire-vm.sh etat' .github/workflows/ci.yml)" = 5 ] ||
+    fail "ci.yml : memoire-vm.sh preparer et etat dans les 5 jobs lourds"
+  [ "$(grep -B1 'memoire-vm.sh preparer' .github/workflows/ci.yml | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 5 ] &&
+    [ "$(grep -B1 'memoire-vm.sh etat' .github/workflows/ci.yml | grep -c "if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 5 ] ||
     fail "ci.yml : memoire-vm.sh seulement sur le PC (v1 et CI_RUNNER), et l'état même après un échec"
   remise_job; : > "$J/env-github"
   [ "$(grep -c 'export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}"' Dockerfile)" = 4 ] && [ "$(grep -c '^ARG JOBS_CARGO=""' Dockerfile)" = 4 ] ||
@@ -3928,13 +3928,13 @@ EOF
       job_ci "$v" | grep -E '^    needs:' | grep -qE "[][, ]$c[],]" || fail "ci.yml, job $v : doit attendre $c (sinon un échec de $c ne bloque rien)"
     done
   done
-  for c in scripts:scripts demo-statique:demo rust:rust; do
+  for c in scripts:scripts demo-statique:demo rust:rust clippy:rust; do
     job_ci "${c%:*}" | grep -qxF "    if: needs.changements.outputs.${c#*:} == 'true'" || fail "ci.yml, job ${c%:*} : sa condition vient du tri (.github/tri-ci.sh)"
   done
   # Le clippy de tout le code à chaque envoi ; sans vecteurs, la nuit et dans le doute.
-  job_ci rust | grep -qxF '        run: cargo clippy --all-targets --all-features --locked -- -D warnings' &&
-    [ "$(job_ci rust | grep -B1 'cargo clippy --all-targets --no-default-features' | grep -cxF "        if: needs.changements.outputs.complet == 'true'")" = 1 ] ||
-    fail "ci.yml, job rust : clippy --all-features à chaque envoi, clippy sans vecteurs quand « complet »"
+  job_ci clippy | grep -qxF '        run: cargo clippy --all-targets --all-features --locked -- -D warnings' &&
+    [ "$(job_ci clippy | grep -B1 'cargo clippy --all-targets --no-default-features' | grep -cxF "        if: needs.changements.outputs.complet == 'true'")" = 1 ] ||
+    fail "ci.yml, job clippy : --all-features à chaque envoi, clippy sans vecteurs quand « complet »"
   # La nuit : son propre groupe (jamais annuler un envoi), rien de publié (conditions de publier et demo : tri-ci.sh).
   grep -qxF "  group: ci-\${{ github.event_name == 'schedule' && 'nuit' || github.ref }}" .github/workflows/ci.yml || fail "ci.yml : la nuit a son groupe de concurrence"
   grep -qF "PUBLIER: \${{ github.event_name == 'push' && " .github/workflows/ci.yml || fail "ci.yml : aucune image envoyée hors d'un envoi"
