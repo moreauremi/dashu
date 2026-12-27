@@ -186,6 +186,30 @@ async fn une_coupure_ne_perd_aucun_lien_et_le_demarrage_suivant_finit() {
 }
 
 #[tokio::test]
+async fn un_nettoyage_gene_par_un_lecteur_reste_a_faire() {
+    use sqlx::ConnectOptions;
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    ancien(&app, ALICE, perso, &format!("https://e.test/{JETON}")).await;
+    app.seal_plain_links().await;
+    let url = app.state.config.database_url.clone();
+    let mut lecteur = dashu::db::options(&url).unwrap().connect().await.unwrap();
+    sqlx::query("BEGIN").execute(&mut lecteur).await.unwrap();
+    sqlx::query("SELECT count(*) FROM calendar_sources")
+        .fetch_one(&mut lecteur)
+        .await
+        .unwrap();
+    dashu::notes::cle::effacer_le_clair(&url).await;
+    assert_eq!(a_nettoyer(&app).await, 1);
+
+    sqlx::query("ROLLBACK").execute(&mut lecteur).await.unwrap();
+    dashu::notes::cle::effacer_le_clair(&url).await;
+    assert_eq!(a_nettoyer(&app).await, 0);
+    assert!(!en_clair(&app, JETON).await);
+}
+
+#[tokio::test]
 async fn un_nettoyage_qui_tue_le_serveur_n_est_tente_que_trois_fois() {
     let app = TestApp::new().await;
     app.logged_in(ALICE).await;

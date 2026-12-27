@@ -534,14 +534,17 @@ pub async fn effacer_le_clair(database_url: &str) {
         compacter_index(&mut conn).await?;
         let vacuum = sqlx::query("VACUUM").execute(&mut conn).await;
         // Le journal est vidé même si VACUUM échoue : il garde aussi du clair.
-        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&mut conn)
+        // Gêné par un autre lecteur, SQLite le dit dans sa réponse, sans erreur.
+        let (occupe, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(&mut conn)
             .await?;
+        vacuum?;
+        anyhow::ensure!(occupe == 0, "base occupée par un autre programme");
+        // La demande ne s'efface qu'une fois le nettoyage fini.
         sqlx::query("DELETE FROM clair_a_effacer")
             .execute(&mut conn)
             .await?;
         conn.close().await?;
-        vacuum?;
         anyhow::Ok(())
     };
     if let Err(e) = nettoyage.await {
