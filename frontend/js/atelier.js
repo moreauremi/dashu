@@ -15,6 +15,7 @@
 //    du logo se dessine (app.css, aile-trace).
 // 6. Entrée de page : une seule par page. Une action qui recharge la même
 //    page (case cochée, ajout) pose `data-still` sur #app : rien ne rejoue.
+// 7. Hublot des pages vides : ses mouvements gardent la même horloge d'une page à l'autre.
 //
 // Tout passe par des écouteurs sur `document` : ils survivent aux changements
 // de page de htmx, qui remplacent le contenu de <body>. Pas de style en ligne
@@ -237,6 +238,20 @@
     adding = { at: performance.now(), keys: rowKeys(), rank: addForms().indexOf(form), swapping: false };
     if (!reducedMotion()) form.querySelector('input[name="title"]')?.setAttribute("data-dissolve", "");
   });
+
+  // 7. Le hublot (pages vides) : d'une page vide à l'autre, ses mouvements reprennent là où
+  //    ils en étaient (la même horloge, celle du premier hublot montré) au lieu de repartir de
+  //    zéro, et il ne se rallume pas : seul le premier s'allume (app.css, « Le hublot »).
+  let horloge = null;
+  const caler = () => {
+    for (const a of document.getAnimations()) {
+      if (!a.effect?.target?.closest?.(".hublot")) continue;
+      if (a.effect.getTiming().iterations === Infinity) a.startTime = horloge ??= a.startTime;
+      else if (horloge !== null && /^hublot-(allume|eteint)$/.test(a.animationName)) a.finish();
+    }
+  };
+  document.addEventListener("htmx:afterSwap", caler);
+  document.addEventListener("DOMContentLoaded", caler);
 
   // afterSwap part juste après l'insertion, avant le premier affichage : les
   // marques sont posées à temps, sans image intermédiaire.

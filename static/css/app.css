@@ -10677,24 +10677,97 @@ ol.setup-hint {
 }
 
 /* Les quatre ciels, pour le grand ciel et le hublot (« Le hublot », plus bas) :
-   un seul endroit où ils s'écrivent. `--voile` assombrit en mode sombre. */
+   un seul endroit où ils s'écrivent. Trois teintes (--c1 en haut, --c2 à 55 %, --c3 en bas ;
+   pour un ciel à deux teintes, --c2 est leur milieu) : le dégradé est identique et, ces
+   couleurs étant enregistrées, le hublot passe d'un ciel à l'autre en fondu. `--voile`
+   assombrit en mode sombre. */
+@property --c1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --c2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --c3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --voile {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --halo {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --clarte {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --veine-a {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --veine-b {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --veine-c {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --etoile {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
 :is(.erreur-ciel, .hublot) {
-  --ciel: #080b1f, #1d2350;
+  --c1: #080b1f;
+  --c2: #14183a;
+  --c3: #1d2350;
   --voile: light-dark(transparent, rgb(0 0 0 / 0.35));
 }
 
 :is(.erreur-ciel, .hublot)[data-ciel="aube"] {
-  --ciel: #42598c, #a293b2 55%, #caa09b;
+  --c1: #42598c;
+  --c2: #a293b2;
+  --c3: #caa09b;
 }
 
 :is(.erreur-ciel, .hublot)[data-ciel="jour"] {
-  --ciel: #3273ac, #66aee1;
+  --c1: #3273ac;
+  --c2: #4f93c9;
+  --c3: #66aee1;
   /* Le bleu du jour en sombre était terne : voile à 15 %. L'aile y reste à 3,3 pour 1 au plus bas. */
   --voile: light-dark(transparent, rgb(0 0 0 / 0.15));
 }
 
 :is(.erreur-ciel, .hublot)[data-ciel="soir"] {
-  --ciel: #f0a48c, #f6bfa0;
+  --c1: #f0a48c;
+  --c2: #f3b397;
+  --c3: #f6bfa0;
+  /* Le soir en sombre était terne aussi : voile à 30 %. */
+  --voile: light-dark(transparent, rgb(0 0 0 / 0.3));
 }
 
 :is(.erreur-ciel, .hublot):not([data-ciel="nuit"]) {
@@ -10704,7 +10777,7 @@ ol.setup-hint {
 .erreur-ciel {
   background:
     linear-gradient(var(--voile) 0 0),
-    linear-gradient(var(--ciel));
+    linear-gradient(var(--c1), var(--c2) 55%, var(--c3));
   display: flex;
   align-items: flex-end;
   min-height: 46dvh;
@@ -10742,24 +10815,30 @@ ol.setup-hint {
    fait) : le ciel dit l'heure, l'aile dit l'état. Sa position est dans le cadre 240 de
    l'aile ; 96 px sur téléphone, 112 px sur ordinateur.
 
-   Il est allumé et il vit, lentement (rien ne dépasse un mouvement de 5 px par
-   seconde, hors le saut du grain ; seuls `transform` et `opacity` bougent, aucune mise en page ne se recalcule) :
+   Il est allumé et il vit, lentement (seuls `transform` et `opacity` bougent en boucle,
+   aucune mise en page ni aucun style ne se recalcule) :
    - le paysage défile sous l'aile : un fond trois fois plus large que le rond, découpé par
      une colline qui se répète tous les 200 % du rond, glisse d'une période en 45 s, puis
-     recommence au même point : on ne voit pas le raccord. Le ciel est un dégradé vertical :
-     la colline passe, le dégradé du ciel reste en place ;
-   - le ciel vit : une clarté tombe du haut ; trois veines de couleur (deux ou trois teintes de
-     la palette du ciel), aux bords irréguliers, dérivent en sens et à des vitesses différents
-     (une période de masque en 110 à 210 s : 1 px/s) ; elles s'écartent et se rejoignent, sans
-     jamais descendre jusqu'à la colline ; un grain de pellicule saute de place par paliers,
-     sept fois par seconde ; la nuit, quatre points très discrets ;
+     recommence au même point, à la même vitesse : on ne voit pas le raccord. Le dégradé du
+     ciel reste en place, la colline passe ;
+   - le ciel vit : une clarté tombe du haut, et trois grandes nappes de couleur floues (deux ou
+     trois teintes de la palette du ciel, à l'écart franc) dérivent et se fondent l'une dans
+     l'autre, en allers-retours doux (aucun raccord : la vitesse s'annule en douceur à chaque
+     bout). Des dégradés, pas de texture : propres à toute taille d'écran. Elles ne descendent
+     jamais jusqu'à la colline. La nuit, quatre points très discrets ;
    - un halo, de la couleur du ciel, plus présent en sombre, éclaire la page autour ;
    - l'aile flotte de quelques dixièmes de pixel, sans changer de forme ;
    - il s'allume une fois en 600 ms, du gris de la page hors ligne à son ciel.
-   Aile posée : le paysage s'arrête (au point exact où l'aile touche la colline) et seule la
-   lumière respire encore. Sans animation (« Réduire les animations », système et réglage de
-   Survol : la règle générale de la section 12 retire toutes les animations) : l'image fixe,
-   halo compris, celle d'avant le mouvement. */
+   Aile posée : le paysage s'arrête (au point exact où l'aile touche la colline) et le ciel
+   continue, très doucement. Sans animation (« Réduire les animations », système et réglage de
+   Survol : la règle générale de la section 12 retire toutes les animations et transitions) :
+   l'image fixe, halo et nappes compris.
+
+   Tout passe de l'un à l'autre sans coupure : les couleurs sont des propriétés enregistrées
+   (@property, plus haut), donc changer `data-ciel` ou passer de clair à sombre est un fondu de
+   1,5 s (halo, nappes, étoiles et aile compris), pendant que tout continue de bouger ; l'aile
+   se pose ou reprend son vol en 240 ms. Un recalcul de style a lieu pendant le fondu, jamais
+   en boucle. */
 .hublot {
   position: relative;
   display: block;
@@ -10768,6 +10847,17 @@ ol.setup-hint {
   aspect-ratio: 1;
   border-radius: 50%;
   color: #fff;
+  transition-property: --c1, --c2, --c3, --voile, --halo, --clarte, --veine-a, --veine-b, --veine-c, --etoile, color;
+  transition-duration: 1500ms, 1500ms, 1500ms, 1500ms, 1500ms, 1500ms, 1500ms, 1500ms, 1500ms, 1500ms, 120ms;
+  transition-timing-function: ease-in-out;
+  transition-delay: 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 700ms;
+}
+
+/* L'aile change de couleur d'un coup (120 ms), au moment où le ciel passe par un gris où les
+   deux couleurs de l'aile se lisent : vers la nuit (le ciel s'assombrit) plus tôt, vers le jour
+   (il s'éclaircit) plus tard. Un fondu de 1,5 s la ferait passer par le gris du ciel. */
+.hublot[data-ciel="nuit"] {
+  transition-delay: 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 0ms, 500ms;
 }
 
 @media (min-width: 861px) {
@@ -10780,30 +10870,36 @@ ol.setup-hint {
   }
 }
 
-/* Les couleurs de la lumière, par ciel : le halo (--halo), la clarté du haut (--clarte) et les
-   trois veines (--veine-a, -b, -c : deux ou trois teintes voisines de la palette du ciel, à
-   l'écart franc). En clair le halo est à peine là ; en sombre il éclaire, et les veines restent
-   assez sombres pour que l'aile blanche garde 3 pour 1. */
+/* Les couleurs de la lumière, par ciel : le halo (--halo), la clarté du haut (--clarte), les
+   trois nappes (--veine-a, -b, -c : deux ou trois teintes voisines de la palette du ciel, à
+   l'écart franc) et les étoiles (--etoile : la nuit seulement). En clair le halo est à peine là ;
+   en sombre il éclaire, et les nappes restent assez sombres pour que l'aile blanche garde
+   3 pour 1. */
 .hublot {
   --halo: light-dark(rgb(72 92 220 / 0.14), rgb(92 112 245 / 0.5));
   --clarte: light-dark(rgb(150 165 255 / 0.2), rgb(150 165 255 / 0.12));
-  --veine-a: rgb(70 80 210 / 0.56);
-  --veine-b: rgb(135 65 195 / 0.49);
-  --veine-c: rgb(30 140 160 / 0.45);
+  --veine-a: rgb(70 80 210 / 0.6);
+  --veine-b: rgb(135 65 195 / 0.55);
+  --veine-c: rgb(30 140 160 / 0.5);
+  --etoile: rgb(255 255 255 / 0.6);
+}
+
+.hublot:not([data-ciel="nuit"]) {
+  --etoile: transparent;
 }
 
 .hublot[data-ciel="aube"] {
   --halo: light-dark(rgb(214 130 150 / 0.2), rgb(222 150 165 / 0.42));
   --clarte: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.06));
   --veine-a: light-dark(rgb(160 115 215 / 0.56), rgb(115 85 170 / 0.59));
-  --veine-b: light-dark(rgb(245 130 170 / 0.52), rgb(185 90 135 / 0.55));
-  --veine-c: light-dark(rgb(250 180 120 / 0.52), rgb(170 115 70 / 0.51));
+  --veine-b: light-dark(rgb(245 130 170 / 0.53), rgb(185 90 135 / 0.55));
+  --veine-c: light-dark(rgb(250 180 120 / 0.53), rgb(170 115 70 / 0.51));
 }
 
 .hublot[data-ciel="jour"] {
   --halo: light-dark(rgb(50 140 225 / 0.16), rgb(90 170 240 / 0.4));
   --clarte: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.06));
-  --veine-a: light-dark(rgb(30 95 225 / 0.52), rgb(30 80 190 / 0.59));
+  --veine-a: light-dark(rgb(30 95 225 / 0.53), rgb(30 80 190 / 0.6));
   --veine-b: light-dark(rgb(60 205 200 / 0.56), rgb(30 140 150 / 0.55));
   --veine-c: light-dark(rgb(175 150 235 / 0.49), rgb(120 100 180 / 0.47));
 }
@@ -10811,9 +10907,9 @@ ol.setup-hint {
 .hublot[data-ciel="soir"] {
   --halo: light-dark(rgb(245 140 100 / 0.2), rgb(250 165 120 / 0.42));
   --clarte: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.03));
-  --veine-a: light-dark(rgb(255 185 145 / 0.56), rgb(190 120 95 / 0.55));
-  --veine-b: light-dark(rgb(240 120 155 / 0.52), rgb(185 90 125 / 0.51));
-  --veine-c: light-dark(rgb(250 200 90 / 0.52), rgb(170 120 50 / 0.51));
+  --veine-a: light-dark(rgb(255 185 145 / 0.56), rgb(225 95 110 / 0.62));
+  --veine-b: light-dark(rgb(240 120 155 / 0.53), rgb(205 70 125 / 0.6));
+  --veine-c: light-dark(rgb(250 200 90 / 0.53), rgb(215 130 45 / 0.58));
 }
 
 /* Le halo : une lueur qui sort du rond (une ombre portée sans décalage, floue, en couleur :
@@ -10855,7 +10951,7 @@ ol.setup-hint {
   clip-path: path("M0 79.1C42.1 67.9 76.2 65.3 100 74C116 79.9 130 86.5 146 86.5C162 86.5 176 83.4 192 79.1C234.1 67.9 268.2 65.3 292 74C308 79.9 322 86.5 338 86.5C354 86.5 368 83.4 384 79.1V-8H0Z");
   background:
     linear-gradient(var(--voile) 0 0),
-    linear-gradient(var(--ciel));
+    linear-gradient(var(--c1), var(--c2) 55%, var(--c3));
   animation: hublot-defile 45s linear infinite;
 }
 
@@ -10869,7 +10965,7 @@ ol.setup-hint {
   animation: hublot-eteint 600ms ease-out;
 }
 
-/* La lumière du haut : une clarté qui tombe, trois veines de couleur, quatre points la nuit.
+/* La lumière du haut : une clarté qui tombe, trois nappes de couleur, quatre points la nuit.
    Tout reste au-dessus de la colline (sous 66 % de la hauteur du rond). */
 .hublot-lueur {
   position: absolute;
@@ -10878,75 +10974,85 @@ ol.setup-hint {
   animation: hublot-allume 600ms ease-out;
 }
 
-/* Une veine : un aplat de couleur découpé par le même masque (static/hublot/veines.webp,
-   cuit par scripts/hublot-textures.html : des rubans aux bords irréguliers, périodique en
-   largeur). Trois veines de pas, de sens et de vitesse différents (une période de masque en
-   150, 110 et 210 s) : elles s'écartent, se croisent et se rejoignent. Le masque est nul sous
-   66 % de la hauteur : une veine ne touche jamais la colline. */
+/* Une nappe : une boîte qui dérive de gauche à droite (la première <span>), et dedans deux
+   lobes de couleur (`closest-side` : ils s'éteignent avant le bord de la boîte, aucun bord dur),
+   flous, qui montent, descendent et tournent un peu (la seconde).
+   Une chute d'opacité en dix paliers de couleur (--f), pas une pente droite : pas de pointe,
+   pas de bord. Trois nappes de durées premières entre elles : elles se séparent, se croisent
+   et se rejoignent sans jamais se répéter de façon visible. */
 .hublot-lueur > span {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 400%;
-  height: 100%;
-  -webkit-mask-image: url(/static/hublot/veines.webp);
-  mask-image: url(/static/hublot/veines.webp);
-  -webkit-mask-repeat: repeat-x;
-  mask-repeat: repeat-x;
+}
+
+.hublot-lueur > span > span {
+  position: absolute;
+  inset: 0;
+  --f:
+    var(--v), color-mix(in srgb, var(--v) 92%, transparent) 10%, color-mix(in srgb, var(--v) 78%, transparent) 22%,
+    color-mix(in srgb, var(--v) 58%, transparent) 36%, color-mix(in srgb, var(--v) 38%, transparent) 50%,
+    color-mix(in srgb, var(--v) 20%, transparent) 64%, color-mix(in srgb, var(--v) 8%, transparent) 78%,
+    color-mix(in srgb, var(--v) 2%, transparent) 90%, transparent 100%;
+  background:
+    radial-gradient(ellipse closest-side at 36% 46%, var(--f)),
+    radial-gradient(ellipse closest-side at 70% 56%, var(--f));
 }
 
 .hublot-lueur > :nth-child(1) {
-  background: var(--veine-a);
-  -webkit-mask-size: 50% 100%;
-  mask-size: 50% 100%;
-  animation:
-    hublot-veine-a 150s linear infinite,
-    hublot-souffle 19s ease-in-out infinite alternate;
+  --v: var(--veine-a);
+  top: -16%;
+  left: -30%;
+  width: 130%;
+  height: 78%;
+  animation: hublot-derive-a 41s ease-in-out infinite alternate;
 }
 
 .hublot-lueur > :nth-child(2) {
-  background: var(--veine-b);
-  -webkit-mask-size: 37.5% 100%;
-  mask-size: 37.5% 100%;
-  -webkit-mask-position: 31% 0;
-  mask-position: 31% 0;
-  animation:
-    hublot-veine-b 110s linear infinite,
-    hublot-souffle 23s ease-in-out infinite alternate;
+  --v: var(--veine-b);
+  top: -12%;
+  left: 6%;
+  width: 120%;
+  height: 72%;
+  animation: hublot-derive-b 53s ease-in-out infinite alternate;
 }
 
 .hublot-lueur > :nth-child(3) {
-  background: var(--veine-c);
-  -webkit-mask-size: 62.5% 100%;
-  mask-size: 62.5% 100%;
-  -webkit-mask-position: 67% 0;
-  mask-position: 67% 0;
+  --v: var(--veine-c);
+  top: -4%;
+  left: -12%;
+  width: 100%;
+  height: 66%;
+  animation: hublot-derive-c 67s ease-in-out infinite alternate;
+}
+
+.hublot-lueur > :nth-child(1) > span {
   animation:
-    hublot-veine-c 210s linear infinite,
+    hublot-monte-a 29s ease-in-out infinite alternate,
+    hublot-souffle 23s ease-in-out infinite alternate;
+}
+
+.hublot-lueur > :nth-child(2) > span {
+  animation:
+    hublot-monte-b 37s ease-in-out infinite alternate,
     hublot-souffle 31s ease-in-out infinite alternate;
 }
 
-/* Le grain : une pellicule d'un pixel (static/hublot/grain.webp, des points noirs et blancs
-   d'opacité variable) sur le ciel, dans le fond : la colline le découpe comme le reste. Il saute
-   de place environ sept fois par seconde, par paliers, et ne clignote jamais. */
-.hublot-fond > span {
-  position: absolute;
-  inset: -64px;
-  background: url(/static/hublot/grain.webp) 0 0 / 64px 64px;
-  opacity: var(--grain, 0.07);
-  animation: hublot-grain 3s steps(1) infinite;
+.hublot-lueur > :nth-child(3) > span {
+  animation:
+    hublot-monte-c 47s ease-in-out infinite alternate,
+    hublot-souffle 43s ease-in-out infinite alternate;
 }
 
-/* La nuit : quatre points d'un pixel, loin de l'aile, qui scintillent à peine. */
-.hublot[data-ciel="nuit"] .hublot-ciel::before {
+/* La nuit, quatre points d'un pixel, loin de l'aile, qui scintillent à peine (--etoile est
+   transparente le reste du temps : ils entrent et sortent par le fondu des ciels). */
+.hublot-lueur::before {
   content: "";
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 16% 34%, rgb(255 255 255 / 0.7) 0 0.7px, transparent 1.4px),
-    radial-gradient(circle at 36% 9%, rgb(255 255 255 / 0.5) 0 0.6px, transparent 1.3px),
-    radial-gradient(circle at 82% 40%, rgb(255 255 255 / 0.6) 0 0.7px, transparent 1.4px),
-    radial-gradient(circle at 74% 14%, rgb(255 255 255 / 0.45) 0 0.6px, transparent 1.3px);
+    radial-gradient(circle at 16% 34%, var(--etoile) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 36% 9%, var(--etoile) 0 0.6px, transparent 1.3px),
+    radial-gradient(circle at 82% 40%, var(--etoile) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 74% 14%, var(--etoile) 0 0.6px, transparent 1.3px);
   animation: hublot-scintille 13s ease-in-out infinite alternate;
 }
 
@@ -10960,7 +11066,8 @@ ol.setup-hint {
 }
 
 /* L'aile : on anime la boîte du <svg>, pas la forme (la forme ne change jamais) : un
-   flottement de moins d'un pixel et un roulis d'un demi-degré, pas à pas inégaux. */
+   flottement de trois dixièmes de pixel et un roulis d'un quart de degré (moins d'un pixel
+   en tout : l'arrêt du flottement, aile posée, ne se voit pas). */
 .hublot svg {
   position: absolute;
   inset: 0;
@@ -10973,10 +11080,11 @@ ol.setup-hint {
 
 .hublot use {
   transform: translate(116px, 92px) rotate(-3.6deg) scale(0.5) translate(-116px, -110px);
+  transition: transform 240ms var(--ease);
 }
 
 /* Posée : plus de flottement, plus de défilement (la colline est alors à son point de départ,
-   là où l'aile la touche) ; le ciel, lui, continue très doucement : veines, grain et halo. */
+   là où l'aile la touche) ; le ciel, lui, continue très doucement : nappes et halo. */
 .hublot[data-pose] use {
   transform: translate(146px, 126.4px) rotate(5.3deg) scale(0.5) translate(-116px, -110px);
 }
@@ -11030,7 +11138,8 @@ ol.setup-hint {
 
 /* Toujours un `from` et un `to` écrits, et jamais deux animations sur la même propriété d'un
    même élément (l'allumage est une opacité, la respiration une échelle) : sans cela, Chrome
-   quitte le compositeur et recalcule le style à chaque image. */
+   quitte le compositeur et recalcule le style à chaque image. Les allers-retours (`alternate`
+   en `ease-in-out`) n'ont aucun raccord : la vitesse s'annule en douceur à chaque bout. */
 @keyframes hublot-allume {
   from {
     opacity: 0;
@@ -11053,11 +11162,11 @@ ol.setup-hint {
 
 @keyframes hublot-souffle {
   from {
-    opacity: var(--veines, 1);
+    opacity: 1;
   }
 
   to {
-    opacity: calc(var(--veines, 1) * 0.5);
+    opacity: 0.55;
   }
 }
 
@@ -11071,121 +11180,77 @@ ol.setup-hint {
   }
 }
 
-@keyframes hublot-veine-a {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-@keyframes hublot-veine-b {
+@keyframes hublot-derive-a {
   from {
-    transform: translateX(-37.5%);
+    transform: translateX(-12%);
   }
 
   to {
-    transform: translateX(0);
+    transform: translateX(14%);
   }
 }
 
-@keyframes hublot-veine-c {
+@keyframes hublot-derive-b {
+  from {
+    transform: translateX(16%);
+  }
+
   to {
-    transform: translateX(-62.5%);
+    transform: translateX(-14%);
   }
 }
 
-@keyframes hublot-grain {
-  0% {
-    transform: translate(19px, -28px);
+@keyframes hublot-derive-c {
+  from {
+    transform: translateX(-8%);
   }
 
-  5% {
-    transform: translate(41px, 28px);
+  to {
+    transform: translateX(20%);
+  }
+}
+
+@keyframes hublot-monte-a {
+  from {
+    transform: translateY(-6%) rotate(-5deg);
   }
 
-  10% {
-    transform: translate(-57px, 47px);
+  to {
+    transform: translateY(7%) rotate(6deg);
+  }
+}
+
+@keyframes hublot-monte-b {
+  from {
+    transform: translateY(6%) rotate(5deg);
   }
 
-  15% {
-    transform: translate(-1px, 39px);
+  to {
+    transform: translateY(-5%) rotate(-6deg);
+  }
+}
+
+@keyframes hublot-monte-c {
+  from {
+    transform: translateY(-4%) rotate(4deg);
   }
 
-  20% {
-    transform: translate(60px, -29px);
-  }
-
-  25% {
-    transform: translate(23px, -54px);
-  }
-
-  30% {
-    transform: translate(55px, -40px);
-  }
-
-  35% {
-    transform: translate(-46px, -13px);
-  }
-
-  40% {
-    transform: translate(0px, 51px);
-  }
-
-  45% {
-    transform: translate(-29px, -12px);
-  }
-
-  50% {
-    transform: translate(9px, -47px);
-  }
-
-  55% {
-    transform: translate(-59px, 33px);
-  }
-
-  60% {
-    transform: translate(-33px, -8px);
-  }
-
-  65% {
-    transform: translate(57px, 51px);
-  }
-
-  70% {
-    transform: translate(38px, -11px);
-  }
-
-  75% {
-    transform: translate(-40px, 37px);
-  }
-
-  80% {
-    transform: translate(42px, -51px);
-  }
-
-  85% {
-    transform: translate(-43px, 19px);
-  }
-
-  90% {
-    transform: translate(19px, -4px);
-  }
-
-  95% {
-    transform: translate(-44px, -44px);
+  to {
+    transform: translateY(6%) rotate(-5deg);
   }
 }
 
 @keyframes hublot-flotte {
   from {
-    transform: translateY(0.4px) rotate(-0.5deg);
+    transform: translateY(0.3px) rotate(-0.25deg);
   }
 
   40% {
-    transform: translateY(-0.5px) rotate(0.2deg);
+    transform: translateY(-0.3px) rotate(0.1deg);
   }
 
   to {
-    transform: translateY(0.1px) rotate(0.5deg);
+    transform: translateY(0.1px) rotate(0.25deg);
   }
 }
 
