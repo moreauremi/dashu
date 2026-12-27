@@ -10782,13 +10782,15 @@ ol.setup-hint {
 }
 
 /* Le halo : une lueur qui sort du rond (une ombre portée sans décalage, floue, en couleur :
-   le bord reste net, le rond semble éclairé de l'intérieur, pas posé sur une ombre). */
+   le bord reste net, le rond semble éclairé de l'intérieur, pas posé sur une ombre). Sa boîte
+   est 3 px plus petite que le rond : en respirant (échelle 1,06 : 47,7 px de rayon pour 48) elle
+   ne le dépasse jamais, et le creux, sans ombre, d'une ombre portée reste caché sous le bord. */
 .hublot::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 3px;
   border-radius: 50%;
-  box-shadow: 0 0 18px 3px var(--halo);
+  box-shadow: 0 0 18px 6px var(--halo);
   pointer-events: none;
   animation:
     hublot-allume 600ms ease-out,
@@ -10986,7 +10988,7 @@ ol.setup-hint {
   }
 
   to {
-    transform: scale(1.1);
+    transform: scale(1.06);
   }
 }
 
