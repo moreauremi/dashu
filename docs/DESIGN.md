@@ -107,6 +107,7 @@ La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-
 **Ordinateur** : le clavier va partout, et la largeur sert à montrer la suite, pas à étirer le texte.
 
 - **L'Agenda a Jour, Semaine et Mois** (Rémi, 27 décembre 2026). Le Mois de l'ordinateur (`src/calendar/mois.rs`, `templates/calendar/_mois.html`) n'est pas celui du téléphone étiré : des semaines entières qui tiennent dans l'écran, l'heure et le nom dans chaque jour, puis « + 3 autres », qui mène au Jour. Dans un jour, l'ordre de la Semaine : ce qui prend la journée, les tâches à faire, les heures.
+- **Un formulaire long se remplit sur deux colonnes** (événement, détail d'une tâche), dans l'ordre du clavier, sur une seule quand la carte fait moins de 560 px. « Enregistrer » se voit sans défiler, et une erreur s'écrit sous son champ.
 
 ## Mouvement
 

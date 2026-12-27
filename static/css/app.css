@@ -5177,6 +5177,98 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   padding: 12px 16px;
 }
 
+/* La saisie refusée, sous son champ : ordinateur seulement, à la place du message du haut. */
+.field-error {
+  display: none;
+}
+
+/* Événement et détail d'une tâche, ordinateur : deux colonnes quand la carte en a la place, dans l'ordre du clavier.
+   « Enregistrer » reste au bas de l'écran si le formulaire le dépasse. */
+@media (min-width: 861px) {
+  .field-error {
+    display: block;
+    color: var(--danger);
+    font-size: 13px;
+  }
+
+  .form-card > .card-body > .alert-error:has(+ form [aria-invalid="true"]) {
+    display: none;
+  }
+
+  .form-card:has(> .card-body > :is(.event-form, #tache-form)) {
+    container: formulaire / inline-size;
+  }
+
+  .form-card:has(> .card-body > .event-form),
+  .task-detail,
+  .task-detail > .form-card {
+    max-width: 800px;
+  }
+
+  .main:has(.event-form, #tache-form) > .page-head {
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+  }
+
+  :is(.event-form, #tache-form) > .space-actions {
+    position: sticky;
+    bottom: 0;
+    margin: -8px 0 -16px;
+    padding: 8px 0 16px;
+    background: var(--surface);
+    box-shadow: 0 -8px 8px var(--surface); /* ce qui passe dessous s'efface */
+  }
+
+  :is(.event-form, #tache-form) :is(input, select, textarea) {
+    scroll-margin-bottom: 72px;
+  }
+
+  @container formulaire (min-width: 560px) {
+    :is(.event-form, #tache-form) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: 16px;
+    }
+
+    .event-form > :is(:first-child, .event-times, .check-row:has([name="google"]), .event-sync, .hint, .space-actions),
+    #tache-form > :is(:first-child, .task-fields, .hint, .space-actions) {
+      grid-column: 1 / -1;
+    }
+
+    .event-times {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    /* À la hauteur du champ « Jour », sous son nom. */
+    .event-form > .check-row:has([name="all_day"]) {
+      min-height: var(--control);
+      margin-top: 28px;
+    }
+
+    #tache-form > .hint {
+      margin-top: -8px;
+    }
+
+    /* Répéter et Espace à gauche, la note à droite, sur leur hauteur. */
+    #tache-form > .field:has(.task-note) {
+      grid-row: 4 / span 2;
+      grid-column: 2;
+      align-self: stretch;
+    }
+
+    #tache-form .task-note {
+      flex: 1;
+    }
+  }}
+
+/* Ce que fait la répétition se lit quand il y en a une. */
+@media (min-width: 861px) {
+  .task-repeat:has(option[value=""]:checked) > .hint {
+    display: none;
+  }}
+
 .note-links a {
   display: flex;
   align-items: center;

@@ -30,7 +30,8 @@
       <form id="tache-form" class="stack" method="post" action="/tasks/{{ id }}">
         <label class="field">
           <span class="field-label">Titre</span>
-          <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off">
+          <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off"{% if champ == "title" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+          {% if champ == "title" %}{% include "_erreur_champ.html" %}{% endif %}
         </label>
 
         <div class="task-fields">
@@ -52,11 +53,13 @@
           </label>
           <label class="field">
             <span class="field-label">Jour</span>
-            <input type="date" name="due_date" value="{{ due_date }}">
+            <input type="date" name="due_date" value="{{ due_date }}"{% if champ == "due_date" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+            {% if champ == "due_date" %}{% include "_erreur_champ.html" %}{% endif %}
           </label>
           <label class="field">
             <span class="field-label">Heure</span>
-            <input type="time" name="due_time" value="{{ due_time }}" step="300">
+            <input type="time" name="due_time" value="{{ due_time }}" step="300"{% if champ == "due_time" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+            {% if champ == "due_time" %}{% include "_erreur_champ.html" %}{% endif %}
           </label>
         </div>
         <p class="hint">Jour et heure sont facultatifs ; une heure demande un jour.</p>

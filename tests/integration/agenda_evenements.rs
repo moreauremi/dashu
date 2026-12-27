@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use crate::common::{ALICE, API_TOKEN, BOB, Client, PASSWORD, TestApp, TestResponse};
+use crate::common::{ALICE, API_TOKEN, BOB, Client, PASSWORD, TestApp, TestResponse, between};
 use axum::extract::{Form, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -289,17 +289,27 @@ async fn un_formulaire_invalide_est_refuse() {
             ("space_id", ecole.as_str()),
         ]
     };
-    for (form, message) in [
-        (base("  ", "2026-11-18", "14:00", "15:00"), "Donne un titre"),
+    for (form, message, champ) in [
+        (
+            base("  ", "2026-11-18", "14:00", "15:00"),
+            "Donne un titre",
+            "title",
+        ),
         (
             base("Cours", "18/11/2026", "14:00", "15:00"),
             "pas une date valide",
+            "date",
         ),
         (
             base("Cours", "2026-11-18", "15:00", "14:00"),
             "La fin doit venir après le début",
+            "end",
         ),
-        (base("Cours", "2026-11-18", "", "15:00"), "heure de début"),
+        (
+            base("Cours", "2026-11-18", "", "15:00"),
+            "heure de début",
+            "start",
+        ),
     ] {
         let response = alice.post("/calendar/events", &form).await;
         assert_eq!(
@@ -308,6 +318,10 @@ async fn un_formulaire_invalide_est_refuse() {
             "{message}"
         );
         assert!(response.body.contains(message), "{message}");
+        // Le message est aussi sous le champ en cause, et lui seul.
+        assert_eq!(response.body.matches("aria-invalid").count(), 1);
+        let faute = between(&response.body, &format!(" name=\"{champ}\""), "</label>").unwrap();
+        assert!(faute.contains("aria-invalid=\"true\"") && faute.contains(message));
         // Ce qui a été tapé reste dans le formulaire.
         assert!(response.body.contains(&format!("value=\"{}\"", form[1].1)));
     }

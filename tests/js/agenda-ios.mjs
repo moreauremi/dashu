@@ -189,6 +189,15 @@ try {
   await b.goto(`${s.base}/calendar?view=month&date=2026-10-15`);
   assert.ok(await b.evaluate(() => document.documentElement.scrollHeight <= innerHeight), "cinq semaines tiennent à 1280 × 720");
   await Promise.all([b.waitForURL(/date=2026-11-01/), b.click("[aria-label='Mois suivant']")]);
+
+  // ---- Bureau, formulaires : deux colonnes, « Enregistrer » à l'écran
+  const tache = await s.api("POST", "/tasks", { title: "Rendre le dossier", space: "perso" });
+  for (const [adresse, gauche, droite] of [["/calendar/events/new", "location", "space_id"], [`/tasks/${tache.id}`, "repeat", "note"]]) {
+    await b.goto(s.base + adresse);
+    const haut = (nom) => b.locator(`.form-card form [name=${nom}]`).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    assert.equal(await haut(gauche), await haut(droite), `${adresse} : ${gauche} et ${droite} côte à côte`);
+    assert.ok(await b.locator(".form-card .btn-primary").first().evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight), `${adresse} : Enregistrer visible`);
+  }
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");

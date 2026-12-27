@@ -23,12 +23,14 @@
     <form class="stack event-form" method="post" action="{% if let Some(id) = id %}/calendar/events/{{ id }}{% else %}/calendar/events{% endif %}">
       <label class="field">
         <span class="field-label">Titre</span>
-        <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off"{% if id.is_none() %} autofocus{% endif %}>
+        <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off"{% if id.is_none() %} autofocus{% endif %}{% if champ == "title" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+        {% if champ == "title" %}{% include "_erreur_champ.html" %}{% endif %}
       </label>
 
       <label class="field">
         <span class="field-label">Jour</span>
-        <input type="date" name="date" value="{{ date }}" required>
+        <input type="date" name="date" value="{{ date }}" required{% if champ == "date" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+        {% if champ == "date" %}{% include "_erreur_champ.html" %}{% endif %}
       </label>
 
       <label class="check-row">
@@ -39,11 +41,13 @@
       <div class="event-times">
         <label class="field">
           <span class="field-label">Début</span>
-          <input type="time" name="start" value="{{ start }}" step="300">
+          <input type="time" name="start" value="{{ start }}" step="300"{% if champ == "start" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+          {% if champ == "start" %}{% include "_erreur_champ.html" %}{% endif %}
         </label>
         <label class="field">
           <span class="field-label">Fin</span>
-          <input type="time" name="end" value="{{ end }}" step="300">
+          <input type="time" name="end" value="{{ end }}" step="300"{% if champ == "end" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+          {% if champ == "end" %}{% include "_erreur_champ.html" %}{% endif %}
         </label>
       </div>
 
@@ -54,11 +58,12 @@
 
       <label class="field">
         <span class="field-label">Espace</span>
-        <select name="space_id">
+        <select name="space_id"{% if champ == "space_id" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
           {% for space in shell.spaces %}
           <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
           {% endfor %}
         </select>
+        {% if champ == "space_id" %}{% include "_erreur_champ.html" %}{% endif %}
         <span class="hint">L'événement n'est visible que par toi, même dans un espace partagé.</span>
       </label>
 

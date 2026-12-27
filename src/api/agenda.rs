@@ -160,7 +160,8 @@ pub(crate) async fn event_create(
     body: EventBody,
 ) -> ApiResult<EventOut> {
     let form = as_form(user, &body, None)?;
-    let valid = events::validate_in(&user.spaces, &form).map_err(ApiError::bad_request)?;
+    let valid =
+        events::validate_in(&user.spaces, &form).map_err(|r| ApiError::bad_request(r.message))?;
     let id = events::insert(state, user.id, &valid, body.google.unwrap_or(true)).await?;
     fetch_event(state, user, id).await
 }
@@ -195,7 +196,8 @@ pub(crate) async fn event_update(
         .await
         .map_err(|_| ApiError::not_found("événement"))?;
     let form = as_form(user, &body, Some(&stored))?;
-    let valid = events::validate_in(&user.spaces, &form).map_err(ApiError::bad_request)?;
+    let valid =
+        events::validate_in(&user.spaces, &form).map_err(|r| ApiError::bad_request(r.message))?;
     events::save(state, user.id, id, &valid, body.google).await?;
     fetch_event(state, user, id).await
 }

@@ -878,7 +878,8 @@ pub async fn creer_evenement(
         space_id: form.space_id.to_string(),
         google: None,
     };
-    let valide = events::validate_in(&ctx.spaces, &evenement).map_err(AppError::BadRequest)?;
+    let valide = events::validate_in(&ctx.spaces, &evenement)
+        .map_err(|r| AppError::BadRequest(r.message))?;
     events::insert(&state, ctx.user.id, &valide, false).await?;
     ctx.flash_ok("Événement ajouté à l'agenda").await?;
     Ok(see_other(&format!("/candidatures/{id}")))

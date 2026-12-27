@@ -1,0 +1,3 @@
+{#- Une saisie refusée, dite sous son champ (ordinateur ; le téléphone la garde en haut du formulaire).
+    Le champ porte aria-invalid et aria-describedby="erreur-champ". Attend `error`. -#}
+{% if let Some(error) = error %}<span class="field-error" id="erreur-champ" role="alert">{{ error }}</span>{% endif %}

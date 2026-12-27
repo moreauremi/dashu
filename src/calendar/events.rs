@@ -43,6 +43,8 @@ struct EventPage {
     /// État de la copie dans Google : (`ok`, `pending` ou `error`, texte).
     sync: Option<(&'static str, String)>,
     error: Option<String>,
+    /// Le champ refusé, vide sans erreur.
+    champ: &'static str,
     back: String,
 }
 
@@ -91,8 +93,21 @@ fn parse_time(text: &str) -> Option<NaiveTime> {
     NaiveTime::parse_from_str(text.trim(), "%H:%M").ok()
 }
 
-/// Vérifie le formulaire ; le message d'erreur s'affiche au-dessus.
-fn validate(ctx: &Ctx, form: &EventForm) -> Result<Valid, String> {
+/// Une saisie refusée : le champ en cause (son `name`), et quoi faire.
+pub(crate) struct Refus {
+    champ: &'static str,
+    pub(crate) message: String,
+}
+
+fn refus(champ: &'static str, message: &str) -> Refus {
+    Refus {
+        champ,
+        message: message.into(),
+    }
+}
+
+/// Vérifie le formulaire.
+fn validate(ctx: &Ctx, form: &EventForm) -> Result<Valid, Refus> {
     validate_in(&ctx.all_spaces(), form)
 }
 
@@ -100,10 +115,10 @@ fn validate(ctx: &Ctx, form: &EventForm) -> Result<Valid, String> {
 pub(crate) fn validate_in(
     spaces: &[crate::spaces::Space],
     form: &EventForm,
-) -> Result<Valid, String> {
+) -> Result<Valid, Refus> {
     let title: String = form.title.trim().chars().take(TITLE_MAX_CHARS).collect();
     if title.is_empty() {
-        return Err("Donne un titre à l'événement.".into());
+        return Err(refus("title", "Donne un titre à l'événement."));
     }
     let location: String = form
         .location
@@ -112,17 +127,17 @@ pub(crate) fn validate_in(
         .take(LOCATION_MAX_CHARS)
         .collect();
     let date = NaiveDate::parse_from_str(form.date.trim(), "%Y-%m-%d")
-        .map_err(|_| "Le jour n'est pas une date valide.".to_string())?;
+        .map_err(|_| refus("date", "Le jour n'est pas une date valide."))?;
     let space_id: i64 = form
         .space_id
         .trim()
         .parse()
-        .map_err(|_| "Choisis un espace.".to_string())?;
+        .map_err(|_| refus("space_id", "Choisis un espace."))?;
     let space = spaces
         .iter()
         .find(|s| s.id == space_id)
         .filter(|s| !s.archived)
-        .ok_or("Cet espace n'existe pas ou est archivé.")?;
+        .ok_or_else(|| refus("space_id", "Cet espace n'existe pas ou est archivé."))?;
     let all_day = form.all_day.is_some();
     let (starts_at, ends_at) = if all_day {
         (
@@ -130,10 +145,11 @@ pub(crate) fn validate_in(
             time::day_start(date + Duration::days(1)),
         )
     } else {
-        let start = parse_time(&form.start).ok_or("Donne une heure de début.")?;
-        let end = parse_time(&form.end).ok_or("Donne une heure de fin.")?;
+        let start =
+            parse_time(&form.start).ok_or_else(|| refus("start", "Donne une heure de début."))?;
+        let end = parse_time(&form.end).ok_or_else(|| refus("end", "Donne une heure de fin."))?;
         if end <= start {
-            return Err("La fin doit venir après le début.".into());
+            return Err(refus("end", "La fin doit venir après le début."));
         }
         (
             time::local_to_ts(date.and_time(start), time::PARIS),
@@ -203,6 +219,7 @@ pub async fn new_page(
         google_available: state.config.google.is_some(),
         sync: None,
         error: None,
+        champ: "",
         back: calendar_url(&ctx, ctx.active.id, date),
         shell: ctx.shell("calendar").await?,
     };
@@ -215,7 +232,7 @@ async fn invalid(
     state: &AppState,
     id: Option<i64>,
     form: EventForm,
-    error: String,
+    refus: Refus,
 ) -> AppResult<Response> {
     let linked = google::linked(state, ctx.user.id).await?;
     let date = NaiveDate::parse_from_str(form.date.trim(), "%Y-%m-%d")
@@ -233,7 +250,8 @@ async fn invalid(
         google_email: linked.map(|l| l.email),
         google_available: state.config.google.is_some(),
         sync: None,
-        error: Some(error),
+        error: Some(refus.message),
+        champ: refus.champ,
         back: calendar_url(&ctx, ctx.active.id, date),
         shell: ctx.shell("calendar").await?,
     };
@@ -248,7 +266,7 @@ pub async fn create(
 ) -> AppResult<Response> {
     let valid = match validate(&ctx, &form) {
         Ok(valid) => valid,
-        Err(error) => return invalid(ctx, &state, None, form, error).await,
+        Err(refus) => return invalid(ctx, &state, None, form, refus).await,
     };
     insert(&state, ctx.user.id, &valid, form.google.is_some()).await?;
     ctx.flash_ok(format!("Événement « {} » ajouté", valid.title))
@@ -377,6 +395,7 @@ pub async fn edit_page(
         google_available: state.config.google.is_some(),
         sync,
         error: None,
+        champ: "",
         back: calendar_url(&ctx, event.space_id, date),
         shell: ctx.shell("calendar").await?,
     };
@@ -393,7 +412,7 @@ pub async fn update(
     owned(&state, ctx.user.id, id).await?;
     let valid = match validate(&ctx, &form) {
         Ok(valid) => valid,
-        Err(error) => return invalid(ctx, &state, Some(id), form, error).await,
+        Err(refus) => return invalid(ctx, &state, Some(id), form, refus).await,
     };
     save(&state, ctx.user.id, id, &valid, Some(form.google.is_some())).await?;
     ctx.flash_ok(format!("Événement « {} » enregistré", valid.title))

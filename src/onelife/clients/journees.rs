@@ -357,7 +357,9 @@ pub async fn create(
     for &date in &checked.dates {
         match events::validate_in(&spaces, &event_form(&client, &checked, date, google)) {
             Ok(v) => valid.push(v),
-            Err(error) => return refused(&ctx, &state, &client, None, form, error).await,
+            Err(refus) => {
+                return refused(&ctx, &state, &client, None, form, refus.message).await;
+            }
         }
     }
     let user = ctx.user.id;
@@ -500,7 +502,9 @@ pub async fn update(
     event_form.space_id = stored.space_id.to_string();
     let valid = match events::validate_in(&ctx.all_spaces(), &event_form) {
         Ok(valid) => valid,
-        Err(error) => return refused(&ctx, &state, &client, Some(event), form, error).await,
+        Err(refus) => {
+            return refused(&ctx, &state, &client, Some(event), form, refus.message).await;
+        }
     };
     let user = ctx.user.id;
     events::save(&state, user, event, &valid, Some(google)).await?;

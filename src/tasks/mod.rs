@@ -482,8 +482,9 @@ struct DetailPage {
     id: i64,
     /// Le Minuteur est allumé et affiché dans cet espace : le lien « Lancer une séance ».
     minuteur: bool,
-    /// Saisie refusée : le message, au-dessus du formulaire.
+    /// Saisie refusée : le message, et le champ en cause (vide sans erreur).
     error: Option<String>,
+    champ: &'static str,
     title: String,
     space_id: i64,
     due_date: String,
@@ -588,12 +589,14 @@ async fn render_detail(
     db: &SqlitePool,
     task: &TaskRow,
     values: Values,
-    error: Option<String>,
+    refus: Option<(&'static str, String)>,
 ) -> AppResult<Response> {
     let items = items_of(db, task.id).await?;
+    let (champ, error) = refus.unzip();
     Ok(web::html(DetailPage {
         id: task.id,
         error,
+        champ: champ.unwrap_or_default(),
         title: values.title,
         space_id: values.space_id,
         due_date: values.due_date,
@@ -688,16 +691,22 @@ impl SaveForm {
     }
 }
 
-/// Une saisie à enregistrer : titre, jour, heure ; sinon le message.
-fn check(form: &SaveForm) -> Result<(String, Option<String>, Option<String>), String> {
+/// Titre, jour et heure d'une saisie valide.
+type Saisie = (String, Option<String>, Option<String>);
+
+/// Une saisie à enregistrer ; sinon le champ en cause et le message.
+fn check(form: &SaveForm) -> Result<Saisie, (&'static str, String)> {
     let title: String = form.title.trim().chars().take(TITLE_MAX).collect();
     if title.is_empty() {
-        return Err("Donne un titre à la tâche.".into());
+        return Err(("title", "Donne un titre à la tâche.".into()));
     }
-    let due = parse_day(&form.due_date)?;
-    let at = parse_time(&form.due_time)?;
+    let due = parse_day(&form.due_date).map_err(|m| ("due_date", m))?;
+    let at = parse_time(&form.due_time).map_err(|m| ("due_time", m))?;
     if at.is_some() && due.is_none() {
-        return Err("Une heure demande un jour : choisis le jour, ou retire l'heure.".into());
+        return Err((
+            "due_date",
+            "Une heure demande un jour\u{a0}: choisis le jour, ou retire l'heure.".into(),
+        ));
     }
     Ok((title, due.map(|d| d.format("%Y-%m-%d").to_string()), at))
 }
@@ -721,7 +730,7 @@ pub async fn save(
     let days = form.days();
     let (title, due, at) = match check(&form) {
         Ok(values) => values,
-        Err(message) => {
+        Err(refus) => {
             let values = Values {
                 title: form.title,
                 space_id: space,
@@ -733,7 +742,7 @@ pub async fn save(
                 repeat: form.repeat,
                 repeat_days: days,
             };
-            return render_detail(&ctx, &state.db, &task, values, Some(message)).await;
+            return render_detail(&ctx, &state.db, &task, values, Some(refus)).await;
         }
     };
     let note: String = form.note.trim().chars().take(NOTE_MAX).collect();

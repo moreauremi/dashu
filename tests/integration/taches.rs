@@ -330,7 +330,8 @@ async fn le_detail_enregistre_tout() {
         )
         .await;
     assert_eq!(refused.status, StatusCode::OK);
-    assert!(refused.body.contains("Une heure demande un jour"));
+    let jour = between(&refused.body, " name=\"due_date\"", "</label>").unwrap();
+    assert!(jour.contains("aria-invalid=\"true\"") && jour.contains("Une heure demande un jour"));
     assert!(refused.body.contains("Ma note tapée"));
     assert!(refused.body.contains("value=\"Nouveau titre\""));
     assert_eq!(task_row(&app, id).await.2, "high", "rien n'a changé");
