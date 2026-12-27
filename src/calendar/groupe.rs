@@ -27,7 +27,8 @@ pub(super) const DATES_MAX: i64 = 5000;
 pub(crate) const APRES_DEPART: &str = "Le lien reste au groupe même si tu pars ou si tu supprimes ton compte\u{a0}; tu peux arrêter de le partager avant.";
 
 /// Un départ (d'un espace, ou de tous : `None`) : les agendas partagés restent au
-/// groupe, confiés au propriétaire de l'espace.
+/// groupe, confiés au propriétaire de l'espace jusqu'à la fin du groupe
+/// ([`effacer_confies`]).
 pub(crate) async fn confier(
     tx: &mut Transaction<'_, Sqlite>,
     user: i64,
@@ -35,8 +36,10 @@ pub(crate) async fn confier(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE calendar_sources
-            SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = calendar_sources.space_id)
-          WHERE user_id = ?1 AND partagee = 1 AND (?2 IS NULL OR space_id = ?2)",
+            SET confie = 1,
+                user_id = (SELECT s.user_id FROM spaces s WHERE s.id = calendar_sources.space_id)
+          WHERE user_id = ?1 AND partagee = 1 AND (?2 IS NULL OR space_id = ?2)
+            AND space_id IN (SELECT id FROM spaces WHERE user_id <> ?1)",
     )
     .bind(user)
     .bind(espace)
@@ -67,6 +70,18 @@ pub(crate) async fn rendre(conn: &mut SqliteConnection, espace: i64) -> sqlx::Re
     .bind(espace)
     .execute(conn)
     .await?;
+    Ok(())
+}
+
+/// L'espace reste, mais plus le groupe (contenu versé ailleurs, ou espace rendu à
+/// son seul propriétaire) : les agendas laissés par des personnes parties
+/// s'effacent, avec leurs dates. Dans la corbeille, ils attendent avec l'espace :
+/// ils reviennent ou s'effacent avec lui.
+pub(crate) async fn effacer_confies(conn: &mut SqliteConnection, espace: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM calendar_sources WHERE space_id = ? AND confie = 1")
+        .bind(espace)
+        .execute(conn)
+        .await?;
     Ok(())
 }
 

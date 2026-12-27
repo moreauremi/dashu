@@ -286,15 +286,16 @@ fn quand(debut: i64, journee: bool, now: i64) -> String {
     }
 }
 
-/// La source du compte qui a déjà ce lien.
+/// La source du compte qui a déjà ce lien. Pas celle qu'un membre parti lui a
+/// laissée : elle s'effacera avec le groupe, la sienne lui restera.
 async fn deja(state: &AppState, user: i64, url: &str) -> AppResult<Option<i64>> {
-    Ok(
-        sqlx::query_scalar("SELECT id FROM calendar_sources WHERE user_id = ? AND ical_url = ?")
-            .bind(user)
-            .bind(url)
-            .fetch_optional(&state.db)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM calendar_sources WHERE user_id = ? AND ical_url = ? AND confie = 0",
     )
+    .bind(user)
+    .bind(url)
+    .fetch_optional(&state.db)
+    .await?)
 }
 
 /// Le refus au-delà de [`SOURCES_MAX`], et quoi faire.
@@ -342,7 +343,7 @@ pub async fn ajouter(
     let ajout = sqlx::query(
         "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at)
          SELECT (SELECT dernier + 1 FROM calendar_numero), ?1, ?2, ?3, ?4, ?5
-          WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_url = ?4)
+          WHERE NOT EXISTS (SELECT 1 FROM calendar_sources WHERE user_id = ?1 AND ical_url = ?4 AND confie = 0)
             AND (SELECT count(*) FROM calendar_sources WHERE user_id = ?1) < ?6",
     )
     .bind(user)

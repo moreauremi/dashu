@@ -1514,3 +1514,168 @@ async fn la_migration_0090_garde_chaque_ligne() {
     conn.close().await.unwrap();
     menage();
 }
+
+/// L'agenda d'Alice partagé avec le groupe, et celui que Bob y laisse en partant.
+async fn laisse_par_bob(app: &TestApp, g: &mut Gens, espace: i64) -> (i64, i64) {
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    let d_alice = agenda(app, ALICE, perso, &lien(5), "BOTANIQUE").await;
+    partager(&mut g.alice.web, d_alice, espace).await;
+    let laisse = partage(app, &mut g.bob, espace).await;
+    let depart = format!("/settings/spaces/{espace}/leave");
+    g.bob.web.post(&depart, &[]).await;
+    assert_eq!(etat(app, laisse).await, Some((ALICE.into(), espace, true)));
+    (d_alice, laisse)
+}
+
+async fn assert_efface(app: &TestApp, source: i64) {
+    let reste: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM calendar_sources WHERE id = ?1)
+              + (SELECT count(*) FROM calendar_events WHERE source_id = ?1)",
+    )
+    .bind(source)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(reste, 0);
+}
+
+async fn supprimer(g: &mut Gens, espace: i64, choix: &[(&str, &str)]) {
+    let page = format!("/settings/spaces/{espace}/delete");
+    let r = g.alice.web.post(&page, choix).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn l_agenda_laisse_s_efface_quand_l_espace_est_verse_ailleurs() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (espace, mut g) = groupe(&app).await;
+    let (d_alice, laisse) = laisse_par_bob(&app, &mut g, espace).await;
+    // Le même lien, collé par Alice elle-même : le sien, à part.
+    let url = une_date().await;
+    sqlx::query("UPDATE calendar_sources SET ical_url = ? WHERE id = ?")
+        .bind(&url)
+        .bind(laisse)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (alice, perso) = (app.user_id(ALICE).await, app.space_id(ALICE, "perso").await);
+    let ajout = ajout::ajouter(&app.state, alice, perso, &url)
+        .await
+        .unwrap();
+    let colle = ajout.expect("un agenda à elle");
+
+    let arrivee = app.space_id(ALICE, "entreprise").await;
+    let vers = arrivee.to_string();
+    supprimer(&mut g, espace, &[("content", "move"), ("target", &vers)]).await;
+    assert_efface(&app, laisse).await;
+    assert_ne_voit_rien(&app, &mut g.alice).await;
+    assert_eq!(
+        etat(&app, d_alice).await,
+        Some((ALICE.into(), arrivee, false))
+    );
+    assert_eq!(etat(&app, colle).await, Some((ALICE.into(), perso, false)));
+}
+
+#[tokio::test]
+async fn l_agenda_laisse_suit_l_espace_dans_la_corbeille() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (espace, mut g) = groupe(&app).await;
+    let (d_alice, laisse) = laisse_par_bob(&app, &mut g, espace).await;
+    let tout = [("content", "delete")];
+    let corbeille = format!("/settings/trash/espace/{espace}");
+
+    let avant = voit(&app, &mut g.alice).await;
+    assert!(!avant.is_empty());
+    supprimer(&mut g, espace, &tout).await;
+    assert_ne_voit_rien(&app, &mut g.alice).await;
+    let restaurer = format!("{corbeille}/restore");
+    g.alice.web.post(&restaurer, &[]).await;
+    for source in [d_alice, laisse] {
+        assert_eq!(etat(&app, source).await, Some((ALICE.into(), espace, true)));
+    }
+    assert_eq!(voit(&app, &mut g.alice).await, avant);
+
+    // Restauré, il reste celui du groupe : il s'efface avec l'espace, à la main…
+    supprimer(&mut g, espace, &tout).await;
+    let r = g.alice.web.post(&format!("{corbeille}/erase"), &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_efface(&app, laisse).await;
+
+    // … ou à la fin des 30 jours.
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (espace, mut g) = groupe(&app).await;
+    let (_, laisse) = laisse_par_bob(&app, &mut g, espace).await;
+    supprimer(&mut g, espace, &tout).await;
+    sqlx::query("UPDATE spaces SET deleted_at = 1 WHERE id = ?")
+        .bind(espace)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    dashu::trash::purge_at(&app.state, time::now())
+        .await
+        .unwrap();
+    assert_efface(&app, laisse).await;
+}
+
+#[tokio::test]
+async fn l_agenda_laisse_s_efface_quand_la_moderation_vide_l_espace() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID])
+        .await
+        .avec_signalement();
+    let (_, mut g) = groupe(&app).await;
+    // L'espace est à Bob, David y laisse son agenda, Claire signale ; Alice
+    // administre Survol.
+    for membre in [CLAIRE, DAVID] {
+        app.share_space(BOB, "entreprise", membre).await;
+    }
+    let espace = app.space_id(BOB, "entreprise").await;
+    let perso = app.space_id(DAVID, "perso").await;
+    let laisse = agenda(&app, DAVID, perso, &lien(1), "ZOOLOGIE").await;
+    partager(&mut g.david.web, laisse, espace).await;
+    let depart = format!("/settings/spaces/{espace}/leave");
+    g.david.web.post(&depart, &[]).await;
+    assert_eq!(etat(&app, laisse).await, Some((BOB.into(), espace, true)));
+    let perso = app.space_id(BOB, "perso").await;
+    let de_bob = agenda(&app, BOB, perso, &lien(2), "BOTANIQUE").await;
+    partager(&mut g.bob.web, de_bob, espace).await;
+
+    let page = format!("/signaler/espace/{espace}");
+    g.claire.web.post(&page, &[("motif", "haine")]).await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM signalements")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let decision = [("action", "retirer"), ("raison", "Haine")];
+    let admin = format!("/settings/instance/signalements/{id}");
+    g.alice.web.post(&admin, &decision).await;
+    let membres: i64 = sqlx::query_scalar("SELECT count(*) FROM space_members WHERE space_id = ?")
+        .bind(espace)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(membres, 0);
+    assert_efface(&app, laisse).await;
+    assert_eq!(etat(&app, de_bob).await, Some((BOB.into(), espace, true)));
+}
+
+#[tokio::test]
+async fn l_agenda_laisse_s_efface_avec_le_compte_du_proprietaire() {
+    let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
+    let (_, mut g) = groupe(&app).await;
+    app.share_space(BOB, "entreprise", CLAIRE).await;
+    let espace = app.space_id(BOB, "entreprise").await;
+    let perso = app.space_id(CLAIRE, "perso").await;
+    let laisse = agenda(&app, CLAIRE, perso, &lien(1), "ZOOLOGIE").await;
+    partager(&mut g.claire.web, laisse, espace).await;
+    let depart = format!("/settings/spaces/{espace}/leave");
+    g.claire.web.post(&depart, &[]).await;
+    assert_eq!(etat(&app, laisse).await, Some((BOB.into(), espace, true)));
+    let r = g
+        .bob
+        .web
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(r.location(), "/login?compte=supprime");
+    assert_efface(&app, laisse).await;
+}

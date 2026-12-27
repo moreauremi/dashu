@@ -940,6 +940,7 @@ async fn transfer_content(db: &SqlitePool, user_id: i64, id: i64, target: i64) -
     )
     .execute(&mut *tx)
     .await?;
+    groupe::effacer_confies(&mut tx, id).await?;
     // Un agenda du groupe redevient privé : l'espace d'arrivée a ses propres
     // membres. Ceux des autres sont déjà revenus chez eux (`vider`).
     sqlx::query!(

@@ -22,6 +22,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
+use crate::calendar::groupe;
 use crate::messagerie;
 use crate::notes::cle::cle;
 use crate::push::{self, Kind, Payload};
@@ -1469,6 +1470,7 @@ async fn retirer_espace(
     .execute(db)
     .await?;
     vider(db, space).await?;
+    groupe::effacer_confies(&mut *db.acquire().await?, space).await?;
     Ok(true)
 }
 

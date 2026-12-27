@@ -14,3 +14,9 @@ BEGIN
      WHERE NEW.id <= (SELECT dernier FROM calendar_numero);
     UPDATE calendar_numero SET dernier = NEW.id;
 END;
+
+-- L'agenda laissé au groupe par la personne qui est partie (`groupe::confier`) :
+-- effacé à la fin du groupe, au lieu de rester à son propriétaire. Pour ceux
+-- d'avant, rien ne dit qui a collé le lien : ils gardent 0, donc rien ne
+-- s'efface dans le doute.
+ALTER TABLE calendar_sources ADD COLUMN confie INTEGER NOT NULL DEFAULT 0;
