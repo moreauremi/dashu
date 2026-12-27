@@ -4098,6 +4098,7 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 - Une étape disparaît une fois faite, d'après les données : un agenda, une note, un espace partagé ou une invitation envoyée. Celle d'un module coupé ne se montre pas. Toutes faites : plus de bloc.
 - La croix (`POST /visite`, jeton CSRF, retour à l'Accueil) le ferme pour de bon. La date va dans `users.visite_vue_le` (migration `0039`), qui retenait la visite faite : un compte qui l'avait vue n'a pas le bloc. Pas de migration.
 - Jamais dans la démo statique, ni pour un compte en lecture seule.
+- **Étape de l'iPhone** (27 décembre 2026) : « Mets Survol sur ton écran d'accueil » (les rappels n'arrivent que de là, puis on les autorise). Le serveur l'écrit tant qu'aucun appareil du compte ne reçoit les rappels ; `app.js` ne la montre que dans Safari sur iPhone, hors de l'app posée, et « Passer » la cache sur cet appareil (`localStorage`). Elle ne garde jamais le bloc ouvert seule.
 
 ## Invitation à un espace
 
@@ -4108,6 +4109,7 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 
 - Compte d'école : Perso et École. Les autres : Perso, École et Entreprise. Les comptes existants ne changent pas.
 - « En alternance ? Ajoute un espace Entreprise » : un geste, dans « Pour commencer » et dans Réglages › Espaces, tant que le compte d'école n'a pas cet espace.
+- « En alternance ? Allume le journal » (compte d'école, tant qu'Alternance est éteint) : dans « Pour commencer », un lien vers Réglages › Outils. Alternance reste éteint d'office.
 
 ## Fenêtre de profil
 
@@ -4476,6 +4478,7 @@ Décision de Rémi du 17 décembre 2026 : un module de fiches de révision pour 
 - **Module `Acces::Tous`, éteint par défaut**, route `/revisions`, icône `school`. Mêmes règles que le Journal : 404 partout tant qu'il est éteint (pages et API, `module_of_path`), données gardées.
 - **Contenu dans un espace, progression personnelle** : `rev_paquets (space_id)` et `rev_cartes` suivent l'accès aux espaces (vue `space_access`, aucun rôle) ; `rev_progres (user_id, carte_id)` est lue et écrite pour le seul compte connecté. Un identifiant hors de ses espaces répond 404, comme un identifiant inconnu. Migration `0065`, une seule : `rev_cartes.note_id` est posée pour le lot 4.
 - **Intervalles fixes** 1, 3, 7, 14, 30 jours, jour de Paris (`time::paris_date`). « Je savais » monte d'une étape, « À revoir » revient à l'étape 0, due le jour même, et repasse après toutes les autres fiches de la séance. 20 nouvelles par jour, 50 fiches par séance (« Continuer ? » ensuite). Un envoi répété (double appui) n'avance la fiche qu'une fois : la réponse porte `vu`, la dernière réponse que l'écran affichait.
+- **La page montre les paquets de tous les espaces du compte** (27 décembre 2026), chacun avec son espace, et le compte « à revoir » et la séance les reprennent tous : un paquet créé dans Perso se révise depuis École. Un espace que le compte ne lit pas n'y est pas ; un espace où il a masqué Révisions non plus. L'API garde son filtre `space`.
 - **Pas de série de jours, pas de classement, pas de rappel** : rien qui culpabilise de ne pas être venu.
 - **Séance en CSS seul** : une case cachée et son étiquette retournent la carte, sans requête ni JavaScript ; mouvement réduit (système ou réglage du compte) : pas de rotation, la réponse remplace la question.
 - **Limites** : 60 caractères le nom, 500 la question, 2 000 la réponse, 50 paquets par espace, 1 000 fiches par paquet. Les 5 000 fiches par compte ne comptent que celles que le compte a créées (`rev_cartes.created_by`, déjà en base : aucune migration en plus) dans les espaces qu'il lit encore : lire les fiches des autres membres d'un espace partagé n'use pas sa place.
