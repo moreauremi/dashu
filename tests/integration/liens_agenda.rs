@@ -108,7 +108,8 @@ async fn les_liens_d_avant_sont_chiffres_et_marchent_toujours() {
     assert!(en_clair(&app, JETON).await && en_clair(&app, &url).await);
     app.state.db.close().await;
 
-    let app = app.restarted(&[("ALLOWED_EMAILS", ALICE)]).await;
+    let adresses = format!("{ALICE},{BOB}");
+    let app = app.restarted(&[("ALLOWED_EMAILS", &adresses)]).await;
     assert!(!en_clair(&app, JETON).await && !en_clair(&app, &url).await);
     assert_eq!(a_nettoyer(&app).await, 0);
     for id in [commun, mien] {
