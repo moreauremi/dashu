@@ -10933,7 +10933,7 @@ ol.setup-hint {
   position: absolute;
   inset: -64px;
   background: url(/static/hublot/grain.webp) 0 0 / 64px 64px;
-  opacity: var(--grain, 0.09);
+  opacity: var(--grain, 0.07);
   animation: hublot-grain 3s steps(1) infinite;
 }
 
