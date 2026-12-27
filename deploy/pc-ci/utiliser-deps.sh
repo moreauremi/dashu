@@ -19,7 +19,7 @@ POINT="${POINT:-/ci-deps}"
 avertit() { echo "::warning title=Cache Rust du PC::$1 : compilation à froid."; }
 
 if [ ! -e "$DISQUE" ]; then
-  echo "::notice title=Cache Rust du PC::aucun volume ci-deps attaché (première nuit, écriture ratée, ou machine de GitHub) : compilation à froid."
+  echo "::warning title=Cache Rust du PC::aucun volume ci-deps attaché (première nuit, écriture ratée, ou machine de GitHub) : compilation à froid."
   exit 0
 fi
 sudo install -d -m 755 "$POINT"

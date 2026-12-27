@@ -4098,6 +4098,9 @@ members = ["x"]
     fail "construire-deps.sh : ne doit lire ni le dépôt ni .cargo/"
   grep -q 'raw.githubusercontent.com/\$DEPOT/\$sha/\$f' deploy/pc-ci/construire-deps.sh && grep -q 'git ls-remote' deploy/pc-ci/construire-deps.sh ||
     fail "construire-deps.sh : Cargo.toml et Cargo.lock lus à l'empreinte du sommet de v1"
+  # Le rangement de target/ appartient à cargo : l'écrire en dur a fait échouer le cache chaque nuit.
+  grep -qE '^ +cargo clean --locked -p dashu' deploy/pc-ci/construire-deps.sh && ! grep -qE '\.fingerprint|debug/deps' deploy/pc-ci/construire-deps.sh ||
+    fail "construire-deps.sh : le squelette se retire par cargo clean, sans chemin de target/ en dur"
   ok "construire-deps.sh : Cargo.toml et Cargo.lock du dépôt acceptés ; source git ou autre registre, build =, git, path, registry, patch, workspace, cargo-features et liens symboliques refusés"
 
   # ---- Les unités : aucun secret, même sandbox que le pilote.

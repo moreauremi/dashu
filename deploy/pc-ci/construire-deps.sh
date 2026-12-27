@@ -94,7 +94,9 @@ preparer() {
   rm -f "$json"
 }
 
-# Les commandes du job « rust » de ci.yml, sur le squelette, comme l'utilisateur du runner.
+# Les commandes du job « rust » de ci.yml, sur le squelette, comme l'utilisateur du runner. Puis
+# tout ce qui vient de la caisse dashu s'en va : le vrai code la refait. Par cargo, qui connaît
+# le rangement de target/ (il a changé avec Rust 1.100, et le cache échouait chaque nuit).
 compiler() {
   # shellcheck disable=SC2016 # pour le shell de l'utilisateur
   en_runner bash -c 'set -euo pipefail
@@ -103,7 +105,8 @@ compiler() {
       cargo clippy --all-targets --no-default-features --locked -- -D warnings
       cargo test --locked --no-run
       cargo clippy --all-targets --all-features --locked -- -D warnings
-      cargo test --locked --features demo --no-run' sh "$TRAVAIL"
+      cargo test --locked --features demo --no-run
+      cargo clean --locked -p dashu' sh "$TRAVAIL"
 }
 
 construire() {
@@ -135,10 +138,8 @@ construire() {
   preparer
   compiler || erreur "la compilation du squelette a échoué : aucun cache."
 
-  # Sans ce que le squelette a produit pour la caisse dashu elle-même : le vrai code la refait.
-  rm -rf "$TRAVAIL/target/debug/incremental" "$TRAVAIL/target/debug/dashu" "$TRAVAIL/target/debug/dashu.d"
-  find "$TRAVAIL/target/debug/.fingerprint" "$TRAVAIL/target/debug/deps" "$TRAVAIL/target/debug/build" -maxdepth 1 \
-    -regextype posix-extended -regex '.*/(lib)?dashu-[0-9a-f]{16}(\..*)?' -exec rm -rf {} +
+  [ -z "$(find "$TRAVAIL/target" -regextype posix-extended -regex '.*/(lib)?dashu(-[0-9a-f]{16})?(\..*)?' -print -quit)" ] ||
+    erreur "le squelette est encore dans target/ après cargo clean."
   cp -a "/home/$UTIL/.cargo/registry" "$MONTAGE/registry"
   cp -a "$TRAVAIL/target" "$MONTAGE/target"
   rustc="$(runuser -u "$UTIL" -- env -i HOME="/home/$UTIL" PATH="/home/$UTIL/.cargo/bin:/usr/bin:/bin" rustc -vV)"
