@@ -392,12 +392,11 @@
     }
     const target = `#${results.id}`;
     // L'adresse entière : dans l'onglet Fichiers, ?dossier=… dit quel dossier.
-    window.htmx.ajax("GET", location.pathname + location.search, { target, select: target, swap: "outerHTML" });
-    // La jauge du quota (onglet Fichiers) suit le nouvel usage.
-    if ($("#quota-gauge")) {
-      const gauge = "#quota-gauge";
-      window.htmx.ajax("GET", location.pathname + location.search, { target: gauge, select: gauge, swap: "outerHTML" });
-    }
+    const liste = window.htmx.ajax("GET", location.pathname + location.search, { target, select: target, swap: "outerHTML" });
+    // La jauge du quota (onglet Fichiers) suit le nouvel usage. Après la liste : htmx ne garde qu'une requête en
+    // attente, et la jauge y prenait la place de la liste d'un second envoi.
+    const gauge = "#quota-gauge";
+    if ($(gauge)) liste.then(() => window.htmx.ajax("GET", location.pathname + location.search, { target: gauge, select: gauge, swap: "outerHTML" }));
   }
 
   // --- Bouton : sélecteur de fichiers

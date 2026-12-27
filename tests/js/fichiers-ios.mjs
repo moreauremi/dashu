@@ -216,6 +216,20 @@ try {
   assert.equal(new Set(titres).size, titres.length, `chaque période une fois : ${titres}`);
   await p.close();
 
+  // ---- Deux envois rapprochés, serveur lent : les deux arrivent dans la liste, sans recharger la page
+  p = await ouvrir(await contexte(1280), "/e/perso/files");
+  await p.route(/\/files(\?|$)/, async (r) => {
+    if (r.request().method() === "GET") await new Promise((f) => setTimeout(f, 800));
+    await r.continue().catch(() => {});
+  });
+  for (const nom of ["envoi-un.txt", "envoi-deux.txt"]) {
+    await p.setInputFiles("[data-upload-input] >> nth=0", { name: nom, mimeType: "text/plain", buffer: Buffer.from(nom) });
+    await p.waitForResponse((r) => r.request().method() === "POST");
+  }
+  for (const nom of ["envoi-un.txt", "envoi-deux.txt"]) await p.waitForSelector(`.file-list a:has-text("${nom}")`, { timeout: 10000 });
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+  await p.close();
+
   assert.deepEqual(erreurs, [], "aucune erreur de page");
   console.log("fichiers-ios : tout est bon");
 } finally {
