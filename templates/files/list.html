@@ -127,11 +127,11 @@
       {%- for (nom, href, actif) in f.types %}
       <a class="chip" href="{{ href }}"{% if *actif %} aria-current="true"{% endif %}>{{ nom }}</a>
       {%- endfor %}
+    </nav>
       {%- if let Some((href, actif, perso)) = f.seul %}
-      {#- Reçoit aussi ce qu'on glisse : Perso n'a pas de tuile. -#}
+      {#- Un oui ou non, pas un quatrième type : hors du sélecteur. Reçoit aussi ce qu'on glisse : Perso n'a pas de tuile. -#}
       <a class="chip file-bureau" href="{{ href }}"{% if *actif %} aria-current="true"{% endif %} data-drop-space="{{ perso }}" data-drop-folder="">Seulement {{ shell.active.name }}</a>
       {%- endif %}
-    </nav>
     {% if !chips.is_empty() %}
     <button class="chip file-bureau" type="button" popovertarget="pm-tags"{% if tag.is_some() %} aria-current="true"{% endif %}>{% if let Some(tag) = tag %}#{{ tag }}{% else %}Tags{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</button>
     <div id="pm-tags" class="pop-menu" popover>

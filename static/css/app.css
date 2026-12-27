@@ -1883,6 +1883,42 @@ select:focus-visible,
   border-style: dashed;
 }
 
+/* Ordinateur : des filtres au choix ont l'habit du sélecteur (.segmented) ; le noir reste à l'île et à l'action
+   principale. Un filtre seul (un tag, « Seulement Perso ») : un cadre d'encre et du gras. */
+@media (min-width: 861px) {
+  .chips {
+    gap: 2px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 2px;
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--text) 8%, transparent);
+  }
+
+  .chips > .chip {
+    border-color: transparent;
+    border-radius: var(--radius-sm);
+    font: 500 13px/1 var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .chip[aria-current="true"],
+  .file-tools > .chip[aria-current="true"] {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .chips > .chip[aria-current="true"] {
+    border-color: transparent;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+
+  .chip[aria-current="true"] .chip-count {
+    color: var(--text-2);
+    opacity: 1;
+  }}
+
 /* Sur téléphone, les filtres (tags des notes et des fichiers, sortes de la
    corbeille) tiennent sur une ligne qui défile de côté : quinze tags sur
    plusieurs lignes prenaient la moitié de l'écran avant la première note.
@@ -7133,9 +7169,23 @@ input.note-title[type="text"],
   cursor: pointer;
 }
 
-.file-tools > .chip[aria-current="true"] {
-  background: var(--text);
-}
+@media (max-width: 860px) {
+  .file-tools > .chip[aria-current="true"] {
+    background: var(--text);
+  }}
+
+@media (min-width: 861px) {
+  .file-tools {
+    flex-wrap: wrap;
+  }
+
+  .file-tools > .chips {
+    flex: none;
+  }
+
+  .file-tools > .chip[popovertarget]:not(.chip[popovertarget] ~ .chip) {
+    margin-left: auto;
+  }}
 
 .file-tools > .chip .i {
   width: 14px;
