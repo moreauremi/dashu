@@ -271,6 +271,21 @@ async fn un_compte_personnel_a_messages_mais_pas_par_l_api_v1() {
 }
 
 #[tokio::test]
+async fn la_page_plus_dit_les_messages_a_lire() {
+    let app = ecoles().await;
+    let (mut aline, mut bruno) = (ouvrir(&app, A1).await, ouvrir(&app, A2).await);
+    let c = a_deux(&app, &mut aline, A2).await;
+    dire(&mut aline, c, "un").await;
+    dire(&mut aline, c, "deux").await;
+    // Même nombre que la barre latérale, avec le texte du lecteur d'écran.
+    let plus = bruno.get("/plus").await.body;
+    assert!(plus.contains("<b class=\"nav-n\">2<span class=\"sr-only\"> à lire</span></b>"));
+    // Rien à lire : pas de pastille sur la ligne.
+    let plus = aline.get("/plus").await.body;
+    assert!(!plus.contains("<b class=\"nav-n\">"));
+}
+
+#[tokio::test]
 async fn une_conversation_par_paire_lue_non_lue_et_dans_l_ordre() {
     let app = ecoles().await;
     let (mut aline, mut bruno) = (ouvrir(&app, A1).await, ouvrir(&app, A2).await);

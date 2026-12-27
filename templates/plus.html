@@ -23,14 +23,15 @@
   {% if messages || shell.has_ecole || !outils.is_empty() %}
   <h2 class="ios-label">Pages</h2>
   <div class="ios-list" data-plus-tools>
-    {% if messages %}
-    {% let row_scoped = false %}
-    {% let row_href = "/messages" %}
-    {% let row_icon = "chat" %}
-    {% let row_title = "Messages" %}
-    {% let row_tool = "" %}
-    {% include "_ios_ligne.html" %}
-    {% endif %}
+    {#- Comme _ios_ligne.html, avec les messages à lire : le nombre de la barre latérale (shell.messages). -#}
+    {% if messages %}{% if let Some(n) = shell.messages %}
+    <a class="ios-row has-icon" href="/messages">
+      {{ crate::assets::icon("chat")|safe }}
+      <span class="ios-t"><span class="ios-n">Messages</span></span>
+      {% if *n > 0 %}<b class="nav-n">{{ n }}<span class="sr-only"> à lire</span></b>{% endif %}
+      {{ crate::assets::icon("chevron-right")|safe }}
+    </a>
+    {% endif %}{% endif %}
     {% for tool in outils %}
     {% let row_scoped = tool.scoped %}
     {% let row_href = tool.route %}
