@@ -2460,6 +2460,21 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     form.querySelector("input[name=title]")?.focus();
   });
 
+  // Formulaire d'un événement : la fin suit le début, à la même durée, jusqu'à ce qu'on la choisisse soi-même. Au plus
+  // tard dans la journée, de 5 en 5 minutes comme le champ : 23:59 serait refusé à l'envoi.
+  document.addEventListener("input", (event) => {
+    const { form, name } = event.target;
+    if (!form?.matches?.(".event-form") || !["start", "end"].includes(name)) return;
+    const { start, end } = form.elements;
+    if (name === "end") return void (end.dataset.choisie = "");
+    const minutes = (heure) => Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
+    const duree = minutes(end.defaultValue) - minutes(start.defaultValue);
+    if ("choisie" in end.dataset || !start.value || !(duree > 0)) return;
+    let fin = minutes(start.value) + duree;
+    while (fin > 23 * 60 + 59) fin -= 5;
+    end.value = [Math.floor(fin / 60), fin % 60].map((n) => String(n).padStart(2, "0")).join(":");
+  });
+
   // ------------------------------------------------- Photo de profil
 
   // Réglages : la photo choisie est recadrée au carré et réduite à 256 px
