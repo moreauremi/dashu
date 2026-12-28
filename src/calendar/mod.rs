@@ -53,6 +53,9 @@ struct SourceIssue {
     message: String,
 }
 
+/// Plusieurs agendas pas lus : une seule phrase, vraie aussi pour un agenda jamais lu.
+pub(crate) const LECTURES_RATEES: &str = "Survol n'a pas pu relire tous tes agendas\u{a0}: les dates déjà lues restent affichées. Réessaie plus tard\u{a0}; le détail est dans Réglages › Agenda et tâches.";
+
 /// Ce que dit un agenda dont la dernière lecture a échoué, partout.
 pub(crate) fn lecture_ratee(erreur: &str, lu: Option<i64>, now: i64) -> String {
     match lu {
@@ -697,10 +700,7 @@ pub async fn refresh(
         (0, _) => {}
         (_, 0) => ctx.flash_ok("Agenda à jour").await?,
         _ => {
-            ctx.flash_error(
-                "Survol n'a pas pu relire tous tes agendas\u{a0}: tu vois les dates de la dernière lecture. Réessaie plus tard\u{a0}; le détail est dans Réglages › Agenda.",
-            )
-            .await?
+            ctx.flash_error(LECTURES_RATEES).await?
         }
     }
     Ok(retour)

@@ -49,12 +49,19 @@
 </header>
 
 {#- Lecture ratée : on le dit, et on affiche quand même les dernières dates lues. -#}
+{% if issues.len() > 1 %}
+<p class="alert alert-warn" role="status">
+  {{ crate::assets::icon("alert")|safe }}
+  <span>{{ crate::calendar::LECTURES_RATEES }}</span>
+</p>
+{% else %}
 {% for issue in issues %}
 <p class="alert alert-warn" role="status">
   {{ crate::assets::icon("alert")|safe }}
   <span><strong>{{ issue.name }}</strong> : {{ issue.message }}</span>
 </p>
 {% endfor %}
+{% endif %}
 
 {% if !has_items %}
 <div class="empty-state">
