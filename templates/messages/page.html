@@ -68,6 +68,8 @@
   {% endif %}
 
   <template data-ic="more">{{ crate::assets::icon("more")|safe }}</template>
+  {#- Les espaces du compte, pour « En faire une tâche » et « Mettre à l'agenda » : celui d'ici est choisi d'avance. -#}
+  <template data-espaces>{% for space in shell.spaces %}<option value="{{ space.id }}"{% if space.id == shell.active.id %} selected{% endif %}>{{ space.nom_complet() }}</option>{% endfor %}</template>
 
   <dialog class="sheet msg-feuille" data-actions aria-label="Actions sur le message"></dialog>
   <dialog class="sheet msg-feuille" data-options aria-label="Options de la conversation"></dialog>

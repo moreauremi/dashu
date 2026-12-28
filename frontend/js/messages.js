@@ -516,6 +516,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       { class: "msg-outils" },
       SOURIS && conv.state === "open" && geste("Répondre", () => preparer(m, "repondre")),
       SOURIS && conv.state === "open" && geste("Réagir", (e) => actions(m, e.currentTarget, true), "dialog"),
+      SOURIS && espaces().length > 0 && geste("Tâche", (e) => garder(m, "tache", e.currentTarget), "dialog"),
       plus,
     );
   }
@@ -806,6 +807,76 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   // ------------------------------------------------------------ Feuilles
 
+  /** Les espaces du compte (gabarit de la page) : « En faire une tâche » et « Mettre à l'agenda » en ont besoin. */
+  const espaces = () => [...($("template[data-espaces]")?.content.children ?? [])];
+
+  /** Un POST de formulaire sur une route du site : le texte part dans le corps, jamais dans l'adresse.
+      Un succès est une redirection (non suivie) ; le reste vaut refus. */
+  async function posterFormulaire(chemin, champs) {
+    const r = await fetch(chemin, {
+      method: "POST",
+      headers: { ...entetes, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(champs),
+      redirect: "manual",
+      signal: fin.signal,
+    });
+    return r.type === "opaqueredirect" || r.ok;
+  }
+
+  /** La feuille « En faire une tâche » / « Mettre à l'agenda » : le texte du message (copié : il reste si le message est effacé), modifiable, une date, un espace.
+      Aucune date n'est devinée dans le texte. Sans heure, l'événement dure la journée. */
+  function garder(m, genre, ancre) {
+    const d = $("[data-actions]");
+    const tache = genre === "tache";
+    const titre = el("input", { type: "text", name: "title", maxlength: 200, required: true, value: m.text.replace(/\s+/g, " ").trim().slice(0, 200) });
+    const date = el("input", { type: "date", name: "date", required: !tache, value: tache ? false : new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" }) });
+    const heure = el("input", { type: "time", name: "heure" });
+    const espace = el("select", { name: "space_id" }, ...espaces().map((o) => o.cloneNode(true)));
+    const erreur = el("p", { class: "msg-erreur", role: "alert" });
+    const ligneChamp = (nom, champ) => el("label", { class: "ios-row" }, el("span", { class: "ios-n" }, nom), champ);
+    const envoyer = async (e) => {
+      e.preventDefault();
+      erreur.textContent = "";
+      const commun = { title: titre.value, space_id: espace.value };
+      let champs = { ...commun, due_date: date.value, next: `/messages/${ouverte}` };
+      if (!tache) {
+        // Une heure donnée : une heure de durée (au plus jusqu'à 23 h 59) ; sinon toute la journée.
+        const [h, min] = heure.value.split(":").map(Number);
+        const finMin = Math.min(h * 60 + min + 60, 23 * 60 + 59);
+        const finHeure = `${String(Math.floor(finMin / 60)).padStart(2, "0")}:${String(finMin % 60).padStart(2, "0")}`;
+        champs = { ...commun, date: date.value, ...(heure.value ? { start: heure.value, end: finHeure } : { all_day: "1" }) };
+      }
+      let ok;
+      try {
+        ok = await posterFormulaire(tache ? "/tasks/quick" : "/calendar/events", champs);
+      } catch {
+        if (!fin.signal.aborted) erreur.textContent = "Pas de réseau : réessaie.";
+        return;
+      }
+      if (!ok) {
+        erreur.textContent = tache ? "Revois la date." : "Revois le jour et l'heure.";
+        return;
+      }
+      d.close();
+      dire(tache ? "Tâche ajoutée." : "Ajouté à l'agenda.", "ok");
+    };
+    feuille(
+      d,
+      ancre,
+      el(
+        "form",
+        { class: "sheet-group", "hx-boost": "false", onsubmit: envoyer },
+        el("p", { class: "sheet-head" }, el("b", {}, tache ? "En faire une tâche" : "Mettre à l'agenda"), el("span", {}, "Le texte est copié : il reste même si le message est effacé.")),
+        ligneChamp("Texte", titre),
+        ligneChamp(tache ? "Pour le (facultatif)" : "Le", date),
+        !tache && ligneChamp("À (facultatif)", heure),
+        ligneChamp("Espace", espace),
+        erreur,
+        el("button", { class: "ios-row ios-centre", type: "submit" }, "Ajouter"),
+      ),
+    );
+  }
+
   const rangee = (texte, faire, danger) =>
     el("button", { class: danger ? "ios-row msg-danger" : "ios-row", type: "button", onclick: faire }, libelle(texte));
   /** Un geste qui ne se défait pas : le premier toucher pose la question, le second agit.
@@ -885,6 +956,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         groupe(
         ouvert && rangee("Répondre", puis(() => preparer(m, "repondre"))),
         rangee("Copier le texte", puis(copier)),
+        espaces().length > 0 && rangee("En faire une tâche", () => garder(m, "tache", ancre)),
+        espaces().length > 0 && rangee("Mettre à l'agenda", () => garder(m, "agenda", ancre)),
         mien && ouvert && rangee("Modifier", puis(() => preparer(m, "modifier"))),
         mien && rangeeSure("Supprimer pour tout le monde", "Toucher encore pour supprimer", puis(supprimer)),
         !mien && lien("Signaler ce message", `/signaler/message/${m.id}?conversation=${ouverte}`),

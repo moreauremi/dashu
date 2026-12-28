@@ -378,6 +378,47 @@ try {
   assert.ok(await feuilleNouvelle.locator("[data-groupe]").isVisible(), "le nom du groupe à deux personnes cochées");
   await feuilleNouvelle.getByRole("button", { name: "Annuler" }).click();
 
+  // Étape B, 6 : « En faire une tâche » et « Mettre à l'agenda » : le texte (modifiable) part dans le corps de la requête, jamais dans l'adresse.
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  const posts = [];
+  ordi.on("request", (r) => r.method() === "POST" && posts.push({ url: r.url(), corps: r.postData() || "" }));
+  const bulleBruno = ordi.locator(".msg-m:not(.mien) .msg-bulle").last();
+  await bulleBruno.hover();
+  await ordi.locator(".msg-m:not(.mien) .msg-outil", { hasText: "Tâche" }).last().click();
+  assert.equal(await actions.locator("b").first().innerText(), "En faire une tâche");
+  assert.match(await actions.innerText(), /Le texte est copié : il reste même si le message est effacé\./);
+  const texte = actions.locator("input[name=title]");
+  assert.match(await texte.inputValue(), /^Et une pastille non silencieuse$/, "le texte du message est repris");
+  await texte.fill("Acheter le dessert pour le 31");
+  await actions.getByRole("button", { name: "Ajouter" }).click();
+  await ordi.getByText("Tâche ajoutée.").waitFor();
+  const tache = posts.find((p) => p.url.includes("/tasks/quick"));
+  assert.ok(tache, "POST /tasks/quick");
+  assert.equal(new URL(tache.url).search, "", "rien dans l'adresse");
+  assert.ok(tache.corps.includes(encodeURIComponent("Acheter le dessert pour le 31").replace(/%20/g, "+")), "le texte est dans le corps");
+  // Par le menu « … » : l'agenda, avec une heure.
+  await ordi.locator(".msg-m:not(.mien) .msg-plus").last().click({ force: true });
+  await actions.getByRole("button", { name: "Mettre à l'agenda" }).click();
+  assert.equal(await actions.locator("b").first().innerText(), "Mettre à l'agenda");
+  assert.match(await actions.locator("input[name=date]").inputValue(), /^\d{4}-\d{2}-\d{2}$/, "aujourd'hui d'avance, rien de deviné dans le texte");
+  await actions.locator("input[name=title]").fill("Repas du 31, passer chez Carla");
+  await actions.locator("input[name=heure]").fill("10:30");
+  await actions.getByRole("button", { name: "Ajouter" }).click();
+  await ordi.getByText("Ajouté à l'agenda.").waitFor();
+  const rdv = posts.find((p) => p.url.endsWith("/calendar/events"));
+  assert.ok(rdv && new URL(rdv.url).search === "" && /start=10%3A30/.test(rdv.corps) && /end=11%3A30/.test(rdv.corps), "POST /calendar/events sans rien dans l'adresse");
+  // Une date refusée : le message dit quoi faire, la feuille reste.
+  await ordi.locator(".msg-m:not(.mien) .msg-plus").last().click({ force: true });
+  await actions.getByRole("button", { name: "En faire une tâche" }).click();
+  await actions.locator("input[name=date]").evaluate((e) => { e.type = "text"; e.value = "pas une date"; });
+  await actions.getByRole("button", { name: "Ajouter" }).click();
+  await actions.getByRole("alert").filter({ hasText: "Revois la date." }).waitFor();
+  await actions.getByRole("button", { name: "Fermer" }).click();
+  await ordi.goto(`${s.base}/tasks`);
+  await ordi.getByText("Acheter le dessert pour le 31").first().waitFor();
+  ordi.removeAllListeners("request");
+
   // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
   // la zone à toucher d'une réaction fait 44 px au doigt.
   await ordi.goto(`${s.base}/messages/${id}`);
