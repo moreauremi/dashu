@@ -899,6 +899,183 @@ try {
   assert.ok(await champ8.evaluate((e) => document.activeElement === e), "le champ garde le focus");
   await tel8.context().close();
 
+  // « Donner accès à cette conversation » (lot B2), avec de vrais comptes et de vrais accès : une vraie note et une vraie
+  // image d'Aline, lues par Bruno ; aucune carte ni réponse simulée. Le fil est celui d'Aline et Bruno (`id`).
+  {
+    const statutDe = (p, chemin, methode = "GET") =>
+      p.evaluate(
+        async ([chemin, methode]) => {
+          const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+          return (await fetch(chemin, { method: methode, headers: entetes, redirect: "manual" })).status;
+        },
+        [chemin, methode],
+      );
+    const formulaire = (p, chemin, champs = {}) =>
+      p.evaluate(
+        async ([chemin, champs]) => {
+          const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+          const r = await fetch(chemin, { method: "POST", headers: { ...entetes, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(champs) });
+          if (!r.ok) throw new Error(`${chemin} : ${r.status}`);
+          return r.url;
+        },
+        [chemin, champs],
+      );
+    const nouvelleNote = async (titre, texte) => {
+      const n = Number(/\/notes\/(\d+)/.exec(await formulaire(ordi, "/notes"))[1]);
+      await formulaire(ordi, `/notes/${n}`, { title: titre, body_md: texte });
+      return n;
+    };
+    const noteDonnee = await nouvelleNote("Programme du jeudi", "Le menu : couscous aux légumes");
+    // Une vraie image, déposée comme depuis l'onglet Fichiers ; sa vignette est faite par le serveur.
+    await ordi.goto(`${s.base}/e/perso/files`);
+    const image = await ordi.screenshot({ type: "png", clip: { x: 0, y: 0, width: 96, height: 72 } });
+    await ordi.locator("[data-upload-input]").first().setInputFiles([{ name: "plage.png", mimeType: "image/png", buffer: image }]);
+    const lienImage = ordi.locator(".file-list a[href*='/files/']", { hasText: "plage.png" }).first();
+    await lienImage.waitFor();
+    const fichierDonne = Number(/\/files\/(\d+)/.exec(await lienImage.getAttribute("href"))[1]);
+    let vignette = 0;
+    for (let i = 0; i < 40 && vignette !== 200; i++) {
+      vignette = await statutDe(ordi, `/files/${fichierDonne}/thumb`);
+      if (vignette !== 200) await attendre(500);
+    }
+    assert.equal(vignette, 200, "la vignette de l'image est faite par le serveur");
+
+    // Avant l'envoi : la ligne, le bouton, sa phrase ; un toucher marque, un second retire.
+    await ordi.goto(`${s.base}/messages/${id}`);
+    const lienNote = `${s.base}/notes/${noteDonnee}`;
+    const lienImageAdresse = `${s.base}/files/${fichierDonne}`;
+    await champ.fill(`${lienNote} ${lienImageAdresse}`);
+    const donner = ordi.getByRole("button", { name: "Donner accès à cette conversation" });
+    await donner.nth(1).waitFor();
+    assert.equal(await donner.count(), 2, "un bouton pour la note, un pour l'image");
+    const dit = await ordi.locator(".msg-avertir").innerText();
+    assert.match(dit, /Bruno ne peut pas ouvrir cette note/);
+    assert.match(dit, /Bruno ne peut pas ouvrir ce fichier/);
+    const phrases = await ordi.locator(".msg-donner-dit").allInnerTexts();
+    assert.equal(phrases[0], "Chaque membre pourra le lire et le télécharger, avec ses changements à venir. Ses images et ses fichiers ne seront pas montrés.");
+    assert.equal(phrases[1], "Chaque membre pourra le lire et le télécharger, avec ses changements à venir.");
+    const marque = (b) => b.getAttribute("aria-pressed");
+    assert.equal(await marque(donner.first()), "false", "rien n'est donné sans le geste");
+    await donner.first().click();
+    assert.equal(await marque(donner.first()), "true");
+    await donner.first().click();
+    assert.equal(await marque(donner.first()), "false", "un second toucher annule");
+    await donner.first().click();
+    await donner.nth(1).click();
+    assert.deepEqual([await marque(donner.first()), await marque(donner.nth(1))], ["true", "true"]);
+    // L'image quitte le champ : son choix tombe, et ne revient pas avec le lien.
+    await champ.fill(lienNote);
+    await ordi.locator(".msg-donner-bouton").nth(1).waitFor({ state: "detached" });
+    await champ.fill(`${lienNote} ${lienImageAdresse}`);
+    await donner.nth(1).waitFor();
+    assert.deepEqual([await marque(donner.first()), await marque(donner.nth(1))], ["true", "false"], "le choix de l'élément retiré est tombé");
+    await donner.nth(1).click();
+    await vue(ordi, "donner-acces");
+
+    // À l'envoi : le message, puis le don ; « Accès donné · Retirer » sous chaque carte, d'après la liste du serveur.
+    await champ.press("Enter");
+    await ordi.locator(".msg-acces").nth(1).waitFor();
+    assert.deepEqual(await ordi.locator(".msg-acces").allInnerTexts(), ["Accès donné · Retirer", "Accès donné · Retirer"]);
+    const donnes = (await api(ordi, "GET", `/conversations/${id}/access`)).given;
+    assert.deepEqual(donnes.flatMap((g) => g.links).sort(), [`/files/${fichierDonne}`, `/notes/${noteDonnee}`].sort(), "le serveur a bien les deux accès");
+    assert.equal(await ordi.locator(".msg-donfait").count(), 0, "aucun échec à dire");
+
+    // Bruno : les cartes mènent aux pages de lecture, l'image du fil est la vignette de l'accès, jamais l'original ni la vignette d'un espace.
+    const requetes = [];
+    bruno.on("request", (r) => requetes.push(new URL(r.url()).pathname));
+    await bruno.goto(`${s.base}/messages/${id}`);
+    const carteNote = bruno.locator("a.msg-carte-note").last();
+    const carteImage = bruno.locator("a.msg-carte-file").last();
+    await carteImage.waitFor();
+    assert.equal(await carteNote.getAttribute("href"), `/messages/acces/notes/${noteDonnee}`);
+    assert.equal(await carteImage.getAttribute("href"), `/messages/acces/files/${fichierDonne}`);
+    assert.equal(await carteNote.locator(".msg-carte-titre").innerText(), "Programme du jeudi");
+    await bruno.waitForFunction(() => [...document.querySelectorAll("img.msg-carte-image")].some((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15000 });
+    assert.ok(requetes.includes(`/messages/acces/files/${fichierDonne}/image`), "l'image du fil est la vignette de l'accès");
+    assert.ok(!requetes.some((p) => p === `/files/${fichierDonne}/thumb` || p.endsWith("/raw")), `ni l'original ni la vignette d'un espace (${requetes.filter((p) => /files/.test(p))})`);
+    assert.equal(await statutDe(bruno, `/notes/${noteDonnee}`), 404, "la page ordinaire reste fermée à Bruno");
+    assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteDonnee}/messages`), 404, "le nombre de messages n'est pas pour lui");
+
+    // La page de lecture : le texte, rien d'autre que ce que l'accès permet, sur ordinateur et au téléphone.
+    await carteNote.click();
+    await bruno.waitForURL(/\/messages\/acces\/notes\/\d+$/);
+    assert.equal(await bruno.locator("h1").first().innerText(), "Programme du jeudi");
+    assert.match(await bruno.locator(".prose").innerText(), /couscous aux légumes/);
+    const sansAction = (n, f) =>
+      bruno.evaluate(
+        ([n, f]) => [`a[href="/notes/${n}"]`, `[href^="/notes/${n}/"]`, `[action^="/notes/${n}"]`, `a[href="/files/${f}"]`, `[href^="/files/${f}/"]`, `[action^="/files/${f}"]`, "[data-edit-toggle]"].filter((c) => document.querySelector(c)),
+        [n, f],
+      );
+    assert.deepEqual(await sansAction(noteDonnee, fichierDonne), [], "aucune action ni adresse de la page ordinaire");
+    await vue(bruno, "acces-note");
+    await bruno.goto(`${s.base}/messages/acces/files/${fichierDonne}`);
+    await bruno.locator(".file-preview img").waitFor();
+    assert.ok(await bruno.locator(".file-preview img").evaluate((i) => i.complete && i.naturalWidth > 0), "l'image s'ouvre en grand");
+    assert.equal(await bruno.locator("a[download]").getAttribute("href"), `/messages/acces/files/${fichierDonne}/download`);
+    assert.deepEqual(await sansAction(noteDonnee, fichierDonne), []);
+    await vue(bruno, "acces-fichier");
+    const tel9 = await entrer(BRUNO, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    for (const adresse of [`/messages/acces/notes/${noteDonnee}`, `/messages/acces/files/${fichierDonne}`]) {
+      await tel9.goto(`${s.base}${adresse}`);
+      await tel9.locator("h1").first().waitFor();
+      assert.ok(await tel9.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${adresse} : pas de défilement de côté au téléphone`);
+      await vue(tel9, adresse.includes("/notes/") ? "acces-note" : "acces-fichier");
+    }
+    await tel9.context().close();
+
+    // Sur la page d'Aline : « Accès donné dans 1 message · Tout retirer », rien pour qui n'y a pas droit.
+    await ordi.goto(`${s.base}/notes/${noteDonnee}`);
+    await ordi.locator("form.acces-ouvert").waitFor({ state: "visible" });
+    assert.equal((await ordi.locator("form.acces-ouvert").innerText()).replace(/\s+/g, " "), "Accès donné dans 1 message · Tout retirer");
+
+    // Retirer, sous la carte : Bruno, qui a la conversation ouverte, voit la carte se fermer sans recharger, et la page répond 404.
+    await bruno.goto(`${s.base}/messages/${id}`);
+    await bruno.locator('a.msg-carte-note[href^="/messages/acces/"]').waitFor();
+    await ordi.goto(`${s.base}/messages/${id}`);
+    const sousNote = ordi.locator(".msg-acces-bloc", { has: ordi.locator("a.msg-carte-note") }).last();
+    await sousNote.getByRole("button", { name: /Retirer/ }).click();
+    await ordi.locator(".msg-acces").nth(1).waitFor({ state: "detached" });
+    assert.equal(await ordi.locator(".msg-acces").count(), 1, "il reste l'accès à l'image");
+    await bruno.waitForFunction(() => !document.querySelector('a.msg-carte-note[href^="/messages/acces/"]'), null, { timeout: 15000 });
+    assert.ok((await bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette note" }).count()) > 0, "la carte se ferme chez Bruno, sans recharger");
+    assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteDonnee}`), 404, "retiré : 404");
+    assert.equal(await statutDe(bruno, `/messages/acces/files/${fichierDonne}`), 200, "l'autre accès tient");
+    await ordi.goto(`${s.base}/notes/${noteDonnee}`);
+    await attendre(800);
+    assert.equal(await ordi.locator("form.acces-ouvert").isVisible(), false, "rien à 0 message");
+
+    // « Tout retirer » sur la page du fichier.
+    await ordi.goto(`${s.base}/files/${fichierDonne}`);
+    await ordi.locator("form.acces-ouvert").waitFor({ state: "visible" });
+    assert.equal((await ordi.locator("form.acces-ouvert").innerText()).replace(/\s+/g, " "), "Accès donné dans 1 message · Tout retirer");
+    ordi.once("dialog", (d) => d.accept());
+    await ordi.locator("form.acces-ouvert button").click();
+    await ordi.waitForURL(/\/files\/\d+$/);
+    await attendre(800);
+    assert.equal(await ordi.locator("form.acces-ouvert").isVisible(), false);
+    assert.equal(await statutDe(bruno, `/messages/acces/files/${fichierDonne}`), 404, "tout retiré : 404");
+
+    // Un don qui échoue se dit sur le message, avec « Réessayer » ; jamais « Accès donné ». La note est mise à la corbeille
+    // entre le choix et l'envoi : le serveur refuse vraiment, puis accepte quand elle est restaurée.
+    const noteTardive = await nouvelleNote("À donner trop tard", "texte");
+    await ordi.goto(`${s.base}/messages/${id}`);
+    await champ.fill(`${s.base}/notes/${noteTardive}`);
+    await donner.first().waitFor();
+    await donner.first().click();
+    await formulaire(ordi, `/notes/${noteTardive}/delete`, { next: "/notes" });
+    await champ.press("Enter");
+    const rate = ordi.locator("li.msg-m", { has: ordi.locator(".msg-donfait") });
+    await rate.waitFor();
+    assert.match(await rate.locator(".msg-donfait").innerText(), /L'accès à cette note n'a pas pu être donné\./);
+    assert.equal(await rate.locator(".msg-acces").count(), 0, "jamais « Accès donné » sur un échec");
+    await vue(ordi, "acces-echec");
+    await formulaire(ordi, `/settings/trash/note/${noteTardive}/restore`);
+    await rate.getByRole("button", { name: "Réessayer" }).click();
+    await ordi.locator(".msg-donfait").waitFor({ state: "detached" });
+    await ordi.locator(".msg-acces").first().waitFor();
+    assert.equal(await ordi.locator(".msg-acces").count(), 1, "après « Réessayer », l'accès est donné et lu sur la liste du serveur");
+  }
+
   // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
   await ordi.goto(`${s.base}/bloquer/${bruno2.id}`);
   await ordi.getByRole("button", { name: "Bloquer", exact: true }).click();
