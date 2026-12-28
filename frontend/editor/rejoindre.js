@@ -2,6 +2,7 @@
 // étapes, là où ils diffèrent seulement. Le curseur de chacun, et ce qu'il tape, restent à leur place.
 
 import { Fragment, Slice } from "prosemirror-model";
+import { Selection } from "prosemirror-state";
 import { ReplaceStep, Mapping } from "prosemirror-transform";
 
 import { schema } from "./format.js";
@@ -51,12 +52,24 @@ function morceaux(node) {
 const enfants = (node) => Array.from({ length: node.childCount }, (_, i) => node.child(i));
 const vide = (node) => node.type === schema.nodes.paragraph && !node.content.size;
 
+/** Les mots de chaque bloc, lus une seule fois : `proches` compare chacun à tous les autres. */
+const lus = new WeakMap();
+function mots(node) {
+  if (!lus.has(node)) lus.set(node, new Set(node.textBetween(0, node.content.size, " ", " ").split(/\s+/).filter(Boolean)));
+  return lus.get(node);
+}
+
 /** Le même bloc, retouché : même genre, et la moitié au moins des mots du plus court. */
 function proches(a, b) {
   if (a.type !== b.type) return false;
-  const [x, y] = [a, b].map((node) => new Set(node.textBetween(0, node.content.size, " ", " ").split(/\s+/).filter(Boolean)));
-  const deux = [...x].filter((mot) => y.has(mot)).length;
-  return deux * 2 >= Math.min(x.size, y.size);
+  const [court, long] = [mots(a), mots(b)].sort((x, y) => x.size - y.size);
+  let [deux, reste] = [0, court.size];
+  for (const mot of court) {
+    if (deux * 2 >= court.size || (deux + reste) * 2 < court.size) break;
+    if (long.has(mot)) deux += 1;
+    reste -= 1;
+  }
+  return deux * 2 >= court.size;
 }
 
 /** Ajoute à `etapes` ([de, a, Fragment], ou [pos, attributs]) ce qui change de `vieux` à `neuf`, dont le contenu commence en `pos`. */
@@ -125,8 +138,8 @@ export function rejoindre(state, cible) {
   return state.tr.replaceWith(0, state.doc.content.size, cible.content);
 }
 
-/** Ce que les étapes `steps` ont écrit et qui est encore dans le document obtenu : des passages [de, à]. */
-export function ecrits(steps) {
+/** Les passages que `steps` ont écrits et qui sont encore dans le document obtenu : [de, à], un par étape. */
+function parEtape(steps) {
   const maps = steps.map((step) => step.getMap());
   const passages = [];
   maps.forEach((map, i) => {
@@ -136,11 +149,52 @@ export function ecrits(steps) {
       if (passage[1] > passage[0]) passages.push(passage);
     });
   });
-  passages.sort((x, y) => x[0] - y[0]);
-  return passages.reduce((liste, [de, a]) => {
+  return passages;
+}
+
+/** Ceux qui se touchent n'en font qu'un. */
+const reunir = (passages) =>
+  passages.sort((x, y) => x[0] - y[0]).reduce((liste, [de, a]) => {
     const dernier = liste.at(-1);
     if (dernier && de <= dernier[1]) dernier[1] = Math.max(dernier[1], a);
     else liste.push([de, a]);
     return liste;
   }, []);
+
+export const ecrits = (steps) => reunir(parEtape(steps));
+
+/** Les étapes `siennes`, faites dans `avant` sans celles de Claude, ont écrit au milieu d'un passage qu'il remplace :
+ *  prosemirror-collab les retire avec lui (`passage` : ce qui a mené à `state`). Rend la transaction qui remet leurs mots
+ *  à cet endroit, et le curseur après eux. Une étape reste ou s'en va en entier. */
+export function remettre(state, avant, siennes, passage) {
+  const tr = state.tr;
+  const passages = parEtape(siennes);
+  const bords = [...new Set(passages.flat())].sort((x, y) => x - y);
+  const perdus = bords
+    .slice(1)
+    .map((a, i) => [bords[i], a])
+    .filter(([de, a]) => passages.some((p) => p[0] <= de && a <= p[1]) && passage.mapResult(de, 1).deletedAfter);
+  const { head } = avant.selection;
+  let curseur = null;
+  for (const [de, a] of reunir(perdus)) {
+    const signes = (debut) => avant.doc.textBetween(debut, a, "", "\n").length;
+    if (!signes(de)) continue;
+    const place = tr.mapping.map(passage.map(de, -1));
+    tr.replace(place, place, avant.doc.slice(de, a));
+    if (head < de || head > a) continue;
+    let fin = place;
+    tr.mapping.maps.at(-1)?.forEach((_de, _a, _debut, apres) => (fin = apres));
+    curseur = Selection.near(tr.doc.resolve(fin), -1).head;
+    // Autant de signes après lui qu'avant, sans compter les blocs : remis ailleurs, les mots ont pu changer de paragraphe.
+    let suivent = signes(head);
+    const feuilles = [];
+    tr.doc.nodesBetween(place, fin, (node, pos) => void (node.isLeaf && feuilles.push([Math.max(pos, place), Math.min(pos + node.nodeSize, fin)])));
+    while (suivent > 0 && feuilles.length) {
+      const [debut, bout] = feuilles.pop();
+      curseur = Math.max(debut, bout - suivent);
+      suivent -= bout - debut;
+    }
+  }
+  if (curseur !== null) tr.setSelection(Selection.near(tr.doc.resolve(curseur), -1));
+  return tr;
 }

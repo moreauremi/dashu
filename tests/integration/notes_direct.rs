@@ -1024,6 +1024,86 @@ async fn un_membre_qui_perd_l_acces_est_prevenu_sans_rien_envoyer() {
     }
 }
 
+/// La note sort du groupe, par quelque chemin que ce soit : ceux qui n'y ont plus accès sont prévenus tout de suite, et
+/// « gone » est la première chose qu'ils reçoivent, même si l'envoi qui la déplace la réécrit aussi.
+#[tokio::test]
+async fn une_note_sortie_du_groupe_ferme_la_session_des_autres() {
+    for chemin in ["site", "api", "dossier", "espace supprimé"] {
+        let (app, addr, mut alice, bob, note) = setup().await;
+        let mut b = open_page(addr, &bob, note).await;
+        recv(&mut b).await;
+        let ecole = app.space_id(ALICE, "ecole").await;
+        let perso = app.space_id(ALICE, "perso").await.to_string();
+        if chemin == "api" {
+            ecrire(&app, note, json!({ "space": "perso", "body_md": "Après" })).await;
+        } else {
+            let dossier: i64 = sqlx::query_scalar(
+                "INSERT INTO folders (user_id, space_id, name, created_at)
+                 SELECT user_id, id, 'Cours', 0 FROM spaces WHERE id = ? RETURNING id",
+            )
+            .bind(ecole)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+            sqlx::query("UPDATE notes SET folder_id = ? WHERE id = ?")
+                .bind(dossier)
+                .bind(note)
+                .execute(&app.state.db)
+                .await
+                .unwrap();
+            let (adresse, champs) = match chemin {
+                "site" => (format!("/notes/{note}/move"), vec![("space_id", &*perso)]),
+                "dossier" => (
+                    format!("/folders/{dossier}/move"),
+                    vec![("space_id", &*perso)],
+                ),
+                _ => (
+                    format!("/settings/spaces/{ecole}/delete"),
+                    vec![("content", "move"), ("target", &*perso)],
+                ),
+            };
+            let reponse = alice.post(&adresse, &champs).await;
+            assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{chemin}");
+        }
+        let premier = loop {
+            let message = recv(&mut b).await;
+            if message["type"] != "peers" {
+                break message;
+            }
+        };
+        assert_eq!(premier["type"], "gone", "{chemin} : {premier}");
+        assert!(recv(&mut b).await.is_null(), "{chemin} : le canal se ferme");
+        assert_eq!(
+            bob.get(&format!("/notes/{note}")).await.status,
+            StatusCode::NOT_FOUND,
+            "{chemin}"
+        );
+    }
+}
+
+/// Une page se ferme pendant qu'un texte écrit ailleurs se met en place : son dernier envoi porte tout son texte, il est
+/// enregistré tout de suite, réuni avec l'autre.
+#[tokio::test]
+async fn un_depart_pendant_une_mise_en_place_est_enregistre() {
+    let (app, addr, alice, _bob, note) = setup().await;
+    let mut a = open_page(addr, &alice, note).await;
+    recv(&mut a).await;
+    let page = async {
+        assert_eq!(recv_type(&mut a, "texte").await["version"], 0);
+        send(&mut a, depart("a", 0, &[step(1)])).await;
+        assert_eq!(recv_type(&mut a, "saved").await["version"], 1);
+        // En base avant même la fin de l'écriture : un redémarrage n'y perd rien.
+        let texte = app.note_text(note).await.1;
+        assert!(
+            texte.contains("Sans les autres") && texte.contains("De Hermès"),
+            "{texte}"
+        );
+        a.close(None).await.unwrap();
+    };
+    let ecriture = ecrire(&app, note, json!({ "append": "De Hermès" }));
+    tokio::join!(ecriture, page);
+}
+
 /// Des étapes en partant (avec le texte de la note), faites sur `version`.
 fn depart(client: &str, version: usize, steps: &[Value]) -> Value {
     json!({ "type": "steps", "version": version, "steps": steps, "clientID": client,

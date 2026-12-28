@@ -1324,7 +1324,7 @@ async fn appliquer(
         "retirer" => {
             let fait = match (genre.as_str(), space) {
                 ("note", Some(space)) => retirer_note(state, cible, space, signale_le).await?,
-                ("espace", _) => retirer_espace(db, cible, vise, signale_le).await?,
+                ("espace", _) => retirer_espace(state, cible, vise, signale_le).await?,
                 ("agenda", Some(space)) => retirer_agenda(db, cible, space, signale_le).await?,
                 ("evenement", Some(space)) => {
                     retirer_evenement(db, cible, space, signale_le).await?
@@ -1425,6 +1425,7 @@ async fn retirer_note(state: &AppState, note: i64, space: i64, signale_le: i64) 
         .bind(note)
         .execute(db)
         .await?;
+    state.live.lecture_seule(db, note).await;
     // Ses images la suivent si l'auteur a encore accès à l'espace.
     let acces: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM space_access WHERE user_id = ? AND space_id = ?)",
@@ -1489,11 +1490,12 @@ async fn retirer_evenement(
 /// Un espace n'a pas de date de création : on exige le même propriétaire et un
 /// membre d'avant le signalement, sinon son numéro a pu être redonné.
 async fn retirer_espace(
-    db: &SqlitePool,
+    state: &AppState,
     space: i64,
     proprietaire: Option<i64>,
     signale_le: i64,
 ) -> AppResult<bool> {
+    let db = &state.db;
     let le_meme: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM spaces s JOIN space_members m ON m.space_id = s.id
                          WHERE s.id = ? AND s.user_id = ? AND m.joined_at <= ?)",
@@ -1524,6 +1526,7 @@ async fn retirer_espace(
     .execute(db)
     .await?;
     vider(db, space).await?;
+    state.live.acces_revus(db).await;
     groupe::effacer_confies(&mut *db.acquire().await?, space).await?;
     Ok(true)
 }

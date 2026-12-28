@@ -1182,6 +1182,7 @@ async fn ranger<'a>(
         return Err(AppError::NotFound);
     }
     tx.commit().await?;
+    state.live.lecture_seule(&state.db, id).await;
     let (carried, restent) = carry_images(state, ctx.user.id, id, from, target.id, folder).await?;
     Ok((target, folder, carried, restent))
 }

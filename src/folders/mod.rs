@@ -844,6 +844,7 @@ pub(crate) async fn move_to(
     // espace, les suivent (SPEC, « Parcours et espaces »).
     let (mut carried, mut restent) = (0, 0);
     if target.id != folder.space_id {
+        state.live.acces_revus(db).await;
         for folder_id in std::iter::once(id).chain(subs.iter().copied()) {
             for note in sqlx::query_scalar!(
                 r#"SELECT id AS "id!" FROM notes WHERE folder_id = ?"#,

@@ -1035,6 +1035,8 @@ impl Live {
         nom: Option<&str>,
     ) {
         self.doute(note);
+        // Qui vient de perdre l'accès ne reçoit pas ce texte.
+        self.lecture_seule(db, note).await;
         self.rattraper(db, user, note).await;
         let visite = self.id();
         if let Some(room) = self.rooms().get_mut(&note) {
@@ -1151,6 +1153,14 @@ impl Live {
             .unwrap_or_default();
         for user in presents {
             self.sortir(db, user, note).await;
+        }
+    }
+
+    /// Des notes viennent de changer d'espace, ou un espace de perdre ses membres : ceux qui ne peuvent plus écrire dans
+    /// une note ouverte en sortent tout de suite, avant d'en recevoir un mot de plus.
+    pub(crate) async fn acces_revus(&self, db: &SqlitePool) {
+        for note in self.open_rooms() {
+            self.lecture_seule(db, note).await;
         }
     }
 
@@ -1480,8 +1490,9 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 // Un envoi refait (réponse lente, page qu'on quitte) reprend les
                 // étapes déjà reçues de cette page : elles ne comptent qu'une fois.
                 // Pendant qu'une page met en place un texte écrit ailleurs, un envoi
-                // est traité comme s'il arrivait après lui.
-                let en_pose = room.en_pose();
+                // est traité comme s'il arrivait après lui. Sauf le dernier d'une page qui
+                // se ferme : il porte tout le texte, et s'enregistre tout de suite.
+                let en_pose = room.en_pose() && doc.is_none() && !more;
                 let known = room.authors_since(version).filter(|ids| {
                     !en_pose && ids.len() <= steps.len() && ids.iter().all(|id| *id == client_id)
                 });

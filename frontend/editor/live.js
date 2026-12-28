@@ -31,7 +31,7 @@ import { collab, receiveTransaction, sendableSteps, getVersion } from "prosemirr
 
 import { schema } from "./format.js";
 import { TOTAL, totaux } from "./total.js";
-import { ecrits, rejoindre } from "./rejoindre.js";
+import { ecrits, rejoindre, remettre } from "./rejoindre.js";
 
 /** Méta que prosemirror-collab pose sur une transaction venue du serveur. */
 const REMOTE = "collab$";
@@ -636,7 +636,7 @@ export function startLive(hooks) {
     try {
       const steps = json.map((s) => Step.fromJSON(schema, s));
       const avant = view.state;
-      const siens = clientIDs.some(ecritAilleurs) ? ecrits(unconfirmed().map(({ step }) => step)) : [];
+      const siennes = clientIDs.some(ecritAilleurs) ? unconfirmed().map(({ step }) => step) : [];
       const passage = new Mapping();
       receiveSteps(view.state, steps, clientIDs, clientID, (_, tr) => {
         passage.appendMapping(tr.mapping);
@@ -644,7 +644,8 @@ export function startLive(hooks) {
         return view.state;
       });
       badSteps = 0;
-      remettre(avant, siens, passage);
+      const tr = remettre(view.state, avant, siennes, passage);
+      if (tr.docChanged) view.dispatch(tr);
       return true;
     } catch {
       badSteps += 1;
@@ -652,27 +653,6 @@ export function startLive(hooks) {
       else resync();
       return false;
     }
-  }
-
-  /** Des mots tapés ici (`siens`, dans le document `avant`) étaient au milieu d'un passage que Claude vient de remplacer :
-   *  prosemirror-collab les retire avec lui. Ils reviennent à cet endroit, et le curseur après eux. */
-  function remettre(avant, siens, passage) {
-    const lu = (doc, de, a) => doc.textBetween(de, a, "\n", "\n");
-    const tr = view.state.tr;
-    const { head } = avant.selection;
-    let curseur = null;
-    for (const [de, a] of siens) {
-      const [ici, fin] = [passage.map(de, -1), passage.map(a, 1)];
-      const mots = lu(avant.doc, de, a);
-      if (!mots || (fin >= ici && lu(view.state.doc, ici, Math.min(fin, view.state.doc.content.size)).includes(mots))) continue;
-      const place = tr.mapping.map(Math.min(ici, view.state.doc.content.size));
-      const taille = tr.doc.content.size;
-      tr.replace(place, place, avant.doc.slice(de, a));
-      if (head >= de && head <= a) curseur = place + tr.doc.content.size - taille - (a - head);
-    }
-    if (!tr.docChanged) return;
-    if (curseur !== null) tr.setSelection(TextSelection.near(tr.doc.resolve(Math.max(0, Math.min(curseur, tr.doc.content.size))), -1));
-    view.dispatch(tr);
   }
 
   /** La note a été écrite ailleurs (Claude, l'API) : `doc` est ce qu'elle doit devenir, à partir de `version`, la dernière
@@ -703,7 +683,7 @@ export function startLive(hooks) {
 
   /** Les derniers mots `last` d'une page partie, faits sur `version` sans
    *  connaître la suite : on refait ici ce qu'elle aurait fait en restant. Ce qui
-   *  n'a plus de place dans le texte est abandonné. */
+   *  n'a plus de place dans le texte est abandonné, sauf si c'est Claude qui l'a remplacé (`remettre`). */
   function relay({ id, base, photo, doc, steps, clientIDs, version, clientID: author, last }) {
     const read = (list) => list.map((s) => Step.fromJSON(schema, s));
     const answer = { type: "steps", relay: id, version: base + steps.length, steps: [], clientID: author };
@@ -711,7 +691,14 @@ export function startLive(hooks) {
       let state = EditorState.create({ doc: hooks.buildDoc(doc, steps.slice(0, version - base), photo), plugins: [collab({ version, clientID: author }), totaux()] });
       const tr = state.tr;
       for (const step of read(last)) tr.step(step);
-      state = receiveSteps(state.apply(tr), read(steps.slice(version - base)), clientIDs.slice(version - base), author, (s, received) => s.apply(received));
+      const avant = state.apply(tr);
+      const ids = clientIDs.slice(version - base);
+      const passage = new Mapping();
+      state = receiveSteps(avant, read(steps.slice(version - base)), ids, author, (s, received) => {
+        passage.appendMapping(received.mapping);
+        return s.apply(received);
+      });
+      if (ids.some(ecritAilleurs)) state = state.apply(remettre(state, avant, tr.steps, passage));
       const left = sendableSteps(state);
       if (left) {
         answer.steps = left.steps.map((s) => s.toJSON());
