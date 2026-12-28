@@ -486,7 +486,8 @@ pub async fn courses(
                   e.starts_at AS "starts_at!: i64", e.ends_at AS "ends_at!: i64",
                   e.all_day AS "all_day!: bool",
                   CASE WHEN e.space_id = ?2 THEN '' ELSE sp.name END AS "tag!: String",
-                  CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END AS "tag_color!: String"
+                  CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END AS "tag_color!: String",
+                  e.auteur AS "auteur?: String"
            FROM agenda_items e
            JOIN spaces sp ON sp.id = e.space_id
            WHERE e.user_id = ?1 AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND (e.all_day = 0 OR e.starts_at >= ?6) AND e.ends_at > ?4
@@ -505,7 +506,7 @@ pub async fn courses(
     .map(|e| CourseItem {
         subject: ical::subject(&e.title).to_string(),
         details: ical::details(&e.title),
-        location: e.location,
+        location: calendar::events::lieu_et_auteur(e.location, e.auteur.as_deref()),
         day: time::relative_day(time::paris_date(e.starts_at), today),
         time: if e.all_day {
             all_day_label(e.starts_at, e.ends_at)
@@ -523,7 +524,7 @@ pub async fn courses(
         // Un agenda iCal ou un événement de dashu : il y a quelque chose à montrer.
         r#"SELECT COUNT(*) AS "n!: i64" FROM (
                SELECT space_id FROM agendas_vus WHERE user_id = ?1
-               UNION ALL SELECT space_id FROM events WHERE user_id = ?1
+               UNION ALL SELECT space_id FROM evenements_vus WHERE user_id = ?1
            )
            WHERE (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
         user,

@@ -470,7 +470,7 @@ pub async fn page(
     .await?;
 
     let has_events = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!: i64" FROM events
+        r#"SELECT count(*) AS "n!: i64" FROM evenements_vus
            WHERE user_id = ?1 AND (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
         user,
         space,
@@ -577,12 +577,13 @@ pub(crate) async fn events_between(
         i64,
         String,
         String,
+        Option<String>,
     );
     let rows: Vec<Lu> =
         sqlx::query_as(
             r#"SELECT e.title, e.location, e.starts_at, e.ends_at, e.all_day, e.event_id, e.space_id,
                       CASE WHEN e.space_id = ?2 THEN '' ELSE sp.name END,
-                      CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END
+                      CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END, e.auteur
                FROM agenda_items e
                JOIN spaces sp ON sp.id = e.space_id
                WHERE e.user_id = ?1 AND (?3 AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND e.ends_at > ?4 AND e.starts_at < ?5
@@ -598,17 +599,29 @@ pub(crate) async fn events_between(
     Ok(rows
         .into_iter()
         .map(
-            |(title, location, starts_at, ends_at, all_day, event_id, espace, tag, tag_color)| {
+            |(
+                title,
+                location,
+                starts_at,
+                ends_at,
+                all_day,
+                event_id,
+                espace,
+                tag,
+                tag_color,
+                auteur,
+            )| {
                 EventRow {
                     href: crate::dashboard::jour::moment::adresse(espace, starts_at, &title),
                     title,
-                    location,
+                    location: events::lieu_et_auteur(location, auteur.as_deref()),
                     starts_at,
                     ends_at,
                     all_day,
                     tag,
                     tag_color,
                     event_id,
+                    auteur: auteur.unwrap_or_default(),
                 }
             },
         )
@@ -650,7 +663,7 @@ pub async fn widget_grid(
         // Un agenda iCal ou un événement de dashu : il y a quelque chose à montrer.
         r#"SELECT count(*) AS "n!: i64" FROM (
                SELECT space_id FROM agendas_vus WHERE user_id = ?1
-               UNION ALL SELECT space_id FROM events WHERE user_id = ?1
+               UNION ALL SELECT space_id FROM evenements_vus WHERE user_id = ?1
            )
            WHERE (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
         user,
@@ -742,6 +755,7 @@ mod tests {
             tag: String::new(),
             tag_color: "teal".into(),
             event_id: None,
+            auteur: String::new(),
             href: String::new(),
         }
     }

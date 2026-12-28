@@ -1,6 +1,8 @@
 //! Événements créés dans dashu (SPEC, « Événements et Google Agenda ») :
-//! formulaire de création et de modification, suppression. Comme les agendas
-//! iCal, un événement est à son auteur, même dans un espace partagé.
+//! formulaire de création et de modification, suppression. Un événement est à
+//! son auteur, qui seul le modifie. Dans un espace partagé, il peut le montrer
+//! à tout le groupe (`partage`) : les membres le lisent par la vue
+//! `evenements_vus`, et le propriétaire de l'espace peut le supprimer.
 //!
 //! Un événement coché « Aussi dans Google Agenda » est copié chez Google par
 //! `calendar::google` ; ici, on note seulement qu'il y a un changement à
@@ -17,6 +19,7 @@ use super::google;
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::time;
+use crate::verrou::a_un_autre;
 use crate::web::{self, AppError, AppResult, see_other};
 
 const TITLE_MAX_CHARS: usize = 200;
@@ -35,6 +38,10 @@ struct EventPage {
     all_day: bool,
     location: String,
     space_id: i64,
+    /// Les espaces du compte où il n'est pas seul : le choix « Qui le voit ».
+    partages: Vec<i64>,
+    /// « Tout le groupe ».
+    partage: bool,
     /// Adresse du compte Google relié, si Google Agenda est connecté.
     google_email: Option<String>,
     /// Google est configuré sur ce serveur (sinon, rien n'en parle).
@@ -75,6 +82,8 @@ pub struct EventForm {
     #[serde(default)]
     pub(crate) location: String,
     pub(crate) space_id: String,
+    /// `moi` ou `groupe` ; absent : inchangé, et privé pour un nouvel événement.
+    pub(crate) visible: Option<String>,
     pub(crate) google: Option<String>,
 }
 
@@ -86,6 +95,7 @@ pub(crate) struct Valid {
     ends_at: i64,
     all_day: bool,
     pub(crate) space_id: i64,
+    partage: Option<bool>,
     date: NaiveDate,
 }
 
@@ -163,6 +173,7 @@ pub(crate) fn validate_in(
         ends_at,
         all_day,
         space_id: space.id,
+        partage: form.visible.as_deref().map(|v| v == "groupe"),
         date,
     })
 }
@@ -177,6 +188,27 @@ pub(super) fn calendar_url(ctx: &Ctx, space_id: i64, date: NaiveDate) -> String 
     match ctx.space_by_id(space_id) {
         Some(space) => crate::spaces::url::prefixed(&space.slug, &path),
         None => path,
+    }
+}
+
+/// Les espaces du compte où il n'est pas seul.
+async fn partages(state: &AppState, user: i64) -> AppResult<Vec<i64>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT space_id AS "id!: i64" FROM space_access a
+           WHERE user_id = ? AND EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = a.space_id)"#,
+        user
+    )
+    .fetch_all(&state.db)
+    .await?)
+}
+
+/// Le lieu, puis qui a créé l'événement s'il est à un autre membre du groupe :
+/// « Salle 3 · par Inès Robert ».
+pub(crate) fn lieu_et_auteur(lieu: String, auteur: Option<&str>) -> String {
+    match auteur {
+        None => lieu,
+        Some(qui) if lieu.is_empty() => format!("par {qui}"),
+        Some(qui) => format!("{lieu} · par {qui}"),
     }
 }
 
@@ -214,6 +246,8 @@ pub async fn new_page(
         all_day: false,
         location: String::new(),
         space_id: ctx.active.id,
+        partages: partages(&state, ctx.user.id).await?,
+        partage: false,
         google: linked.is_some(),
         google_email: linked.map(|l| l.email),
         google_available: state.config.google.is_some(),
@@ -246,6 +280,8 @@ async fn invalid(
         all_day: form.all_day.is_some(),
         location: form.location,
         space_id: form.space_id.parse().unwrap_or(ctx.active.id),
+        partages: partages(state, ctx.user.id).await?,
+        partage: form.visible.as_deref() == Some("groupe"),
         google: form.google.is_some(),
         google_email: linked.map(|l| l.email),
         google_available: state.config.google.is_some(),
@@ -285,10 +321,12 @@ pub(crate) async fn insert(
     let linked = google::linked(state, user).await?.is_some();
     let to_google = linked && google_wanted;
     let now = time::now();
+    let partage = valid.partage == Some(true);
     let id = sqlx::query!(
         "INSERT INTO events (user_id, space_id, title, location, starts_at, ends_at, all_day,
-                             google, google_dirty, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             google, google_dirty, created_at, updated_at, partage)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
+                 ?12 AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?2))",
         user,
         valid.space_id,
         valid.title,
@@ -299,7 +337,8 @@ pub(crate) async fn insert(
         to_google,
         to_google,
         now,
-        now
+        now,
+        partage
     )
     .execute(&state.db)
     .await?
@@ -311,13 +350,16 @@ pub(crate) async fn insert(
 }
 
 /// Un événement tel qu'il est en base.
+#[derive(sqlx::FromRow)]
 pub(crate) struct Stored {
+    user_id: i64,
     pub(crate) title: String,
     pub(crate) location: String,
     pub(crate) starts_at: i64,
     pub(crate) ends_at: i64,
     pub(crate) all_day: bool,
     pub(crate) space_id: i64,
+    partage: bool,
     pub(crate) google: bool,
     pub(crate) google_event_id: Option<String>,
     pub(crate) google_dirty: i64,
@@ -328,8 +370,8 @@ pub(crate) struct Stored {
 pub(crate) async fn owned(state: &AppState, user: i64, id: i64) -> AppResult<Stored> {
     sqlx::query_as!(
         Stored,
-        r#"SELECT title, location, starts_at, ends_at, all_day AS "all_day!: bool", space_id,
-                  google AS "google!: bool", google_event_id, google_dirty, google_error
+        r#"SELECT user_id, title, location, starts_at, ends_at, all_day AS "all_day!: bool", space_id,
+                  partage AS "partage!: bool", google AS "google!: bool", google_event_id, google_dirty, google_error
            FROM events WHERE id = ? AND user_id = ?"#,
         id,
         user
@@ -390,6 +432,8 @@ pub async fn edit_page(
         all_day: event.all_day,
         location: event.location,
         space_id: event.space_id,
+        partages: partages(&state, ctx.user.id).await?,
+        partage: event.partage,
         google: event.google,
         google_email: linked.map(|l| l.email),
         google_available: state.config.google.is_some(),
@@ -409,14 +453,25 @@ pub async fn update(
     Path(id): Path<i64>,
     axum::Form(form): axum::Form<EventForm>,
 ) -> AppResult<Response> {
-    owned(&state, ctx.user.id, id).await?;
+    let avant = owned(&state, ctx.user.id, id).await?;
     let valid = match validate(&ctx, &form) {
         Ok(valid) => valid,
         Err(refus) => return invalid(ctx, &state, Some(id), form, refus).await,
     };
     save(&state, ctx.user.id, id, &valid, Some(form.google.is_some())).await?;
-    ctx.flash_ok(format!("Événement « {} » enregistré", valid.title))
-        .await?;
+    // La base l'a rendu privé (0093) : le dire.
+    let redevenu_prive =
+        avant.space_id != valid.space_id && (avant.partage || valid.partage == Some(true));
+    ctx.flash_ok(format!(
+        "Événement « {} » enregistré{}",
+        valid.title,
+        if redevenu_prive {
+            ". Il a changé d'espace\u{a0}: il n'est plus visible que par toi"
+        } else {
+            ""
+        }
+    ))
+    .await?;
     Ok(see_other(&calendar_url(&ctx, valid.space_id, valid.date)))
 }
 
@@ -436,14 +491,16 @@ pub(crate) async fn save(
         Some(wanted) if linked => wanted,
         _ => stored.google,
     };
+    let partage = valid.partage.unwrap_or(stored.partage);
     // Une copie à créer, à modifier ou à retirer chez Google.
     let push = to_google || stored.google_event_id.is_some();
     let now = time::now();
     sqlx::query!(
-        "UPDATE events SET space_id = ?, title = ?, location = ?, starts_at = ?, ends_at = ?,
-                           all_day = ?, google = ?, google_dirty = google_dirty + ?,
-                           google_error = NULL, updated_at = ?
-         WHERE id = ? AND user_id = ?",
+        "UPDATE events SET space_id = ?1, title = ?2, location = ?3, starts_at = ?4, ends_at = ?5,
+                           all_day = ?6, google = ?7, google_dirty = google_dirty + ?8,
+                           google_error = NULL, updated_at = ?9,
+                           partage = ?12 AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?1)
+         WHERE id = ?10 AND user_id = ?11",
         valid.space_id,
         valid.title,
         valid.location,
@@ -454,7 +511,8 @@ pub(crate) async fn save(
         push,
         now,
         id,
-        user
+        user,
+        partage
     )
     .execute(&state.db)
     .await?;
@@ -465,25 +523,40 @@ pub(crate) async fn save(
 }
 
 /// Supprime un événement du compte (404 sinon), et sa copie chez Google.
+/// `groupe` : le propriétaire de l'espace supprime aussi celui qu'un membre
+/// montre au groupe ; un événement privé reste introuvable pour lui.
 /// Rend l'événement supprimé. Aussi pour l'API.
-pub(crate) async fn remove(state: &AppState, user: i64, id: i64) -> AppResult<Stored> {
-    let event = owned(state, user, id).await?;
+pub(crate) async fn remove(
+    state: &AppState,
+    user: i64,
+    id: i64,
+    groupe: bool,
+) -> AppResult<Stored> {
     let mut tx = state.db.begin().await?;
+    let event: Stored = sqlx::query_as(concat!(
+        "DELETE FROM events WHERE id = ?2 AND (user_id = ?1 OR ?3 AND partage = 1) AND NOT ",
+        a_un_autre!("events"),
+        " RETURNING user_id, title, location, starts_at, ends_at, all_day, space_id, partage,
+                    google, google_event_id, google_dirty, google_error"
+    ))
+    .bind(user)
+    .bind(id)
+    .bind(groupe)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
     if let Some(google_id) = &event.google_event_id {
         sqlx::query!(
             "INSERT OR IGNORE INTO google_deletions (user_id, google_event_id) VALUES (?, ?)",
-            user,
+            event.user_id,
             google_id
         )
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query!("DELETE FROM events WHERE id = ? AND user_id = ?", id, user)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     if event.google_event_id.is_some() {
-        google::push_soon(state, user);
+        google::push_soon(state, event.user_id);
     }
     Ok(event)
 }
@@ -494,7 +567,7 @@ pub async fn delete(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    let event = remove(&state, ctx.user.id, id).await?;
+    let event = remove(&state, ctx.user.id, id, true).await?;
     ctx.flash_ok(format!("Événement « {} » supprimé", event.title))
         .await?;
     Ok(see_other(&calendar_url(

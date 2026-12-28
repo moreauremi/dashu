@@ -469,11 +469,13 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             }
         }
 
-        // Les événements de dashu, quelques minutes avant : à leur auteur seul,
-        // même dans un espace partagé (comme `agenda_items`).
+        // Les événements de dashu, quelques minutes avant : les siens, et ceux
+        // que les autres montrent au groupe, selon son propre réglage.
         if user.remind_events > 0 && !cut.contains(&"calendar") {
             let events = sqlx::query!(
-                r#"SELECT id AS "id!", title, location, starts_at FROM events
+                r#"SELECT id AS "id!: i64", title AS "title!: String", location AS "location!: String",
+                          starts_at AS "starts_at!: i64", auteur AS "auteur?: String"
+                   FROM evenements_vus
                    WHERE user_id = ?1
                      AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
                      AND all_day = 0 AND starts_at > ?2 AND starts_at <= ?2 + ?3 * 60
@@ -487,9 +489,13 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             for event in events {
                 let key = format!("evenement:{}:{}", event.id, event.starts_at);
                 if claim(db, user.id, &key, now).await? {
+                    let lieu = crate::calendar::events::lieu_et_auteur(
+                        event.location,
+                        event.auteur.as_deref(),
+                    );
                     let payload = Payload {
                         title: event.title,
-                        body: when(event.starts_at, now, &event.location),
+                        body: when(event.starts_at, now, &lieu),
                         url: day_href(event.starts_at),
                         tag: format!("evenement-{}", event.id),
                     };

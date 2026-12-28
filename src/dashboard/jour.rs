@@ -61,6 +61,8 @@ pub(crate) struct Evenement {
     all_day: bool,
     /// Créé dans Survol ; `None` : reçu par un lien iCal.
     event_id: Option<i64>,
+    /// Qui l'a créé, s'il est à un autre membre du groupe.
+    auteur: Option<String>,
     /// Dans un espace d'école.
     ecole: bool,
     /// L'espace où naissent, et où se cherchent, la note et les tâches du moment.
@@ -76,17 +78,22 @@ impl Evenement {
     fn nom(&self) -> String {
         moment::nom(&self.title, self.ecole)
     }
+
+    fn lieu(&self) -> String {
+        calendar::events::lieu_et_auteur(self.location.clone(), self.auteur.as_deref())
+    }
 }
 
 /// Les événements du compte `?1` qui répondent à `$suite` (la vue `agenda_items` est `e`).
-/// `fil` : l'espace de l'événement. Pour l'agenda d'un groupe, chez soi : École
+/// `fil` : l'espace de l'événement. Pour une date du groupe (son agenda, ou
+/// l'événement d'un autre), chez soi : École
 /// si personne d'autre n'y est, sinon Perso. Personne n'écrit au milieu du
 /// groupe sans l'avoir choisi.
 macro_rules! evenement {
     ($suite:literal) => {
         concat!(
             "SELECT e.space_id, e.title, COALESCE(e.location, '') AS location, e.starts_at, e.ends_at,
-                    e.all_day, e.event_id, s.icon = 'school' AS ecole,
+                    e.all_day, e.event_id, e.auteur, s.icon = 'school' AS ecole,
                     CASE WHEN e.partagee THEN COALESCE(
                         (SELECT m.id FROM spaces m
                           WHERE m.user_id = ?1 AND m.slug = 'ecole' AND m.archived_at IS NULL AND m.deleted_at IS NULL
@@ -271,7 +278,7 @@ fn ligne(ctx: &Ctx, notes: &[Note], e: Evenement, now: i64) -> Ligne {
         } else {
             time::hm(e.starts_at)
         },
-        lieu: e.location,
+        lieu: e.lieu(),
         space: ctx.tag_of(e.space_id),
         en_cours: !e.all_day && e.starts_at <= now && e.ends_at > now,
         fini: e.ends_at <= now,
@@ -540,7 +547,7 @@ pub(crate) async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
         r#"SELECT EXISTS (
                SELECT 1 FROM (
                    SELECT space_id FROM agendas_vus WHERE user_id = ?1
-                   UNION ALL SELECT space_id FROM events WHERE user_id = ?1
+                   UNION ALL SELECT space_id FROM evenements_vus WHERE user_id = ?1
                )
                WHERE ?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2
            )"#,
@@ -660,6 +667,7 @@ mod tests {
             ends_at: a * h,
             all_day: a - de == 24,
             event_id: None,
+            auteur: None,
             ecole: true,
             fil: 1,
         };

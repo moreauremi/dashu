@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: i64\", title AS \"title!: String\", location AS \"location!: String\",\n                          starts_at AS \"starts_at!: i64\", auteur AS \"auteur?: String\"\n                   FROM evenements_vus\n                   WHERE user_id = ?1\n                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)\n                     AND all_day = 0 AND starts_at > ?2 AND starts_at <= ?2 + ?3 * 60\n                   ORDER BY starts_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "location!: String",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "starts_at!: i64",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "auteur?: String",
+        "ordinal": 4,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c636577578db2b4ce5440d48f5bfe19a7ff2e2fe4bd9ae91bdb23f677fecb4e3"
+}

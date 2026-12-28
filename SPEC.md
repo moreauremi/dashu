@@ -1183,7 +1183,16 @@ Demandé par Rémi le 17 novembre 2026 : ajouter des événements depuis l'Agend
 - Un bouton **Nouvel événement** dans l'Agenda ouvre un formulaire : titre, jour, heure de début et de fin (ou « journée entière »), lieu, espace. L'espace proposé est l'espace actif.
 - L'événement apparaît dans l'Agenda, dans les widgets Calendrier et Prochain événement, dans la barre de commandes et dans l'API, comme un cours de Pronote. Perso le réunit avec ceux des autres espaces.
 - Un clic sur un événement de dashu ouvre le même formulaire, pour le modifier ou le supprimer. Les événements des flux iCal restent en lecture seule.
-- Comme les agendas, un événement est **à son auteur**, même dans un espace partagé : les autres membres ne le voient pas. Un membre qui quitte un espace partagé retrouve ses événements dans son Perso.
+- Comme les agendas, un événement est **à son auteur**, même dans un espace partagé : les autres membres ne le voient pas, sauf s'il le montre au groupe (« Un événement pour le groupe », plus bas). Un membre qui quitte un espace partagé retrouve ses événements dans son Perso.
+
+**Un événement pour le groupe** (décision de Rémi, 28 décembre 2026). Dans un espace partagé, le formulaire demande « Qui le voit » : « Moi seul », choisi d'avance, ou « Tout le groupe » (`events.partage`). Ailleurs, rien ne change, et le serveur ignore ce choix. Les événements d'avant restent privés.
+
+- Les membres le voient dans l'Agenda (jour, semaine, mois), l'Accueil, le rail, les widgets et la recherche, avec le nom de la personne qui l'a créé (jamais son adresse), et sont rappelés selon leurs propres réglages. Une seule vue le décide : `evenements_vus`, que lit `agenda_items`.
+- **L'auteur seul le modifie.** Le propriétaire de l'espace peut le supprimer, depuis la page du moment (`verrou::a_un_autre`, la règle des notes et des fichiers) ; un événement privé lui reste introuvable.
+- Il n'est montré qu'aux membres du moment, dans un espace en service. **Il redevient privé** quand il change d'espace (le message le dit), quand son auteur quitte le groupe, quand l'espace est supprimé ou versé ailleurs, et quand il n'y reste plus aucun membre. Deux déclencheurs de la base s'en chargent, quel que soit le chemin (migration 0093). Il disparaît avec le compte de son auteur.
+- La note et les tâches qu'un membre y rattache naissent chez lui, comme pour l'agenda d'un groupe. Elles suivent le titre et l'heure tant qu'il voit l'événement, pas après.
+- **L'API et le connecteur ne donnent que ses propres événements** : le contrat de l'app iPhone ne dit pas qu'un événement est à un autre, elle proposerait de le modifier. La copie Google Agenda reste celle de l'auteur ; l'export ne contient que les siens. Il n'existe aucun lien public d'agenda.
+- Pas d'invitation à répondre, ni de présent ou absent, ni de tâche attribuée, ni de répétition (aucun événement de Survol ne se répète). Il ne se signale pas encore, contrairement à un agenda partagé.
 
 **Google Agenda.**
 
@@ -1197,23 +1206,23 @@ Demandé par Rémi le 17 novembre 2026 : ajouter des événements depuis l'Agend
 
 | Table | Colonnes | Remarques |
 | --- | --- | --- |
-| `events` | id, user\_id, space\_id, title, location, starts\_at, ends\_at, all\_day, google, google\_event\_id, google\_dirty, google\_error, created\_at, updated\_at | `google` : à envoyer à Google ; `google_dirty` : changement pas encore envoyé |
+| `events` | id, user\_id, space\_id, title, location, starts\_at, ends\_at, all\_day, partage, google, google\_event\_id, google\_dirty, google\_error, created\_at, updated\_at | `partage` : montré au groupe ; `google` : à envoyer à Google ; `google_dirty` : changement pas encore envoyé |
 | `google_accounts` | user\_id, email, refresh\_token, connected\_at, last\_error | `refresh_token` chiffré |
 | `google_deletions` | user\_id, google\_event\_id | Suppressions à faire chez Google, gardées si Google ne répond pas |
-| vue `agenda_items` | user\_id, space\_id, title, location, starts\_at, ends\_at, all\_day, event\_id | Les cours des flux iCal et les événements de dashu, sans les doublons |
+| vue `agenda_items` | user\_id, space\_id, title, location, starts\_at, ends\_at, all\_day, event\_id, auteur… | Les cours des flux iCal et les événements de dashu, sans les doublons ; `auteur` : le nom, si l'événement est à un autre membre |
 
 ## Sécurité
 
 - **Permission minimale** : `calendar.events` (créer, modifier, supprimer des événements), plus l'adresse e-mail pour l'afficher. Pas de lecture des autres agendas.
 - **Le jeton Google est chiffré** en base (ChaCha20-Poly1305), avec une clé dérivée de `SESSION_SECRET`. Une copie de la base ou d'une sauvegarde ne suffit donc pas à écrire dans l'agenda. Changer `SESSION_SECRET` oblige à reconnecter Google Agenda.
 - La connexion à Google suit le même chemin que la connexion par Google : `state` vérifié, PKCE, adresse de retour déjà déclarée (`/auth/google/callback`). Seul un compte connecté à dashu peut relier un agenda, et seulement le sien.
-- Un événement ne s'ouvre, ne se modifie et ne se supprime que par son auteur (404 sinon). L'espace choisi doit être accessible.
+- Un événement ne s'ouvre dans son formulaire et ne se modifie que par son auteur (404 sinon) ; lui seul le supprime, et le propriétaire de l'espace s'il est montré au groupe. L'espace choisi doit être accessible.
 - Le titre et le lieu sont échappés à l'affichage, et envoyés à Google comme données JSON.
 
 ## Critères d'acceptation
 
 - [ ] Créer, modifier et supprimer un événement depuis l'Agenda, en heures ou sur la journée entière ; titre vide, fin avant le début, date invalide sont refusés
-- [ ] L'événement apparaît dans l'Agenda, les widgets, Perso et l'API ; un autre compte, même membre de l'espace, ne le voit pas et reçoit 404
+- [ ] L'événement apparaît dans l'Agenda, les widgets, Perso et l'API ; un autre compte, même membre de l'espace, ne le voit pas et reçoit 404, sauf « Tout le groupe »
 - [ ] Connecter Google Agenda : retour de Google vérifié, jeton chiffré en base, adresse affichée ; déconnecter retire la permission
 - [ ] Un événement coché arrive dans Google Agenda à sa création, suit ses modifications et sa suppression
 - [ ] Google indisponible : rien n'est perdu, l'événement est marqué en attente et part au passage suivant
@@ -1231,7 +1240,7 @@ Par défaut, pour avancer :
 
 - **Agenda principal** du compte Google, pas un agenda « dashu » à part.
 - **Un seul sens**, de dashu vers Google.
-- **Événements à leur auteur**, comme les agendas iCal, même dans un espace partagé.
+- **Événements à leur auteur**, comme les agendas iCal, même dans un espace partagé. Depuis le 28 décembre 2026, il peut en montrer un au groupe.
 - **Clé de chiffrement dérivée de `SESSION_SECRET`** : rien de nouveau à configurer sur le serveur.
 - **Pas d'action API** pour créer un événement : Hermès a déjà son propre accès à Google Agenda.
 

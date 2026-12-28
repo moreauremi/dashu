@@ -178,6 +178,7 @@ mod tests {
             tag: String::new(),
             tag_color: String::new(),
             event_id: None,
+            auteur: String::new(),
             href: String::new(),
         }
     }

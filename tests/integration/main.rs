@@ -48,6 +48,7 @@ mod espaces_partages_notes;
 mod espaces_partages_taches;
 mod espaces_suite;
 mod etag;
+mod evenement_groupe;
 mod export;
 mod fichiers_acces;
 mod fichiers_liste;

@@ -193,6 +193,7 @@ fn event_form(client: &Folder, checked: &Checked, date: NaiveDate, google: bool)
         all_day: None,
         location: location(checked.kind, &checked.place),
         space_id: client.space_id.to_string(),
+        visible: None,
         google: google.then(|| "on".to_string()),
     }
 }
@@ -539,7 +540,7 @@ pub async fn delete(
     let (_, client) = client_of(&state, &ctx, &id).await?;
     let Link { event, stored, .. } = day_of(&state, &ctx, &client, &event).await?;
     let user = ctx.user.id;
-    events::remove(&state, user, event).await?;
+    events::remove(&state, user, event, false).await?;
     // Le lien part avec l'événement (ON DELETE CASCADE) ; au cas où.
     sqlx::query!("DELETE FROM onelife_client_days WHERE event_id = ?", event)
         .execute(&state.db)

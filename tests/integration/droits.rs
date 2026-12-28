@@ -85,7 +85,8 @@ INSERT INTO uploads_finis (id, user_id, fini_le) VALUES ('zqenvoifini', {b}, 0);
 INSERT INTO jobs (user_id, space_id, kind, source_name, source_size, created_at, updated_at) VALUES ({b}, {ea}, 'compress', 'zqconversion', 1, 0, 0);
 INSERT INTO share_links (user_id, file_id, token_hash, expires_at, created_at) VALUES ({b}, {fb}, 'zqpartage', 9, 0);
 INSERT INTO events (id, user_id, space_id, title, location, starts_at, ends_at, created_at, updated_at) VALUES (9001, {b}, {pb}, 'zqevenement', 'zqlieu', 0, 9, 0, 0);
-INSERT INTO events (user_id, space_id, title, starts_at, ends_at, created_at, updated_at) VALUES ({b}, {ea}, 'zqevenementchezalice', 0, 9, 0, 0);
+INSERT INTO events (user_id, space_id, title, starts_at, ends_at, partage, created_at, updated_at) VALUES ({b}, {ea}, 'zqevenementchezalice', 0, 9, 1, 0, 0);
+INSERT INTO events (user_id, space_id, title, starts_at, ends_at, partage, created_at, updated_at) VALUES ({a}, {ea}, 'evenementdalice', 0, 9, 1, 0, 0);
 INSERT INTO google_deletions (user_id, google_event_id) VALUES ({b}, 'zqgoogle');
 INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, ical_empreinte, created_at) VALUES (9001, {b}, {pb}, 'zqagenda', 'zqical', 'zqempreinte', 0);
 INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, ical_empreinte, partagee, created_at) VALUES (9002, {b}, {ea}, 'legsagenda', 'legsical', 'legsempreinte', 1, 0);
@@ -408,6 +409,7 @@ async fn tout_s_exporte_ou_se_dit_et_rien_ne_reste_apres_la_suppression() {
             .unwrap();
         for absent in [
             "tagdalice",
+            "evenementdalice",
             "reactiondalice",
             "photodalice",
             "prune",

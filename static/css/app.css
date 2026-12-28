@@ -2319,6 +2319,12 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   display: none;
 }
 
+/* « Qui le voit » : seulement quand l'espace choisi est partagé. */
+.event-form:not(:has([name="space_id"] option[data-partage]:checked)) .event-visible,
+.event-form:has([name="space_id"] option[data-partage]:checked) .event-prive {
+  display: none;
+}
+
 .event-times {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -5386,7 +5392,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
       gap: 16px;
     }
 
-    .event-form > :is(:first-child, .event-times, .check-row:has([name="google"]), .event-sync, .hint, .space-actions),
+    .event-form > :is(:first-child, .event-times, .event-visible, .check-row:has([name="google"]), .event-sync, .hint, .space-actions),
     #tache-form > :is(:first-child, .task-fields, .hint, .space-actions) {
       grid-column: 1 / -1;
     }

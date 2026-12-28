@@ -1824,7 +1824,9 @@ pub(crate) struct CalendarQuery {
 /// `GET /api/v1/calendar?from=2026-11-16&to=2026-11-20&space=ecole`
 ///
 /// `space=perso` donne, comme dans l'application, les agendas de tous les
-/// espaces ; chaque événement garde le slug de son espace.
+/// espaces ; chaque événement garde le slug de son espace. L'événement qu'un
+/// autre membre montre au groupe n'y est pas : rien ici ne dirait qu'il est à
+/// un autre, et l'app proposerait de le modifier.
 pub(crate) async fn calendar(
     user: ApiUser,
     State(state): State<AppState>,
@@ -1868,7 +1870,7 @@ pub(crate) async fn calendar_events(
                   e.all_day AS "all_day!: bool", e.space_id AS "space_id!: i64",
                   e.event_id AS "event_id?: i64"
            FROM agenda_items e
-           WHERE e.user_id = ?1 AND (?2 IS NULL AND NOT e.doublon OR e.space_id = ?2)
+           WHERE e.user_id = ?1 AND (?2 IS NULL AND NOT e.doublon OR e.space_id = ?2) AND e.auteur IS NULL
              AND e.ends_at > ?3 AND e.starts_at < ?4
            ORDER BY e.starts_at, e.ends_at
            LIMIT 1000"#,

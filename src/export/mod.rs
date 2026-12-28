@@ -425,7 +425,7 @@ async fn write<W: AsyncWrite + Unpin>(
     }
 
     // Événements créés dans dashu : ceux du compte, espaces rejoints compris.
-    // Lui seul les voit (`agenda_items`), même dans un espace partagé.
+    // Ceux que d'autres montrent au groupe sont dans leur export à eux.
     let events = sqlx::query!(
         r#"SELECT e.id AS "id!", e.space_id, e.title, e.location, e.starts_at, e.ends_at,
                   e.all_day AS "all_day!: bool", e.updated_at
@@ -785,6 +785,7 @@ fn readme(email: &str, now: i64) -> String {
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
          propriétaire), la corbeille, Temporaire, les agendas iCal importés (Pronote),\r\n\
+         les événements que d'autres montrent à un groupe (ils sont à leur auteur),\r\n\
          les signalements, les blocages et une suspension, tes appareils, tes invitations,\r\n\
          les dates de ton compte (création, conditions acceptées), tes identifiants Google et\r\n\
          Microsoft, les réglages de chaque espace et de chaque outil, et les jetons. Pour les\r\n\

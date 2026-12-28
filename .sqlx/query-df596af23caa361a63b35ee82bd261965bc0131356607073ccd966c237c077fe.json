@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO events (user_id, space_id, title, location, starts_at, ends_at, all_day,\n                             google, google_dirty, created_at, updated_at, partage)\n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,\n                 ?12 AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "df596af23caa361a63b35ee82bd261965bc0131356607073ccd966c237c077fe"
+}
