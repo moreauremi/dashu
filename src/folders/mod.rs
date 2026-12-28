@@ -24,6 +24,7 @@ use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::spaces::Space;
 use crate::time;
+use crate::verrou::{self, Element, Sorte};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Longueur maximale d'un nom de dossier.
@@ -563,11 +564,11 @@ pub async fn delete(
     let space = ctx.space_by_id(folder.space_id).ok_or(AppError::NotFound)?;
     let back = view_url(&space.slug, folder.parent_id);
     let subs: Vec<&Folder> = folders.iter().filter(|f| f.parent_id == Some(id)).collect();
-    crate::verrou::retirer_dossier(&mut *tx, user, id, erase, crate::verrou::SUPPRIMER).await?;
+    verrou::retirer_dossier(&mut *tx, user, id, erase, verrou::SUPPRIMER).await?;
     if !erase {
-        crate::verrou::dossier(&mut *tx, user, id).await?;
         // Le contenu va dans le dossier du dessus (la racine de l'espace pour
-        // un dossier du premier niveau), envois en cours compris.
+        // un dossier du premier niveau), envois en cours compris. Ce qu'un autre
+        // a mis en lecture seule aussi : changé de place, jamais modifié.
         let parent = folder.parent_id;
         sqlx::query!(
             "UPDATE notes SET folder_id = ? WHERE folder_id = ?",
@@ -671,10 +672,14 @@ pub async fn move_folder(
         .as_deref()
         .map(|n| web::local_path(Some(n)).to_string())
         .unwrap_or_else(|| view_url(&target.slug, parent_id));
-    match move_to(&state.db, user, id, target, parent_id).await? {
-        Moved::Same => {}
-        Moved::Done(message) => ctx.flash_ok(message).await?,
-        Moved::Refused(message) => ctx.flash_error(message).await?,
+    match move_to(&state.db, user, id, target, parent_id).await {
+        Ok(Moved::Same) => {}
+        Ok(Moved::Done(message)) => ctx.flash_ok(message).await?,
+        // Le glisser recharge la page sans lire la réponse : le refus s'y dit.
+        Ok(Moved::Refused(message)) | Err(AppError::Protege(message)) => {
+            ctx.flash_error(message).await?
+        }
+        Err(autre) => return Err(autre),
     }
     Ok(see_other(&back))
 }
@@ -693,7 +698,8 @@ pub(crate) enum Moved {
 /// Déplace un dossier accessible, avec ses notes, ses fichiers et ses
 /// sous-dossiers, à la racine d'un espace accessible (`target`) ou dans un
 /// dossier de cet espace. 404 si le dossier ou le dossier de destination
-/// n'est pas accessible. Aussi pour l'API.
+/// n'est pas accessible, [`AppError::Protege`] si le compte n'a pas le droit de
+/// le sortir de son espace. Aussi pour l'API.
 pub(crate) async fn move_to(
     db: &SqlitePool,
     user: i64,
@@ -755,11 +761,7 @@ pub(crate) async fn move_to(
     }
 
     if target.id != folder.space_id {
-        match crate::verrou::retirer_dossier(&mut *tx, user, id, true, crate::verrou::SORTIR).await
-        {
-            Err(AppError::Protege(message)) => return Ok(Moved::Refused(message)),
-            autre => autre?,
-        }
+        verrou::retirer_dossier(&mut *tx, user, id, true, verrou::SORTIR).await?;
     }
     sqlx::query!(
         "UPDATE folders SET space_id = ?, parent_id = ? WHERE id = ?",
@@ -774,6 +776,16 @@ pub(crate) async fn move_to(
     // de son original).
     if target.id != folder.space_id {
         for folder_id in std::iter::once(id).chain(subs.iter().copied()) {
+            // L'envoi d'un membre qui n'a pas accès à l'arrivée finit à la racine
+            // de l'espace de départ, comme quand le dossier est supprimé.
+            sqlx::query(
+                "UPDATE uploads SET folder_id = NULL WHERE folder_id = ?
+                   AND user_id NOT IN (SELECT user_id FROM space_access WHERE space_id = ?)",
+            )
+            .bind(folder_id)
+            .bind(target.id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query!(
                 "UPDATE folders SET space_id = ? WHERE id = ?",
                 target.id,
@@ -788,12 +800,14 @@ pub(crate) async fn move_to(
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
+            // Même règle pour ses conversions (`tools::import`).
+            sqlx::query(
                 "UPDATE jobs SET space_id = ?1
-                   WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?2)",
-                target.id,
-                folder_id
+                   WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?2)
+                     AND user_id IN (SELECT user_id FROM space_access WHERE space_id = ?1)",
             )
+            .bind(target.id)
+            .bind(folder_id)
             .execute(&mut *tx)
             .await?;
             sqlx::query!(
@@ -954,6 +968,8 @@ struct DestinationsFragment {
     /// L'élément est dans un espace partagé : le sortir le retire aux autres
     /// membres. Le nom de l'espace, pour l'avertissement.
     leaving_shared: Option<String>,
+    /// Rien à proposer : pourquoi.
+    vide: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -1001,6 +1017,7 @@ pub async fn picker(
             action: format!("/e/{}/1life/clients/dossier", ctx.active.slug),
             next: String::new(),
             leaving_shared: None,
+            vide: None,
             items: destinations(
                 &ctx.spaces,
                 &folders,
@@ -1027,6 +1044,7 @@ pub async fn picker(
             action: format!("/e/{}/1life/reglages/modeles", ctx.active.slug),
             next: String::new(),
             leaving_shared: None,
+            vide: None,
             items: destinations(
                 &ctx.spaces,
                 &folders,
@@ -1127,17 +1145,52 @@ pub async fn picker(
         }
         (None, None, None) => return Err(AppError::NotFound),
     };
+    // Sortir d'un espace partagé suit la règle de « Supprimer » : sans ce droit,
+    // seuls les dossiers du même espace sont proposés.
+    let droit = match (query.note, query.fichier, query.dossier) {
+        (Some(id), _, _) => verrou::retirer(&state.db, user, Sorte::Note, id, None).await,
+        (None, Some(id), _) => verrou::retirer(&state.db, user, Sorte::Fichier, id, None).await,
+        (None, None, Some(id)) => {
+            verrou::retirer_dossier(&state.db, user, id, true, verrou::SORTIR).await
+        }
+        (None, None, None) => Ok(()),
+    };
+    let sort = match droit {
+        Ok(()) => true,
+        Err(AppError::Protege(_)) => false,
+        Err(autre) => return Err(autre),
+    };
+    // Un élément qu'un autre a fermé ne se range nulle part.
+    let change = match (query.note, query.fichier) {
+        (Some(id), _) => verrou::verifier(&state.db, user, Element::Note(id)).await,
+        (None, Some(id)) => verrou::verifier(&state.db, user, Element::Fichier(id)).await,
+        (None, None) => Ok(()),
+    };
+    let ferme = match change {
+        Ok(()) => false,
+        Err(AppError::Protege(_)) => true,
+        Err(autre) => return Err(autre),
+    };
     // Les espaces partagés (rejoints, ou à soi avec des membres) : marqués,
     // et un avertissement quand l'élément en vient.
     let shared = shared_spaces(&ctx, &state.db).await?;
     let mut items = destinations(&ctx.spaces, &folders, &reach);
+    items.retain(|d| !ferme && (sort || reach.here.is_some_and(|(space, _)| space == d.space_id)));
+    // Un groupe archivé n'est pas dans la liste, et l'élément n'en sort pas.
+    let vide = match (ferme, items.is_empty()) {
+        (true, _) => Some("Cet élément est en lecture seule : tu ne peux pas le déplacer."),
+        (false, true) => Some(
+            "Ce groupe est archivé : seul l'auteur ou le créateur du groupe peut déplacer cet élément.",
+        ),
+        (false, false) => None,
+    };
     for item in items.iter_mut().filter(|d| d.depth == 0) {
         item.shared = shared.contains(&item.space_id);
     }
     let leaving_shared = reach
         .here
         .map(|(space, _)| space)
-        .filter(|space| shared.contains(space))
+        .filter(|space| sort && shared.contains(space))
         .and_then(|space| ctx.space_by_id(space))
         .map(|space| space.name.clone());
     Ok(web::html(DestinationsFragment {
@@ -1146,6 +1199,7 @@ pub async fn picker(
         next,
         items,
         leaving_shared,
+        vide,
     }))
 }
 

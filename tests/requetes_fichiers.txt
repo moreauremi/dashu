@@ -58,7 +58,7 @@ src/files/share.rs 5db2611950d3 : marque « partagé » des listes : numéros, s
 src/files/tags.rs 9fbcf38d6dfd : tags par fichier pour les listes : space_access ; les listes n'en prennent que leurs fichiers
 src/folders/mod.rs 6a32e13735ea : nombre de fichiers par dossier : space_access
 src/folders/mod.rs 5e88aadc7d57 : suppression d'un dossier du compte : ses fichiers remontent, rien n'est rendu
-src/folders/mod.rs 306f284eac80 : déplacement d'un dossier du compte : ses conversions suivent, rien n'est rendu
+src/folders/mod.rs 5bd006b55c7c : déplacement d'un dossier du compte : ses conversions suivent si leur auteur a accès à l'arrivée (space_access), rien n'est rendu
 src/folders/mod.rs ff5f210de038 : déplacement d'un dossier du compte : ses fichiers suivent, rien n'est rendu
 src/notes/mod.rs 0403a666da57 : images d'une note rangée ailleurs : numéro seulement, puis files::move_into refait le contrôle
 src/notes/mod.rs 2ba41133eef6 : noms de tags proposés : space_access
@@ -112,7 +112,6 @@ src/trash/mod.rs 2a26c37da573 : purge de la corbeille échue : clés à effacer 
 src/trash/mod.rs 9f8bb93c8569 : numéro d'opération d'un fichier de la corbeille, comparé à ceux que le compte voit par trash_access ; jamais rendu
 src/trash/page.rs 432fc1843a1e : liste de la corbeille : trash_access
 src/trash/page.rs 35a038e3a29e : ce qu'un dossier de la corbeille du compte a emporté : nombres seulement
-src/verrou.rs 18c7afb128c5 : lecture seule d'un dossier que l'appelant a déjà contrôlé : booléen
 src/verrou.rs 4bd6657cc764 : lecture seule d'un fichier : règle commune (fichier_visible!), booléen
 src/verrou.rs 4ff22ece75b2 : écrire le réglage : dans la transaction où verrou::verifier a contrôlé le fichier
 src/verrou.rs 9db6d12d8565 : dossiers des espaces rejoints par le compte (space_members) qui gardent le fichier d'un autre : numéros de dossiers, aucun fichier rendu

@@ -2,8 +2,8 @@
 //! choisit si les autres membres peuvent le modifier (SPEC, « Lecture seule »).
 //!
 //! Le seul endroit qui décide qui écrit. Tout chemin qui change une note ou un
-//! fichier passe par [`verifier`] ou [`ecrire`] ; un dossier, par [`dossier`] ;
-//! la corbeille, par [`corbeille`]. L'auteur et le propriétaire de l'espace
+//! fichier passe par [`verifier`] ou [`ecrire`] ; la corbeille, par
+//! [`corbeille`]. L'auteur et le propriétaire de l'espace
 //! écrivent toujours : personne ne reste bloqué si l'auteur s'en va.
 //!
 //! Le seul endroit aussi qui décide qui supprime dans un espace partagé
@@ -126,31 +126,6 @@ pub(crate) async fn ecrire(
     verifier(&mut *tx, user, element).await?;
     Ok(tx)
 }
-
-/// Refuse si le dossier, à tous ses niveaux, garde un élément en lecture seule
-/// pour ce compte : son contenu ne change pas de dossier.
-pub(crate) async fn dossier(db: impl SqliteExecutor<'_>, user: i64, folder: i64) -> AppResult<()> {
-    let ferme: bool = sqlx::query_scalar(concat!(
-        "WITH RECURSIVE dessous(id) AS (
-           SELECT ?2 UNION SELECT f.id FROM folders f JOIN dessous d ON f.parent_id = d.id
-         )
-         SELECT EXISTS (SELECT 1 FROM notes n WHERE n.folder_id IN (SELECT id FROM dessous) AND ",
-        verrouille!("n"),
-        ") OR EXISTS (SELECT 1 FROM files f WHERE f.folder_id IN (SELECT id FROM dessous) AND ",
-        verrouille!("f"),
-        ")"
-    ))
-    .bind(user)
-    .bind(folder)
-    .fetch_one(db)
-    .await?;
-    if ferme {
-        return Err(AppError::Protege(DOSSIER.into()));
-    }
-    Ok(())
-}
-
-pub(crate) const DOSSIER: &str = "Ce dossier contient une note ou un fichier en lecture seule\u{a0}: seul son auteur ou le propriétaire de l'espace peut l'emporter.";
 
 pub(crate) const CORBEILLE: &str = "Lecture seule\u{a0}: seul l'auteur ou le propriétaire de l'espace peut restaurer ou effacer cet élément.";
 

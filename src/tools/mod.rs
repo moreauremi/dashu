@@ -1149,43 +1149,57 @@ async fn import(
     let name = result_name(&job.source_name, &spec);
     let mime = files::mime_for(&name);
     let now = time::now();
-    // Le résultat d'un fichier de l'onglet Outils reste dans l'onglet Outils,
-    // avec la même échéance ; celui d'un fichier rangé va dans son dossier
-    // (s'il est toujours dans l'espace de la conversion).
-    let source = match job.file_id {
-        Some(source) => {
-            sqlx::query!(
-                r#"SELECT expires_at, space_id, folder_id, from_link AS "from_link!: bool"
-                   FROM files WHERE id = ?"#,
-                source
-            )
-            .fetch_optional(&state.db)
-            .await?
-        }
-        None => None,
-    };
-    let expires_at = source.as_ref().and_then(|s| s.expires_at);
-    // La conversion d'un fichier venu du téléchargeur de liens en hérite la
-    // marque : elle ne se partage pas non plus.
-    let from_link = source.as_ref().is_some_and(|s| s.from_link);
-    let folder_id = source
-        .as_ref()
-        .filter(|s| s.space_id == job.space_id)
-        .and_then(|s| s.folder_id);
     // Quota : un résultat compte comme un envoi, rangé ou dans Temporaire
     // (`quota::reserved`), vérifié dans la transaction qui l'enregistre.
-    let saved: anyhow::Result<Result<i64, files::quota::Usage>> = async {
+    let saved: anyhow::Result<Result<i64, String>> = async {
         let mut tx = files::quota::begin(&state.db).await?;
+        // Le résultat d'un fichier de l'onglet Outils reste dans l'onglet Outils,
+        // avec la même échéance ; celui d'un fichier rangé va dans son dossier
+        // (s'il est toujours dans l'espace de la conversion).
+        let source = match job.file_id {
+            Some(source) => {
+                sqlx::query!(
+                    r#"SELECT expires_at, space_id, folder_id, from_link AS "from_link!: bool"
+                   FROM files WHERE id = ?"#,
+                    source
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            None => None,
+        };
+        let expires_at = source.as_ref().and_then(|s| s.expires_at);
+        // La conversion d'un fichier venu du téléchargeur de liens en hérite la
+        // marque : elle ne se partage pas non plus.
+        let from_link = source.as_ref().is_some_and(|s| s.from_link);
+        // L'espace a pu changer, ou être quitté, depuis le relevé de la tâche.
+        let space_id: i64 = sqlx::query_scalar("SELECT space_id FROM jobs WHERE id = ?")
+            .bind(job.id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if expires_at.is_none() {
+            match crate::folders::target(&mut *tx, job.user_id, space_id, None).await {
+                Ok(_) => {}
+                Err(AppError::NotFound) => {
+                    return Ok(Err("Tu n'as plus accès à l'espace de ce fichier.".into()));
+                }
+                Err(error) => anyhow::bail!("espace d'une conversion : {error:?}"),
+            }
+        }
+        let folder_id = source
+            .as_ref()
+            .filter(|s| s.space_id == space_id)
+            .and_then(|s| s.folder_id);
         let usage =
             files::quota::reserved(&mut *tx, job.user_id, files.default_quota_bytes).await?;
         if !usage.fits(size) {
-            return Ok(Err(usage));
+            return Ok(Err(usage.full_message()));
         }
         let file_id = sqlx::query!(
             "INSERT INTO files (user_id, space_id, folder_id, name, mime, size, sha256, storage_key, expires_at, from_link, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             job.user_id,
-            job.space_id,
+            space_id,
             folder_id,
             name,
             mime,
@@ -1213,9 +1227,9 @@ async fn import(
     }
     .await;
     match saved {
-        Ok(Err(usage)) => {
+        Ok(Err(message)) => {
             let _ = tokio::fs::remove_file(&dest).await;
-            fail(state, job.id, &usage.full_message()).await
+            fail(state, job.id, &message).await
         }
         Ok(Ok(file_id)) => {
             if let Err(error) = enqueue_thumbnail(state, file_id).await {
@@ -1588,6 +1602,7 @@ pub(crate) async fn replace_with_result(
     )
     .execute(&mut *tx)
     .await?;
+    files::conversions_suivent(&mut *tx, result_id, source.space_id).await?;
     if to_trash {
         crate::trash::file_in(&mut tx, who, source_id, source.space_id).await?;
     }

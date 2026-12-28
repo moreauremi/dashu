@@ -1327,6 +1327,7 @@ pub(crate) async fn keep_in(
     )
     .execute(&mut *tx)
     .await?;
+    conversions_suivent(&mut *tx, id, space).await?;
     tx.commit().await?;
     Ok(folder)
 }
@@ -1428,17 +1429,29 @@ pub(crate) async fn move_into(
     if moved == 0 {
         return Err(AppError::NotFound);
     }
-    // Une conversion en cours suit son fichier : son résultat arrivera dans
-    // le nouvel espace, à côté de lui (comme pour un dossier déplacé).
-    sqlx::query!(
-        "UPDATE jobs SET space_id = ? WHERE file_id = ? AND status IN ('queued', 'running')",
-        space,
-        id
-    )
-    .execute(&mut *tx)
-    .await?;
+    conversions_suivent(&mut *tx, id, space).await?;
     tx.commit().await?;
     Ok(folder)
+}
+
+/// Une conversion en cours suit son fichier : son résultat arrivera dans le
+/// nouvel espace, à côté de lui (comme pour un dossier déplacé, `folders::move_to`).
+/// Celle d'un membre qui n'y a pas accès finit à la racine de l'espace de départ.
+/// À appeler dans la transaction qui change l'espace d'un fichier.
+pub(crate) async fn conversions_suivent(
+    db: impl sqlx::SqliteExecutor<'_>,
+    file: i64,
+    space: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE jobs SET space_id = ?1 WHERE file_id = ?2 AND status IN ('queued', 'running')
+           AND user_id IN (SELECT user_id FROM space_access WHERE space_id = ?1)",
+    )
+    .bind(space)
+    .bind(file)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -1915,28 +1928,16 @@ pub(crate) async fn receive(
         return Ok(Received::Partial(received));
     }
 
-    let file_id = finish(
-        state,
-        files,
-        id,
-        (upload.space_id, upload.folder_id),
-        &upload.name,
-        user,
-        for_tools,
-        site,
-    )
-    .await?;
+    let file_id = finish(state, files, id, &upload.name, user, for_tools, site).await?;
     Ok(Received::Done(file_id))
 }
 
 /// Dernier morceau reçu : le fichier partiel prend sa place définitive et
 /// rejoint la liste.
-#[allow(clippy::too_many_arguments)]
 async fn finish(
     state: &AppState,
     files: &FilesConfig,
     id: &str,
-    (space_id, folder_id): (i64, Option<i64>),
     name: &str,
     user_id: i64,
     for_tools: bool,
@@ -1967,7 +1968,14 @@ async fn finish(
         // changer avant l'enregistrement (deux envois en parallèle).
         let mut tx = quota::begin(&state.db).await?;
         // L'espace (ou le dossier) a pu être quitté, supprimé ou retiré depuis
-        // le début de l'envoi : on ne range que dans ce qui reste accessible.
+        // le début de l'envoi, ou pendant ce morceau : sa place est relue ici, et
+        // on ne range que dans ce qui reste accessible.
+        let (space_id, folder_id): (i64, Option<i64>) =
+            sqlx::query_as("SELECT space_id, folder_id FROM uploads WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(AppError::NotFound)?;
         crate::folders::target(&mut *tx, user_id, space_id, folder_id).await?;
         if !for_tools {
             let usage = quota::usage(&mut *tx, user_id, files.default_quota_bytes).await?;

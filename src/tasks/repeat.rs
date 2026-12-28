@@ -9,7 +9,7 @@
 //! n'y a touché (`drop_next`) ; sinon la suivante reste, et le lien aussi.
 
 use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
-use sqlx::SqlitePool;
+use sqlx::SqliteConnection;
 
 use crate::time;
 
@@ -161,17 +161,15 @@ pub fn from_input(kind: &str, days: &[u32], anchor: NaiveDate) -> Result<Option<
 
 /// Après qu'une tâche est cochée : crée la suivante, si la tâche se répète
 /// et n'en a pas déjà une. La suivante reprend titre, espace, note,
-/// priorité, heure et règle, et les sous-tâches décochées.
-pub(crate) async fn spawn_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
-    // Verrou d'écriture dès l'ouverture : la transaction lit avant d'écrire, une
-    // écriture arrivée entre-temps la ferait échouer (« database is locked »).
-    let mut tx = crate::files::quota::begin(db).await?;
+/// priorité, heure et règle, et les sous-tâches décochées. Dans la transaction
+/// d'écriture de `set_status`, comme `drop_next`.
+pub(crate) async fn spawn_next(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
     let Some(task) = sqlx::query!(
         r#"SELECT user_id, space_id, title, note, priority, due_date, due_time, repeat, next_id
            FROM tasks WHERE id = ? AND done = 1"#,
         id
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *db)
     .await?
     else {
         return Ok(());
@@ -202,7 +200,7 @@ pub(crate) async fn spawn_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
         task.repeat,
         now
     )
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?
     .last_insert_rowid();
     sqlx::query!(
@@ -211,19 +209,18 @@ pub(crate) async fn spawn_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
         next,
         id
     )
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
     sqlx::query!("UPDATE tasks SET next_id = ? WHERE id = ?", next, id)
-        .execute(&mut *tx)
+        .execute(&mut *db)
         .await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// Après qu'une tâche est décochée : retire la suivante si personne n'y a
 /// touché (ni cochée, ni commencée, ni modifiée, sous-tâches comprises).
 /// Une suivante modifiée reste, et le lien avec : recocher ne la double pas.
-pub(crate) async fn drop_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
-    let mut tx = crate::files::quota::begin(db).await?;
+pub(crate) async fn drop_next(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
     let Some(pair) = sqlx::query!(
         r#"SELECT o.repeat, o.due_date, n.id AS "next!: i64", n.created_at AS next_created,
                   n.due_date AS next_due,
@@ -234,7 +231,7 @@ pub(crate) async fn drop_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
            WHERE o.id = ? AND o.done = 0"#,
         id
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *db)
     .await?
     else {
         return Ok(());
@@ -257,17 +254,25 @@ pub(crate) async fn drop_next(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
         id,
         pair.next
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *db)
     .await?;
-    if pair.same && items_same && expected.is_some() && pair.next_due == expected {
+    // Commencée au Minuteur, ou déjà suivie d'une autre : quelqu'un y a touché.
+    let servie: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND next_id IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM minuteur_seances WHERE task_id = ?1)",
+    )
+    .bind(pair.next)
+    .fetch_one(&mut *db)
+    .await?;
+    if pair.same && items_same && !servie && expected.is_some() && pair.next_due == expected {
         sqlx::query!("DELETE FROM tasks WHERE id = ?", pair.next)
-            .execute(&mut *tx)
+            .execute(&mut *db)
             .await?;
         sqlx::query!("UPDATE tasks SET next_id = NULL WHERE id = ?", id)
-            .execute(&mut *tx)
+            .execute(&mut *db)
             .await?;
     }
-    tx.commit().await
+    Ok(())
 }
 
 #[cfg(test)]

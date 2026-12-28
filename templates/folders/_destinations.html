@@ -6,6 +6,9 @@
 {% if let Some(space) = leaving_shared %}
 <p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}« {{ space }} » est partagé : rangé dans un autre espace, cet élément n'y sera plus pour les autres membres.</p>
 {% endif %}
+{% if let Some(vide) = vide %}
+<p class="hint">{{ vide }}</p>
+{% endif %}
 <ul class="dest-list" role="list">
   {%- for dest in items %}
   <li>
