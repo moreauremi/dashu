@@ -1154,6 +1154,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   /** Le bouton qui a ouvert la feuille d'un message ; retrouvé par son message (#m<id>) si le fil a été redessiné depuis. */
   let ancreFeuille = null;
+  let grandi = null;
   const boutonDe = (a) => (!a?.dataset.outil || a.isConnected ? a : document.querySelector(`#m${a.dataset.message} [data-outil="${a.dataset.outil}"]`));
   function feuille(dialog, ancre, ...groupes) {
     ancreFeuille = ancre;
@@ -1163,6 +1164,13 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     window.htmx?.process(dialog);
     if (!dialog.open) dialog.showModal();
     placer(dialog, ancre);
+    // La feuille grandit (une ligne, une erreur) : elle se repose pour rester à l'écran.
+    if (ancre && SOURIS) {
+      grandi?.disconnect();
+      grandi = new ResizeObserver(() => placer(dialog, boutonDe(ancreFeuille) || ancreFeuille));
+      grandi.observe(dialog);
+      dialog.addEventListener("close", () => grandi?.disconnect(), { once: true });
+    }
   }
 
   /** `reactions` : seulement les six réactions (le bouton « Réagir »). */
