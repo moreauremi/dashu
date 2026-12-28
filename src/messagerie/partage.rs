@@ -200,7 +200,7 @@ pub(super) const DONNES: &str = "(SELECT group_concat(
 // ---------------------------------------------------------------------
 
 #[derive(Deserialize)]
-pub(super) struct Lien {
+pub struct Lien {
     /// `/notes/12` ou `/files/3`, ou l'adresse entière du message.
     link: String,
 }
@@ -261,7 +261,7 @@ pub(super) async fn donner(
 /// `POST /messages/api/messages/{id}/access/remove` : l'auteur du message
 /// retire cet accès, même en compte lecture seule, sorti du groupe ou Messages
 /// fermé. Déjà retiré : même réponse.
-pub(super) async fn retirer(
+pub async fn retirer(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -342,7 +342,7 @@ fn numero(element: Element) -> i64 {
 async fn prevenir(state: &AppState, messages: Vec<i64>) {
     for id in messages {
         if let Err(error) = rediffuser(state, id).await {
-            tracing::warn!("messagerie : accès changé, message {id} non rediffusé ({error:?})");
+            tracing::warn!("messagerie : accès changé, un message non rediffusé ({error:?})");
         }
     }
 }
@@ -447,7 +447,7 @@ fn eteint(ctx: &Ctx, element: Element) -> bool {
     })
 }
 
-/// Un accès se retire : rien n'en reste dans le navigateur, refus compris.
+/// Un accès se retire : rien n'en reste dans le navigateur.
 fn sans_trace(reponse: AppResult<Response>) -> Response {
     let mut reponse = reponse.into_response();
     reponse.headers_mut().insert(

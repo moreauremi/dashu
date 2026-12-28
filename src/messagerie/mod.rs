@@ -1812,7 +1812,6 @@ pub fn routes() -> Router<AppState> {
         .route("/messages/{id}", patch(edit::<Ctx>).delete(erase::<Ctx>))
         .route("/messages/{id}/reaction", put(react::<Ctx>))
         .route("/messages/{id}/access", post(partage::donner))
-        .route("/messages/{id}/access/remove", post(partage::retirer))
         .route("/conversations/{id}/access", get(partage::donnes))
         .route("/cards", get(cartes::lire))
         .route("/conversations/{id}/cards", get(cartes::avant_envoi))

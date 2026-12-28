@@ -1086,6 +1086,12 @@ pub fn build_router(state: AppState) -> Router {
             "/messages/acces/notes/{id}/retirer",
             post(messagerie::partage::retirer_note),
         )
+        // Hors de `routes()` : la lecture seule permet ce retrait par son chemin
+        // entier (`essai::ecriture_permise`), qu'un `nest` raccourcit.
+        .route(
+            "/messages/api/messages/{id}/access/remove",
+            post(messagerie::partage::retirer),
+        )
         .nest("/messages/api", messagerie::routes())
         .merge(signalements::routes(state.config.signalement))
         // L'usage de Survol en nombres, pour l'administrateur.
