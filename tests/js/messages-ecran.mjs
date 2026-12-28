@@ -501,7 +501,12 @@ try {
       return Number(/\/notes\/(\d+)/.exec(r.url)[1]);
     }),
   };
-  sql(s.dir, `UPDATE notes SET title = 'Compte rendu <b>du jeudi</b>', body_md = 'x' WHERE id = ${note.id};`);
+  // Le titre se pose par l'enregistrement de la page (les titres sont chiffrés : pas par SQL).
+  await ordi.evaluate(async (n) => {
+    const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+    const r = await fetch(`/notes/${n}`, { method: "POST", headers: { ...entetes, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ title: "Compte rendu <b>du jeudi</b>", body_md: "x" }) });
+    if (!r.ok) throw new Error(`note : ${r.status}`);
+  }, note.id);
   const adresseNote = `${s.base}/notes/${note.id}`;
   const lienTache = `${s.base}/tasks/999999`;
   const semerTextes = (...textes) =>
