@@ -951,20 +951,49 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** Personnes cochées : numéro → nom. */
   let coches = new Map();
   let pourLeGroupe = false;
+  /** Une personne se touche et ouvre la conversation ; les cases n'existent que pour un groupe (créé ou invité). */
+  let modeGroupe = false;
+  const creerGroupe = el("button", { class: "ios-row", type: "button", "data-creer-groupe": "" }, libelle("Créer un groupe"));
+  $("[data-gens]").before(creerGroupe);
+  ecouter(creerGroupe, "click", () => {
+    modeGroupe = true;
+    reglerFeuille();
+    chercher();
+  });
+  /** Titre, aide, ligne « Créer un groupe » et « Continuer » selon le mode. */
+  function reglerFeuille() {
+    $("[data-choix-titre]").textContent = pourLeGroupe ? "Inviter dans le groupe" : modeGroupe ? "Nouveau groupe" : "Nouvelle conversation";
+    $("[data-choix-aide]").hidden = pourLeGroupe;
+    $("[data-choix-aide]").textContent = modeGroupe ? "Choisis au moins deux personnes : chacune accepte d'entrer dans le groupe" : "Touche une personne pour lui écrire";
+    creerGroupe.hidden = modeGroupe;
+    continuerOuDemander();
+  }
 
   function choisir(dansLeGroupe) {
     pourLeGroupe = dansLeGroupe;
+    modeGroupe = dansLeGroupe;
     coches = new Map();
     choix.reset();
-    $("[data-choix-titre]").textContent = dansLeGroupe ? "Inviter dans le groupe" : "Nouvelle conversation";
-    $("[data-choix-aide]").hidden = dansLeGroupe;
     $("[data-choix-erreur]").textContent = "";
     $("[data-groupe]").hidden = true;
+    reglerFeuille();
     $("[data-choisir]").showModal();
     chercher();
   }
 
+  async function ouvrirAvec(id) {
+    try {
+      const neuve = await api("POST", "/conversations", { user: id });
+      location.assign(`/messages/${neuve.id}`);
+    } catch (e) {
+      $("[data-choix-erreur]").textContent = e.refus ? e.message : "Pas de réseau : réessaie.";
+    }
+  }
+
   function personne(p) {
+    if (!modeGroupe) {
+      return el("button", { class: "ios-row has-avatar", type: "button", onclick: () => ouvrirAvec(p.id) }, avatar(initiales(p.name), p.color), libelle(p.name));
+    }
     const case_ = el("input", { type: "checkbox", checked: coches.has(p.id) });
     case_.addEventListener("change", () => {
       if (case_.checked) coches.set(p.id, p.name);
@@ -1000,7 +1029,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   function continuerOuDemander() {
     const seule = demandeSeule(coches.size, !$("[data-demander]").hidden);
     $("[data-gens]").hidden = seule && !$("[data-gens] input");
-    choix.querySelector("[type=submit]").hidden = seule;
+    choix.querySelector("[type=submit]").hidden = seule || !modeGroupe;
   }
   ecouter($("[data-demander-envoi]"), "click", async () => {
     try {
@@ -1021,6 +1050,12 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const users = [...coches.keys()];
     const erreur = $("[data-choix-erreur]");
     if (demandeSeule(users.length, !$("[data-demander]").hidden)) return $("[data-demander-envoi]").click();
+    // Entrée dans le champ : s'il ne reste qu'une personne, c'est elle.
+    if (!modeGroupe) {
+      const seules = choix.querySelectorAll("[data-gens] button");
+      if (seules.length === 1) seules[0].click();
+      return;
+    }
     if (!users.length) {
       erreur.textContent = "Choisis au moins une personne.";
       return;

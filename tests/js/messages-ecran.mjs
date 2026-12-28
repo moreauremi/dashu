@@ -297,7 +297,7 @@ try {
   assert.ok(!(await ordi.locator(".msg-filtre").isVisible()), "pas de filtre sous dix conversations");
   sql(s.dir, `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 8)
     INSERT INTO conversations (organisation_id, genre, titre, paire, cree_par, created_at, dernier_at)
-      SELECT 1, 'groupe', 'Équipe ' || i, NULL, ${moiId}, strftime('%s', 'now'), strftime('%s', 'now') FROM k;
+      SELECT 1, 'groupe', 'Équipe ' || i, NULL, ${moiId}, strftime('%s', 'now') - 259200, strftime('%s', 'now') - 259200 FROM k; -- anciennes : la limite d'ouvertures par jour ne les compte pas
     INSERT INTO conversation_membres (conversation_id, user_id, etat, silencieux, created_at)
       SELECT id, ${moiId}, 'actif', 0, strftime('%s', 'now') FROM conversations WHERE titre LIKE 'Équipe %';`);
   await ordi.goto(`${s.base}/messages`);
@@ -351,6 +351,32 @@ try {
   await doigt4.locator(".msg-plus").first().waitFor({ state: "attached" });
   assert.equal(await doigt4.locator(".msg-outil").count(), 0, "au doigt, pas de boutons de plus");
   await doigt4.context().close();
+
+  // Étape B, 5 : une personne se touche et ouvre la conversation ; « Créer un groupe » est une ligne à part.
+  await ordi.goto(`${s.base}/messages`);
+  await ordi.locator(".page-head [data-nouveau]").click();
+  const feuilleNouvelle = ordi.locator("dialog[data-choisir]");
+  await feuilleNouvelle.locator("[data-gens] button").first().waitFor();
+  assert.ok(await feuilleNouvelle.locator("[data-creer-groupe]").isVisible(), "ligne « Créer un groupe »");
+  assert.equal(await feuilleNouvelle.locator("[data-gens] input[type=checkbox]").count(), 0, "pas de cases pour écrire à une personne");
+  assert.ok(!(await feuilleNouvelle.getByRole("button", { name: "Continuer" }).isVisible()), "pas de « Continuer »");
+  await feuilleNouvelle.locator("[data-gens]").getByRole("button", { name: /Carla/ }).click();
+  await ordi.waitForURL(/\/messages\/\d+$/);
+  assert.notEqual(new URL(ordi.url()).pathname, `/messages/${id}`);
+  await ordi.locator(".msg-fil [data-titre]").waitFor();
+  assert.match(await ordi.locator(".msg-fil [data-titre]").innerText(), /Carla/);
+  await ordi.goto(`${s.base}/messages`);
+  await ordi.locator(".page-head [data-nouveau]").click();
+  await feuilleNouvelle.locator("[data-creer-groupe]").click();
+  await feuilleNouvelle.locator("[data-gens] input[type=checkbox]").first().waitFor();
+  assert.equal(await feuilleNouvelle.locator("[data-choix-titre]").innerText(), "Nouveau groupe");
+  assert.ok(await feuilleNouvelle.getByRole("button", { name: "Continuer" }).isVisible(), "« Continuer » pour un groupe");
+  assert.ok(!(await feuilleNouvelle.locator("[data-creer-groupe]").isVisible()), "la ligne s'efface");
+  const cases = feuilleNouvelle.locator("[data-gens] input[type=checkbox]");
+  await cases.nth(0).check();
+  await cases.nth(1).check();
+  assert.ok(await feuilleNouvelle.locator("[data-groupe]").isVisible(), "le nom du groupe à deux personnes cochées");
+  await feuilleNouvelle.getByRole("button", { name: "Annuler" }).click();
 
   // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
   // la zone à toucher d'une réaction fait 44 px au doigt.
