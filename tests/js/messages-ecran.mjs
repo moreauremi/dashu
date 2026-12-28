@@ -226,6 +226,20 @@ try {
   }, [groupe.id, id]);
   assert.ok(couleurs[0] !== couleurs[1], `la pastille silencieuse a la couleur des autres : ${couleurs}`);
 
+  // Défaut 14 : deux invitations tiennent sur une ligne repliée ; la première conversation reste à l'écran.
+  for (const titre of ["Groupe 3", "Atelier du jeudi"]) await api(ordi, "POST", "/groups", { title: titre, users: [bruno2.id, carla.id] });
+  await bruno.goto(`${s.base}/messages`);
+  const resume = bruno.locator("details.msg-attend > summary");
+  await resume.waitFor();
+  assert.equal(await resume.innerText(), "Invitations, 2");
+  assert.ok(!(await bruno.getByRole("button", { name: "Accepter" }).first().isVisible()), "les invitations sont repliées");
+  const premiere = bruno.locator(`.msg-liste a[href="/messages/${id}"]`);
+  assert.ok((await premiere.boundingBox()).y < 300, "la première conversation est près du haut");
+  await resume.click();
+  await bruno.getByRole("button", { name: "Accepter" }).first().waitFor({ state: "visible" });
+  await bruno.getByRole("button", { name: "Accepter" }).first().click();
+  await bruno.locator("details.msg-attend").waitFor({ state: "detached" }); // une seule invitation : plus de pli
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {

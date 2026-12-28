@@ -10474,6 +10474,12 @@ ol.setup-hint {
   margin: 0 0 12px;
 }
 
+/* Demandes et invitations repliées dans la liste de Messages : une ligne de 44 pt. */
+.msg-attend > summary {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
 .msg-cgu {
   margin: 0 0 16px;
 }

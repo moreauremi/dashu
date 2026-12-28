@@ -250,18 +250,34 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     );
   }
 
+  /** Les demandes et invitations repliées (plus d'une) restent repliées ou ouvertes d'une relecture à l'autre. */
+  let attenteOuverte = false;
+
   function rendreListe() {
     const bloc = $("[data-conversations]");
     const invitations = liste.filter((c) => c.state === "invite");
     const autres = liste.filter((c) => c.state !== "invite");
-    const groupe = (titre, lignes) =>
-      lignes.length ? [el("h2", { class: "ios-label" }, titre), el("ul", { class: "ios-list", role: "list" }, ...lignes.map(ligneListe))] : [];
-    bloc.replaceChildren(...groupe("Invitations", invitations), ...groupe("Conversations", autres));
     const { received = [], sent = [], question, note } = demandes || {};
     const titre = (texte) => el("h2", { class: "ios-label" }, texte);
-    if (received.length) {
-      bloc.prepend(titre("Demandes"), el("ul", { class: "ios-list", role: "list" }, ...received.map(demandeRecue)));
-    }
+    const groupe = (texte, lignes) =>
+      lignes.length ? [titre(texte), el("ul", { class: "ios-list", role: "list" }, ...lignes.map(ligneListe))] : [];
+    // À traiter : les demandes, puis les invitations. À deux ou plus, une ligne les replie : la première conversation reste à l'écran.
+    const atraiter = [...(received.length ? [titre("Demandes"), el("ul", { class: "ios-list", role: "list" }, ...received.map(demandeRecue))] : []), ...groupe("Invitations", invitations)];
+    const nombre = received.length + invitations.length;
+    const quoi = received.length && invitations.length ? "Demandes et invitations" : received.length ? "Demandes" : "Invitations";
+    bloc.replaceChildren(
+      ...(nombre > 1
+        ? [
+            el(
+              "details",
+              { class: "msg-attend", open: attenteOuverte, ontoggle: (e) => (attenteOuverte = e.target.open) },
+              el("summary", { class: "msg-tout" }, `${quoi}, ${nombre}`),
+              ...atraiter,
+            ),
+          ]
+        : atraiter),
+      ...groupe("Conversations", autres),
+    );
     if (question) bloc.prepend(poser(question));
     if (sent.length) {
       const envoyee = (d) =>
