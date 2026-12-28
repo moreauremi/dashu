@@ -851,9 +851,13 @@ try {
   );
   await ordi.goto(`${s.base}/messages/${id}`);
   const carteFichier = ordi.locator('a.msg-carte[href="/files/5"]');
-  await carteFichier.scrollIntoViewIfNeeded();
-  await ordi.locator('a.msg-carte[href="/files/10"]').scrollIntoViewIfNeeded();
-  await carteFichier.scrollIntoViewIfNeeded();
+  // D'un seul coup dans la page : le fil peut se redessiner entre deux appels, et l'élément trouvé ne serait plus là.
+  for (const chemin of ["/files/5", "/files/10", "/files/5"])
+    await ordi.waitForFunction((h) => {
+      const e = document.querySelector(`a.msg-carte[href="${h}"]`);
+      e?.scrollIntoView({ block: "center" });
+      return !!e;
+    }, chemin);
   const image = carteFichier.locator("img.msg-carte-image");
   await image.waitFor();
   await ordi.waitForFunction(() => document.querySelector('a[href="/files/5"] img').complete);
