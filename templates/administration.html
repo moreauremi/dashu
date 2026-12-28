@@ -13,7 +13,7 @@
 
 <div class="settings admin">
   <div class="admin-tete">
-    <p class="hint">Des nombres sur tout Survol, sans aucun nom. Toi seul vois cette page.</p>
+    <p class="hint">Des nombres sur Survol, sans aucun nom. Les comptes d'école ne comptent que dans le total des comptes et dans les agendas. Toi seul vois cette page.</p>
     <a class="btn" href="/administration">Actualiser</a>
   </div>
 
@@ -66,7 +66,7 @@
       </details>
       <p class="hint">Un jour commence à minuit, heure UTC : 1 h du matin à Paris en hiver, 2 h en été.</p>
       {% else %}
-      <p>Le détail s'affiche à partir de {{ detail_min }} comptes, pour qu'on ne reconnaisse personne.</p>
+      <p>Le détail s'affiche à partir de {{ detail_min }} comptes hors école, pour qu'on ne reconnaisse personne.</p>
       {% endif %}
     </div>
   </section>

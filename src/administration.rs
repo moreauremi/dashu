@@ -2,6 +2,10 @@
 //! l'installation (404 pour tout autre compte). Rien n'est noté pour cette
 //! page : elle compte ce que la base garde déjà.
 //!
+//! Les comptes d'école n'entrent que dans le total des comptes et des agendas :
+//! leur usage se lit masqué et arrondi, par école (`ecole::actifs_par_semaine`,
+//! convention 8.3). Dans les nombres d'ici, il se retrouverait par soustraction.
+//!
 //! Anonymat : ni nom, ni adresse, ni numéro, ni User-Agent, ni heure de
 //! quelqu'un. Sous [`DETAIL`] comptes, un nombre suivrait une personne : la
 //! page n'en donne que le total. Au-dessus, 1 et 2 s'écrivent « moins de 3 »,
@@ -25,7 +29,7 @@ use crate::web::{self, AppResult};
 
 /// Sous ce nombre de comptes, un type d'appareil n'est pas montré.
 const SEUIL: usize = 3;
-/// Sous ce nombre de comptes en tout, pas de détail.
+/// Sous ce nombre de comptes hors école, pas de détail.
 const DETAIL: i64 = 10;
 const AUTRES: &str = "Autres";
 const JOUR: i64 = 86_400;
@@ -170,9 +174,11 @@ struct Page {
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     require_admin(&state, &ctx).await?;
     let now = time::now();
-    let comptes = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&state.db)
-        .await?;
+    let (comptes, hors_ecole): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE organisation_id IS NULL) FROM users",
+    )
+    .fetch_one(&state.db)
+    .await?;
     let (agendas_lus, agendas_en_echec): (i64, i64) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE last_error IS NULL AND last_fetched_at IS NOT NULL),
                 count(*) FILTER (WHERE last_error IS NOT NULL)
@@ -183,7 +189,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
     Ok(web::html(Page {
         comptes,
         detail_min: DETAIL,
-        detail: if comptes < DETAIL {
+        detail: if hors_ecole < DETAIL {
             None
         } else {
             Some(detail(&state, now).await?)
@@ -205,15 +211,19 @@ async fn detail(state: &AppState, now: i64) -> AppResult<Detail> {
     let navigateurs: Vec<(i64, String, i64)> = sqlx::query_as(
         "SELECT d.user_id, d.user_agent, d.last_seen_at
            FROM user_sessions d JOIN sessions s ON s.id = d.session_id
+           JOIN users u ON u.id = d.user_id AND u.organisation_id IS NULL
           WHERE datetime(s.expiry_date) > datetime('now')",
     )
     .fetch_all(db)
     .await?;
-    let iphones: Vec<(i64, i64)> =
-        sqlx::query_as("SELECT user_id, vu_le FROM app_autorisations WHERE vu_le > ?")
-            .bind(now - jetons::SANS_USAGE)
-            .fetch_all(db)
-            .await?;
+    let iphones: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT a.user_id, a.vu_le FROM app_autorisations a
+           JOIN users u ON u.id = a.user_id AND u.organisation_id IS NULL
+          WHERE a.vu_le > ?",
+    )
+    .bind(now - jetons::SANS_USAGE)
+    .fetch_all(db)
+    .await?;
     let ouvertes: Vec<Ouverte> = navigateurs
         .iter()
         .map(|(compte, user_agent, vu_le)| Ouverte::web(*compte, user_agent, *vu_le))
@@ -234,19 +244,32 @@ async fn detail(state: &AppState, now: i64) -> AppResult<Detail> {
                     WHERE a.user_id = u.id AND a.jour > ?1 - 7)) AS semaine,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM activite_jour a
                     WHERE a.user_id = u.id AND a.jour > ?1 - 30)) AS mois
-           FROM users u",
+           FROM users u WHERE u.organisation_id IS NULL",
     )
     .bind(aujourd_hui)
     .bind(now - 7 * JOUR)
     .fetch_one(db)
     .await?;
-    let par_jour: BTreeMap<i64, i64> =
-        sqlx::query_as("SELECT jour, count(*) FROM activite_jour WHERE jour > ? GROUP BY jour")
-            .bind(aujourd_hui - JOURS)
-            .fetch_all(db)
-            .await?
-            .into_iter()
-            .collect();
+    let par_jour: BTreeMap<i64, i64> = sqlx::query_as(
+        "SELECT a.jour, count(*) FROM activite_jour a
+           JOIN users u ON u.id = a.user_id AND u.organisation_id IS NULL
+          WHERE a.jour > ? GROUP BY a.jour",
+    )
+    .bind(aujourd_hui - JOURS)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    // Un espace n'a que des membres de la même école, ou hors école (0052).
+    let notes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notes n
+           JOIN spaces s ON s.id = n.space_id
+           JOIN users u ON u.id = s.user_id AND u.organisation_id IS NULL
+          WHERE n.id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::json!(state.live.open_rooms()).to_string())
+    .fetch_one(db)
+    .await?;
     let maximum = par_jour.values().copied().max().unwrap_or(0);
     let barres = (0..JOURS)
         .map(|i| {
@@ -304,7 +327,7 @@ async fn detail(state: &AppState, now: i64) -> AppResult<Detail> {
             [("app", app), ("web", web)] => Some((environ(web), environ(app))),
             _ => None,
         },
-        notes: nombre(state.live.open_rooms() as i64),
+        notes: nombre(notes),
         nouveaux: nombre(usage.nouveaux),
         jour: nombre(usage.jour),
         semaine: nombre(usage.semaine),

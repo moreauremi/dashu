@@ -489,7 +489,7 @@ async fn une_reconnexion_retrouve_la_session() {
 
     // La session reste une minute après le départ de la dernière page.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(app.state.live.open_rooms(), 1);
+    assert_eq!(app.state.live.open_rooms(), [note]);
     let mut again = open(addr, &alice, note, None).await.unwrap();
     let init = recv(&mut again).await;
     assert_eq!(init["epoch"], first["epoch"]);
@@ -636,7 +636,7 @@ async fn une_session_coupee_ferme_le_canal() {
     // Attente réelle : l'horloge de tokio n'est pas simulée dans ces tests.
     tokio::time::sleep(Duration::from_secs(31)).await;
     assert!(recv_type(&mut lit, "steps").await.is_null());
-    assert_eq!(app.state.live.open_rooms(), 1, "Alice est toujours là");
+    assert_eq!(app.state.live.open_rooms(), [note], "Alice est toujours là");
 }
 
 /// Ce que lit `frontend/editor/session.js` : le compte et le jeton dans la page

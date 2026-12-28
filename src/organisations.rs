@@ -941,12 +941,17 @@ pub async fn totaux(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
     let mut texte = String::new();
     for (id, nom) in ecoles {
         texte += &format!("{id} · {nom} · élèves actifs par semaine\n");
-        for (semaine, actifs) in crate::ecole::actifs_par_semaine(db, id, now).await? {
-            let nombre = match actifs {
-                Some(n) => format!("environ {n}"),
-                None => "masqué (moins de 5 personnes, ou presque toutes)".into(),
+        for s in crate::ecole::actifs_par_semaine(db, id, now).await? {
+            let nombres = match (s.actifs, s.reguliers) {
+                (Some(n), Some(r)) => {
+                    format!("au moins un jour, environ {n} ; au moins trois jours, environ {r}")
+                }
+                (Some(n), None) => {
+                    format!("au moins un jour, environ {n} ; au moins trois jours, masqué")
+                }
+                (None, _) => "masqué (moins de 5 personnes, ou presque toutes)".into(),
             };
-            texte += &format!("  {semaine} : {nombre}\n");
+            texte += &format!("  {} : {nombres}\n", s.dates);
         }
     }
     Ok(texte)

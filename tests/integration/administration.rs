@@ -4,6 +4,7 @@
 use axum::http::StatusCode;
 
 use crate::common::{ALICE, BOB, TestApp};
+use crate::notes_direct::{open, recv};
 use crate::organisations::{A1, ADMIN_A, deux_ecoles};
 
 const PAGE: &str = "/administration";
@@ -209,7 +210,7 @@ async fn sous_dix_comptes_seul_le_total() {
     assert!(page.contains(&fait("Agendas lus", "0")));
     assert!(page.contains("Dernier démarrage"));
     assert!(page.contains(
-        "Le détail s'affiche à partir de 10 comptes, pour qu'on ne reconnaisse personne."
+        "Le détail s'affiche à partir de 10 comptes hors école, pour qu'on ne reconnaisse personne."
     ));
     for detail in [
         "essions actives",
@@ -228,6 +229,57 @@ async fn sous_dix_comptes_seul_le_total() {
     ] {
         assert!(!page.contains(detail), "{detail}\n{page}");
     }
+}
+
+/// L'usage d'une école ne change aucun nombre de la page : il ne se retrouve
+/// donc pas par soustraction. Ses comptes n'ouvrent pas non plus le détail.
+#[tokio::test]
+async fn l_usage_d_une_ecole_ne_change_aucun_nombre() {
+    let (app, _, _) = deux_ecoles().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/").await;
+    huit_comptes(&app).await;
+    let mut nombres = async || {
+        let page = alice.get(PAGE).await.body;
+        let page = page.split("<div class=\"settings admin\">").nth(1).unwrap();
+        page.split("id=\"a-sante\"").next().unwrap().to_string()
+    };
+    let avant = nombres().await;
+    assert!(avant.contains(&fait("Actifs sur 7 jours", "moins de 3")));
+    assert!(avant.contains(&fait("Notes ouvertes en direct", "0")));
+
+    // Une note ouverte en direct, des sessions, l'app et trente jours d'activité.
+    let eleve = app.logged_in(A1).await;
+    let espace = "(SELECT min(s.id) FROM spaces s JOIN users u ON u.id = s.user_id WHERE u.id = ";
+    let a1 = app.user_id(A1).await;
+    executer(
+        &app,
+        &format!(
+            "INSERT INTO notes (id, user_id, space_id, title, body_md, encrypted, created_at, updated_at)
+             VALUES (900100, {a1}, {espace}{a1}), 'Projet', 'Bonjour', 0, 0, 0);
+             INSERT INTO app_autorisations
+                 (user_id, nom, cree_le, vu_le, connecte_le, session_epoch, par_microsoft)
+             SELECT id, 'iPhone', 0, unixepoch(), 0, 0, 0 FROM users WHERE organisation_id IS NOT NULL;
+             WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 29)
+             INSERT OR IGNORE INTO activite_jour (user_id, jour)
+             SELECT id, unixepoch() / 86400 - i FROM users, n WHERE organisation_id IS NOT NULL"
+        ),
+    )
+    .await;
+    for email in [ADMIN_A, A1] {
+        session(&app, app.user_id(email).await, MAC, 60, "+1 day").await;
+    }
+    let adresse = app.serve().await;
+    let mut canal = open(adresse, &eleve, 900_100, None).await.unwrap();
+    recv(&mut canal).await;
+    assert_eq!(app.state.live.open_rooms(), [900_100]);
+    assert_eq!(nombres().await, avant);
+
+    // Neuf comptes hors école, et ceux des écoles : pas de détail.
+    executer(&app, "DELETE FROM users WHERE id = 900008").await;
+    let sous_dix = nombres().await;
+    assert!(sous_dix.contains("à partir de 10 comptes hors école"));
+    assert!(!sous_dix.contains("Actifs"), "{sous_dix}");
 }
 
 #[tokio::test]

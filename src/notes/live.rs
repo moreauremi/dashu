@@ -816,9 +816,9 @@ impl Live {
         Some(message)
     }
 
-    /// Nombre de notes ouvertes en direct (page d'administration, tests).
-    pub fn open_rooms(&self) -> usize {
-        self.rooms().len()
+    /// Numéros des notes ouvertes en direct (page d'administration, tests).
+    pub fn open_rooms(&self) -> Vec<i64> {
+        self.rooms().keys().copied().collect()
     }
 }
 

@@ -5,6 +5,7 @@ use crate::common::entra::TID_A;
 use crate::common::{ALICE, BOB, PASSWORD, TestApp};
 use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
 use axum::http::StatusCode;
+use dashu::ecole::Semaine;
 use dashu::organisations;
 
 const ADMIN_B: &str = "direction@ecole-b.test";
@@ -198,6 +199,7 @@ async fn la_confidentialite_decrit_la_page_gerer_l_ecole() {
     assert!(page.contains("page «\u{a0}Gérer l'école\u{a0}» qui ne montre que des"));
     assert!(page.contains("Jamais un nom, une adresse ou ce que fait une personne."));
     assert!(page.contains("sur moins de 5 personnes"));
+    assert!(page.contains("au moins un jour, et combien au moins trois jours"));
     // Ce qui reste vrai : elle ne voit pas le contenu.
     assert!(page.contains("ne peut ni ouvrir ton compte ni lire ce qu'il contient"));
 }
@@ -256,21 +258,117 @@ async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
     .await
     .unwrap();
     let semaines = dashu::ecole::actifs_par_semaine(db, a, now).await.unwrap();
+    // Deux jours au plus : personne n'est venu trois jours.
     let attendu = [
         ("du 14 décembre au 20 décembre", Some(10)),
         ("du 7 décembre au 13 décembre", None),
         ("du 30 novembre au 6 décembre", None),
         ("du 23 novembre au 29 novembre", None),
-    ];
-    assert_eq!(semaines, attendu.map(|(s, n)| (s.to_string(), n)));
+    ]
+    .map(|(dates, actifs)| Semaine {
+        dates: dates.into(),
+        actifs,
+        reguliers: None,
+    });
+    assert_eq!(semaines, attendu);
 
     let texte = organisations::totaux(db, now).await.unwrap();
     assert!(
-        texte.contains("du 14 décembre au 20 décembre : environ 10\n"),
+        texte.contains(
+            "du 14 décembre au 20 décembre : au moins un jour, environ 10 ; au moins trois jours, masqué\n"
+        ),
         "{texte}"
     );
     assert!(texte.contains("École B") && !texte.contains('@'), "{texte}");
+}
+
+#[tokio::test]
+async fn les_eleves_venus_trois_jours_se_comptent_dans_une_meme_semaine() {
+    let (app, a, _) = ecoles().await;
+    let db = &app.state.db;
+    let now = dashu::time::now();
+    let jour = now / 86_400;
+    // Le lundi de la semaine en cours, et celui de la dernière semaine finie.
+    let ce_lundi = jour - (jour + 3) % 7;
+    let lundi = ce_lundi - 7;
+    // 40 élèves : A1 à A3, et les numéros 1 à 37.
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 37)
+         INSERT INTO users (id, email, first_name, last_name, username, created_at, organisation_id)
+         SELECT 900000 + i, 'e' || i || '@ecole-a.test', 'E', 'E', 'e' || i, 0, ? FROM n",
+    )
+    .bind(a)
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE users SET created_at = 0 WHERE organisation_id = ?")
+        .bind(a)
+        .execute(db)
+        .await
+        .unwrap();
+    // 20 venus, dont 9 trois jours (lundi, mardi, dimanche). Les numéros 10 à 14
+    // viennent trois jours de suite, mais à cheval sur deux semaines.
+    for (premier, dernier, jour) in [
+        (1, 20, lundi),
+        (1, 14, lundi + 1),
+        (1, 9, lundi + 6),
+        (10, 14, lundi - 1),
+    ] {
+        sqlx::query(
+            "INSERT INTO activite_jour (user_id, jour)
+             SELECT id, ? FROM users WHERE id BETWEEN 900000 + ? AND 900000 + ?",
+        )
+        .bind(jour)
+        .bind(premier)
+        .bind(dernier)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+    let nombres = async |now: i64| {
+        let semaines = dashu::ecole::actifs_par_semaine(db, a, now).await.unwrap();
+        semaines
+            .iter()
+            .map(|s| (s.actifs, s.reguliers))
+            .collect::<Vec<_>>()
+    };
+    let attendu = [
+        (Some(20), Some(10)),
+        (Some(5), None),
+        (None, None),
+        (None, None),
+    ];
+    assert_eq!(nombres(now).await, attendu);
+    // Les semaines finissent à minuit UTC : à Paris, le lundi à 0 h 30, celle
+    // qui finit n'est pas encore montrée.
+    let minuit = ce_lundi * 86_400;
+    assert_eq!(nombres(minuit).await, attendu);
+    assert_eq!(nombres(minuit - 1_800).await[..3], attendu[1..]);
+
+    let texte = organisations::totaux(db, now).await.unwrap();
+    assert!(
+        texte.contains(" : au moins un jour, environ 20 ; au moins trois jours, environ 10\n"),
+        "{texte}"
+    );
     let mut admin = app.logged_in(ADMIN_A).await;
     let page = admin.get("/ecole").await.body;
     assert_eq!(page.matches("Semaine du ").count(), 4, "{page}");
+    for (phrase, fois) in [
+        ("Au moins un jour&nbsp;: environ 20<", 1),
+        ("Au moins trois jours&nbsp;: environ 10<", 1),
+        ("Au moins trois jours&nbsp;: pas montré<", 1),
+        ("<strong>Pas montré<", 2),
+    ] {
+        assert_eq!(page.matches(phrase).count(), fois, "{phrase}\n{page}");
+    }
+
+    // Un compte supprimé quitte les deux nombres : 16 et 5, puis 15 et 4.
+    for (dernier, attendu) in [(4, (Some(15), Some(5))), (5, (Some(15), None))] {
+        sqlx::query("DELETE FROM users WHERE id BETWEEN 900001 AND 900000 + ?")
+            .bind(dernier)
+            .execute(db)
+            .await
+            .unwrap();
+        assert_eq!(nombres(now).await[0], attendu);
+    }
 }
