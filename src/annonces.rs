@@ -619,7 +619,7 @@ pub async fn envoyer_a_tous(state: &AppState, annonce: i64, pause: Duration) -> 
             courrier.rendre(db, now, &email).await?;
             continue;
         }
-        let rendu = gabarits::annonce(&titre, &texte, lien.as_deref());
+        let rendu = gabarits::annonce(&state.config.base_url, &titre, &texte, lien.as_deref());
         let (envoye_le, code) = match courrier.transmettre(&email, rendu).await.1 {
             Ok(()) => (Some(time::now()), None),
             Err(echec @ (Echec::Refuse(_) | Echec::Invalide)) => (None, Some(echec.code())),

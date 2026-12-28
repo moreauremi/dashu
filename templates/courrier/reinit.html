@@ -1,14 +1,8 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>{{ objet }}</title></head>
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a;">
-<p>Bonjour,</p>
-<p>Tu as demandé à changer le mot de passe de ton compte Survol.</p>
-<p>Pour choisir un nouveau mot de passe :</p>
-<p><a href="{{ lien }}" style="display:inline-block;padding:10px 18px;background:#1a1a1a;color:#ffffff;text-decoration:none;border-radius:6px;">Choisir un nouveau mot de passe</a></p>
-<p>Si le bouton ne marche pas, copie ce lien dans ton navigateur :<br>{{ lien }}</p>
-<p>Ce lien est personnel et ne fonctionne qu'une fois, jusqu'au {{ jusqu_au }} (1 heure). Le bouton passe d'abord par Brevo, notre service d'envoi. Si tu as un doute, copie plutôt le lien ci-dessus : il commence toujours par {{ base }}/ . Survol ne te demandera jamais ton mot de passe par e-mail.</p>
-<p>Si tu n'es pas à l'origine de cette demande, ignore ce message : ton mot de passe ne change pas.</p>
-<p style="color:#666666;font-size:14px;">Survol : message automatique, merci de ne pas répondre.</p>
-</body>
-</html>
+{% extends "courrier/_base.html" %}
+{% block apercu %}Le lien marche une fois, pendant 1 heure. Ce n'est pas toi ? Ton mot de passe ne change pas.{% endblock %}
+{% block titre %}Choisis un nouveau mot de passe{% endblock %}
+{% block corps %}<p>Tu as demandé à changer le mot de passe de ton compte Survol.</p>
+{% let bouton = "Choisir un nouveau mot de passe" %}{% include "courrier/_bouton.html" %}
+<p>Ce lien est personnel. Il marche une seule fois, jusqu'au {{ jusqu_au }} (1&nbsp;heure).</p>
+<p>Ce n'est pas toi&nbsp;? Ignore ce message&nbsp;: ton mot de passe ne change pas.</p>{% endblock %}
+{% block pied %}{% include "courrier/_pied_lien.html" %}{% endblock %}
