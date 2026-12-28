@@ -1055,6 +1055,16 @@ La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de
 - **À qui est l'espace** : là où l'on choisit un espace (île, feuille du téléphone, tuiles de Fichiers, « Envoyer dans », fenêtre « Ranger », listes), un espace rejoint s'écrit toujours « École · @nom », avec le nom d'utilisateur de son propriétaire, sinon son prénom, jamais son adresse. L'API garde le nom seul.
 - **Une liste** : le champ « Inviter » accepte jusqu'à 60 adresses ou @noms, un par ligne ou séparés par une virgule, un point-virgule ou un espace ; de « Nom <adresse> », seule l'adresse est gardée. Chaque personne passe par l'invitation à l'unité, avec ses droits, ses réponses neutres et ses plafonds, et compte une fois (60 invitations par jour dans une école, 60 recherches par heure ; hors d'une école, une adresse compte aussi comme une recherche, seule ou dans une liste). La page dit combien d'invitations sont parties, sans jamais les compter là où la réponse à l'unité est neutre, et garde dans le champ ce qui reste à corriger ou à inviter plus tard.
 
+**Inviter sur Survol et dans un groupe à la fois** (28 décembre 2026, migration 0094) : le formulaire « Inviter sur Survol » (`src/parrainage.rs`) porte un choix facultatif, « L'inviter aussi dans ».
+
+- **La carte, pas l'entrée** : le compte créé par ce lien (mot de passe ou Google, à l'adresse invitée seulement) trouve sur son premier Accueil l'invitation à ce groupe, à accepter ou à refuser. Jamais membre d'office.
+- **Quels groupes** : ceux où la personne peut déjà inviter depuis le site, donc les siens, ni Perso, ni archivés, ni encore nommés « École » ou « Entreprise » (`spaces::ou_inviter`). Sans aucun, le choix n'est pas montré.
+- **Droit relu** à l'envoi, puis à la création du compte : groupe archivé, supprimé ou passé à un autre, invitant suspendu ou retiré de Survol, blocage, autre école. Le compte se crée alors normalement, sans la carte.
+- **Plafonds** : ceux de Survol (5 par jour, 20 en attente), et un choix de groupe compte en plus comme une recherche (60 par heure).
+- **Réponse neutre** : une adresse qui a déjà un compte n'est pas invitée au groupe, et rien ne le dit à la personne qui invite, ni sur cette page ni sur celle des membres.
+- **L'e-mail** dit qui invite et dans quel groupe. Un nom de groupe qui ressemble à une adresse web ou à un numéro de téléphone, que les messageries rendraient cliquable, est remplacé par « un de ses groupes ». L'objet reste fixe.
+- **Renvoi** : sans nouveau choix, il garde le groupe de la première invitation. Le groupe s'efface avec l'invitation (inscription, 14 jours).
+
 ## Sécurité
 
 - Toute requête de contenu passe de « c'est à moi » (`user_id = moi`) à « j'ai accès à son espace » (`space_id` dans `space_access`). Un élément d'un espace où l'on n'est pas répond 404, comme avant.
@@ -1090,7 +1100,7 @@ Prises avec Rémi le 16 novembre 2026 :
 
 Par défaut, pour avancer :
 
-- **Seulement des comptes existants** : inviter une adresse autorisée qui ne s'est jamais connectée ne crée pas son compte d'avance.
+- **Seulement des comptes existants** : inviter une adresse autorisée qui ne s'est jamais connectée ne crée pas son compte d'avance. Pour une personne sans compte : « Inviter sur Survol et dans un groupe à la fois », plus haut.
 - **Invitations visibles dans Réglages** seulement, sans notification ni e-mail.
 - **Garde-fou de version** sur les notes plutôt que l'édition à plusieurs en direct, qui demanderait un serveur temps réel (WebSocket) et un éditeur collaboratif.
 - **Pas de rôle « lecture seule »**, et pas d'affichage de l'auteur dans les listes : à voir à l'usage.

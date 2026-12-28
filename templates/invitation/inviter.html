@@ -33,6 +33,16 @@
           <input type="email" name="email" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="inviter-hint">
           <span id="inviter-hint" class="hint">Elle reçoit un e-mail avec un lien pour créer son compte Survol. Le lien marche une fois, pour cette adresse, pendant 14 jours. E-mail perdu ? Après 10 minutes, invite de nouveau la même adresse : tu peux le renvoyer une fois. Tu peux inviter 5 personnes par jour.</span>
         </label>
+        {% if !groupes.is_empty() %}
+        <label class="field">
+          <span class="field-label">L'inviter aussi dans (facultatif)</span>
+          <select name="groupe" aria-describedby="groupe-hint">
+            <option value="">Aucun groupe</option>
+            {% for (id, nom) in groupes %}<option value="{{ id }}">{{ nom }}</option>{% endfor %}
+          </select>
+          <span id="groupe-hint" class="hint">L'e-mail dit le nom du groupe. Une fois son compte créé, la personne accepte ou refuse depuis son Accueil. Si tu renvoies l'invitation sans choisir, le groupe reste le même.</span>
+        </label>
+        {% endif %}
         <div><button class="btn btn-primary" type="submit">Envoyer l'invitation</button></div>
       </form>
       <p class="hint">Pour des raisons de discrétion, la réponse est la même que la personne ait déjà un compte ou non.{% if en_attente > 0 %} Invitations en attente : {{ en_attente }}.{% endif %}</p>

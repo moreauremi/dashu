@@ -32,6 +32,25 @@ pub fn nettoyer(texte: &str) -> String {
         .collect()
 }
 
+/// Le groupe d'une invitation, tel que le courriel le dit : « Asso du quartier »
+/// entre guillemets. Les messageries rendent cliquable ce qui ressemble à une
+/// adresse ou à un numéro de téléphone, même en texte brut : un tel nom ne part
+/// pas, la phrase reste vraie sans lui.
+fn groupe_cite(nom: &str) -> String {
+    let nom = nettoyer(nom).replace(['«', '»'], "");
+    let adresse = nom.contains("://")
+        || nom
+            .split(['.', '\u{3002}', '\u{FF0E}', '\u{FF61}'])
+            .skip(1)
+            .any(|suite| suite.starts_with(|c: char| !c.is_whitespace() && !c.is_ascii_digit()));
+    let telephone = nom.chars().filter(|c| c.is_numeric()).count() >= 9;
+    if adresse || telephone || nom.trim().is_empty() {
+        "un de ses groupes".into()
+    } else {
+        format!("«\u{a0}{}\u{a0}»", nom.trim())
+    }
+}
+
 /// « samedi 19 décembre 2026 à 14:05 », heure de Paris.
 fn quand(ts: i64) -> String {
     format!(
@@ -231,6 +250,39 @@ mod tests {
     }
 
     #[test]
+    fn le_nom_du_groupe_ne_fait_ni_ligne_ni_lien_dans_l_invitation() {
+        for (nom, dit) in [
+            ("Asso du quartier", "«\u{a0}Asso du quartier\u{a0}»"),
+            ("Promo 2026-2027", "«\u{a0}Promo 2026-2027\u{a0}»"),
+            ("Projet 2.0", "«\u{a0}Projet 2.0\u{a0}»"),
+            ("Asso\r\nBcc: x", "«\u{a0}Asso Bcc: x\u{a0}»"),
+            ("Asso ». Va ici «", "«\u{a0}Asso . Va ici\u{a0}»"),
+            ("https://faux", "un de ses groupes"),
+            ("faux-survol.dev", "un de ses groupes"),
+            ("faux\u{200B}.\u{200B}dev", "un de ses groupes"),
+            ("faux».«dev", "un de ses groupes"),
+            ("faux。dev", "un de ses groupes"),
+            ("Appelle 08 99 12 34 56", "un de ses groupes"),
+            ("»", "un de ses groupes"),
+        ] {
+            assert_eq!(groupe_cite(nom), dit, "{nom:?}");
+        }
+        let rendu = invitation(
+            "https://app.dashu.dev",
+            "Sarah (@sarah)",
+            Some("<a href=x>B&B</a>"),
+            "@sarah",
+            "https://app.dashu.dev/invitation/confirmer?t=abc",
+            0,
+            false,
+        );
+        assert!(!rendu.html.contains("<a href=x>"), "{}", rendu.html);
+        assert!(rendu.html.contains("&#60;a href=x&#62;B&#38;B"));
+        // L'objet ne porte jamais le nom.
+        assert_eq!(rendu.objet, "Une invitation à rejoindre Survol");
+    }
+
+    #[test]
     fn la_verification_dit_d_ou_vient_le_lien() {
         let rendu = verification(
             "https://app.dashu.dev",
@@ -272,6 +324,7 @@ mod tests {
 #[template(path = "courrier/invitation.txt")]
 struct InvitationTexte<'a> {
     invitant: &'a str,
+    groupe: Option<&'a str>,
     court: &'a str,
     lien: &'a str,
     base: &'a str,
@@ -284,6 +337,7 @@ struct InvitationTexte<'a> {
 struct InvitationHtml<'a> {
     objet: &'a str,
     invitant: &'a str,
+    groupe: Option<&'a str>,
     court: &'a str,
     lien: &'a str,
     base: &'a str,
@@ -294,9 +348,11 @@ struct InvitationHtml<'a> {
 /// Le courriel d'invitation : qui invite (`invitant`, déjà nettoyé : voir
 /// `parrainage::presentation`), comment il se nomme en bref (`court`), le lien
 /// et sa date d'expiration (14 jours). `paiement` : l'essai a une fin (`essai`).
+/// `groupe` : le nom de l'espace où la personne est aussi invitée, tel quel.
 pub fn invitation(
     base: &str,
     invitant: &str,
+    groupe: Option<&str>,
     court: &str,
     lien: &str,
     expire_le: i64,
@@ -305,9 +361,12 @@ pub fn invitation(
     // Objet fixe : le nom de l'invitant est un texte libre d'un tiers, qui
     // ne doit pas servir à écrire un message d'hameçonnage dans l'objet.
     let objet = "Une invitation à rejoindre Survol".to_string();
+    let groupe = groupe.map(groupe_cite);
+    let groupe = groupe.as_deref();
     let jusqu_au = quand(expire_le);
     let texte = InvitationTexte {
         invitant,
+        groupe,
         court,
         lien,
         base,
@@ -319,6 +378,7 @@ pub fn invitation(
     let html = InvitationHtml {
         objet: &objet,
         invitant,
+        groupe,
         court,
         lien,
         base,

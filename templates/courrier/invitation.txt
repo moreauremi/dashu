@@ -1,6 +1,7 @@
 Bonjour,
 
-{{ invitant }} t'invite sur Survol, un espace de travail tout-en-un : tes
+{{ invitant }} t'invite sur Survol{% if let Some(groupe) = groupe %}, dans {{ groupe }}.
+Survol est{% else %},{% endif %} un espace de travail tout-en-un : tes
 notes, tes tâches, ton emploi du temps et tes fichiers au même endroit.
 
 {% if paiement %}Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.{% else %}{{ crate::essai::GRATUIT }}{% endif %}

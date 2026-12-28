@@ -1218,3 +1218,254 @@ async fn l_invitation_acceptee_sur_un_ordinateur_partage() {
     assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
     crate::ordinateur_partage::verifier(&banc.app, &c, &reponse, true).await;
 }
+
+// ------------------------------------------------- « L'inviter aussi dans »
+
+const CARTES: &str = "SELECT COUNT(*) FROM space_invitations";
+
+/// L'« École » d'Alice, renommée : un groupe où elle peut inviter.
+async fn asso(app: &TestApp) -> i64 {
+    let id = app.space_id(ALICE, "ecole").await;
+    sqlx::query("UPDATE spaces SET name = 'Asso du quartier' WHERE id = ?")
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    id
+}
+
+async fn inviter_dans(client: &mut Client, email: &str, groupe: &str) -> TestResponse {
+    client.get("/inviter").await;
+    let envoi = client
+        .post("/inviter", &[("email", email), ("groupe", groupe)])
+        .await;
+    assert_eq!(envoi.status, StatusCode::SEE_OTHER, "{}", envoi.body);
+    client.get("/inviter").await
+}
+
+#[tokio::test]
+async fn le_groupe_choisi_attend_sur_le_premier_accueil_sans_membre_d_office() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    // Rien à proposer : Perso reste privé, École et Entreprise n'ont pas de vrai nom.
+    let page = alice.get("/inviter").await.body;
+    assert!(!page.contains("name=\"groupe\""), "{page}");
+    let groupe = asso(&banc.app).await;
+    let page = alice.get("/inviter").await.body;
+    assert!(page.contains(&format!(
+        "<option value=\"{groupe}\">Asso du quartier</option>"
+    )));
+    assert_eq!(page.matches("<option").count(), 2, "{page}");
+
+    assert!(
+        inviter_dans(&mut alice, NOUVEAU, &groupe.to_string())
+            .await
+            .body
+            .contains(NEUTRE)
+    );
+    let recu = attendre(&banc.faux, 1).await.remove(0);
+    let corps = a_plat(&recu.corps());
+    assert!(
+        corps.contains(
+            "Alice Martin (@alice.m) t'invite sur Survol, dans « Asso du quartier ». Survol est un espace de travail"
+        ),
+        "{corps}"
+    );
+    assert_eq!(nombre(&banc.app, CARTES).await, 0);
+
+    let mut filleul = banc.app.client();
+    let reponse = confirmer(&mut filleul, &jeton_du(&recu), &BONS).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    let accueil = texte(&filleul.get("/").await);
+    assert!(
+        accueil.contains("Alice Martin t'invite dans « Asso du quartier »"),
+        "{accueil}"
+    );
+    let membres = "SELECT COUNT(*) FROM space_members";
+    assert_eq!(nombre(&banc.app, membres).await, 0);
+    let carte = nombre(&banc.app, "SELECT id FROM space_invitations").await;
+    filleul
+        .post(&format!("/settings/invitations/{carte}/accept?next=/"), &[])
+        .await;
+    assert_eq!(nombre(&banc.app, membres).await, 1);
+}
+
+#[tokio::test]
+async fn sans_groupe_l_e_mail_et_le_compte_ne_changent_pas() {
+    let banc = banc().await;
+    asso(&banc.app).await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter_dans(&mut alice, NOUVEAU, "").await;
+    let recu = attendre(&banc.faux, 1).await.remove(0);
+    let corps = a_plat(&recu.corps());
+    assert!(
+        corps.contains("t'invite sur Survol, un espace de travail tout-en-un"),
+        "{corps}"
+    );
+    assert!(!corps.contains("Asso du quartier"));
+    confirmer(&mut banc.app.client(), &jeton_du(&recu), &BONS).await;
+    assert_eq!(nombre(&banc.app, CARTES).await, 0);
+}
+
+/// Le droit d'inviter, perdu entre l'envoi et la création : le compte naît
+/// normalement, sans la carte.
+#[tokio::test]
+async fn un_droit_perdu_entre_temps_cree_le_compte_sans_la_carte() {
+    for perte in [
+        "UPDATE spaces SET archived_at = 1 WHERE name = 'Asso du quartier'",
+        "UPDATE spaces SET deleted_at = 1 WHERE name = 'Asso du quartier'",
+        "DELETE FROM spaces WHERE name = 'Asso du quartier'",
+        // Le groupe est passé à quelqu'un d'autre ; Alice n'y est plus.
+        "UPDATE spaces SET slug = 'asso', user_id = (SELECT id FROM users WHERE email = 'bob@example.test')
+          WHERE name = 'Asso du quartier'",
+        "UPDATE users SET suspended_at = 1 WHERE email = 'alice@example.test'",
+        "DELETE FROM allowed_emails WHERE email = 'alice@example.test'",
+    ] {
+        let banc = banc().await;
+        let groupe = asso(&banc.app).await;
+        let mut alice = banc.app.logged_in(ALICE).await;
+        inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+        let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+        let fait = sqlx::query(perte).execute(&banc.app.state.db).await;
+        assert_eq!(fait.unwrap().rows_affected(), 1, "{perte}");
+
+        let mut filleul = banc.app.client();
+        let reponse = confirmer(&mut filleul, &jeton, &BONS).await;
+        assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{perte}");
+        assert_eq!(filleul.get("/").await.status, StatusCode::OK, "{perte}");
+        assert_eq!(nombre(&banc.app, CARTES).await, 0, "{perte}");
+    }
+}
+
+#[tokio::test]
+async fn seuls_les_groupes_ou_l_on_peut_inviter_sont_acceptes() {
+    let banc = banc().await;
+    let app = &banc.app;
+    let mut alice = app.logged_in(ALICE).await;
+    app.logged_in(BOB).await;
+    // Celui de Bob, qu'elle a rejoint : seul son propriétaire y invite.
+    app.share_space(BOB, "ecole", ALICE).await;
+    let archive = asso(app).await;
+    sqlx::query("UPDATE spaces SET archived_at = 1 WHERE id = ?")
+        .bind(archive)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    for groupe in [
+        app.space_id(BOB, "ecole").await.to_string(),
+        app.space_id(BOB, "entreprise").await.to_string(),
+        app.space_id(ALICE, "perso").await.to_string(),
+        app.space_id(ALICE, "entreprise").await.to_string(),
+        archive.to_string(),
+        "999999".into(),
+        "x".into(),
+    ] {
+        // Le refus ne dépend pas de l'adresse.
+        for email in [NOUVEAU, BOB] {
+            let page = texte(&inviter_dans(&mut alice, email, &groupe).await);
+            assert!(
+                page.contains("Tu ne peux pas inviter dans ce groupe"),
+                "{groupe} {email}"
+            );
+        }
+    }
+    assert_eq!(nombre(app, "SELECT COUNT(*) FROM invitations").await, 0);
+    pas_plus_de(&banc.faux, 0).await;
+}
+
+#[tokio::test]
+async fn avec_un_groupe_la_reponse_ne_dit_toujours_pas_qui_a_un_compte() {
+    let banc = banc().await;
+    let groupe = asso(&banc.app).await.to_string();
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let membres = format!("/settings/spaces/{groupe}/members");
+    let sans_jeton = |page: TestResponse| {
+        let csrf = csrf_de(&page);
+        page.body.replace(&csrf, "")
+    };
+    let avant = sans_jeton(alice.get(&membres).await);
+    for email in [BOB, NOUVEAU] {
+        let page = inviter_dans(&mut alice, email, &groupe).await;
+        assert!(page.body.contains(NEUTRE) && !page.body.contains("alert-error"));
+        // La page du groupe ne bouge pas non plus.
+        assert_eq!(sans_jeton(alice.get(&membres).await), avant, "{email}");
+    }
+    let recus = attendre(&banc.faux, 1).await;
+    pas_plus_de(&banc.faux, 1).await;
+    assert_eq!(recus[0].a, [NOUVEAU]);
+    assert_eq!(nombre(&banc.app, CARTES).await, 0);
+
+    // Chacune a compté dans le plafond des invitations à un groupe ; atteint,
+    // il se dit de la même façon pour les deux adresses.
+    let essais = "SELECT COUNT(*) FROM recherches_tentees";
+    assert_eq!(nombre(&banc.app, essais).await, 2);
+    sqlx::query(
+        "WITH RECURSIVE t(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM t WHERE i < 58)
+         INSERT INTO recherches_tentees (user_id, at) SELECT ?, ? FROM t",
+    )
+    .bind(banc.app.user_id(ALICE).await)
+    .bind(dashu::time::now())
+    .execute(&banc.app.state.db)
+    .await
+    .unwrap();
+    for email in [BOB, "une.autre@perso.test"] {
+        let page = texte(&inviter_dans(&mut alice, email, &groupe).await);
+        assert!(page.contains("Beaucoup de recherches"), "{email}");
+    }
+    let lignes = "SELECT COUNT(*) FROM invitations";
+    assert_eq!(nombre(&banc.app, lignes).await, 2);
+}
+
+#[tokio::test]
+async fn un_renvoi_garde_le_groupe_tant_qu_on_peut_y_inviter() {
+    for (choisi, archive) in [(0, false), (1, false), (1, true)] {
+        let banc = banc().await;
+        let groupe = asso(&banc.app).await;
+        let mut alice = banc.app.logged_in(ALICE).await;
+        inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+        attendre(&banc.faux, 1).await;
+        dix_minutes_plus_tard(&banc.app).await;
+        if archive {
+            sqlx::query("UPDATE spaces SET archived_at = 1 WHERE id = ?")
+                .bind(groupe)
+                .execute(&banc.app.state.db)
+                .await
+                .unwrap();
+        }
+        assert!(inviter(&mut alice, NOUVEAU).await.body.contains(NEUTRE));
+        let recus = attendre(&banc.faux, 2).await;
+        assert_eq!(
+            a_plat(&recus[1].corps()).contains("dans « Asso du quartier »"),
+            !archive
+        );
+        let jeton = jeton_du(&recus[choisi]);
+        let reponse = confirmer(&mut banc.app.client(), &jeton, &BONS).await;
+        assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+        assert_eq!(nombre(&banc.app, CARTES).await, i64::from(!archive));
+    }
+}
+
+#[tokio::test]
+async fn avec_google_la_carte_suit_la_seule_adresse_invitee() {
+    let banc = banc().await;
+    let groupe = asso(&banc.app).await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    let db = &banc.app.state.db;
+    let autre = parrainage::inscrire_google(db, &jeton, "autre@perso.test", "g1").await;
+    assert!(!autre.unwrap());
+    assert_eq!(nombre(&banc.app, CARTES).await, 0);
+    let bonne = parrainage::inscrire_google(db, &jeton, NOUVEAU, "g2").await;
+    assert!(bonne.unwrap());
+    let carte: (i64, i64, i64) =
+        sqlx::query_as("SELECT space_id, user_id, invited_by FROM space_invitations")
+            .fetch_one(db)
+            .await
+            .unwrap();
+    let (user, alice) = (
+        banc.app.user_id(NOUVEAU).await,
+        banc.app.user_id(ALICE).await,
+    );
+    assert_eq!(carte, (groupe, user, alice));
+}
