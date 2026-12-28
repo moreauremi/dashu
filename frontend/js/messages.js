@@ -113,7 +113,7 @@ import { mentions } from "./mentions.js";
     spaces: { nom: "Espace de Survol", ce: "cet espace" },
   };
   const KINDS = { note: "Note", file: "Fichier", task: "Tâche", event: "Rendez-vous", space: "Espace" };
-  /** Un lien de Survol (même origine, une des quatre formes, ni « ? » ni « # ») : son genre, son nom à l'écran
+  /** Un lien de Survol (même origine, une des cinq formes, ni « ? » ni « # ») : son genre, son nom à l'écran
       et son chemin court (celui que reçoivent les routes des cartes). Un lien de partage ou extérieur : `null`. */
   function lienSurvol(adresse) {
     if (!adresse.startsWith(`${location.origin}/`)) return null;
@@ -153,7 +153,6 @@ import { mentions } from "./mentions.js";
       kind: c.kind,
       title: c.title,
       space: texte(c.space),
-      mime: texte(c.mime),
       size: nombre(c.size),
       thumb: c.thumb === true,
       done: c.done === true,
@@ -916,6 +915,7 @@ import { mentions } from "./mentions.js";
   }
 
   function preparer(m, quoi) {
+    fermerArobase();
     const modifiait = modifie;
     repond = quoi === "repondre" ? { id: m.id, name: m.author?.name || "Compte supprimé", text: m.text.slice(0, 140) } : null;
     modifie = quoi === "modifier" ? m : null;
@@ -1084,6 +1084,7 @@ import { mentions } from "./mentions.js";
       les membres et « @tous » dans un groupe, les espaces du compte, puis les notes, tâches et fichiers trouvés.
       Une personne s'écrit « @Nom » ; le reste, par son adresse courte, comme « Joindre ». Flèches, Entrée ou Tab
       choisissent, Échap ferme ; Entrée n'envoie pas le message tant qu'un choix est actif. */
+  let fermerArobase = () => {};
   function brancherArobase() {
     const groupe = conv.kind === "groupe";
     const ul = el("ul", { class: "msg-arobase", id: "msg-arobase", role: "listbox", "aria-label": "Mentionner", hidden: true });
@@ -1142,8 +1143,11 @@ import { mentions } from "./mentions.js";
       );
       ul.hidden = !choix.length;
       champ.setAttribute("aria-expanded", String(choix.length > 0));
-      dit.textContent = choix.length ? `${choix.length} propositions` : "";
-      marquer(choix.length ? Math.max(0, choix.findIndex((c) => c.cle === gardee)) : -1);
+      dit.textContent = choix.length ? `${choix.length} proposition${choix.length > 1 ? "s" : ""}` : "";
+      // Un choix est actif d'avance seulement si une personne, « @tous » ou un espace est proposé ; des notes, tâches ou
+      // fichiers seuls ne volent pas Entrée (« rdv @18h30 », « @tous réunion » s'envoient).
+      const gardeeAt = choix.findIndex((c) => c.cle === gardee);
+      marquer(gardeeAt >= 0 ? gardeeAt : choix[0]?.genre === "element" ? -1 : choix.length ? 0 : -1);
     };
     const ecrire = (c) => {
       if (!jeton) return;
@@ -1166,17 +1170,15 @@ import { mentions } from "./mentions.js";
     };
     function propositions(mot) {
       const m = sans(mot);
-      const gens = groupe
-        ? [
-            ...("tous".startsWith(m) ? [{ cle: "tous", nom: "@tous", detail: "Tout le groupe", sigle: "@", texte: "@tous " }] : []),
-            ...conv.members
-              .filter((p) => !p.pending && p.id !== moi && debutDeMot(p.name.replace(/^@/, ""), m))
-              .slice(0, 6)
-              .map((p) => ({ cle: `p${p.id}`, nom: p.name, detail: "Personne", sigle: p.initials, accent: p.color, texte: `@${p.name.replace(/^@/, "")} ` })),
-          ]
-        : [];
+      const tous = "tous".startsWith(m) ? [{ cle: "tous", nom: "@tous", detail: "Tout le groupe", sigle: "@", texte: "@tous " }] : [];
+      const personnes = conv.members
+        .filter((p) => !p.pending && p.id !== moi && debutDeMot(p.name.replace(/^@/, ""), m))
+        .slice(0, 6)
+        .map((p) => ({ cle: `p${p.id}`, nom: p.name, detail: "Personne", sigle: p.initials, accent: p.color, texte: `@${p.name.replace(/^@/, "")} ` }));
+      // « @ » seul : @tous d'abord ; dès qu'une lettre est tapée, les personnes d'abord.
+      const gens = groupe ? (m ? [...personnes, ...tous] : [...tous, ...personnes]) : [];
       const lieux = espaces()
-        .filter((o) => m && sans(o.textContent).includes(m))
+        .filter((o) => sans(o.textContent).includes(m))
         .slice(0, 4)
         .map((o) => ({ cle: `e${o.value}`, nom: o.textContent, detail: "Espace", sigle: "E", texte: `${location.origin}/spaces/${o.value} ` }));
       return [...gens, ...lieux];
@@ -1184,7 +1186,7 @@ import { mentions } from "./mentions.js";
     async function actualiser() {
       if (choisi) return;
       const avant = champ.value.slice(0, champ.selectionStart);
-      const m = champ.selectionStart === champ.selectionEnd && /(?:^|[^\p{L}\p{N}])@([^@\n]{0,30})$/u.exec(avant);
+      const m = champ.selectionStart === champ.selectionEnd && /(?:^|[^\p{Alphabetic}\p{N}])@([^@\n]{0,30})$/u.exec(avant);
       if (!m || /^\s/.test(m[1]) || m[1].split(/\s+/).length > 3) return fermer();
       const neuf = { debut: avant.length - m[1].length - 1, fin: avant.length, mot: m[1] };
       if (jeton && jeton.debut === neuf.debut && jeton.mot === neuf.mot) return;
@@ -1210,6 +1212,7 @@ import { mentions } from "./mentions.js";
           detail: `${i.groupe.replace(/s$/, "")} · ${i.espace}`,
           sigle: i.groupe[0],
           texte: `${location.origin}${i.cible[1]} `,
+          genre: "element",
         }));
         choix = [...sur, ...items];
         dessiner();
@@ -1221,7 +1224,8 @@ import { mentions } from "./mentions.js";
       if (ul.hidden || e.isComposing) return;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        marquer((actif + (e.key === "ArrowDown" ? 1 : -1) + choix.length) % choix.length);
+        const pas = e.key === "ArrowDown" ? 1 : -1;
+        marquer(actif < 0 ? (pas > 0 ? 0 : choix.length - 1) : (actif + pas + choix.length) % choix.length);
       } else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && actif >= 0) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -1238,6 +1242,7 @@ import { mentions } from "./mentions.js";
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) actualiser();
     });
     ecouter(champ, "blur", fermer);
+    fermerArobase = fermer;
     fin.signal.addEventListener("abort", fermer, { once: true });
   }
 
@@ -1249,11 +1254,21 @@ import { mentions } from "./mentions.js";
 
   const cle = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (o) => o.toString(16).padStart(2, "0")).join("");
 
-  /** Le nom court de l'espace (`/e/<nom>`) est à soi : il ne part pas dans le message. */
-  const sansEspace = (texte) =>
-    texte.replace(LIEN, (adresse) => (lienSurvol(adresse.replace(/^(https?:\/\/[^/]+)\/e\/[a-z0-9-]+(?=\/)/, "$1")) ? adresse.replace(/^(https?:\/\/[^/]+)\/e\/[a-z0-9-]+(?=\/)/, "$1") : adresse));
+  /** Le nom court de l'espace (`/e/<nom>`) est à soi : il ne part pas dans le message. Pour toute adresse de ce site qui
+      le porte, il est retiré, quelle que soit la page (`/e/ecole/notes/3` → `/notes/3`, `/e/ecole/calendar` → `/calendar`,
+      `/e/ecole` → la racine) et ce qui suit l'adresse (virgule, point, parenthèse) reste en place. */
+  const sansEspace = (texte) => {
+    const prefixe = `${location.origin}/e/`;
+    return texte.replace(LIEN, (adresse) => {
+      if (!adresse.startsWith(prefixe)) return adresse;
+      const nom = /^[a-z0-9-]+(?![A-Za-z0-9_-])\/?/.exec(adresse.slice(prefixe.length));
+      return nom ? `${location.origin}/${adresse.slice(prefixe.length + nom[0].length)}` : adresse;
+    });
+  };
 
   async function envoyer() {
+    // Le champ se vide : la liste « @ » se ferme, et une recherche en retard ne la rouvre pas.
+    fermerArobase();
     const text = sansEspace(champ.value.trim());
     if (!text) return;
     if (modifie) {

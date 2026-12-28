@@ -115,15 +115,14 @@ async fn le_titre_va_a_qui_peut_ouvrir_et_a_personne_d_autre() {
         assert_eq!(carte["space"], espace);
         assert_eq!(carte["href"], c.liens[i]);
     }
-    // Ce que l'écran montre en plus : le type et la taille du fichier (pas de
+    // Ce que l'écran montre en plus : la taille du fichier (pas de
     // vignette : ce n'est pas une image), la tâche à faire, le début du rendez-vous.
-    assert_eq!(vues[1]["mime"], "application/pdf");
     assert_eq!(vues[1]["size"], 16);
     assert_eq!(vues[1]["thumb"], false);
     assert_eq!(vues[2]["done"], false);
     assert_eq!(vues[3]["at"], 1);
     assert_eq!(vues[3]["all_day"], false);
-    assert!(vues[0]["mime"].is_null() && vues[0]["done"].is_null());
+    assert!(vues[0]["size"].is_null() && vues[0]["done"].is_null());
     // Bob, membre : tout sauf le rendez-vous, dont la page n'est qu'à Alice.
     let chez_bob = cartes(&mut c.bob, &tous).await;
     for (i, (_, titre)) in attendus.iter().enumerate().take(3) {

@@ -217,8 +217,7 @@ async fn l_acces_donne_ouvre_en_lecture_et_rien_de_plus_dans_la_page() {
     );
     assert_eq!(
         vues[1],
-        json!({ "kind": "file", "title": "plage.png", "space": null, "mime": "image/png",
-                "size": PNG.len(), "thumb": true,
+        json!({ "kind": "file", "title": "plage.png", "space": null, "size": PNG.len(), "thumb": true,
                 "href": format!("/messages/acces/files/{fichier}") })
     );
 

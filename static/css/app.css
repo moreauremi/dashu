@@ -19578,6 +19578,8 @@ a.msg-carte:hover {
 }
 
 .msg-mention.moi {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   padding: 0 3px;
   border-radius: 4px;
   background: color-mix(in oklab, var(--accent, var(--text)) 14%, transparent);
@@ -19610,7 +19612,7 @@ a.msg-carte:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 4px 8px;
   border-radius: calc(var(--radius) - 2px);
   cursor: pointer;
