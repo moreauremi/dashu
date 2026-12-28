@@ -760,13 +760,14 @@ async fn les_autres_dons_sont_introuvables() {
     // Le message d'un autre, ou qui n'existe pas.
     let copie = format!("Moi aussi {}", lien(&p.c.app, &note));
     let de_caro = ecrire(&mut p.c.caro, p.c.groupe, &copie).await;
-    for (qui, message) in [
-        (&mut p.c.caro, m),
-        (&mut p.c.bob, m),
-        (&mut p.c.alice, de_caro),
-        (&mut p.c.alice, 999_999),
-    ] {
-        assert_eq!(donner(qui, message, &note).await, StatusCode::NOT_FOUND);
+    for qui in [&mut p.c.caro, &mut p.c.bob] {
+        assert_eq!(donner(qui, m, &note).await, StatusCode::NOT_FOUND);
+    }
+    for message in [de_caro, 999_999] {
+        assert_eq!(
+            donner(&mut p.c.alice, message, &note).await,
+            StatusCode::NOT_FOUND
+        );
     }
     // Caro a écrit le lien, sans avoir la note.
     assert_eq!(
