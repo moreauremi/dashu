@@ -10,6 +10,7 @@ import { collab } from "prosemirror-collab";
 import { history, undo } from "prosemirror-history";
 import { schema, parseMarkdown, toMarkdown } from "../../frontend/editor/format.js";
 import { startLive, liveCursors } from "../../frontend/editor/live.js";
+import { rejoindre } from "../../frontend/editor/rejoindre.js";
 
 mock.timers.enable({ apis: ["setTimeout"] });
 
@@ -597,6 +598,121 @@ for (const par of ["message gone", "note introuvable à la reconnexion"]) {
   for (let i = 0; i < 40; i += 1) mock.timers.tick(1000);
   assert.equal(serveur.envois, avant);
   assert.equal(serveur.ws.readyState, 3, "canal fermé, pas rouvert");
+  p.live.close();
+}
+
+// ---- Un texte écrit ailleurs (Claude, l'API) : la page en fait de petites étapes, et rien d'autre ne bouge
+const docDe = (md) => {
+  const doc = parseMarkdown(md);
+  return doc.lastChild?.type === schema.nodes.paragraph ? doc : doc.copy(doc.content.addToEnd(schema.nodes.paragraph.create()));
+};
+const TEXTES = [
+  "",
+  "Un paragraphe.",
+  "# Réunion\n\nIntro à **revoir** vite.\n\n- [ ] un\n- [x] deux\n  - dedans\n\nFin.",
+  "# Réunion du lundi\n\nIntro revue vite.\n\n- [x] un\n- [x] deux\n  - dedans\n  - encore\n- trois\n\nFin.\n\nAjout.",
+  "## Réunion\n\n> Intro à **revoir** vite.\n\n1. un\n2. deux\n\n```js\nconst a = 1;\n```\n\nFin.",
+  "| A | B |\n| --- | --- |\n| 1 | 2 |\n\nFin.",
+  "| A | B | C |\n| --- | --- | ---: |\n| 1 | 3 | 4 |\n| 5 | 6 | 7 |\n\nFin.",
+  cours.slice(0, 20_000),
+  cours.slice(3_000, 22_000).replaceAll("gras", "maigre"),
+];
+for (const vieux of TEXTES) {
+  for (const neuf of TEXTES) {
+    const tr = rejoindre(EditorState.create({ doc: docDe(vieux) }), docDe(neuf));
+    assert.equal(toMarkdown(tr.doc), toMarkdown(docDe(neuf)), `${vieux.slice(0, 40)} -> ${neuf.slice(0, 40)}`);
+    tr.doc.check();
+  }
+}
+{
+  // Le curseur d'un paragraphe retouché ailleurs, et une ligne vide où l'on va écrire, restent.
+  const doc = docDe("Bonjour à tous.\n\nFin.");
+  const avecVide = doc.copy(doc.content.addToStart(schema.nodes.paragraph.create()));
+  const tr = rejoindre(EditorState.create({ doc: avecVide }), docDe("Titre.\n\nBonjour à vous tous.\n\nFin."));
+  assert.deepEqual(tr.doc.toJSON().content.map((n) => n.content?.[0].text ?? ""), ["Titre.", "", "Bonjour à vous tous.", "Fin."]);
+  const apres = tr.mapping.map(3 + "Bonjour à tous".length);
+  assert.equal(tr.doc.textBetween(apres - 4, apres), "tous");
+}
+
+/** Le serveur confie `md` à la page, comme `Room::confier`, et pose sa réponse, comme `Room::poser`. */
+function ecrireAilleurs(md, { pendant } = {}) {
+  serveur.muet = true;
+  const confie = () => serveur.ws.dire({ type: "texte", id: 9, version: serveur.sauve, doc: md });
+  confie();
+  if (serveur.attente.at(-1)?.type === "save") {
+    // Des mots pas encore enregistrés : ils le sont d'abord, le serveur renvoie le texte avec eux.
+    const { version, doc } = serveur.attente.pop();
+    assert.equal(version, serveur.etapes.length);
+    serveur.sauve = version;
+    md = `${doc.trim()}\n\n${md}`;
+    serveur.ws.dire({ type: "saved", version, revision: 1, title: "", at: "12:00" });
+    confie();
+  }
+  const reponse = serveur.attente.filter((m) => m.relay === 9);
+  assert.ok(reponse.length && !reponse.at(-1).more && reponse.every((m) => m.version === serveur.etapes.length));
+  // Ce qui a été tapé pendant la pose n'a pas été accepté : la page le renverra.
+  pendant?.();
+  serveur.attente = [];
+  const steps = reponse.flatMap((m) => m.steps);
+  const from = serveur.etapes.length;
+  serveur.etapes.push(...steps);
+  serveur.ids.push(...steps.map(() => "ailleurs-9"));
+  serveur.ws.dire({ type: "steps", from, steps, clientIDs: steps.map(() => "ailleurs-9") });
+  serveur.sauve = serveur.etapes.length;
+  serveur.ws.dire({ type: "saved", version: serveur.sauve, revision: 2, title: "", at: "12:00" });
+  serveur.muet = false;
+  traiter();
+  for (let i = 0; i < 8; i += 1) mock.timers.tick(1000);
+}
+const rejouer = (md) => serveur.etapes.reduce((doc, e) => Step.fromJSON(schema, e).apply(doc).doc, parseMarkdown(md)).textContent;
+{
+  sansEcouteurs();
+  const md = "Le chat dort au soleil depuis ce matin.";
+  const p = ouvrir({ md });
+  const taper = (texte, pos) => [...texte].forEach((c, i) => p.vue.dispatch(p.vue.state.tr.insertText(c, pos + i)));
+  // On tape au milieu d'une phrase que Claude remplace en entier, avant et pendant qu'elle change.
+  taper("noir ", 9);
+  mock.timers.tick(5);
+  ecrireAilleurs("Un résumé.", { pendant: () => taper("et blanc ", 14) });
+  assert.ok(p.vue.state.doc.textContent.includes("noir et blanc "), p.vue.state.doc.textContent);
+  ecrireAilleurs("Tout autre chose.", { pendant: () => taper("deux mots", 14) });
+  assert.ok(p.vue.state.doc.textContent.includes("deux mots"), p.vue.state.doc.textContent);
+  assert.equal(rejouer(md), p.vue.state.doc.textContent, "la même chose chez les autres");
+  assert.equal(p.live.unsaved(), false);
+  p.live.close();
+}
+for (const suite of ["", " et la suite"]) {
+  // Claude enlève tout le paragraphe où l'on tape : les mots pas encore partis reviennent, le curseur après eux.
+  sansEcouteurs();
+  const p = ouvrir({ md: "Début.\n\nUne phrase à enlever.\n\nFin." });
+  const { TextSelection } = await import("prosemirror-state");
+  const ici = 8 + 1 + "Une phrase".length;
+  p.vue.dispatch(p.vue.state.tr.setSelection(TextSelection.create(p.vue.state.doc, ici)));
+  const taper = (texte) => [...texte].forEach((c) => p.vue.dispatch(p.vue.state.tr.insertText(c)));
+  ecrireAilleurs("Début.\n\nFin.", { pendant: () => taper(" tapée") });
+  taper(suite);
+  for (let i = 0; i < 8; i += 1) mock.timers.tick(1000);
+  assert.equal(toMarkdown(p.vue.state.doc).replace(/\n\s*/g, "|"), `Début.|tapée${suite}|Fin.`);
+  assert.equal(serveur.note, toMarkdown(p.vue.state.doc));
+  p.live.close();
+}
+{
+  // Le titre et les étiquettes suivent ; un titre qu'on tape passe devant.
+  sansEcouteurs();
+  let etiquettes = 0;
+  const p = ouvrir({}, { etiquettes: () => (etiquettes += 1) });
+  document.activeElement = p.titre;
+  serveur.ws.dire({ type: "title", title: "D'un autre" });
+  assert.equal(p.titre.value, "");
+  serveur.ws.dire({ type: "title", title: "De Claude", ailleurs: true });
+  assert.equal(p.titre.value, "De Claude");
+  p.titre.value = "Le mien";
+  p.titre.saisie();
+  serveur.ws.dire({ type: "title", title: "Encore", ailleurs: true });
+  assert.equal(p.titre.value, "Le mien");
+  serveur.ws.dire({ type: "tags" });
+  assert.equal(etiquettes, 1);
+  document.activeElement = null;
   p.live.close();
 }
 

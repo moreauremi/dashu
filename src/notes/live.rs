@@ -21,6 +21,12 @@
 //! leur auteur n'est plus là pour les recaler : la session les garde (`Depart`)
 //! et les confie à une page encore ouverte, qui les recale à sa place.
 //!
+//! Claude ou l'API écrivent en base, pas en étapes : la session l'apprend
+//! ([`Live::rattraper`]) et garde leur texte (`Ailleurs`). Une page ouverte le met
+//! en place chez tout le monde, sur la dernière version : le temps de sa réponse,
+//! les étapes des autres attendent chez leurs auteurs. Tant qu'aucune ne l'a fait,
+//! chaque enregistrement des pages est réuni avec lui (`fusion`), et rien ne se perd.
+//!
 //! Les étapes s'accumulent : passé [`PHOTO`], une page présente envoie son
 //! document à une version confirmée (une « photo »). Les étapes d'avant
 //! l'avant-dernière photo quittent la mémoire, sans déranger personne.
@@ -29,10 +35,10 @@
 //! grâce (une reconnexion la retrouve). Rien n'est écrit sur le disque en
 //! dehors du Markdown.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
@@ -43,6 +49,7 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tower_sessions::session::Id;
 
+use super::fusion::{distance, fusion};
 use super::{TITLE_MAX_CHARS, normalize_newlines};
 use crate::AppState;
 use crate::appli::editeur::{Cible, canal_ouvert};
@@ -88,6 +95,17 @@ const MAX_HELD: usize = 32 * 1024 * 1024;
 const MAX_DEPART: usize = MAX_MESSAGE / 2;
 /// Avant de confier de nouveau des mots recalés sur une version dépassée.
 const RELAY_PAUSE: Duration = Duration::from_secs(1);
+/// Le temps laissé à une page pour mettre en place un texte écrit ailleurs. Les
+/// étapes reçues entre-temps sont à renvoyer par leurs auteurs.
+const POSE: Duration = Duration::from_millis(500);
+/// Pages essayées l'une après l'autre avant de répondre à Claude ou à l'API.
+const POSE_ESSAIS: usize = 3;
+/// Avant de redemander à une page qui donne signe de vie : la frappe passe.
+const POSE_PAUSE: Duration = Duration::from_secs(2);
+/// Le nom de celui qui écrit par le connecteur reste affiché après son texte.
+const VISITE: Duration = Duration::from_secs(4);
+/// Mémoire des notes lues par l'API et le connecteur ([`Live::lue`]).
+const MAX_LUES: usize = 8 * 1024 * 1024;
 /// Signe de vie et nouvelle vérification de l'accès. Cloudflare coupe une
 /// connexion muette au bout de 100 secondes.
 const HEARTBEAT: Duration = Duration::from_secs(30);
@@ -102,6 +120,29 @@ pub struct Live {
     rooms: Mutex<HashMap<i64, Room>>,
     next_id: AtomicU64,
     neuves: Mutex<HashMap<i64, Neuve>>,
+    lues: Mutex<VecDeque<Lue>>,
+}
+
+/// Une note telle que l'API ou le connecteur l'a donnée à un compte : ce qu'il en
+/// renvoie se compare à elle, pas à ce que d'autres y ont écrit depuis.
+struct Lue {
+    note: i64,
+    user: i64,
+    titre: String,
+    texte: String,
+}
+
+/// Un texte écrit hors de la session, que les pages n'ont pas encore.
+struct Ailleurs {
+    /// Change avec `texte` et avec la version enregistrée : une réponse faite sur
+    /// un texte dépassé est ignorée.
+    id: u64,
+    /// `notes.revision` avant lui : la seule que les pages peuvent annoncer.
+    avant: i64,
+    /// Ce qui est en base : `saved_md`, et ce qui a été écrit ailleurs.
+    texte: String,
+    /// Les étapes qui le mettent en place, si la page les envoie en plusieurs fois.
+    steps: Vec<String>,
 }
 
 /// Une note que « Note rapide » vient de donner. Fermée vide, elle s'efface sans
@@ -151,10 +192,22 @@ struct Room {
     revision: i64,
     /// Création de la note en base ([`Loaded::created_at`]).
     created_at: i64,
-    /// La version de ce qui est en base, `saved_md`.
+    /// La dernière version enregistrée, et son texte. C'est ce qui est en base,
+    /// sauf si `ailleurs` y a ajouté quelque chose.
     saved_version: usize,
     saved_md: String,
     saved_title: String,
+    ailleurs: Option<Ailleurs>,
+    /// Les étapes attendent jusque-là : une page met `ailleurs` en place.
+    pose: Option<Instant>,
+    /// `ailleurs` est en place.
+    posee: Arc<tokio::sync::Notify>,
+    /// Les titres remplacés ailleurs : une page qui en renvoie un sans que personne
+    /// l'ait tapé n'a pas encore vu le nouveau.
+    titres_avant: Vec<String>,
+    /// Qui vient d'écrire par le connecteur, et où ; le nombre distingue sa visite
+    /// de la suivante.
+    visite: Option<(u64, String, Option<Value>)>,
     peers: HashMap<u64, Peer>,
     /// Derniers mots de pages parties, à recaler, par ancienne connexion.
     departs: BTreeMap<u64, Depart>,
@@ -191,6 +244,11 @@ impl Room {
             saved_version: 0,
             saved_md: note.body_md.clone(),
             saved_title: note.title.clone(),
+            ailleurs: None,
+            pose: None,
+            posee: Arc::default(),
+            titres_avant: Vec::new(),
+            visite: None,
             peers: HashMap::new(),
             departs: BTreeMap::new(),
             sortis: HashSet::new(),
@@ -225,6 +283,9 @@ impl Room {
             + self.photo.len()
             + self.next_photo.as_ref().map_or(0, |(_, doc)| doc.len())
             + self.steps_weight
+            + self.ailleurs.as_ref().map_or(0, |a| {
+                a.texte.len() + a.steps.iter().map(|step| step_weight(step)).sum::<usize>()
+            })
             + departs
                 .flat_map(|d| &d.steps)
                 .map(|step| step_weight(step))
@@ -304,10 +365,136 @@ impl Room {
         )
     }
 
-    /// Les présents, tels que les pages les affichent.
+    /// Ce que dit la base : `saved_md`, et ce qui a été écrit ailleurs.
+    fn en_base(&self) -> &str {
+        self.ailleurs.as_ref().map_or(&self.saved_md, |a| &a.texte)
+    }
+
+    /// La `notes.revision` à annoncer aux pages. Celle d'avant `ailleurs` tant
+    /// qu'elles ne l'ont pas : repliées sur l'enregistrement classique, elles ne
+    /// l'écrasent pas.
+    fn revision_vue(&self) -> i64 {
+        self.ailleurs.as_ref().map_or(self.revision, |a| a.avant)
+    }
+
+    /// Une page met en place un texte écrit ailleurs : les étapes attendent.
+    fn en_pose(&self) -> bool {
+        self.pose.is_some_and(|fin| Instant::now() < fin)
+    }
+
+    /// La note a changé en base hors de la session.
+    fn recevoir(&mut self, id: u64, note: Loaded) {
+        let avant = self.revision_vue();
+        self.revision = note.revision;
+        if note.title != self.saved_title {
+            // Un titre qu'on est en train de taper ici passe devant.
+            if self.title == self.saved_title {
+                let titre = std::mem::replace(&mut self.title, note.title.clone());
+                self.titres_avant.push(titre);
+                self.send_all(&json!({ "type": "title", "title": note.title, "ailleurs": true }));
+            }
+            self.saved_title = note.title;
+        }
+        self.ailleurs = (note.body_md != self.saved_md).then_some(Ailleurs {
+            id,
+            avant,
+            texte: note.body_md,
+            steps: Vec::new(),
+        });
+    }
+
+    /// Confie le texte écrit ailleurs à la page `conn`, sinon à celle qui a donné
+    /// signe de vie en dernier parmi les moins sollicitées. Les étapes des autres
+    /// attendent sa réponse : elle porte alors sur la dernière version. Faux : aucune
+    /// page ne sait le faire.
+    fn confier(&mut self, conn: Option<u64>) -> bool {
+        let Some(ailleurs) = &self.ailleurs else {
+            return false;
+        };
+        let sait = |id: &u64| self.peers.get(id).is_some_and(|p| p.textes);
+        let choix = conn.filter(sait).or_else(|| {
+            let sachant = self.peers.iter().filter(|(_, p)| p.textes);
+            sachant
+                .min_by_key(|(_, p)| (p.demandes, p.vu.elapsed()))
+                .map(|(id, _)| *id)
+        });
+        let Some(peer) = choix.and_then(|id| self.peers.get_mut(&id)) else {
+            return false;
+        };
+        peer.demandes += 1;
+        let message = json!({
+            "type": "texte",
+            "id": ailleurs.id,
+            "version": self.saved_version,
+            "doc": ailleurs.texte,
+        });
+        peer.file.envoyer(message.to_string().into());
+        self.pose = Some(Instant::now() + POSE);
+        true
+    }
+
+    /// La page `conn` a mis en place le texte `id`, sur la version `version`. Faux :
+    /// ce texte est dépassé, ou la suite de sa réponse arrive.
+    fn poser(
+        &mut self,
+        conn: u64,
+        id: u64,
+        version: usize,
+        steps: Vec<String>,
+        more: bool,
+    ) -> bool {
+        let courante = version == self.version() && version == self.saved_version;
+        let Some(ailleurs) = self.ailleurs.as_mut().filter(|a| a.id == id) else {
+            return false;
+        };
+        if !courante {
+            ailleurs.steps.clear();
+            return false;
+        }
+        ailleurs.steps.extend(steps);
+        if more {
+            return false;
+        }
+        let Some(ailleurs) = self.ailleurs.take() else {
+            return false;
+        };
+        self.pose = None;
+        if let Some(peer) = self.peers.get_mut(&conn) {
+            peer.demandes = 0;
+        }
+        // Même vides, elles disent aux pages de renvoyer ce qui attendait.
+        self.append(ailleurs.steps, &json!(format!("ailleurs-{id}")));
+        self.saved_version = self.version();
+        self.saved_md = ailleurs.texte;
+        self.posee.notify_one();
+        true
+    }
+
+    /// Ce qui est enregistré, dit à toutes les pages.
+    fn dire_enregistre(&mut self, at: i64) {
+        self.send_all(&json!({
+            "type": "saved",
+            "version": self.saved_version,
+            "revision": self.revision_vue(),
+            "title": self.saved_title,
+            "at": time::hm(at),
+        }));
+    }
+
+    /// Les présents, tels que les pages les affichent, et celui qui écrit par le
+    /// connecteur.
     fn peers_json(&self) -> Value {
         let mut peers: Vec<_> = self.peers.iter().collect();
         peers.sort_by_key(|(id, _)| **id);
+        let visite = self.visite.iter().map(|(_, nom, cursor)| {
+            json!({
+                "id": 0,
+                "name": nom,
+                "initials": nom.chars().next().map(String::from),
+                "color": "orange",
+                "cursor": cursor,
+            })
+        });
         Value::Array(
             peers
                 .into_iter()
@@ -320,6 +507,7 @@ impl Room {
                         "cursor": p.cursor,
                     })
                 })
+                .chain(visite)
                 .collect(),
         )
     }
@@ -451,6 +639,11 @@ struct Peer {
     file: File,
     /// Elle sait envoyer une photo, et partir d'une photo.
     photos: bool,
+    /// Elle sait mettre en place un texte écrit ailleurs.
+    textes: bool,
+    /// Son dernier message, et combien de textes elle a laissés sans réponse.
+    vu: Instant,
+    demandes: u32,
     cursor: Option<Value>,
     /// Ce qu'elle a envoyé en partant, si une étape d'un autre l'a devancée.
     depart: Option<Depart>,
@@ -487,13 +680,14 @@ struct Who {
     initials: String,
     color: String,
     photos: bool,
+    textes: bool,
 }
 
 /// La note telle qu'elle est en base.
-struct Loaded {
-    title: String,
-    body_md: String,
-    revision: i64,
+pub(crate) struct Loaded {
+    pub(crate) title: String,
+    pub(crate) body_md: String,
+    pub(crate) revision: i64,
     /// Distingue une note effacée de celle qui reprend son numéro.
     created_at: i64,
 }
@@ -514,8 +708,11 @@ enum Incoming {
         /// En quittant la page : le reste des étapes suit.
         #[serde(default)]
         more: bool,
-        /// Les étapes d'une page partie, recalées (réponse au message `relay`).
+        /// Les étapes d'une page partie, recalées (réponse au message `relay`), ou
+        /// celles qui mettent en place un texte écrit ailleurs (`texte`).
         relay: Option<u64>,
+        /// Où finit ce texte : le curseur de celui qui l'a écrit.
+        cursor: Option<Value>,
     },
     /// Position du curseur (`{anchor, head}`), relayée telle quelle.
     Cursor { cursor: Value },
@@ -623,12 +820,12 @@ impl Live {
             self.doute(note);
         }
         let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
-        // Session vide (délai de grâce) mais note modifiée ailleurs depuis, ou
-        // effacée et son numéro repris par une autre : elle repart de la base.
+        // Session vide (délai de grâce), mais note effacée et son numéro repris par
+        // une autre, ou revenue à un ancien état : elle repart de la base. Modifiée
+        // ailleurs depuis, elle continue (`rattraper`) : une page coupée y revient.
         if room.peers.is_empty()
             && (room.created_at != loaded.created_at
-                || room.revision != loaded.revision
-                || room.saved_md != loaded.body_md)
+                || room.revision > loaded.revision && room.en_base() != loaded.body_md)
         {
             *room = Room::new(loaded);
         }
@@ -639,7 +836,7 @@ impl Live {
         {
             return None;
         }
-        let conn = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let conn = self.id();
         room.sortis.remove(&who.user_id);
         room.peers.insert(
             conn,
@@ -650,6 +847,9 @@ impl Live {
                 color: who.color.clone(),
                 file,
                 photos: who.photos,
+                textes: who.textes,
+                vu: Instant::now(),
+                demandes: 0,
                 cursor: None,
                 depart: None,
             },
@@ -664,9 +864,12 @@ impl Live {
             room.saved_version,
             room.start_json(),
             Value::from(room.title.as_str()),
-            room.revision,
+            room.revision_vue(),
         );
         room.offer(conn);
+        if !room.en_pose() {
+            room.confier(who.textes.then_some(conn));
+        }
         self.trim(&mut rooms, note);
         Some((conn, init.into()))
     }
@@ -742,6 +945,127 @@ impl Live {
     fn offer(&self, note: i64, conn: u64) {
         if let Some(room) = self.rooms().get_mut(&note) {
             room.offer(conn);
+        }
+    }
+
+    /// La page `conn` donne signe de vie : un texte écrit ailleurs qui attend
+    /// toujours lui est confié.
+    fn signe_de_vie(&self, note: i64, conn: u64) {
+        if let Some(room) = self.rooms().get_mut(&note)
+            && let Some(peer) = room.peers.get_mut(&conn)
+        {
+            peer.vu = Instant::now();
+            if peer.textes && room.pose.is_none_or(|fin| fin.elapsed() > POSE_PAUSE) {
+                room.confier(Some(conn));
+            }
+        }
+    }
+
+    fn id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn lues(&self) -> MutexGuard<'_, VecDeque<Lue>> {
+        self.lues.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// L'API ou le connecteur vient de donner ce texte de la note au compte `user`.
+    pub(crate) fn lue(&self, note: i64, user: i64, titre: &str, texte: &str) {
+        let mut lues = self.lues();
+        lues.retain(|l| (l.note, l.user) != (note, user) || l.texte != texte);
+        lues.push_back(Lue {
+            note,
+            user,
+            titre: titre.to_string(),
+            texte: texte.to_string(),
+        });
+        let mut total: usize = lues.iter().map(|l| l.texte.len()).sum();
+        while total > MAX_LUES
+            && let Some(lue) = lues.pop_front()
+        {
+            total -= lue.texte.len();
+        }
+    }
+
+    /// Le titre et le texte dont le compte est parti pour écrire `envoi` : de ce
+    /// qu'il a lu de la note, le plus proche. Deux conversations de Claude peuvent
+    /// l'avoir lue à deux moments.
+    pub(crate) fn partie_de(&self, note: i64, user: i64, envoi: &str) -> Option<(String, String)> {
+        let lues = self.lues();
+        let siennes = lues.iter().filter(|l| (l.note, l.user) == (note, user));
+        siennes
+            .rev()
+            .min_by_key(|l| distance(&l.texte, envoi))
+            .map(|l| (l.titre.clone(), l.texte.clone()))
+    }
+
+    /// La note vient de changer en base hors de sa session (Claude, l'API) : si elle
+    /// est ouverte, ses pages reçoivent le texte, le titre et les étiquettes, et on
+    /// attend qu'il soit en place, un court instant. `nom` : qui écrit, à montrer.
+    pub(crate) async fn ecrite_ailleurs(
+        self: &Arc<Self>,
+        db: &SqlitePool,
+        user: i64,
+        note: i64,
+        nom: Option<&str>,
+    ) {
+        self.doute(note);
+        self.rattraper(db, user, note).await;
+        let visite = self.id();
+        if let Some(room) = self.rooms().get_mut(&note) {
+            room.send_all(&json!({ "type": "tags" }));
+            if let Some(nom) = nom.filter(|_| room.ailleurs.is_some()) {
+                room.visite = Some((visite, nom.to_string(), None));
+                let peers = room.peers_json();
+                room.send_all(&json!({ "type": "peers", "peers": peers }));
+                self.fin_de_visite(note, visite);
+            }
+        }
+        for _ in 0..POSE_ESSAIS {
+            let posee = match self.rooms().get_mut(&note) {
+                Some(room) if room.confier(None) => Arc::clone(&room.posee),
+                _ => return,
+            };
+            let _ = tokio::time::timeout(POSE, posee.notified()).await;
+        }
+        // Personne n'a répondu : le texte est en base, et attend la prochaine page qui
+        // donne signe de vie. Celles qui tapent renvoient ce qui attendait.
+        if let Some(room) = self.rooms().get_mut(&note)
+            && room.ailleurs.is_some()
+        {
+            room.pose = Some(Instant::now());
+            room.append(Vec::new(), &Value::Null);
+        }
+    }
+
+    /// Retire bientôt le nom de celui qui a écrit par le connecteur.
+    fn fin_de_visite(self: &Arc<Self>, note: i64, visite: u64) {
+        let live = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(VISITE).await;
+            if let Some(room) = live.rooms().get_mut(&note)
+                && room.visite.as_ref().is_some_and(|(id, ..)| *id == visite)
+            {
+                room.visite = None;
+                let peers = room.peers_json();
+                room.send_all(&json!({ "type": "peers", "peers": peers }));
+            }
+        });
+    }
+
+    /// Relit la note en base : ce qu'elle a de plus que la session est à mettre en
+    /// place dans les pages.
+    async fn rattraper(&self, db: &SqlitePool, user: i64, note: i64) {
+        let Some(save_lock) = self.rooms().get(&note).map(|r| Arc::clone(&r.save_lock)) else {
+            return;
+        };
+        let _saving = save_lock.lock().await;
+        if let Ok(Some(lue)) = load(db, user, note).await
+            && let Some(room) = self.rooms().get_mut(&note)
+            && room.created_at == lue.created_at
+            && room.revision < lue.revision
+        {
+            room.recevoir(self.id(), lue);
         }
     }
 
@@ -826,6 +1150,8 @@ impl Live {
 #[derive(Deserialize)]
 pub struct Capacites {
     photos: Option<u8>,
+    /// `&textes=1` : elle sait mettre en place un texte écrit ailleurs.
+    textes: Option<u8>,
 }
 
 /// `GET /notes/{id}/live` : ouvre le canal en direct de la note.
@@ -864,6 +1190,7 @@ pub async fn socket(
         initials: ctx.user.initials(),
         color: ctx.user.avatar_color.clone(),
         photos: capacites.photos == Some(1),
+        textes: capacites.textes == Some(1),
     };
     Ok(ws
         .max_message_size(MAX_MESSAGE)
@@ -922,7 +1249,11 @@ fn host_of(url: &str) -> Option<String> {
     })
 }
 
-async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> {
+pub(crate) async fn load(
+    db: impl sqlx::SqliteExecutor<'_>,
+    user: i64,
+    id: i64,
+) -> AppResult<Option<Loaded>> {
     let row: Option<(String, String, i64, i64)> = sqlx::query_as(
         "SELECT title, body_md, revision, created_at FROM notes
          WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
@@ -982,6 +1313,8 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
     if let Some(message) = state.live.sortir(&state.db, who.user_id, note).await {
         let _ = socket.send(text(&message)).await;
     } else if partir(&mut socket, Message::Text(init)).await {
+        // Relue aussi : écrite ailleurs entre l'ouverture et l'entrée.
+        state.live.rattraper(&state.db, who.user_id, note).await;
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         heartbeat.tick().await;
         // Un iPhone entré dans un tunnel ne ferme rien : sans signe de vie entre
@@ -1005,6 +1338,7 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                                 break;
                             }
                             let live = &state.live;
+                            live.signe_de_vie(note, conn);
                             live.trim(&mut live.rooms(), note);
                         }
                         Message::Close(_) => break,
@@ -1037,6 +1371,7 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                     // Des mots attendent encore : la page à qui ils étaient
                     // confiés n'a pas su les recaler, ou est partie.
                     state.live.offer(note, conn);
+                    state.live.signe_de_vie(note, conn);
                     if socket.send(Message::Ping(Default::default())).await.is_err() {
                         break;
                     }
@@ -1076,8 +1411,15 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             title,
             more,
             relay,
+            cursor,
         } => {
             if let Some(id) = relay {
+                if let Some(message) = refus(&state.db, who.user_id, note).await {
+                    return gone(state, note, conn, &message);
+                }
+                if posee(state, note, conn, who, id, version, &steps, more, cursor).await {
+                    return Flow::Continue;
+                }
                 let end = doc.zip(title);
                 return relayed(state, note, conn, who, id, version, steps, end).await;
             }
@@ -1105,8 +1447,11 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
                 }
                 // Un envoi refait (réponse lente, page qu'on quitte) reprend les
                 // étapes déjà reçues de cette page : elles ne comptent qu'une fois.
+                // Pendant qu'une page met en place un texte écrit ailleurs, un envoi
+                // est traité comme s'il arrivait après lui.
+                let en_pose = room.en_pose();
                 let known = room.authors_since(version).filter(|ids| {
-                    ids.len() <= steps.len() && ids.iter().all(|id| *id == client_id)
+                    !en_pose && ids.len() <= steps.len() && ids.iter().all(|id| *id == client_id)
                 });
                 let Some(known) = known.map(<[Value]>::len) else {
                     // Version dépassée : la page recevra les étapes qui lui
@@ -1164,6 +1509,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             let mut rooms = state.live.rooms();
             if let Some(room) = session_de(&mut rooms, note, who) {
                 room.title = title.clone();
+                room.titres_avant.clear();
                 room.send_others(conn, &json!({ "type": "title", "title": title }));
             }
             Flow::Continue
@@ -1199,9 +1545,6 @@ async fn relayed(
     steps: Vec<Value>,
     end: Option<(String, String)>,
 ) -> Flow {
-    if let Some(message) = refus(&state.db, who.user_id, note).await {
-        return gone(state, note, conn, &message);
-    }
     let author = {
         let rooms = state.live.rooms();
         rooms
@@ -1221,7 +1564,7 @@ async fn relayed(
         let allowed = allowed && author.is_some_and(|user| !room.sortis.contains(&user));
         // Retirés dès la première réponse valable : jamais ajoutés deux fois.
         // Une réponse faite sur une version dépassée est à refaire.
-        let ready = !allowed || steps.is_empty() || version == room.version();
+        let ready = !allowed || steps.is_empty() || version == room.version() && !room.en_pose();
         let depart = if ready {
             room.departs.remove(&id)
         } else {
@@ -1278,99 +1621,157 @@ async fn save(
     };
     // Un enregistrement à la fois par note, jusqu'à l'écriture en base.
     let _saving = save_lock.lock().await;
-
-    let expected = {
-        let mut rooms = state.live.rooms();
-        let Some(room) = session_de(&mut rooms, note, who).filter(|r| r.epoch == epoch) else {
-            return Flow::Close;
+    // Écrite ailleurs entre-temps (Claude, l'API, un éditeur sans connexion en
+    // direct) : on relit la note, et on réunit les deux textes.
+    for _ in 0..3 {
+        let (expected, base, titre, ailleurs) = {
+            let mut rooms = state.live.rooms();
+            let Some(room) = session_de(&mut rooms, note, who).filter(|r| r.epoch == epoch) else {
+                return Flow::Close;
+            };
+            if version != room.version()
+                && !(room.saved_version + 1..room.version()).contains(&version)
+            {
+                // Deux enregistrements se sont croisés : le plus récent reste.
+                return Flow::Continue;
+            }
+            let titre = if room.titres_avant.contains(&title) {
+                room.title.clone()
+            } else {
+                title.clone()
+            };
+            if doc == room.saved_md && titre == room.saved_title {
+                // Rien à écrire (un mot tapé puis effacé), mais l'éditeur attend sa
+                // réponse : sans elle, il reste sur « Enregistrement… ».
+                room.saved_version = version;
+                room.dire_enregistre(time::now());
+                if let Some(ailleurs) = room.ailleurs.as_mut() {
+                    ailleurs.id = state.live.id();
+                    room.confier(Some(conn));
+                }
+                return Flow::Continue;
+            }
+            let ailleurs = room.ailleurs.as_ref().map(|a| a.texte.clone());
+            (room.revision, room.saved_md.clone(), titre, ailleurs)
         };
-        if version != room.version() && !(room.saved_version + 1..room.version()).contains(&version)
-        {
-            // Deux enregistrements se sont croisés : le plus récent reste.
-            return Flow::Continue;
-        }
-        if doc == room.saved_md && title == room.saved_title {
-            // Rien à écrire (un mot tapé puis effacé), mais l'éditeur attend sa
-            // réponse : sans elle, il reste sur « Enregistrement… ».
-            room.saved_version = version;
-            room.send_all(&json!({
-                "type": "saved",
-                "version": version,
-                "revision": room.revision,
-                "title": title,
-                "at": time::hm(time::now()),
-            }));
-            return Flow::Continue;
-        }
-        room.revision
-    };
+        let texte = match &ailleurs {
+            Some(ailleurs) => fusion(&base, &doc, ailleurs),
+            None => doc.clone(),
+        };
 
-    let now = time::now();
-    let written = async {
-        let mut tx = state.db.begin().await?;
-        // Le droit d'écrire se relit une fois le verrou d'écriture pris par l'UPDATE.
-        let revision = sqlx::query_scalar!(
-            r#"UPDATE notes SET updated_at = ?, revision = revision + 1
+        let now = time::now();
+        let written = async {
+            let mut tx = state.db.begin().await?;
+            // Le droit d'écrire se relit une fois le verrou d'écriture pris par l'UPDATE.
+            let revision = sqlx::query_scalar!(
+                r#"UPDATE notes SET updated_at = ?, revision = revision + 1
                WHERE id = ? AND revision = ?
                  AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
                RETURNING revision AS "revision!: i64""#,
-            now,
-            note,
-            expected,
-            who.user_id
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        if revision.is_some() {
-            if verrou::verifier(&mut *tx, who.user_id, Element::Note(note))
-                .await
-                .is_err()
-            {
-                return Ok(None);
+                now,
+                note,
+                expected,
+                who.user_id
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if revision.is_some() {
+                if verrou::verifier(&mut *tx, who.user_id, Element::Note(note))
+                    .await
+                    .is_err()
+                {
+                    return Ok(None);
+                }
+                super::cle::ecrire(&mut tx, note, &titre, &texte).await?;
+                tx.commit().await?;
             }
-            super::cle::ecrire(&mut tx, note, &title, &doc).await?;
-            tx.commit().await?;
+            Ok::<_, sqlx::Error>(revision)
         }
-        Ok::<_, sqlx::Error>(revision)
-    }
-    .await;
+        .await;
 
-    match written {
-        Ok(Some(revision)) => {
-            let mut rooms = state.live.rooms();
-            if let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) {
-                room.revision = revision;
-                room.saved_version = version;
-                room.saved_md = doc;
-                room.saved_title.clone_from(&title);
-                room.send_all(&json!({
-                    "type": "saved",
-                    "version": version,
-                    "revision": revision,
-                    "title": title,
-                    "at": time::hm(now),
-                }));
+        match written {
+            Ok(Some(revision)) => {
+                let mut rooms = state.live.rooms();
+                if let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) {
+                    room.revision = revision;
+                    room.saved_version = version;
+                    room.saved_md = doc;
+                    room.saved_title = titre;
+                    room.dire_enregistre(now);
+                    if let Some(ailleurs) = room.ailleurs.as_mut() {
+                        ailleurs.id = state.live.id();
+                        ailleurs.texte = texte;
+                        room.confier(Some(conn));
+                    }
+                }
+                return Flow::Continue;
             }
-            Flow::Continue
-        }
-        Ok(None) => {
-            if let Some(message) = refus(&state.db, who.user_id, note).await {
-                // Lui seul n'y écrit plus : les autres continuent.
-                gone(state, note, conn, &message)
-            } else {
-                // La note a changé hors de la session (API, Hermès, éditeur
-                // sans connexion en direct) : rien n'est écrasé.
-                state
-                    .live
-                    .close_room(note, &epoch, &json!({ "type": "conflict" }));
-                Flow::Continue
+            Ok(None) => {
+                if let Some(message) = refus(&state.db, who.user_id, note).await {
+                    // Lui seul n'y écrit plus : les autres continuent.
+                    return gone(state, note, conn, &message);
+                }
+                let lue = load(&state.db, who.user_id, note).await;
+                let mut rooms = state.live.rooms();
+                let room = rooms.get_mut(&note).filter(|r| r.epoch == epoch);
+                if let (Some(room), Ok(Some(lue))) = (room, lue)
+                    && lue.created_at == room.created_at
+                    && lue.revision > room.revision
+                {
+                    room.recevoir(state.live.id(), lue);
+                    continue;
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "enregistrement en direct");
+                return Flow::Continue;
             }
         }
-        Err(error) => {
-            tracing::error!(%error, "enregistrement en direct");
-            Flow::Continue
+        break;
+    }
+    // Une autre note a pris ce numéro, ou elle est revenue à un ancien état : rien
+    // n'est écrasé.
+    state
+        .live
+        .close_room(note, &epoch, &json!({ "type": "conflict" }));
+    Flow::Continue
+}
+
+/// La page `conn` répond à un texte écrit ailleurs ([`Room::confier`]). Faux : le
+/// numéro est celui d'une page partie ([`relayed`]).
+#[allow(clippy::too_many_arguments)]
+async fn posee(
+    state: &AppState,
+    note: i64,
+    conn: u64,
+    who: &Who,
+    id: u64,
+    version: usize,
+    steps: &[Value],
+    more: bool,
+    cursor: Option<Value>,
+) -> bool {
+    let save_lock = {
+        let mut rooms = state.live.rooms();
+        match session_de(&mut rooms, note, who) {
+            Some(room) if !room.departs.contains_key(&id) => Arc::clone(&room.save_lock),
+            _ => return false,
+        }
+    };
+    // Un enregistrement en cours finit d'abord : il porte sur le texte d'avant.
+    let _saving = save_lock.lock().await;
+    let mut rooms = state.live.rooms();
+    if let Some(room) = session_de(&mut rooms, note, who)
+        && room.poser(conn, id, version, texts(steps), more)
+    {
+        room.dire_enregistre(time::now());
+        let cursor = cursor.filter(|c| c.is_object() && c.to_string().len() <= MAX_CURSOR_CHARS);
+        if let (Some(cursor), Some(visite)) = (cursor, room.visite.as_mut()) {
+            visite.2 = Some(cursor.clone());
+            room.send_cursor(0, &cursor);
         }
     }
+    true
 }
 
 /// Identifiant aléatoire d'une session (16 caractères hexadécimaux).
@@ -1433,6 +1834,7 @@ mod tests {
             initials: String::new(),
             color: String::new(),
             photos,
+            textes: photos,
         }
     }
 
