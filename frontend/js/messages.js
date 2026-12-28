@@ -10,6 +10,7 @@
 // Chargé par la page à chaque visite : l'instance d'avant s'arrête d'abord.
 
 import { demandeSeule, personneAucune } from "./demandes.js";
+import { mentions } from "./mentions.js";
 
 (() => {
   "use strict";
@@ -102,15 +103,16 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   // ------------------------------------------------------------ Liens de Survol
 
   const LIEN = /https?:\/\/[^\s<>"']+/g;
-  /** Les quatre formes d'un lien de Survol, avec ou sans le nom court d'un espace devant. */
-  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?(\/(notes|files|tasks|calendar\/events)\/\d+)$/;
+  /** Les cinq formes d'un lien de Survol, avec ou sans le nom court d'un espace devant. */
+  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?(\/(notes|files|tasks|calendar\/events|spaces)\/\d+)$/;
   const GENRES = {
     notes: { nom: "Note de Survol", ce: "cette note" },
     files: { nom: "Fichier de Survol", ce: "ce fichier" },
     tasks: { nom: "Tâche de Survol", ce: "cette tâche" },
     "calendar/events": { nom: "Rendez-vous de Survol", ce: "ce rendez-vous" },
+    spaces: { nom: "Espace de Survol", ce: "cet espace" },
   };
-  const KINDS = { note: "Note", file: "Fichier", task: "Tâche", event: "Rendez-vous" };
+  const KINDS = { note: "Note", file: "Fichier", task: "Tâche", event: "Rendez-vous", space: "Espace" };
   /** Un lien de Survol (même origine, une des quatre formes, ni « ? » ni « # ») : son genre, son nom à l'écran
       et son chemin court (celui que reçoivent les routes des cartes). Un lien de partage ou extérieur : `null`. */
   function lienSurvol(adresse) {
@@ -145,7 +147,21 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   function carteSure(c) {
     if (c === null) return null;
     if (!c || !(c.kind in KINDS) || typeof c.title !== "string") throw new Error("Carte inattendue");
-    return { kind: c.kind, title: c.title, space: typeof c.space === "string" ? c.space : null };
+    const texte = (v) => (typeof v === "string" ? v : null);
+    const nombre = (v) => (Number.isFinite(v) ? v : null);
+    return {
+      kind: c.kind,
+      title: c.title,
+      space: texte(c.space),
+      mime: texte(c.mime),
+      size: nombre(c.size),
+      thumb: c.thumb === true,
+      done: c.done === true,
+      due: texte(c.due),
+      at: nombre(c.at),
+      allDay: c.all_day === true,
+      color: /^[a-z]+$/.test(c.color) ? c.color : null,
+    };
   }
 
   /** Un appel par lot (50 liens au plus) pour tout ce que le fil montre et que l'écran ne connaît pas encore. */
@@ -183,34 +199,84 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     }
   }
 
-  /** Le lien d'un message : une carte (ouverte ou refusée) si l'écran la connaît, sinon le lien simple. */
+  /** 1 234 567 → « 1,2 Mo ». */
+  const octets = (n) => {
+    const un = (v, u) => `${v.toFixed(v < 10 ? 1 : 0).replace(".", ",")} ${u}`;
+    return n < 1024 ? `${n} o` : n < 1048576 ? un(n / 1024, "Ko") : un(n / 1048576, "Mo");
+  };
+  /** « 2026-12-30 » ou « 2026-12-30 14:30 » → « 30 déc. » (« à 14:30 »). */
+  const echeance = (iso) => {
+    const [a, m, j] = iso.slice(0, 10).split("-").map(Number);
+    return `${court(Date.UTC(a, m - 1, j, 12) / 1000)}${iso.length > 10 ? ` à ${iso.slice(11, 16)}` : ""}`;
+  };
+  /** Ce que la carte montre sous son titre, selon le genre : taille d'un fichier, état d'une tâche, jour d'un rendez-vous. */
+  function detail(c) {
+    if (c.kind === "file") return [(/\.([a-z0-9]{1,5})$/i.exec(c.title)?.[1] || "Fichier").toUpperCase(), c.size !== null && octets(c.size)].filter(Boolean).join(" · ");
+    if (c.kind === "task") return [c.done ? "Faite" : "À faire", c.due && `pour le ${echeance(c.due)}`].filter(Boolean).join(" · ");
+    if (c.kind === "event" && c.at !== null) return c.allDay ? `${court(c.at)}, toute la journée` : `${court(c.at)} à ${heure(c.at)}`;
+    return null;
+  }
+
+  /** Le lien d'un message : une carte (ouverte ou refusée) si l'écran la connaît, sinon le lien simple. Une image
+      s'aperçoit dans le fil (place réservée, vignette de Survol) ; sans vignette, le nom, le type et la taille. */
   function maillon(s) {
     if (s.origine) return el("a", { class: "msg-lien", href: s.origine }, s.nom);
     if (!cartes.has(s.href)) return el("a", { class: "msg-lien", href: s.href }, s.nom);
     const c = cartes.get(s.href);
     if (!c) return el("span", { class: "msg-carte msg-carte-refus" }, `Tu ne peux pas ouvrir ${s.ce}`);
-    return el(
+    const voir = c.kind === "file" && c.thumb && el("img", { class: "msg-carte-image", src: `${s.href}/thumb`, alt: c.title, width: 240, height: 180, loading: "lazy" });
+    const carte = el(
       "a",
-      { class: "msg-carte", href: s.href },
-      el("span", { class: "msg-carte-genre" }, KINDS[c.kind]),
+      { class: `msg-carte msg-carte-${c.kind}${c.done ? " faite" : ""}`, href: s.href },
+      voir,
+      el("span", { class: "msg-carte-genre" }, c.kind === "space" && c.color ? el("i", { class: "msg-pastille", "data-accent": c.color, "aria-hidden": "true" }) : null, KINDS[c.kind]),
       el("b", { class: "msg-carte-titre" }, c.title || s.nom),
-      c.space && el("span", { class: "msg-carte-espace" }, c.space),
+      detail(c) && el("span", { class: "msg-carte-espace" }, detail(c)),
+      c.space && c.kind !== "space" && el("span", { class: "msg-carte-espace" }, c.space),
     );
+    // Pas d'image qui s'ouvre (fichier retiré, vignette absente) : la carte garde son nom, son type et sa taille.
+    voir?.addEventListener("error", () => voir.remove(), { once: true });
+    return carte;
   }
 
   /** Seul un lien vers une note, une tâche, un fichier ou un rendez-vous de Survol se touche ; une autre
       adresse reste du texte (pas de faux lien). L'accès est celui de Survol. */
   function corps(texte) {
     const p = el("p", { class: "msg-texte" });
+    const cites = texte.includes("@") && conv.kind === "groupe" ? mentions(texte, nomsCites().noms, true) : [];
+    // Le texte entre deux liens, avec les noms cités en couleur (textContent : le nom reste du texte).
+    const ajouter = (de, a) => {
+      let i = de;
+      for (const c of cites.filter((x) => x.debut >= de && x.fin <= a)) {
+        p.append(texte.slice(i, c.debut), mention(c, texte.slice(c.debut, c.fin)));
+        i = c.fin;
+      }
+      p.append(texte.slice(i, a));
+    };
     let debut = 0;
     for (const trouve of texte.matchAll(LIEN)) {
       const survol = lienSurvol(trouve[0]);
       if (!survol) continue;
-      p.append(texte.slice(debut, trouve.index), maillon(survol));
+      ajouter(debut, trouve.index);
+      p.append(maillon(survol));
       debut = trouve.index + trouve[0].length;
     }
-    p.append(texte.slice(debut));
+    ajouter(debut, texte.length);
     return p;
+  }
+
+  /** Les membres qu'un « @Nom » peut viser : ceux qui ont répondu, avec leur nom sans « @ » de tête. */
+  function nomsCites() {
+    const membres = conv.members.filter((m) => !m.pending);
+    return { membres, noms: membres.map((m) => m.name.replace(/^@/, "")) };
+  }
+  /** Un nom cité : la couleur de la personne ; le mien, ou « @tous », surligné. */
+  function mention(c, texte) {
+    const { membres } = nomsCites();
+    const vises = c.membres.map((j) => membres[j]);
+    const accent = vises.length === 1 && /^[a-z]+$/.test(vises[0].color) ? vises[0].color : null;
+    const moi_ = c.tous || vises.some((m) => m.id === moi);
+    return el("span", { class: `msg-mention${c.tous ? " tous" : ""}${moi_ ? " moi" : ""}`, "data-accent": accent }, texte);
   }
 
   // ------------------------------------------------------------ La liste
@@ -914,6 +980,19 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   // ------------------------------------------------------------ Joindre
 
+  /** La recherche de Survol (`/cmd/recherche`), pour « Joindre » et pour « @ » : les notes, tâches et fichiers trouvés, chacun
+      avec son chemin court (`cible[1]`). Les rendez-vous ne s'ouvrent que chez leur auteur : on ne les joint pas. 429 : `limite`. */
+  async function rechercher(mot) {
+    const reponse = await fetch(`/cmd/recherche?q=${encodeURIComponent(mot)}`, { headers: entetes, signal: fin.signal });
+    if (reponse.status === 429) throw Object.assign(new Error(), { limite: true });
+    if (!reponse.ok) throw new Error();
+    return (await reponse.json()).groupes
+      .filter((g) => ["Notes", "Tâches", "Fichiers"].includes(g.nom))
+      .flatMap((g) => g.items.map((i) => ({ ...i, groupe: g.nom })))
+      .map((i) => ({ ...i, cible: DANS_SURVOL.exec(new URL(i.href, location.origin).pathname) }))
+      .filter((i) => i.cible);
+  }
+
   /** « + » dans le champ : on cherche une note, une tâche ou un fichier ; son lien simple s'ajoute au message (qui reste du texte). */
   function joindre(ancre) {
     const d = $("[data-actions]");
@@ -959,24 +1038,15 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         etat.textContent = "";
         return resultats.replaceChildren();
       }
-      let groupes;
+      let trouves;
       try {
-        const reponse = await fetch(`/cmd/recherche?q=${encodeURIComponent(mot)}`, { headers: entetes, signal: fin.signal });
-        if (reponse.status === 429) throw Object.assign(new Error(), { limite: true });
-        if (!reponse.ok) throw new Error();
-        groupes = (await reponse.json()).groupes;
+        trouves = await rechercher(mot);
       } catch (e) {
         if (moi_ !== numero) return;
         etat.textContent = e.limite ? "Beaucoup de recherches d'un coup : attends quelques secondes." : "La recherche n'a pas répondu.";
         return resultats.replaceChildren();
       }
       if (moi_ !== numero) return;
-      // Les rendez-vous ne s'ouvrent que chez leur auteur : on ne les joint pas.
-      const trouves = groupes
-        .filter((g) => ["Notes", "Tâches", "Fichiers"].includes(g.nom))
-        .flatMap((g) => g.items.map((i) => ({ ...i, groupe: g.nom })))
-        .map((i) => ({ ...i, cible: DANS_SURVOL.exec(new URL(i.href, location.origin).pathname) }))
-        .filter((i) => i.cible);
       etat.textContent = trouves.length ? "" : "Rien de trouvé.";
       resultats.replaceChildren(
         ...trouves.map((i) =>
@@ -1008,6 +1078,164 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     q.focus();
   }
 
+  // ------------------------------------------------------------ « @ » : personnes, espaces, éléments
+
+  /** Taper « @ » dans le champ ouvre une liste au-dessus (la saisie reste visible, le clavier du téléphone aussi) :
+      les membres et « @tous » dans un groupe, les espaces du compte, puis les notes, tâches et fichiers trouvés.
+      Une personne s'écrit « @Nom » ; le reste, par son adresse courte, comme « Joindre ». Flèches, Entrée ou Tab
+      choisissent, Échap ferme ; Entrée n'envoie pas le message tant qu'un choix est actif. */
+  function brancherArobase() {
+    const groupe = conv.kind === "groupe";
+    const ul = el("ul", { class: "msg-arobase", id: "msg-arobase", role: "listbox", "aria-label": "Mentionner", hidden: true });
+    const dit = el("span", { class: "sr-only", role: "status" });
+    saisie.append(ul, dit);
+    champ.setAttribute("role", "combobox");
+    champ.setAttribute("aria-autocomplete", "list");
+    champ.setAttribute("aria-controls", "msg-arobase");
+    champ.setAttribute("aria-expanded", "false");
+    let choix = [];
+    let actif = -1;
+    let jeton = null;
+    let numero = 0;
+    let attente;
+
+    const fermer = () => {
+      clearTimeout(attente);
+      numero++;
+      jeton = null;
+      choix = [];
+      actif = -1;
+      ul.hidden = true;
+      ul.replaceChildren();
+      dit.textContent = "";
+      champ.setAttribute("aria-expanded", "false");
+      champ.removeAttribute("aria-activedescendant");
+    };
+    const marquer = (i) => {
+      actif = i;
+      [...ul.children].forEach((li, j) => li.setAttribute("aria-selected", String(j === i)));
+      if (i >= 0) {
+        champ.setAttribute("aria-activedescendant", `msg-ar-${i}`);
+        ul.children[i].scrollIntoView({ block: "nearest" });
+      } else champ.removeAttribute("aria-activedescendant");
+    };
+    const dessiner = () => {
+      const gardee = choix[actif]?.cle;
+      ul.replaceChildren(
+        ...choix.map((c, i) =>
+          el(
+            "li",
+            {
+              id: `msg-ar-${i}`,
+              role: "option",
+              class: "msg-arobase-ligne",
+              "aria-selected": "false",
+              // Au doigt comme à la souris, le champ garde le focus : le clavier ne se ferme pas.
+              onpointerdown: (e) => e.preventDefault(),
+              onclick: () => ecrire(c),
+            },
+            c.avatar || avatar(c.sigle, c.accent),
+            libelle(c.nom, c.detail),
+          ),
+        ),
+      );
+      ul.hidden = !choix.length;
+      champ.setAttribute("aria-expanded", String(choix.length > 0));
+      dit.textContent = choix.length ? `${choix.length} propositions` : "";
+      marquer(choix.length ? Math.max(0, choix.findIndex((c) => c.cle === gardee)) : -1);
+    };
+    const ecrire = (c) => {
+      if (!jeton) return;
+      const apres = champ.value.slice(0, jeton.debut) + c.texte + champ.value.slice(jeton.fin);
+      if ([...apres].length > champ.maxLength) return dire("Ton message serait trop long.");
+      champ.setRangeText(c.texte, jeton.debut, jeton.fin, "end");
+      fermer();
+      champ.dispatchEvent(new Event("input"));
+      champ.focus({ preventScroll: true });
+    };
+
+    const sans = (s) => sansAccent(s).trim();
+    /** Le nom commence par ce qui est tapé, ou l'un de ses mots (« Ben » trouve « Karim Benali »). */
+    const debutDeMot = (nom, mot) => {
+      const mots = sans(nom).split(/\s+/);
+      return mots.some((_, i) => mots.slice(i).join(" ").startsWith(mot));
+    };
+    function propositions(mot) {
+      const m = sans(mot);
+      const gens = groupe
+        ? [
+            ...("tous".startsWith(m) ? [{ cle: "tous", nom: "@tous", detail: "Tout le groupe", sigle: "@", texte: "@tous " }] : []),
+            ...conv.members
+              .filter((p) => !p.pending && p.id !== moi && debutDeMot(p.name.replace(/^@/, ""), m))
+              .slice(0, 6)
+              .map((p) => ({ cle: `p${p.id}`, nom: p.name, detail: "Personne", sigle: p.initials, accent: p.color, texte: `@${p.name.replace(/^@/, "")} ` })),
+          ]
+        : [];
+      const lieux = espaces()
+        .filter((o) => m && sans(o.textContent).includes(m))
+        .slice(0, 4)
+        .map((o) => ({ cle: `e${o.value}`, nom: o.textContent, detail: "Espace", sigle: "E", texte: `${location.origin}/spaces/${o.value} ` }));
+      return [...gens, ...lieux];
+    }
+    async function actualiser() {
+      const avant = champ.value.slice(0, champ.selectionStart);
+      const m = champ.selectionStart === champ.selectionEnd && /(?:^|[^\p{L}\p{N}])@([^@\n]{0,30})$/u.exec(avant);
+      if (!m || /^\s/.test(m[1]) || m[1].split(/\s+/).length > 3) return fermer();
+      const neuf = { debut: avant.length - m[1].length - 1, fin: avant.length, mot: m[1] };
+      if (jeton && jeton.debut === neuf.debut && jeton.mot === neuf.mot) return;
+      jeton = neuf;
+      const moi_ = ++numero;
+      clearTimeout(attente);
+      const sur = propositions(neuf.mot);
+      choix = sur;
+      dessiner();
+      if ([...neuf.mot].filter((c) => /[\p{L}\p{N}]/u.test(c)).length < 2) return;
+      attente = setTimeout(async () => {
+        let trouves;
+        try {
+          trouves = await rechercher(neuf.mot);
+        } catch {
+          return;
+        }
+        if (moi_ !== numero || fin.signal.aborted) return;
+        const items = trouves.slice(0, 6).map((i) => ({
+          cle: `i${i.cible[1]}`,
+          // Les mots trouvés sont entre deux marques (\u0001 et \u0002) : le titre se lit en texte.
+          nom: i.titre.replace(/[\u0001\u0002]/g, ""),
+          detail: `${i.groupe.replace(/s$/, "")} · ${i.espace}`,
+          sigle: i.groupe[0],
+          texte: `${location.origin}${i.cible[1]} `,
+        }));
+        choix = [...sur, ...items];
+        dessiner();
+      }, 300);
+    }
+
+    // Avant le gestionnaire d'Entrée de la saisie : un choix actif ne laisse pas partir le message.
+    ecouter(champ, "keydown", (e) => {
+      if (ul.hidden || e.isComposing) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        marquer((actif + (e.key === "ArrowDown" ? 1 : -1) + choix.length) % choix.length);
+      } else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && actif >= 0) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        ecrire(choix[actif]);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        fermer();
+      }
+    });
+    ecouter(champ, "input", actualiser);
+    ecouter(champ, "click", actualiser);
+    ecouter(champ, "keyup", (e) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) actualiser();
+    });
+    ecouter(champ, "blur", fermer);
+    fin.signal.addEventListener("abort", fermer, { once: true });
+  }
+
   function grandir() {
     if (CSS.supports("field-sizing", "content")) return;
     champ.style.height = "auto";
@@ -1016,8 +1244,12 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   const cle = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (o) => o.toString(16).padStart(2, "0")).join("");
 
+  /** Le nom court de l'espace (`/e/<nom>`) est à soi : il ne part pas dans le message. */
+  const sansEspace = (texte) =>
+    texte.replace(LIEN, (adresse) => (lienSurvol(adresse.replace(/^(https?:\/\/[^/]+)\/e\/[a-z0-9-]+(?=\/)/, "$1")) ? adresse.replace(/^(https?:\/\/[^/]+)\/e\/[a-z0-9-]+(?=\/)/, "$1") : adresse));
+
   async function envoyer() {
-    const text = champ.value.trim();
+    const text = sansEspace(champ.value.trim());
     if (!text) return;
     if (modifie) {
       const m = await tenter(() => api("PATCH", `/messages/${modifie.id}`, { text }));
@@ -1550,6 +1782,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     if (!saisie.hidden) {
       const plus = el("button", { class: "msg-joindre", type: "button", "aria-haspopup": "dialog", "aria-label": "Joindre une note, une tâche ou un fichier", onclick: (e) => joindre(e.currentTarget) }, "+");
       saisie.prepend(plus);
+      brancherArobase();
     }
     for (const b of tous("[data-infos]")) ecouter(b, "click", options);
     ecouter($("[data-anciens]"), "click", plusAnciens);

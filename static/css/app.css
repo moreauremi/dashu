@@ -19533,6 +19533,95 @@ a.msg-carte:hover {
   line-height: 18px;
 }
 
+/* Une image dans le fil : sa place est réservée (240 x 180), la page ne saute pas quand elle arrive. */
+.msg-carte-image {
+  display: block;
+  box-sizing: border-box;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  margin: -2px 0 6px;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--surface-2);
+  object-fit: contain;
+}
+
+/* Une tâche faite : son titre est barré. */
+.msg-carte.faite .msg-carte-titre {
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+
+.msg-pastille {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Un nom cité : la couleur de la personne, qui passe 4,5:1 sur la bulle des autres ; sur ma bulle teintée, le texte
+   normal, souligné. Le mien (et « @tous ») est surligné. */
+.msg-mention {
+  color: var(--accent, var(--text));
+  font-weight: 600;
+}
+
+.mien .msg-mention,
+.msg-mention.tous {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.msg-mention.moi {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--accent, var(--text)) 18%, transparent);
+}
+
+/* « @ » dans le champ : la liste s'ouvre au-dessus, la saisie reste visible. */
+.msg-arobase {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
+  box-sizing: border-box;
+  max-height: min(40dvh, 280px);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--text) 18%, transparent);
+  list-style: none;
+}
+
+.msg-arobase[hidden] {
+  display: none;
+}
+
+.msg-arobase-ligne {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: calc(var(--radius) - 2px);
+  cursor: pointer;
+}
+
+.msg-arobase-ligne[aria-selected="true"] {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* Avant l'envoi : qui ne pourra pas ouvrir le lien (un avertissement, pas un blocage). */
 .msg-avertir {
   color: var(--text);
@@ -19637,6 +19726,7 @@ a.msg-carte:hover {
 }
 
 .msg-saisie {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 8px;

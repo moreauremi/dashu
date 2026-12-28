@@ -4,6 +4,7 @@
 //
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/messages-ecran.mjs <binaire dashu> [port]
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { demarrer } from "./serveur.mjs";
 import { sql } from "./graines.mjs";
 
@@ -646,6 +647,197 @@ try {
   });
   assert.equal(chevauche.recouvre, false, "la barre ne recouvre pas l'heure ni le nom");
   assert.equal(chevauche.dehors, false, "la barre reste dans le fil");
+
+  // Mentions « @ » (lot A). La table de cas est celle du serveur (`tests/mentions.json`, jouée aussi en Rust).
+  const { reconnaitre } = await import("../../frontend/js/mentions.js");
+  for (const c of JSON.parse(readFileSync(new URL("../mentions.json", import.meta.url), "utf8"))) {
+    const vu = reconnaitre(c.texte, c.membres, c.groupe);
+    assert.deepEqual(vu.membres, c.mentionnes, c.nom);
+    assert.equal(vu.tous, c.tous, c.nom);
+  }
+  // Dans le groupe « Repas du 31 » : Bruno a répondu, Carla pas encore (elle n'est ni colorée ni proposée).
+  await ecrire(bruno, "@Aline Kouassi-Delacroix tu viens ? Et a@Bruno Kouassi-Delacroix, @Carla Kouassi-Delacroix ?", groupe.id);
+  await ecrire(ordi, "@Bruno Kouassi-Delacroix oui, @tous à vingt heures", groupe.id);
+  await ordi.goto(`${s.base}/messages/${groupe.id}`);
+  await ordi.locator(".msg-mention").first().waitFor();
+  assert.deepEqual(
+    await ordi.locator(".msg-mention").evaluateAll((l) => l.map((e) => [e.textContent, e.className.replace("msg-mention ", ""), e.children.length])),
+    [["@Aline Kouassi-Delacroix", "moi", 0], ["@Bruno Kouassi-Delacroix", "msg-mention", 0], ["@tous", "tous moi", 0]],
+    "noms cités : le mien et @tous surlignés, ni adresse collée ni invité sans réponse",
+  );
+  // Contraste (4,5 pour 1) du nom en couleur, sur la bulle des autres et sur la mienne, en clair comme en sombre.
+  const accents = ["orange", "blue", "green", "violet", "rose", "teal"];
+  for (const theme of ["light", "dark"]) {
+    await ordi.emulateMedia({ colorScheme: theme });
+    const pires = await ordi.evaluate((accents) => {
+      const toile = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const rgb = (fonds) => {
+        toile.clearRect(0, 0, 1, 1);
+        for (const f of fonds) {
+          toile.fillStyle = f;
+          toile.fillRect(0, 0, 1, 1);
+        }
+        return [...toile.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const rapport = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+      const hote = document.querySelector("ol[data-messages]");
+      const pire = [];
+      for (const mien of [false, true])
+        for (const accent of accents)
+          for (const moi of [false, true]) {
+            const rang = document.createElement("div");
+            rang.className = `msg-m${mien ? " mien" : ""}`;
+            rang.innerHTML = `<div class="msg-bloc"><div class="msg-bulle"><span class="msg-mention${moi ? " moi" : ""}" data-accent="${accent}">@x</span></div></div>`;
+            hote.append(rang);
+            const bulle = rang.querySelector(".msg-bulle");
+            const nom = rang.querySelector(".msg-mention");
+            const fond = rgb([getComputedStyle(bulle).backgroundColor, getComputedStyle(nom).backgroundColor]);
+            const texte = rgb([getComputedStyle(nom).color]);
+            pire.push([rapport(fond, texte), `${mien ? "mien" : "autre"} ${accent}${moi ? " moi" : ""}`]);
+            rang.remove();
+          }
+      return pire.filter(([r]) => r < 4.5).map(([r, n]) => `${n} : ${r.toFixed(2)}`);
+    }, accents);
+    assert.deepEqual(pires, [], `contraste du nom cité (${theme})`);
+  }
+  await ordi.emulateMedia({ colorScheme: "light" });
+  await vue(ordi, "mentions");
+
+  // La liste « @ » : personnes (pas moi, pas l'invitée), « @tous », au clavier ; Entrée choisit sans envoyer.
+  const liste = ordi.locator("#msg-arobase");
+  const nbMessages = async () => (await api(ordi, "GET", `/conversations/${groupe.id}`)).messages.length;
+  const avantEnvoi = await nbMessages();
+  await champ.click();
+  await champ.pressSequentially("@");
+  await liste.waitFor({ state: "visible" });
+  assert.equal(await champ.getAttribute("role"), "combobox");
+  assert.equal(await champ.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(await liste.getByRole("option").evaluateAll((l) => l.map((e) => e.querySelector(".ios-n").textContent)), ["@tous", "Bruno Kouassi-Delacroix"]);
+  await ordi.keyboard.press("ArrowDown");
+  assert.equal(await liste.locator('[aria-selected="true"] .ios-n').innerText(), "Bruno Kouassi-Delacroix");
+  assert.equal(await champ.getAttribute("aria-activedescendant"), "msg-ar-1");
+  await ordi.keyboard.press("ArrowUp");
+  await ordi.keyboard.press("Enter");
+  assert.equal(await champ.inputValue(), "@tous ");
+  assert.equal(await nbMessages(), avantEnvoi, "Entrée choisit : le message ne part pas");
+  assert.ok(await liste.isHidden(), "la liste se ferme");
+  await champ.fill("");
+  await champ.pressSequentially("@Bru");
+  await liste.waitFor({ state: "visible" });
+  await ordi.keyboard.press("Escape");
+  assert.ok(await liste.isHidden(), "Échap ferme");
+  assert.equal(await champ.inputValue(), "@Bru", "Échap garde le texte");
+  await champ.fill("");
+  await champ.pressSequentially("écris à moi@exemple");
+  assert.ok(await liste.isHidden(), "une adresse de courriel n'ouvre rien");
+  await champ.fill("");
+  await champ.pressSequentially("@Bru");
+  await liste.getByRole("option", { name: /Bruno Kouassi-Delacroix/ }).click();
+  assert.equal(await champ.inputValue(), "@Bruno Kouassi-Delacroix ", "toucher une personne écrit son nom");
+  assert.ok(await champ.evaluate((e) => document.activeElement === e), "le champ garde le focus");
+  await champ.press("Enter");
+  await ordi.locator(".msg-mention", { hasText: "@Bruno Kouassi-Delacroix" }).nth(1).waitFor();
+  for (let i = 0; i < 20 && (await nbMessages()) !== avantEnvoi + 1; i++) await attendre(250);
+  assert.equal(await nbMessages(), avantEnvoi + 1, "sans liste ouverte, Entrée envoie");
+  // Une note et un espace : l'adresse courte, comme « Joindre » ; les titres restent du texte.
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.click();
+  await champ.pressSequentially("@Compte");
+  const trouvee = liste.getByRole("option", { name: /Compte rendu/ });
+  await trouvee.waitFor();
+  assert.equal(await trouvee.locator("b, i").count(), 0, "le titre trouvé est du texte");
+  await trouvee.click();
+  assert.equal(await champ.inputValue(), `${adresseNote} `);
+  await champ.fill("");
+  await champ.pressSequentially("@Perso");
+  const espace = liste.getByRole("option", { name: /Perso/ }).first();
+  await espace.waitFor();
+  await espace.click();
+  const adresseEspace = /^http\S+\/spaces\/(\d+) $/.exec(await champ.inputValue());
+  assert.ok(adresseEspace, "l'adresse de l'espace est ajoutée");
+  await champ.fill("");
+  await champ.pressSequentially("@");
+  assert.ok(await liste.isHidden(), "à deux : ni personne ni @tous");
+  // Le nom court de l'espace ne part pas dans le message ; la carte d'espace montre son nom et sa couleur.
+  await champ.fill(`${s.base}/e/perso/notes/${note.id} puis ${adresseEspace[0].trim()}`);
+  await champ.press("Enter");
+  await ordi.locator("a.msg-carte-space .msg-pastille").last().waitFor();
+  const envoye = (await api(ordi, "GET", `/conversations/${id}`)).messages.at(-1).text;
+  assert.equal(envoye, `${adresseNote} puis ${adresseEspace[0].trim()}`, "pas de /e/<nom court> dans le message");
+  // Chez Bruno, qui n'a pas cet espace : la phrase, sans rien dire de plus.
+  await bruno.goto(`${s.base}/messages/${id}`);
+  await bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cet espace" }).waitFor();
+
+  // Cartes riches (réponses du serveur simulées : le serveur réel est essayé en Rust) : image dans le fil, repli, tâche, rendez-vous.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const riches = {
+    "/files/5": { kind: "file", title: "plan.png", space: "Perso", href: "/files/5", mime: "image/png", size: 2048, thumb: true },
+    "/files/6": { kind: "file", title: "budget.pdf", space: "Perso", href: "/files/6", mime: "application/pdf", size: 1234567, thumb: false },
+    "/files/10": { kind: "file", title: "perdu.jpg", space: "Perso", href: "/files/10", mime: "image/jpeg", size: 90, thumb: true },
+    "/tasks/7": { kind: "task", title: "Louer la salle", space: "Perso", href: "/tasks/7", done: true, due: "2026-12-30" },
+    "/tasks/8": { kind: "task", title: "Écrire <i>aux</i> voisins", space: "Perso", href: "/tasks/8", done: false },
+    "/calendar/events/9": { kind: "event", title: "Montage", space: "Perso", href: "/calendar/events/9", at: 1798804200, all_day: false },
+  };
+  await ordi.route("**/messages/api/cards*", (r) => {
+    const liens = new URL(r.request().url()).searchParams.get("links").split(" ");
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ cards: liens.map((l) => riches[l] ?? null) }) });
+  });
+  await ordi.route("**/files/5/thumb", (r) => r.fulfill({ contentType: "image/png", body: png }));
+  await ordi.route("**/files/10/thumb", (r) => r.fulfill({ status: 404, body: "" }));
+  sql(
+    s.dir,
+    Object.keys(riches)
+      .map((chemin, i) => `INSERT INTO messages (conversation_id, auteur_id, corps, cle, created_at)
+        VALUES (${id}, (SELECT id FROM users WHERE email = '${ALINE}'), 'Voir ${s.base}${chemin}', 'riche-${i}', strftime('%s', 'now') + ${i});`)
+      .join("\n") + `UPDATE conversations SET dernier_at = strftime('%s', 'now') WHERE id = ${id};`,
+  );
+  await ordi.goto(`${s.base}/messages/${id}`);
+  const carteFichier = ordi.locator('a.msg-carte[href="/files/5"]');
+  await carteFichier.scrollIntoViewIfNeeded();
+  await ordi.locator('a.msg-carte[href="/files/10"]').scrollIntoViewIfNeeded();
+  await carteFichier.scrollIntoViewIfNeeded();
+  const image = carteFichier.locator("img.msg-carte-image");
+  await image.waitFor();
+  await ordi.waitForFunction(() => document.querySelector('a[href="/files/5"] img').complete);
+  assert.deepEqual(await image.evaluate((e) => [e.getAttribute("alt"), e.getAttribute("loading"), e.getBoundingClientRect().width, e.getBoundingClientRect().height, e.getAttribute("src")]), ["plan.png", "lazy", 240, 180, "/files/5/thumb"], "image : place réservée, texte alternatif, vignette de Survol");
+  const texteCarte = async (chemin) => (await ordi.locator(`a.msg-carte[href="${chemin}"]`).innerText()).replace(/\s+/g, " ").trim();
+  assert.equal(await texteCarte("/files/6"), "Fichier budget.pdf PDF · 1,2 Mo Perso");
+  assert.equal(await ordi.locator('a.msg-carte[href="/files/6"] img').count(), 0, "sans vignette : le nom, le type, la taille");
+  await ordi.locator('a.msg-carte[href="/files/10"]').waitFor();
+  await ordi.waitForFunction(() => !document.querySelector('a[href="/files/10"] img'));
+  assert.match(await texteCarte("/files/10"), /perdu\.jpg JPG · 90 o/, "vignette absente : la carte garde le nom, le type et la taille");
+  assert.equal(await texteCarte("/tasks/7"), "Tâche Louer la salle Faite · pour le 30 déc. Perso");
+  assert.ok(await ordi.locator('a.msg-carte.faite[href="/tasks/7"]').count(), "tâche faite : titre barré");
+  assert.equal(await ordi.locator('a.msg-carte[href="/tasks/8"] .msg-carte-titre').innerText(), "Écrire <i>aux</i> voisins", "le titre est du texte");
+  assert.match(await texteCarte("/tasks/8"), /À faire/);
+  assert.match(await texteCarte("/calendar/events/9"), /Rendez-vous Montage \d+ \S+ à \d\d:\d\d/);
+  await vue(ordi, "cartes-riches");
+  await ordi.unroute("**/messages/api/cards*");
+  await ordi.unroute("**/files/5/thumb");
+  await ordi.unroute("**/files/10/thumb");
+
+  // Au doigt : la liste « @ » s'ouvre au-dessus du champ, qui reste visible et garde le focus (le clavier reste ouvert).
+  const tel8 = await entrer(ALINE, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await tel8.goto(`${s.base}/messages/${groupe.id}`);
+  const champ8 = tel8.locator(".msg-saisie textarea");
+  await champ8.tap();
+  await champ8.pressSequentially("@B");
+  const liste8 = tel8.locator("#msg-arobase");
+  await liste8.waitFor({ state: "visible" });
+  const boites = await tel8.evaluate(() => {
+    const [c, l] = [document.querySelector(".msg-saisie textarea"), document.querySelector("#msg-arobase")].map((e) => e.getBoundingClientRect());
+    return { champHaut: c.top, champBas: c.bottom, listeBas: l.bottom, listeHaut: l.top, hauteur: innerHeight, largeur: innerWidth, droite: l.right };
+  });
+  assert.ok(boites.champBas <= boites.hauteur && boites.champHaut >= 0, "le champ reste à l'écran");
+  assert.ok(boites.listeBas <= boites.champHaut + 1 && boites.listeHaut >= 0 && boites.droite <= boites.largeur, "la liste est au-dessus du champ, dans l'écran");
+  const ligne8 = await liste8.getByRole("option").first().boundingBox();
+  assert.ok(ligne8.height >= 44, `ligne tactile de ${ligne8.height} px`);
+  await vue(tel8, "arobase");
+  await liste8.getByRole("option", { name: /Bruno/ }).tap();
+  assert.equal(await champ8.inputValue(), "@Bruno Kouassi-Delacroix ");
+  assert.ok(await champ8.evaluate((e) => document.activeElement === e), "le champ garde le focus");
+  await tel8.context().close();
 
   // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
   await ordi.goto(`${s.base}/bloquer/${bruno2.id}`);
