@@ -1122,6 +1122,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     rendreMessages();
     descendre();
     marquerLu();
+    // Avec une souris, on écrit tout de suite ; au doigt, le clavier ne s'ouvre pas tout seul.
+    if (!saisie.hidden && matchMedia("(pointer: fine)").matches) champ.focus({ preventScroll: true });
   }
 
   rendreListe();

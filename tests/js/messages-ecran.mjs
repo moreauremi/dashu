@@ -39,8 +39,11 @@ async function entrer(email, options) {
   await p.fill("input[name=password]", MDP);
   await Promise.all([p.waitForNavigation(), p.click("button[type=submit]")]);
   await p.goto(`${s.base}/messages`);
-  await p.click('form[action="/messages/accord"] button');
-  await p.locator('form[action="/messages/accord"]').waitFor({ state: "detached", timeout: 10000 });
+  // L'accord se donne une fois par compte.
+  if (await p.locator('form[action="/messages/accord"]').count()) {
+    await p.click('form[action="/messages/accord"] button');
+    await p.locator('form[action="/messages/accord"]').waitFor({ state: "detached", timeout: 10000 });
+  }
   return p;
 }
 const api = (p, methode, chemin, corps) =>
@@ -195,6 +198,16 @@ try {
     assert.ok(ratio >= 4.5, `réaction à ${ratio.toFixed(2)} pour 1, thème ${scheme}`);
   }
   await ordi.emulateMedia({ colorScheme: "light" });
+
+  // Défaut 9 : avec une souris, le curseur est dans le champ à l'ouverture ; au doigt, rien ne s'ouvre tout seul.
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  assert.ok(await champ.evaluate((e) => e === document.activeElement), "souris : champ actif à l'ouverture");
+  const tel = await entrer(ALINE, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await tel.goto(`${s.base}/messages/${id}`);
+  await tel.locator(".msg-saisie textarea").waitFor();
+  assert.ok(!(await tel.locator(".msg-saisie textarea").evaluate((e) => e === document.activeElement)), "doigt : champ pas actif");
+  await tel.context().close();
 
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
