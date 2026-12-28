@@ -5,6 +5,8 @@
 //! définitivement (avec confirmation), vider : sur le site seulement.
 //! L'ancienne adresse, `/settings/trash`, y mène.
 
+use std::collections::HashMap;
+
 use askama::Template;
 use axum::extract::{Path, State};
 use axum::response::Response;
@@ -43,15 +45,20 @@ pub struct Entry {
     /// En lecture seule pour ce compte (ou un dossier qui en a emporté un) :
     /// ni restauré, ni effacé par lui.
     pub ferme: bool,
+    /// Supprimé, dans un espace de ce compte, par quelqu'un qui n'y a plus accès.
+    pub ancien: bool,
     /// À un autre (ou un dossier qui a emporté son travail) : ce compte ne
     /// l'efface pas.
     pub garde: bool,
 }
 
 impl Entry {
-    /// « Vider » n'efface que ce qu'on a supprimé soi-même, et le droit de le faire.
+    /// « Vider » n'efface que ce qu'on a supprimé soi-même, ou qu'un ancien
+    /// membre a jeté dans un espace à soi (il compte dans la place du
+    /// propriétaire), et qu'on a le droit d'effacer. Jamais ce qu'un membre
+    /// encore là a supprimé.
     fn a_vider(&self, user: i64) -> bool {
-        self.by == Some(user) && !self.garde
+        (self.by == Some(user) || self.ancien) && !self.garde
     }
 
     pub fn kind_key(&self) -> &'static str {
@@ -124,6 +131,24 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
 
     let cut = crate::registry::cut(db, user).await?;
     let gardes = crate::verrou::corbeille(db, user).await?;
+    // Les espaces du compte, et leurs membres.
+    let mut a_moi: HashMap<i64, Vec<i64>> = HashMap::new();
+    let lignes: Vec<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT s.id, m.user_id FROM spaces s LEFT JOIN space_members m ON m.space_id = s.id
+          WHERE s.user_id = ?",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    for (space, membre) in lignes {
+        a_moi.entry(space).or_default().extend(membre);
+    }
+    let ancien = |space: i64, by: Option<i64>| {
+        by != Some(user)
+            && a_moi
+                .get(&space)
+                .is_some_and(|membres| by.is_none_or(|by| !membres.contains(&by)))
+    };
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(kind) = Kind::from_key(&row.kind) else {
@@ -170,6 +195,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
             via: row.via.unwrap_or_else(|| super::VIA_SITE.to_string()),
             deleted_at: row.deleted_at,
             contents,
+            ancien: ancien(row.space_id, row.by),
             ferme: row.op.is_some_and(|op| gardes.get(&op) == Some(&true)),
             garde: row.op.is_some_and(|op| gardes.contains_key(&op)),
         });
@@ -196,6 +222,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
                 via: t.deleted_via.unwrap_or_else(|| super::VIA_SITE.to_string()),
                 deleted_at: t.deleted_at,
                 contents: String::new(),
+                ancien: ancien(t.space_id, t.deleted_by),
                 ferme: false,
                 garde: t.garde,
             });
@@ -275,9 +302,10 @@ struct TrashPage {
     filters: Vec<Filter>,
     /// Cette page, filtre compris : on y revient après une action.
     here: String,
-    /// Éléments que « Vider » effacerait (ceux qu'on a supprimés soi-même et
-    /// qu'on a le droit d'effacer), et les autres, qui restent.
+    /// Éléments que « Vider » effacerait ([`Entry::a_vider`]), ceux d'entre eux
+    /// qu'un ancien membre a supprimés, et les autres, qui restent.
     mine: usize,
+    anciens: usize,
     others: usize,
     keep_days: i64,
 }
@@ -290,8 +318,12 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
     let visible = visible(&ctx, &state.db).await?;
     let mine = visible.iter().filter(|e| e.a_vider(ctx.user.id)).count();
     let others = visible.len() - mine;
+    let anciens = visible
+        .iter()
+        .filter(|e| e.ancien && e.a_vider(ctx.user.id))
+        .count();
     // Chaque espace garde sa corbeille selon le réglage de son propriétaire.
-    let mut keep = std::collections::HashMap::new();
+    let mut keep = HashMap::new();
     for entry in &visible {
         if let std::collections::hash_map::Entry::Vacant(slot) = keep.entry(entry.space_id) {
             slot.insert(super::days_of_space(&state.db, entry.space_id).await?);
@@ -356,6 +388,7 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
             None => PLACE.to_string(),
         },
         mine,
+        anciens,
         others,
         keep_days: ctx.user.trash_days,
         shell: ctx.shell("files").await?,
@@ -457,14 +490,14 @@ pub async fn erase(
 }
 
 /// `POST /settings/trash/empty` : vide la corbeille de ce qu'on y a mis
-/// soi-même.
+/// soi-même, et de ce que d'anciens membres ont laissé dans ses espaces.
 pub async fn empty(
     ctx: Ctx,
     State(state): State<AppState>,
     axum::Form(form): axum::Form<BackForm>,
 ) -> AppResult<Response> {
     // Ce que montre la corbeille ouverte (l'espace de l'onglet, ou tout
-    // depuis Perso), et seulement ce qu'on a supprimé soi-même.
+    // depuis Perso), et seulement ce que « Vider » efface.
     let mut count = 0;
     for entry in visible(&ctx, &state.db).await? {
         if entry.a_vider(ctx.user.id) {

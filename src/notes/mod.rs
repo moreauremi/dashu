@@ -1117,7 +1117,7 @@ pub async fn move_to_space(
     axum::Form(form): axum::Form<MoveForm>,
 ) -> AppResult<Response> {
     let folder = folders::parse_id(form.folder_id.as_deref())?;
-    let (target, folder, carried) = ranger(&ctx, &state.db, id, form.space_id, folder).await?;
+    let (target, folder, carried) = ranger(&ctx, &state, id, form.space_id, folder).await?;
     let mut message = match folder {
         Some(_) => format!(
             "Note rangée dans {}",
@@ -1141,14 +1141,14 @@ pub async fn move_to_space(
 /// dossier et le nombre d'images qui l'ont suivie.
 async fn ranger<'a>(
     ctx: &'a Ctx,
-    db: &SqlitePool,
+    state: &AppState,
     id: i64,
     space_id: i64,
     folder: Option<i64>,
 ) -> AppResult<(&'a crate::spaces::Space, Option<i64>, usize)> {
     // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
     let target = ctx.space_by_id(space_id).ok_or(AppError::NotFound)?;
-    let mut tx = verrou::ecrire(db, ctx.user.id, Element::Note(id)).await?;
+    let mut tx = verrou::ecrire(&state.db, ctx.user.id, Element::Note(id)).await?;
     verrou::retirer(&mut *tx, ctx.user.id, Sorte::Note, id, Some(target.id)).await?;
     let folder = folders::target(&mut *tx, ctx.user.id, target.id, folder).await?;
     // L'espace d'où elle part : ses images la suivent (voir `carry_images`).
@@ -1174,7 +1174,7 @@ async fn ranger<'a>(
         return Err(AppError::NotFound);
     }
     tx.commit().await?;
-    let carried = carry_images(db, ctx.user.id, id, from, target.id, folder).await?;
+    let carried = carry_images(state, ctx.user.id, id, from, target.id, folder).await?;
     Ok((target, folder, carried))
 }
 
@@ -1205,16 +1205,18 @@ pub fn attachments(body: &str) -> Vec<i64> {
 /// membre du nouvel espace qui n'a pas accès à l'ancien verrait des images
 /// cassées. Un fichier suit s'il est encore dans l'espace de départ et
 /// qu'aucune autre note de cet espace ne l'affiche ; il va dans le dossier
-/// de la note. Le fichier d'un autre membre ne bouge pas. Rend le
-/// nombre de fichiers déplacés.
+/// de la note. Le fichier d'un autre membre ne bouge pas, ni celui qui n'a pas
+/// la place d'arriver (la note, elle, se range toujours). Rend le nombre de
+/// fichiers déplacés.
 pub(crate) async fn carry_images(
-    db: &SqlitePool,
+    state: &AppState,
     user: i64,
     note: i64,
     from: i64,
     to: i64,
     folder: Option<i64>,
 ) -> AppResult<usize> {
+    let db = &state.db;
     if from == to {
         return Ok(0);
     }
@@ -1249,9 +1251,9 @@ pub(crate) async fn carry_images(
         .fetch_optional(db)
         .await?;
         if here.is_some() {
-            match crate::files::move_into(db, user, id, to, folder).await {
+            match crate::files::move_into(state, user, id, to, folder).await {
                 Ok(_) => carried += 1,
-                Err(AppError::Protege(_)) => {}
+                Err(AppError::Protege(_) | AppError::TooLarge(_)) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -1373,7 +1375,7 @@ pub async fn set_folder(
     let folder = folders::parse_id(form.folder_id.as_deref())?;
     let (space, folder) = match form.space_id {
         Some(space) => {
-            let (space, folder, _) = ranger(&ctx, &state.db, id, space, folder).await?;
+            let (space, folder, _) = ranger(&ctx, &state, id, space, folder).await?;
             (space.id, folder)
         }
         None => file_in_folder(&state.db, ctx.user.id, id, folder).await?,

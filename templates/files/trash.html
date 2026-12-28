@@ -66,10 +66,11 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {#- « Vider » n'efface que ce qu'on a supprimé soi-même : dans un espace
-        partagé, ce que les autres membres ont supprimé reste restaurable. -#}
+    {#- « Vider » n'efface que ce qu'on a supprimé soi-même, ou qu'un ancien
+        membre a jeté dans un espace à soi : ce que les autres membres ont
+        supprimé reste restaurable. -#}
     {% if mine > 0 %}
-    <form class="trash-foot" method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 autre élément reste.{% else if others > 1 %} {{ others }} autres éléments restent.{% endif %}">
+    <form class="trash-foot" method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if anciens == 0 %}{% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %}{% else if mine == 1 %}1 élément supprimé par un ancien membre sera effacé{% else if anciens == mine %}{{ mine }} éléments supprimés par d'anciens membres seront effacés{% else %}{{ mine }} éléments, dont {{ anciens }} supprimé{% if anciens > 1 %}s{% endif %} par d'anciens membres, seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 autre élément reste.{% else if others > 1 %} {{ others }} autres éléments restent.{% endif %}">
       <input type="hidden" name="next" value="{{ here }}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Vider la corbeille</button>
     </form>

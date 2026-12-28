@@ -434,6 +434,8 @@ async fn tout_s_exporte_ou_se_dit_et_rien_ne_reste_apres_la_suppression() {
         .filter(|(colonne, _)| colonne != "stripe_orphelins.client_stripe")
         // Un texte chiffré ou une empreinte de mot de passe peut contenir « zq » par hasard.
         .filter(|(_, texte)| !texte.starts_with("c1:") && !texte.starts_with("$argon2"))
+        // Un identifiant de session (celle d'Alice reste) est tiré au sort, lui aussi.
+        .filter(|(colonne, _)| colonne != "sessions.id" && colonne != "user_sessions.session_id")
         .filter(|(_, texte)| {
             texte.contains(&numero)
                 || texte.contains("zq")

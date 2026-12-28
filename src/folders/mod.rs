@@ -22,6 +22,7 @@ use sqlx::{SqliteExecutor, SqlitePool};
 
 use crate::AppState;
 use crate::auth::session::Ctx;
+use crate::files::quota;
 use crate::spaces::Space;
 use crate::time;
 use crate::verrou::{self, Element, Sorte};
@@ -672,11 +673,12 @@ pub async fn move_folder(
         .as_deref()
         .map(|n| web::local_path(Some(n)).to_string())
         .unwrap_or_else(|| view_url(&target.slug, parent_id));
-    match move_to(&state.db, user, id, target, parent_id).await {
+    match move_to(&state, user, id, target, parent_id).await {
         Ok(Moved::Same) => {}
         Ok(Moved::Done(message)) => ctx.flash_ok(message).await?,
         // Le glisser recharge la page sans lire la réponse : le refus s'y dit.
-        Ok(Moved::Refused(message)) | Err(AppError::Protege(message)) => {
+        Ok(Moved::Refused(message))
+        | Err(AppError::Protege(message) | AppError::TooLarge(message)) => {
             ctx.flash_error(message).await?
         }
         Err(autre) => return Err(autre),
@@ -699,14 +701,16 @@ pub(crate) enum Moved {
 /// sous-dossiers, à la racine d'un espace accessible (`target`) ou dans un
 /// dossier de cet espace. 404 si le dossier ou le dossier de destination
 /// n'est pas accessible, [`AppError::Protege`] si le compte n'a pas le droit de
-/// le sortir de son espace. Aussi pour l'API.
+/// le sortir de son espace, 413 si la place manque pour ses fichiers
+/// ([`quota::deplacement`]). Aussi pour l'API.
 pub(crate) async fn move_to(
-    db: &SqlitePool,
+    state: &AppState,
     user: i64,
     id: i64,
     target: &Space,
     parent_id: Option<i64>,
 ) -> AppResult<Moved> {
+    let db = &state.db;
     // Verrou d'écriture pris d'entrée : l'accès et l'arbre lus ici valent encore
     // au moment d'écrire.
     let mut tx = crate::files::quota::begin(db).await?;
@@ -762,6 +766,15 @@ pub(crate) async fn move_to(
 
     if target.id != folder.space_id {
         verrou::retirer_dossier(&mut *tx, user, id, true, verrou::SORTIR).await?;
+        let dossiers: Vec<i64> = std::iter::once(id).chain(subs.iter().copied()).collect();
+        let fichiers: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM files WHERE folder_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(serde_json::json!(dossiers).to_string())
+        .fetch_all(&mut *tx)
+        .await?;
+        let defaut = quota::defaut(state);
+        quota::deplacement(&mut tx, user, &fichiers, target.id, defaut).await?;
     }
     sqlx::query!(
         "UPDATE folders SET space_id = ?, parent_id = ? WHERE id = ?",
@@ -840,7 +853,7 @@ pub(crate) async fn move_to(
             .await?
             {
                 carried += crate::notes::carry_images(
-                    db,
+                    state,
                     user,
                     note,
                     folder.space_id,

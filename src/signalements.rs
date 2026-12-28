@@ -1302,7 +1302,7 @@ async fn appliquer(
         }
         "retirer" => {
             let fait = match (genre.as_str(), space) {
-                ("note", Some(space)) => retirer_note(db, cible, space, signale_le).await?,
+                ("note", Some(space)) => retirer_note(state, cible, space, signale_le).await?,
                 ("espace", _) => retirer_espace(db, cible, vise, signale_le).await?,
                 ("agenda", Some(space)) => retirer_agenda(db, cible, space, signale_le).await?,
                 ("message", _) => messagerie::retirer_signale(state, cible).await?,
@@ -1381,7 +1381,8 @@ async fn appliquer(
 /// Sort une note de l'espace partagé : elle va dans le Perso de son auteur.
 /// Une note plus récente que le signalement a repris le numéro d'une note
 /// effacée : on n'y touche pas.
-async fn retirer_note(db: &SqlitePool, note: i64, space: i64, signale_le: i64) -> AppResult<bool> {
+async fn retirer_note(state: &AppState, note: i64, space: i64, signale_le: i64) -> AppResult<bool> {
+    let db = &state.db;
     let trouve: Option<(i64, i64)> = sqlx::query_as(
         "SELECT n.user_id, p.id FROM notes n
            JOIN spaces p ON p.user_id = n.user_id AND p.slug = 'perso'
@@ -1409,7 +1410,7 @@ async fn retirer_note(db: &SqlitePool, note: i64, space: i64, signale_le: i64) -
     .fetch_one(db)
     .await?;
     if acces {
-        crate::notes::carry_images(db, auteur, note, space, perso, None).await?;
+        crate::notes::carry_images(state, auteur, note, space, perso, None).await?;
     }
     Ok(true)
 }
