@@ -263,7 +263,8 @@ async fn l_acces_donne_ouvre_en_lecture_et_rien_de_plus_dans_la_page() {
             "default-src 'none'; sandbox"
         );
     }
-    // Une partie, une partie impossible, un refus : rien ne reste non plus.
+    // Une partie, une partie impossible : rien ne reste non plus. Un refus est
+    // la page « introuvable » de tout le site, qui ne dit rien du fichier.
     for (id, partie, statut) in [
         (fichier, "bytes=0-3", StatusCode::PARTIAL_CONTENT),
         (fichier, "bytes=9999-", StatusCode::RANGE_NOT_SATISFIABLE),
@@ -274,7 +275,14 @@ async fn l_acces_donne_ouvre_en_lecture_et_rien_de_plus_dans_la_page() {
                 .get_range(&format!("/messages/acces/files/{id}/raw"), partie)
                 .await;
         assert_eq!(r.status, statut);
-        sans_trace(&r);
+        if statut == StatusCode::NOT_FOUND {
+            assert!(
+                r.body.contains("Cette page n'existe pas, ou plus.")
+                    || r.body.contains("Cette page n&#39;existe pas, ou plus.")
+            );
+        } else {
+            sans_trace(&r);
+        }
     }
     // La page ordinaire d'un membre garde ses durées.
     let r = p.c.alice.get(&format!("/files/{fichier}/raw")).await;

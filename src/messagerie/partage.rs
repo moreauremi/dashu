@@ -447,7 +447,7 @@ fn eteint(ctx: &Ctx, element: Element) -> bool {
     })
 }
 
-/// Un accès se retire : rien n'en reste dans le navigateur, refus compris.
+/// Un accès se retire : rien n'en reste dans le navigateur.
 fn sans_trace(reponse: AppResult<Response>) -> Response {
     let mut reponse = reponse.into_response();
     reponse.headers_mut().insert(
