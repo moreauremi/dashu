@@ -98,6 +98,25 @@ try {
   });
   assert.equal(dehors, 0, "du texte caché sort du fil");
 
+  // Défaut 2 : « Supprimer pour tout le monde » demande un second toucher ; le premier ne touche à rien.
+  const actions = ordi.locator("dialog[data-actions]");
+  const ouvrirActions = async (quoi) => {
+    await ordi.locator(`.msg-plus[aria-label^="Actions sur ${quoi}"]`).last().click({ force: true });
+    await actions.waitFor({ state: "visible" });
+  };
+  await ouvrirActions("ton message");
+  const supprimer = actions.getByRole("button", { name: /Supprimer pour tout le monde/ });
+  await supprimer.click();
+  assert.match(await actions.innerText(), /Toucher encore pour supprimer/);
+  assert.ok(await actions.isVisible(), "la feuille reste ouverte après le premier toucher");
+  let derniers = (await api(ordi, "GET", `/conversations/${id}`)).messages;
+  assert.equal(derniers.at(-1).deleted, false, "rien n'est supprimé au premier toucher");
+  await actions.getByRole("button", { name: /Toucher encore pour supprimer/ }).click();
+  await actions.waitFor({ state: "hidden" });
+  await ordi.getByText("Message supprimé").last().waitFor();
+  derniers = (await api(ordi, "GET", `/conversations/${id}`)).messages;
+  assert.equal(derniers.at(-1).deleted, true, "supprimé au second toucher");
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {

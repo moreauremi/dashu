@@ -725,6 +725,19 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   const rangee = (texte, faire, danger) =>
     el("button", { class: danger ? "ios-row msg-danger" : "ios-row", type: "button", onclick: faire }, libelle(texte));
+  /** Un geste qui ne se défait pas : le premier toucher pose la question, le second agit. */
+  function rangeeSure(texte, question, faire) {
+    const r = rangee(
+      texte,
+      () => {
+        if (r.dataset.sur) return faire();
+        r.dataset.sur = "1";
+        r.querySelector(".ios-n").textContent = question;
+      },
+      true,
+    );
+    return r;
+  }
   const lien = (texte, href) => el("a", { class: "ios-row", href }, libelle(texte));
   const groupe = (...rangees) => el("div", { class: "sheet-group" }, ...rangees);
 
@@ -768,7 +781,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         ouvert && rangee("Répondre", puis(() => preparer(m, "repondre"))),
         rangee("Copier le texte", puis(copier)),
         mien && ouvert && rangee("Modifier", puis(() => preparer(m, "modifier"))),
-        mien && rangee("Supprimer pour tout le monde", puis(supprimer), true),
+        mien && rangeeSure("Supprimer pour tout le monde", "Toucher encore pour supprimer", puis(supprimer)),
         !mien && lien("Signaler ce message", `/signaler/message/${m.id}`),
       ),
     );
@@ -799,21 +812,10 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       e.preventDefault();
       agir("PATCH", "", () => ({ title: nom.value }))();
     };
-    // Quitter ne se défait pas : le second toucher confirme.
-    const quitter = rangee(
-      "Quitter le groupe",
-      async () => {
-        const texte = quitter.querySelector(".ios-n");
-        if (!quitter.dataset.sur) {
-          quitter.dataset.sur = "1";
-          texte.textContent = "Toucher encore pour quitter";
-          return;
-        }
-        d.close();
-        if ((await tenter(() => api("POST", `/conversations/${ouverte}/leave`))) === null) location.assign("/messages");
-      },
-      true,
-    );
+    const quitter = rangeeSure("Quitter le groupe", "Toucher encore pour quitter", async () => {
+      d.close();
+      if ((await tenter(() => api("POST", `/conversations/${ouverte}/leave`))) === null) location.assign("/messages");
+    });
     const inviterQuelquun = () => {
       d.close();
       choisir(true);
