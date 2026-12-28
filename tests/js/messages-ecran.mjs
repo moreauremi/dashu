@@ -105,10 +105,10 @@ try {
   await ordi.locator("ol[data-messages] > li.msg-m").nth(45).waitFor({ state: "attached" });
   const longue = await hauteur();
   assert.ok(longue <= courte + 1, `la page passe de ${courte} à ${longue} px avec 60 messages`);
-  // Le texte caché est positionné par rapport au fil (le fil peut défiler : il n'est pas « en bas » pour autant).
+  // Le texte caché est positionné dans le fil, par rapport à lui ou à un bloc qu'il contient (le fil peut défiler : il n'est pas « en bas » pour autant).
   const dehors = await ordi.evaluate(() => {
     const f = document.querySelector(".msg-defile");
-    return [...f.querySelectorAll(".sr-only")].filter((e) => e.offsetParent !== f).length;
+    return [...f.querySelectorAll(".sr-only")].filter((e) => !f.contains(e.offsetParent)).length;
   });
   assert.equal(dehors, 0, "du texte caché sort du fil");
 
@@ -286,6 +286,13 @@ try {
   assert.equal(e.nombre, 1);
   assert.equal(e.haut, 0, "en haut du fil");
   assert.ok(await ordi.locator("[data-anciens]").isVisible(), "« Messages plus anciens » donne la suite");
+  // Après les plus anciens, le trait est recalculé avec ce qui était lu à l'ouverture : il reste avant le premier non lu, pas en tête.
+  const avantTrait = () => ordi.evaluate(() => [...document.querySelectorAll("ol[data-messages] > li")].slice(0, [...document.querySelectorAll("ol[data-messages] > li")].indexOf(document.getElementById("nouveaux"))).filter((l) => l.matches(".msg-m")).length);
+  assert.equal(await avantTrait(), 0, "avant : le trait est en tête");
+  await ordi.locator("[data-anciens]").click();
+  await ordi.waitForFunction(() => document.querySelectorAll("ol[data-messages] > li.msg-m").length > 50);
+  assert.equal((await etat()).nombre, 1, "toujours un seul trait");
+  assert.ok((await avantTrait()) >= 1, "après les plus anciens : le trait est avant le premier non lu, plus bas");
   luApres(0); // tout lu : pas de trait
   await ordi.goto(`${s.base}/messages/${id}`);
   await champ.waitFor();
@@ -324,6 +331,7 @@ try {
   await ordi.evaluate(() => (document.querySelector(".msg-defile").scrollTop = 0));
   const bulle = ordi.locator(".msg-m:not(.mien) .msg-bulle").first();
   const repondre = ordi.locator(".msg-m:not(.mien) .msg-outil", { hasText: "Répondre" }).first();
+  assert.equal(await ordi.locator(".msg-outil:not([tabindex='-1'])").count(), 0, "un seul arrêt de Tab par message : « … »");
   await ordi.mouse.move(0, 0);
   assert.equal(await repondre.evaluate((e) => getComputedStyle(e.parentElement).opacity), "0", "outils cachés sans survol");
   await bulle.hover();
@@ -415,8 +423,46 @@ try {
   await actions.getByRole("button", { name: "Ajouter" }).click();
   await actions.getByRole("alert").filter({ hasText: "Revois la date." }).waitFor();
   await actions.getByRole("button", { name: "Fermer" }).click();
+  // Un second toucher pendant l'envoi ne crée pas de doublon.
+  const avantDouble = posts.filter((p) => p.url.includes("/tasks/quick")).length;
+  await ordi.route("**/tasks/quick", async (r) => {
+    await new Promise((fin) => setTimeout(fin, 600));
+    await r.continue();
+  });
+  await ordi.locator(".msg-m:not(.mien) .msg-plus").last().click({ force: true });
+  await actions.getByRole("button", { name: "En faire une tâche" }).click();
+  assert.equal(await actions.locator("input[name=title]").evaluate((e) => e === document.activeElement), true, "le focus est dans le champ Texte");
+  assert.equal(await actions.getAttribute("aria-label"), "En faire une tâche");
+  assert.match(await actions.locator("select[name=space_id] option:checked").innerText(), /Perso/, "Perso est choisi d'avance");
+  await actions.getByRole("button", { name: "Ajouter" }).dblclick();
+  await ordi.waitForTimeout(1500); // l'envoi dure 600 ms ; un doublon serait parti entre-temps
+  assert.equal(posts.filter((p) => p.url.includes("/tasks/quick")).length, avantDouble + 1, "un seul POST malgré le double toucher");
+  await ordi.unroute("**/tasks/quick");
+  // Un titre fait d'espaces est refusé ; un autre espace dit qui verra la tâche.
+  await ordi.locator(".msg-m:not(.mien) .msg-plus").last().click({ force: true });
+  await actions.getByRole("button", { name: "En faire une tâche" }).click();
+  await actions.locator("input[name=title]").fill("   ");
+  await actions.getByRole("button", { name: "Ajouter" }).click();
+  await actions.getByRole("alert").filter({ hasText: "Écris un texte." }).waitFor();
+  const autres = await actions.locator("select[name=space_id] option:not(:checked)").count();
+  if (autres) {
+    await actions.locator("select[name=space_id]").selectOption({ index: 1 });
+    await actions.getByText("Les membres de cet espace la verront.").waitFor();
+  }
+  await actions.getByRole("button", { name: "Fermer" }).click();
+  // Session finie : le serveur répond 401, l'écran ne dit pas « ajoutée ».
+  const fini = await entrer(ALINE, { viewport: { width: 1440, height: 900 } });
+  await fini.goto(`${s.base}/messages/${id}`);
+  await fini.locator(".msg-m:not(.mien) .msg-plus").last().click({ force: true });
+  await fini.locator("dialog[data-actions]").getByRole("button", { name: "En faire une tâche" }).click();
+  await fini.context().clearCookies();
+  await fini.locator("dialog[data-actions]").getByRole("button", { name: "Ajouter" }).click();
+  await fini.locator("dialog[data-actions]").getByRole("alert").filter({ hasText: "Ta session est terminée" }).waitFor();
+  assert.equal(await fini.getByText("Tâche ajoutée.").count(), 0, "pas de faux succès");
+  await fini.context().close();
   await ordi.goto(`${s.base}/tasks`);
   await ordi.getByText("Acheter le dessert pour le 31").first().waitFor();
+  assert.equal(await ordi.getByText(/Événement « .* » ajouté/).count(), 0, "le message du serveur ne ressort pas en double après le toast de l'écran");
   ordi.removeAllListeners("request");
 
   // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
@@ -443,6 +489,99 @@ try {
   });
   assert.ok(zone >= 44, `zone tactile d'une réaction : ${zone} px`);
   await doigt.context().close();
+
+  // Étape B, 7 : cartes dans le fil, avertissement avant l'envoi, « Joindre », barre qui ne recouvre ni l'heure ni le nom.
+  const poster = (p, chemin, corps) =>
+    p.evaluate(
+      async ([chemin, corps]) => {
+        const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+        const r = await fetch(chemin, { method: "POST", headers: { ...entetes, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+        if (!r.ok) throw new Error(`${chemin} : ${r.status}`);
+        return r.json();
+      },
+      [chemin, corps],
+    );
+  const note = await poster(ordi, "/notes", { title: "Compte rendu <b>du jeudi</b>", body_md: "x", space: "perso" });
+  const adresseNote = `${s.base}/notes/${note.id}`;
+  const lienTache = `${s.base}/tasks/999999`;
+  const semerTextes = (...textes) =>
+    sql(
+      s.dir,
+      textes
+        .map(
+          (texte, i) => `INSERT INTO messages (conversation_id, auteur_id, corps, cle, created_at)
+            VALUES (${id}, (SELECT id FROM users WHERE email = '${ALINE}'), '${texte}', 'carte-${note.id}-${i}', strftime('%s', 'now') + ${i});`,
+        )
+        .join("\n") + `UPDATE conversations SET dernier_at = strftime('%s', 'now') WHERE id = ${id};`,
+    );
+  semerTextes(`Voici ${adresseNote}`, "Dehors https://exemple.test/notes/1", `Avec requête ${adresseNote}?a=1`, `Une tâche ${lienTache}`);
+  const demandesCartes = [];
+  ordi.on("request", (r) => r.url().includes("/messages/api/cards") && demandesCartes.push(new URL(r.url())));
+  await ordi.goto(`${s.base}/messages/${id}`);
+  const carte = ordi.locator("a.msg-carte").first();
+  await carte.waitFor();
+  assert.equal(await carte.locator(".msg-carte-titre").innerText(), "Compte rendu <b>du jeudi</b>", "le titre est du texte");
+  assert.equal(await carte.locator("b b, .msg-carte-titre *").count(), 0, "aucune balise dans le titre");
+  assert.equal(await carte.locator(".msg-carte-genre").innerText(), "Note");
+  assert.ok((await carte.locator(".msg-carte-espace").innerText()).length > 0, "l'espace est dit");
+  await ordi.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette tâche" }).waitFor();
+  assert.equal(demandesCartes.length, 1, "un seul appel pour tout le fil");
+  assert.equal(demandesCartes[0].searchParams.get("links"), `/notes/${note.id} /tasks/999999`, "seuls les liens de Survol sans ? ni # partent, sans doublon");
+  for (const texte of ["https://exemple.test/notes/1", "?a=1"]) {
+    assert.equal(await ordi.locator(".msg-texte", { hasText: texte }).locator("a").count(), 0, `reste du texte : ${texte}`);
+  }
+  await ecrire(bruno, "Bien reçu");
+  await ordi.getByText("Bien reçu").waitFor();
+  assert.equal(demandesCartes.length, 1, "pas de nouvel appel à chaque relecture du fil");
+  // Chez Bruno : la note n'est pas à lui ; une phrase vraie dans tous les cas, jamais « pas partagé ».
+  await bruno.goto(`${s.base}/messages/${id}`);
+  const refus = bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette note" });
+  await refus.waitFor();
+  assert.equal(await bruno.getByText(/partagé/i).count(), 0, "on ne dit pas que la note existe");
+  // 429 : le lien simple d'aujourd'hui.
+  await ordi.route("**/messages/api/cards*", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "5" }, contentType: "application/json", body: '{"error":"Trop de recherches"}' }));
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await ordi.locator("a.msg-lien", { hasText: "Note de Survol" }).first().waitFor();
+  assert.equal(await ordi.locator(".msg-carte").count(), 0, "sans réponse, pas de carte");
+  await ordi.unroute("**/messages/api/cards*");
+  // Avant l'envoi : un avertissement qui nomme ceux qui ne pourront pas ouvrir la note ; rien pour un lien extérieur.
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  const avertir = ordi.locator(".msg-avertir");
+  await champ.fill(`Regarde ${adresseNote}`);
+  await avertir.waitFor({ state: "visible" });
+  assert.equal(await avertir.innerText(), "Bruno ne peut pas ouvrir cette note");
+  await champ.fill("");
+  await avertir.waitFor({ state: "hidden" });
+  const avant = demandesCartes.length;
+  await champ.fill("Regarde https://exemple.test/notes/1");
+  await ordi.waitForTimeout(700);
+  assert.equal(demandesCartes.length, avant, "un lien extérieur ne part pas au serveur");
+  assert.ok(await avertir.isHidden(), "rien à signaler");
+  await champ.fill("");
+  // « Joindre » : on cherche, on touche, le lien simple s'ajoute au message.
+  await ordi.getByRole("button", { name: /Joindre une note/ }).click();
+  await actions.getByRole("searchbox").fill("Compte rendu");
+  const resultat = actions.getByRole("button", { name: /Compte rendu/ });
+  await resultat.waitFor();
+  assert.ok(!(await resultat.innerText()).includes("\u0001"), "les marques de recherche ne sont pas affichées");
+  await resultat.click();
+  assert.equal(await champ.inputValue(), adresseNote, "le lien simple est ajouté au champ");
+  await avertir.waitFor({ state: "visible" });
+  await champ.fill("");
+  // La barre au survol ne recouvre ni l'heure ni le nom.
+  await ordi.locator(".msg-m:not(.mien):not(.suite) .msg-bulle").last().hover();
+  const chevauche = await ordi.evaluate(() => {
+    const m = [...document.querySelectorAll(".msg-m:not(.mien):not(.suite)")].at(-1);
+    const [a, b] = [m.querySelector(".msg-outils").getBoundingClientRect(), m.querySelector(".msg-nom").getBoundingClientRect()];
+    const fil = document.querySelector(".msg-defile").getBoundingClientRect();
+    const nom = document.createRange();
+    nom.selectNodeContents(m.querySelector(".msg-nom"));
+    const texte = nom.getBoundingClientRect();
+    return { recouvre: a.left < texte.right && a.right > texte.left && a.top < texte.bottom && a.bottom > texte.top, dehors: a.right > fil.right || a.left < fil.left, b: b.height };
+  });
+  assert.equal(chevauche.recouvre, false, "la barre ne recouvre pas l'heure ni le nom");
+  assert.equal(chevauche.dehors, false, "la barre reste dans le fil");
 
   // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
   await ordi.goto(`${s.base}/bloquer/${bruno2.id}`);

@@ -1700,4 +1700,23 @@ async fn bloquer_et_signaler_reviennent_a_la_conversation_et_citent_le_message()
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     assert!(!r.body.contains("première ligne"));
+
+    // Après avoir quitté un groupe, « Retour » ne mène plus à une conversation qui ne s'ouvre plus : le suivi, comme sans paramètre.
+    let g = groupe(&app, &mut aline, "Révisions", &[A2, A3]).await;
+    repondre(&mut bruno, g, true).await;
+    repondre(&mut intrus, g, true).await;
+    let mg = dire(&mut aline, g, "un mot de trop").await;
+    let page = bruno
+        .get(&format!("/signaler/message/{mg}?conversation={g}"))
+        .await
+        .body;
+    assert!(page.contains(&format!("href=\"/messages/{g}\"")));
+    bruno
+        .post_json(&format!("{API}/conversations/{g}/leave"), &json!(null))
+        .await;
+    let page = bruno
+        .get(&format!("/signaler/message/{mg}?conversation={g}"))
+        .await
+        .body;
+    assert!(!page.contains(&format!("href=\"/messages/{g}\"")));
 }
