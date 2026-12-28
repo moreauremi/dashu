@@ -614,7 +614,7 @@ async fn vider_ne_touche_pas_aux_suppressions_des_autres() {
     let emptied = alice
         .post(
             "/settings/trash/empty",
-            &[("next", "/files?dossier=corbeille")],
+            &[("next", "/files?dossier=corbeille"), ("annonce", "1")],
         )
         .await;
     let page = alice.follow(emptied).await;

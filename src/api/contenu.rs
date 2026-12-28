@@ -567,7 +567,7 @@ pub(crate) async fn file_update(
             None if target.is_some() => None,
             None => current.folder,
         };
-        files::move_into(db, user.id, id, space, folder).await?;
+        files::move_into(state, user.id, id, space, folder).await?;
     }
     if let Some(name) = changes.name.as_deref()
         && files::rename_to(db, user.id, id, name).await?.is_none()
@@ -834,15 +834,16 @@ pub(crate) async fn update_folder(
     payload: Result<Json<FolderChanges>, JsonRejection>,
 ) -> ApiResult<Json<FolderOut>> {
     let Json(changes) = payload?;
-    Ok(Json(folder_update(&state.db, &user, id, changes).await?))
+    Ok(Json(folder_update(&state, &user, id, changes).await?))
 }
 
 pub(crate) async fn folder_update(
-    db: &SqlitePool,
+    state: &AppState,
     user: &ApiUser,
     id: i64,
     changes: FolderChanges,
 ) -> ApiResult<FolderOut> {
+    let db = &state.db;
     let folder = folders::find(db, user.id, id)
         .await?
         .ok_or_else(|| ApiError::not_found("dossier"))?;
@@ -862,7 +863,7 @@ pub(crate) async fn folder_update(
         };
         let parent = changes.parent.flatten();
         if let folders::Moved::Refused(message) =
-            folders::move_to(db, user.id, id, &space, parent).await?
+            folders::move_to(state, user.id, id, &space, parent).await?
         {
             return Err(ApiError::bad_request(message));
         }

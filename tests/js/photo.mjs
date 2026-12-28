@@ -216,7 +216,7 @@ try {
   await t.p.evaluate(() => {
     window.__essais = 0;
     window.dashuUpload = async () => {
-      if (++window.__essais === 1) throw new Error("réseau");
+      if (++window.__essais === 1) throw new Error("Ce groupe est plein.");
       return 12;
     };
   });
@@ -228,6 +228,7 @@ try {
     data.items.add(new File([blob], "schema.png", { type: "image/png" }));
     document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   });
+  await t.p.getByText("Échec : schema.png. Ce groupe est plein.").waitFor(); // la raison du serveur
   await t.p.getByRole("button", { name: "Réessayer" }).click();
   await t.p.waitForSelector(".ed-image");
   assert.equal(await t.md(), "Un![schema.png](/files/12/raw#40x20)");

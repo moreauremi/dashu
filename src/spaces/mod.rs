@@ -2137,13 +2137,41 @@ pub async fn remove(
 }
 
 /// Un membre quitte l'espace. Le propriétaire, lui, le supprime ou
-/// l'archive. Aussi pour l'API.
+/// l'archive ; il est prévenu si des fichiers restent, qui comptent désormais
+/// dans sa place. Aussi pour l'API.
 pub(crate) async fn leave_space(state: &AppState, user_id: i64, space: &Space) -> AppResult<()> {
     if space.mine {
         return Err(AppError::Forbidden);
     }
+    let laisses = fichiers_par_membre(&state.db, space.id)
+        .await?
+        .remove(&user_id);
     remove_member(&state.db, space.id, user_id).await?;
     state.live.acces_perdu(&state.db, user_id).await;
+    if let Some((n, octets, _)) = laisses {
+        let (first, last): (String, String) =
+            sqlx::query_as("SELECT first_name, last_name FROM users WHERE id = ?")
+                .bind(user_id)
+                .fetch_one(&state.db)
+                .await?;
+        let nom = nom_du_compte(&state.db, user_id, &first, &last).await?;
+        let taille = files::quota::size_label(octets);
+        crate::push::send_later(
+            state,
+            space.owner_id,
+            crate::push::Kind::Invitations,
+            crate::push::Payload {
+                title: format!("{nom} a quitté « {} »", space.name),
+                body: if n == 1 {
+                    format!("Son fichier ({taille}) reste et compte dans ta place.")
+                } else {
+                    format!("Ses {n} fichiers ({taille}) restent et comptent dans ta place.")
+                },
+                url: members_url(space.id),
+                tag: format!("membre-{}-{user_id}", space.id),
+            },
+        );
+    }
     Ok(())
 }
 

@@ -1185,6 +1185,13 @@ async fn import(
                 }
                 Err(error) => anyhow::bail!("espace d'une conversion : {error:?}"),
             }
+            match files::quota::arrivee(&mut tx, job.user_id, space_id, files.default_quota_bytes)
+                .await
+            {
+                Ok(()) => {}
+                Err(AppError::TooLarge(message)) => return Ok(Err(message)),
+                Err(error) => anyhow::bail!("place d'une conversion : {error:?}"),
+            }
         }
         let folder_id = source
             .as_ref()
@@ -1570,6 +1577,10 @@ pub(crate) async fn replace_with_result(
     // (effacé de toute façon au bout de 24 heures) est effacé.
     let to_trash = source.expires_at.is_none();
     if to_trash {
+        // La copie se range à côté de l'original : la place se vérifie comme pour
+        // tout fichier rangé.
+        let defaut = files.default_quota_bytes;
+        files::quota::deplacement(&mut tx, who.user, &[result_id], source.space_id, defaut).await?;
         // La copie prend aussi son réglage « Lecture seule ».
         sqlx::query(
             "UPDATE files SET lecture_seule = (SELECT lecture_seule FROM files WHERE id = ?)

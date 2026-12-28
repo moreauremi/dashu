@@ -49,6 +49,7 @@ src/files/mod.rs df633a4fbe8a : bouton « Remplacer l'original » : numéro d'un
 src/files/quota.rs 3a3c3348c868 : fichiers qui comptent chez le compte (fichiers_comptes!) : les siens là où il a accès, et ceux laissés dans ses propres espaces par un auteur parti ; taille et espace seulement, aucun nom
 src/files/quota.rs 693a18687c7d : place réservée par le Temporaire du compte lui-même (somme)
 src/files/quota.rs b3da6620ae79 : console dashu quota (Rémi) : somme de l'installation
+src/files/quota.rs 1173ea811bf9 : ranger des fichiers que l'appelant vient de contrôler : taille, et chez qui ils comptent avant et après ; rien n'est rendu, un refus ne nomme personne
 src/files/share.rs c431db834ba7 : liens d'un fichier : space_access, aucun nom rendu ; en lecture seule, ceux du compte seulement
 src/files/share.rs 8c0d114dc4a6 : créer un lien : plus strict que voir (rangé seulement ; dans une école, l'auteur ou le propriétaire de l'espace)
 src/files/share.rs 95006244e60b : créer un lien : booléen, juste après le contrôle ci-dessus
@@ -60,6 +61,7 @@ src/folders/mod.rs 6a32e13735ea : nombre de fichiers par dossier : space_access
 src/folders/mod.rs 5e88aadc7d57 : suppression d'un dossier du compte : ses fichiers remontent, rien n'est rendu
 src/folders/mod.rs 5bd006b55c7c : déplacement d'un dossier du compte : ses conversions suivent si leur auteur a accès à l'arrivée (space_access), rien n'est rendu
 src/folders/mod.rs ff5f210de038 : déplacement d'un dossier du compte : ses fichiers suivent, rien n'est rendu
+src/folders/mod.rs c44e3689f7ef : déplacement d'un dossier du compte : numéros de ses fichiers, pour vérifier la place, rien n'est rendu
 src/notes/mod.rs 0403a666da57 : images d'une note rangée ailleurs : numéro seulement, puis files::move_into refait le contrôle
 src/notes/mod.rs 2ba41133eef6 : noms de tags proposés : space_access
 src/onelife/clients/mod.rs 14da08a92b57 : fichiers du dossier d'un client : space_access
@@ -112,6 +114,7 @@ src/trash/mod.rs 2a26c37da573 : purge de la corbeille échue : clés à effacer 
 src/trash/mod.rs 9f8bb93c8569 : numéro d'opération d'un fichier de la corbeille, comparé à ceux que le compte voit par trash_access ; jamais rendu
 src/trash/page.rs 432fc1843a1e : liste de la corbeille : trash_access
 src/trash/page.rs 35a038e3a29e : ce qu'un dossier de la corbeille du compte a emporté : nombres seulement
+src/trash/page.rs 440825863c9b : opérations de corbeille, dans les espaces dont le compte est propriétaire, qui contiennent un élément d'un membre présent : numéros seulement
 src/verrou.rs 4bd6657cc764 : lecture seule d'un fichier : règle commune (fichier_visible!), booléen
 src/verrou.rs 4ff22ece75b2 : écrire le réglage : dans la transaction où verrou::verifier a contrôlé le fichier
 src/verrou.rs 9db6d12d8565 : dossiers des espaces rejoints par le compte (space_members) qui gardent le fichier d'un autre : numéros de dossiers, aucun fichier rendu

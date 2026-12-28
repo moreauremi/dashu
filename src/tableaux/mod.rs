@@ -228,6 +228,7 @@ pub struct Jete {
     pub space_id: i64,
     pub origin: String,
     pub color: String,
+    pub created_by: Option<i64>,
     pub deleted_by: Option<i64>,
     pub deleted_via: Option<String>,
     pub deleted_at: i64,
@@ -241,8 +242,8 @@ pub struct Jete {
 /// Les tableaux des corbeilles que le compte voit, titres déchiffrés.
 pub async fn jetes(db: &SqlitePool, user: i64) -> AppResult<Vec<Jete>> {
     let mut lignes: Vec<Jete> = sqlx::query_as(concat!(
-        "SELECT t.id, t.titre, s.id AS space_id, s.name AS origin, s.color, t.deleted_by,
-                t.deleted_via, t.deleted_at, u.first_name, u.last_name, ",
+        "SELECT t.id, t.titre, s.id AS space_id, s.name AS origin, s.color, t.created_by,
+                t.deleted_by, t.deleted_via, t.deleted_at, u.first_name, u.last_name, ",
         a_un_autre!("t", "created_by"),
         " AS garde
            FROM tableaux t JOIN trash_access a ON a.trash_id = t.space_id

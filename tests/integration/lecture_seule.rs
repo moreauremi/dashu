@@ -500,7 +500,10 @@ async fn la_corbeille_ne_rend_ni_n_efface_l_element_d_un_autre() {
         assert_eq!(statut, StatusCode::FORBIDDEN, "{genre} : {corps}");
     }
     // « Vider » saute ce qui n'est pas à lui.
-    let r = c.bob.post("/settings/trash/empty", &[]).await;
+    let r = c
+        .bob
+        .post("/settings/trash/empty", &[("annonce", "2")])
+        .await;
     assert!(!r.status.is_server_error(), "{}", r.status);
     assert_eq!(avant, etat(&c).await);
     let chemin = format!("/settings/trash/note/{}/restore", c.note);

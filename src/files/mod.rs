@@ -1306,15 +1306,8 @@ pub(crate) async fn keep_in(
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
     let db = &state.db;
-    let default_quota = state
-        .config
-        .files
-        .as_ref()
-        .map_or(crate::config::DEFAULT_QUOTA_BYTES, |f| {
-            f.default_quota_bytes
-        });
     let mut tx = quota::begin(db).await?;
-    let size = sqlx::query_scalar!(
+    sqlx::query_scalar!(
         "SELECT size FROM files WHERE id = ? AND user_id = ? AND expires_at IS NOT NULL",
         id,
         user
@@ -1323,10 +1316,7 @@ pub(crate) async fn keep_in(
     .await?
     .ok_or(AppError::NotFound)?;
     let folder = crate::folders::target(&mut *tx, user, space, folder).await?;
-    let usage = quota::usage(&mut *tx, user, default_quota).await?;
-    if !usage.fits(size) {
-        return Err(usage.full());
-    }
+    quota::deplacement(&mut tx, user, &[id], space, quota::defaut(state)).await?;
     sqlx::query!(
         "UPDATE files SET space_id = ?, folder_id = ?, expires_at = NULL
          WHERE id = ? AND user_id = ? AND expires_at IS NOT NULL",
@@ -1413,18 +1403,19 @@ pub(crate) async fn rename_to(
 }
 
 /// Range un fichier accessible (404 sinon) dans un espace accessible et un
-/// dossier de cet espace (`None` : sa racine). Rend le dossier. Aussi pour
-/// l'API.
+/// dossier de cet espace (`None` : sa racine). 413 si la place manque
+/// ([`quota::deplacement`]). Rend le dossier. Aussi pour l'API.
 pub(crate) async fn move_into(
-    db: &SqlitePool,
+    state: &AppState,
     user: i64,
     id: i64,
     space: i64,
     folder: Option<i64>,
 ) -> AppResult<Option<i64>> {
-    let mut tx = verrou::ecrire(db, user, Element::Fichier(id)).await?;
+    let mut tx = verrou::ecrire(&state.db, user, Element::Fichier(id)).await?;
     verrou::retirer(&mut *tx, user, Sorte::Fichier, id, Some(space)).await?;
     let folder = crate::folders::target(&mut *tx, user, space, folder).await?;
+    quota::deplacement(&mut tx, user, &[id], space, quota::defaut(state)).await?;
     let moved = sqlx::query(concat!(
         "UPDATE files SET space_id = ?2, folder_id = ?3 WHERE id = ?4 AND ",
         fichier_visible!()
@@ -1486,7 +1477,17 @@ pub async fn move_to_space(
     // L'espace cible doit être accessible à l'utilisateur, le dossier à cet espace.
     let target = ctx.space_by_id(form.space_id).ok_or(AppError::NotFound)?;
     let folder = crate::folders::parse_id(form.folder_id.as_deref())?;
-    let folder = move_into(&state.db, ctx.user.id, id, target.id, folder).await?;
+    let folder = match move_into(&state, ctx.user.id, id, target.id, folder).await {
+        // Le glisser recharge la page sans lire la réponse : le refus s'y dit.
+        Err(AppError::TooLarge(message)) => {
+            ctx.flash_error(message).await?;
+            return Ok(see_other(match form.next.as_deref() {
+                Some(next) => web::local_path(Some(next)),
+                None => "/files",
+            }));
+        }
+        autre => autre?,
+    };
     let mut message = match folder {
         Some(_) => format!(
             "Fichier rangé dans {}",
@@ -1672,9 +1673,12 @@ pub(crate) async fn open_upload(
     // deux ouvertures en parallèle ne passent pas à deux.
     let opened = async {
         let mut tx = quota::begin(&state.db).await?;
+        if for_tools == 0 {
+            quota::arrivee(&mut tx, user, space_id, files.default_quota_bytes).await?;
+        }
         let usage = quota::reserved(&mut *tx, user, files.default_quota_bytes).await?;
         if !usage.fits(size) {
-            return Ok(Err(usage));
+            return Err(usage.full());
         }
         sqlx::query!(
             "INSERT INTO uploads (id, user_id, space_id, folder_id, name, size, received, for_tools, created_at, updated_at)
@@ -1691,20 +1695,15 @@ pub(crate) async fn open_upload(
         )
         .execute(&mut *tx)
         .await?;
-        tx.commit().await.map(Ok)
+        tx.commit().await?;
+        Ok::<_, AppError>(())
     }
     .await;
-    match opened {
-        Ok(Ok(())) => Ok(id),
-        Ok(Err(usage)) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            Err(usage.full())
-        }
-        Err(error) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            Err(error.into())
-        }
+    if let Err(error) = opened {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(error);
     }
+    Ok(id)
 }
 
 #[derive(Deserialize)]
@@ -1988,6 +1987,7 @@ async fn finish(
                 .ok_or(AppError::NotFound)?;
         crate::folders::target(&mut *tx, user_id, space_id, folder_id).await?;
         if !for_tools {
+            quota::arrivee(&mut tx, user_id, space_id, files.default_quota_bytes).await?;
             let usage = quota::usage(&mut *tx, user_id, files.default_quota_bytes).await?;
             if !usage.fits(size) {
                 return Ok(Err(usage));

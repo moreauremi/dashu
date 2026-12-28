@@ -69,12 +69,12 @@ export function trailingParagraph() {
 const uploadKey = new PluginKey("uploads");
 
 /** Le repère d'un envoi : « Envoi de photo.jpg… », ou l'échec et ses deux boutons. */
-function repere({ name, refaire, retirer }) {
+function repere({ name, raison, refaire, retirer }) {
   const label = document.createElement("span");
   label.className = "ed-uploading";
   label.contentEditable = "false";
   label.setAttribute("role", "status");
-  label.textContent = refaire ? `Échec : ${name}. ` : `Envoi de ${name}…`;
+  label.textContent = refaire ? `Échec : ${name}. ${raison ? `${raison} ` : ""}` : `Envoi de ${name}…`;
   if (!refaire) return label;
   label.classList.add("is-echec");
   for (const [texte, action] of [["Réessayer", refaire], ["Retirer", retirer]]) {
@@ -117,9 +117,10 @@ const trouver = (state, id) => uploadKey.getState(state).find(null, null, (spec)
 export const aRepere = (state, id) => Boolean(trouver(state, id));
 
 /** Pose le repère d'un envoi à `pos` (sans `pos`, à la fin), ou remplace sur
- *  place celui de cet `id` ; avec `refaire` et `retirer`, l'envoi a raté. */
-export function poserRepere(view, { id, name, pos, refaire, retirer }) {
-  view.dispatch(view.state.tr.setMeta(uploadKey, { id, name, pos, refaire, retirer }));
+ *  place celui de cet `id` ; avec `refaire` et `retirer`, l'envoi a raté (`raison`,
+ *  s'il y en a une à dire). */
+export function poserRepere(view, { id, name, pos, raison, refaire, retirer }) {
+  view.dispatch(view.state.tr.setMeta(uploadKey, { id, name, pos, raison, refaire, retirer }));
 }
 
 /** Retire un repère et met `node` à sa place. Si son paragraphe a été supprimé
@@ -161,9 +162,13 @@ export function uploadFiles(view, files, pos = null) {
     const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
     const envoyer = async () => {
       poserRepere(view, { id, name, pos: debut });
+      let raison = "";
       try {
         const [fileId, mesure] = await Promise.all([
-          sansPosition(file).then((propre) => window.dashuUpload(propre, name)),
+          sansPosition(file).then((propre) => window.dashuUpload(propre, name).catch((error) => {
+            raison = error.message; // le refus du serveur, en français
+            throw error;
+          })),
           image ? createImageBitmap(file).catch(() => null) : null,
         ]);
         const node = image
@@ -172,7 +177,7 @@ export function uploadFiles(view, files, pos = null) {
         mesure?.close();
         if (!view.isDestroyed) finirRepere(view, id, node);
       } catch {
-        if (!view.isDestroyed) poserRepere(view, { id, name, refaire: envoyer, retirer: () => finirRepere(view, id) });
+        if (!view.isDestroyed) poserRepere(view, { id, name, raison, refaire: envoyer, retirer: () => finirRepere(view, id) });
       }
     };
     envoyer();

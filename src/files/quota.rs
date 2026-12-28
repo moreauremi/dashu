@@ -16,16 +16,21 @@
 //! * Le plafond ne se change que par la commande `dashu quota`, sur le
 //!   serveur : aucune page, aucune route de l'API ni du connecteur Claude ne
 //!   l'écrit, même pour l'administrateur. La seule écriture est [`write_cap`].
+//! * Un groupe dont le créateur dépasse son plafond ne reçoit plus de fichier,
+//!   de personne ([`arrivee`]) ; un fichier déplacé qui se met à compter chez
+//!   quelqu'un d'autre doit tenir dans sa place ([`deplacement`]).
 //! * Un envoi est vérifié trois fois : à l'ouverture (taille annoncée),
 //!   pendant la réception (octets comptés) et dans la transaction qui
 //!   l'enregistre, pour que deux envois en parallèle ne dépassent pas le
 //!   plafond à eux deux.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
+use crate::AppState;
 use crate::time;
 use crate::web::AppError;
 
@@ -139,6 +144,114 @@ pub async fn reserved(db: impl SqliteExecutor<'_>, user: i64, default: u64) -> s
     .fetch_one(db)
     .await?;
     Ok(Usage { used, cap })
+}
+
+/// Le plafond par défaut de ce serveur.
+pub(crate) fn defaut(state: &AppState) -> u64 {
+    state
+        .config
+        .files
+        .as_ref()
+        .map_or(crate::config::DEFAULT_QUOTA_BYTES, |f| {
+            f.default_quota_bytes
+        })
+}
+
+/// Refuse un fichier de plus dans un groupe dont le créateur dépasse déjà son
+/// plafond, à lui comme aux membres, et à un membre qui dépasse le sien : le total
+/// gardé reste borné. Rien pour un espace sans membre. À appeler dans la transaction qui range le fichier.
+pub(crate) async fn arrivee(
+    db: &mut SqliteConnection,
+    user: i64,
+    space: i64,
+    default: u64,
+) -> Result<(), AppError> {
+    let createur: Option<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM spaces WHERE id = ?1
+           AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?1)",
+    )
+    .bind(space)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(createur) = createur else {
+        return Ok(());
+    };
+    let place = usage(&mut *db, createur, default).await?;
+    if place.room() >= 0 {
+        let sienne = usage(&mut *db, user, default).await?;
+        return if sienne.room() >= 0 {
+            Ok(())
+        } else {
+            Err(sienne.full())
+        };
+    }
+    Err(AppError::TooLarge(if createur == user {
+        format!(
+            "Tu dépasses ta place : {} utilisés sur {}. Pour ajouter des fichiers dans ce groupe, supprime-en (Réglages › Données montre où ils sont), puis vide la corbeille.",
+            size_label(place.used),
+            size_label(place.cap)
+        )
+    } else {
+        "Ce groupe n'a plus de place pour de nouveaux fichiers. Préviens la personne qui l'a créé : elle peut en libérer.".into()
+    }))
+}
+
+/// Avant de ranger ces fichiers dans l'espace `vers` : [`arrivee`], puis la
+/// place de chaque personne chez qui ils se mettent à compter (sortis de
+/// Temporaire, ou d'un espace où ils comptaient chez une autre). Rien à vérifier
+/// pour ceux qui y sont déjà, ni [`arrivee`] pour ceux qui passent d'un groupe à
+/// un autre du même créateur sans changer de compte. À appeler dans la
+/// transaction qui les range.
+pub(crate) async fn deplacement(
+    db: &mut SqliteConnection,
+    user: i64,
+    fichiers: &[i64],
+    vers: i64,
+    default: u64,
+) -> Result<(), AppError> {
+    // (chez qui il comptera, chez qui il compte, taille, déjà dans un groupe du
+    // même créateur) : la règle de [`fichiers_comptes`], fichier par fichier.
+    let fichiers: Vec<(i64, Option<i64>, i64, bool)> = sqlx::query_as(
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM space_access WHERE space_id = v.id AND user_id = f.user_id)
+                     THEN f.user_id ELSE v.user_id END,
+                CASE WHEN f.expires_at IS NOT NULL THEN NULL
+                     WHEN EXISTS (SELECT 1 FROM space_access WHERE space_id = d.id AND user_id = f.user_id)
+                     THEN f.user_id ELSE d.user_id END,
+                f.size,
+                d.user_id = v.user_id AND EXISTS (SELECT 1 FROM space_members WHERE space_id = d.id)
+           FROM files f JOIN spaces d ON d.id = f.space_id JOIN spaces v ON v.id = ?2
+          WHERE f.id IN (SELECT value FROM json_each(?1))
+            AND (f.space_id <> v.id OR f.expires_at IS NOT NULL)",
+    )
+    .bind(serde_json::json!(fichiers).to_string())
+    .bind(vers)
+    .fetch_all(&mut *db)
+    .await?;
+    if fichiers
+        .iter()
+        .any(|&(apres, avant, _, du_createur)| !du_createur || avant != Some(apres))
+    {
+        arrivee(db, user, vers, default).await?;
+    }
+    let mut en_plus: BTreeMap<i64, i64> = BTreeMap::new();
+    for (apres, avant, size, _) in fichiers {
+        if avant != Some(apres) {
+            *en_plus.entry(apres).or_default() += size;
+        }
+    }
+    for (personne, octets) in en_plus {
+        let usage = usage(&mut *db, personne, default).await?;
+        if !usage.fits(octets) {
+            return Err(if personne == user {
+                usage.full()
+            } else {
+                AppError::TooLarge(
+                    "Rien n'a bougé : la personne chez qui ces fichiers compteraient n'a plus assez de place.".into(),
+                )
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Ouvre une transaction qui prend tout de suite le verrou d'écriture

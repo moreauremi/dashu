@@ -1681,7 +1681,7 @@ pub(crate) async fn note_update(
         .await?;
         tx.commit().await?;
         // Ses images la suivent, comme sur le site.
-        notes::carry_images(&state.db, user.id, id, current.space_id, space.id, None).await?;
+        notes::carry_images(state, user.id, id, current.space_id, space.id, None).await?;
     }
     if let Some(folder) = changes.folder {
         notes::file_in_folder(&state.db, user.id, id, folder).await?;
