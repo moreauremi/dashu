@@ -168,11 +168,14 @@ fn fin_d_essai(now: i64) -> i64 {
 }
 
 /// Qui invite, tel que le courriel le dit : « Prénom Nom (@nom) », ou ce qui
-/// existe des deux, ou « Quelqu'un ». Nettoyé : c'est du texte d'un tiers.
+/// existe des deux, ou « Quelqu'un ». Nettoyé : c'est du texte d'un tiers. Un
+/// prénom ou un nom qui ferait un lien ([`gabarits::cliquable`]) ne part pas.
 pub fn presentation(prenom: &str, nom: &str, username: Option<&str>) -> String {
     let noms = gabarits::nettoyer(&format!("{prenom} {nom}"));
-    let arobase = username.map(|u| format!("@{}", gabarits::nettoyer(u)));
-    match (noms.is_empty(), arobase) {
+    match (
+        noms.is_empty() || gabarits::cliquable(&noms),
+        username.map(arobase),
+    ) {
         (false, Some(a)) => format!("{noms} ({a})"),
         (false, None) => noms,
         (true, Some(a)) => a,
@@ -180,34 +183,44 @@ pub fn presentation(prenom: &str, nom: &str, username: Option<&str>) -> String {
     }
 }
 
-/// Pose le groupe choisi sur l'invitation créée et rend son nom, pour le
-/// courriel ; sans choix, un renvoi garde celui de l'invitation d'avant. `None`
-/// sans groupe, ou si l'invitant ne peut plus y inviter.
+/// « @nom ». S'il ressemble à une adresse web, un signe invisible (U+2060) suit
+/// chaque point : il se lit pareil, et les messageries n'en font pas un lien.
+fn arobase(username: &str) -> String {
+    let nom = format!("@{}", gabarits::nettoyer(username));
+    if gabarits::cliquable(&nom) {
+        nom.replace('.', ".\u{2060}")
+    } else {
+        nom
+    }
+}
+
+/// Pose le groupe choisi sur l'invitation créée, et sur celle d'avant si c'est
+/// un renvoi : les deux liens mènent au même. Sans choix, un renvoi garde le
+/// groupe d'avant. Rend son nom, pour le courriel ; `None` sans groupe, ou si
+/// l'invitant ne peut plus y inviter.
 async fn poser_le_groupe(
     db: &SqlitePool,
     invitant: i64,
     email: &str,
-    clair: &str,
     choisi: Option<i64>,
     now: i64,
 ) -> AppResult<Option<String>> {
-    let pose = sqlx::query_scalar::<_, Option<i64>>(
+    let posees: Vec<Option<i64>> = sqlx::query_scalar(
         "UPDATE invitations
             SET space_id = coalesce(?1, (SELECT a.space_id FROM invitations a
                                           WHERE a.email = ?2 AND a.invitant_id = ?3
                                             AND a.expires_at > ?4 AND a.space_id IS NOT NULL
                                           LIMIT 1))
-          WHERE token_hash = ?5 RETURNING space_id",
+          WHERE email = ?2 AND invitant_id = ?3 AND expires_at > ?4
+         RETURNING space_id",
     )
     .bind(choisi)
     .bind(email)
     .bind(invitant)
     .bind(now)
-    .bind(hash(clair))
-    .fetch_optional(db)
-    .await?
-    .flatten();
-    let Some(pose) = pose else {
+    .fetch_all(db)
+    .await?;
+    let Some(pose) = posees.into_iter().flatten().next() else {
         return Ok(None);
     };
     let ouverts = crate::spaces::ou_inviter(db, invitant).await?;
@@ -252,7 +265,7 @@ async fn envoyer(
         Err(echec) => Err(echec),
     };
     if resultat.is_err() {
-        sqlx::query("UPDATE invitations SET email = '' WHERE token_hash = ?")
+        sqlx::query("UPDATE invitations SET email = '', space_id = NULL WHERE token_hash = ?")
             .bind(hash(clair))
             .execute(&state.db)
             .await?;
@@ -375,13 +388,14 @@ pub async fn inviter(
                 username.as_deref(),
             );
             let court = match &username {
-                Some(nom) => format!("@{}", gabarits::nettoyer(nom)),
+                Some(nom) => arobase(nom),
                 None => invitant.clone(),
             };
             let moi = ctx.user.id;
+            ctx.flash_ok(NEUTRE).await?;
             // Après la réponse : le délai du relais ne dit rien de l'adresse.
             tokio::spawn(async move {
-                let groupe = poser_le_groupe(&state.db, moi, &email, &clair, groupe, now)
+                let groupe = poser_le_groupe(&state.db, moi, &email, groupe, now)
                     .await
                     .unwrap_or_else(|error| {
                         signaler(error);
@@ -395,7 +409,6 @@ pub async fn inviter(
                     tracing::warn!(code = echec.code(), "invitation : courriel non envoyé");
                 }
             });
-            ctx.flash_ok(NEUTRE).await?;
         }
     }
     Ok(retour())
@@ -602,8 +615,9 @@ pub async fn confirmer(
 
 /// Le compte `user` vient de naître d'une invitation qui portait un groupe : il
 /// y est invité, à lui d'accepter. Rien si l'invitant ne peut plus y inviter
-/// (espace archivé, supprimé, plus à lui), s'il est suspendu ou retiré de
-/// Survol, ou si la base refuse (autre école, blocage).
+/// (espace archivé, supprimé, plus à lui), s'il ne peut plus inviter sur Survol
+/// (suspendu, retiré, essai ou abonnement fini, comme `POST /inviter`), ou si
+/// la base refuse (autre école, blocage).
 async fn inviter_au_groupe(
     db: &SqlitePool,
     invitant: i64,
@@ -621,8 +635,11 @@ async fn inviter_au_groupe(
     .bind(invitant)
     .fetch_one(db)
     .await?;
+    if !actif || crate::essai::fin(db, invitant).await?.is_some() {
+        return Ok(());
+    }
     let ouverts = crate::spaces::ou_inviter(db, invitant).await?;
-    if !actif || !ouverts.iter().any(|(id, _)| *id == groupe) {
+    if !ouverts.iter().any(|(id, _)| *id == groupe) {
         return Ok(());
     }
     let invite = sqlx::query(
@@ -666,7 +683,7 @@ async fn consommer(
     .fetch_optional(&mut *db)
     .await?;
     if let Some((email, ..)) = &pris {
-        sqlx::query("UPDATE invitations SET email = '' WHERE email = ?")
+        sqlx::query("UPDATE invitations SET email = '', space_id = NULL WHERE email = ?")
             .bind(email)
             .execute(db)
             .await?;
@@ -771,7 +788,7 @@ pub async fn inscrire_google(
 pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
     // Compte créé autrement (école, Microsoft) : l'adresse part aussi, la ligne reste un leurre.
     sqlx::query(
-        "UPDATE invitations SET email = ''
+        "UPDATE invitations SET email = '', space_id = NULL
           WHERE email != '' AND EXISTS (SELECT 1 FROM users WHERE users.email = invitations.email)",
     )
     .execute(db)
@@ -825,6 +842,19 @@ mod tests {
         assert_eq!(presentation(" ", "", None), "Quelqu'un");
         // Un nom ne crée ni saut de ligne ni en-tête.
         assert_eq!(presentation("Al\r\nBcc: x", "M", None), "Al Bcc: x M");
+        // Ni lien : le prénom et le nom s'effacent, le @nom reste lisible.
+        for (prenom, nom) in [
+            ("faux-survol.dev", ""),
+            ("Va sur", "https://faux"),
+            ("Appelle", "08 99 12 34 56"),
+        ] {
+            assert_eq!(presentation(prenom, nom, Some("al")), "@al");
+            assert_eq!(presentation(prenom, nom, None), "Quelqu'un");
+        }
+        assert_eq!(
+            presentation("Alice", "", Some("faux.survol.dev")),
+            "Alice (@faux.\u{2060}survol.\u{2060}dev)"
+        );
     }
 
     #[tokio::test]

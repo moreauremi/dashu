@@ -32,19 +32,34 @@ pub fn nettoyer(texte: &str) -> String {
         .collect()
 }
 
+/// Les messageries rendent cliquable ce qui ressemble à une adresse ou à un
+/// numéro de téléphone, même en texte brut : un nom écrit par un tiers ne doit
+/// pas fabriquer de lien. Après un point (ou un signe qui y ressemble), deux
+/// signes sans espace ni chiffre : « faux.fr », pas « S.I.O » ni « 2.0 ».
+pub fn cliquable(texte: &str) -> bool {
+    let points = [
+        '.', '\u{2024}', '\u{3002}', '\u{FE52}', '\u{FF0E}', '\u{FF61}',
+    ];
+    let domaine = texte.split(points).skip(1).any(|suite| {
+        let debut = suite.chars().take(2);
+        debut
+            .filter(|c| !c.is_whitespace() && !c.is_ascii_digit())
+            .count()
+            == 2
+    });
+    let ip = texte
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .any(|m| m.parse::<std::net::Ipv4Addr>().is_ok());
+    let telephone = texte.chars().filter(|c| c.is_numeric()).count() >= 9;
+    texte.contains("://") || domaine || ip || telephone
+}
+
 /// Le groupe d'une invitation, tel que le courriel le dit : « Asso du quartier »
-/// entre guillemets. Les messageries rendent cliquable ce qui ressemble à une
-/// adresse ou à un numéro de téléphone, même en texte brut : un tel nom ne part
-/// pas, la phrase reste vraie sans lui.
+/// entre guillemets. Un nom [`cliquable`] ne part pas, la phrase reste vraie
+/// sans lui.
 fn groupe_cite(nom: &str) -> String {
     let nom = nettoyer(nom).replace(['«', '»'], "");
-    let adresse = nom.contains("://")
-        || nom
-            .split(['.', '\u{3002}', '\u{FF0E}', '\u{FF61}'])
-            .skip(1)
-            .any(|suite| suite.starts_with(|c: char| !c.is_whitespace() && !c.is_ascii_digit()));
-    let telephone = nom.chars().filter(|c| c.is_numeric()).count() >= 9;
-    if adresse || telephone || nom.trim().is_empty() {
+    if cliquable(&nom) || nom.trim().is_empty() {
         "un de ses groupes".into()
     } else {
         format!("«\u{a0}{}\u{a0}»", nom.trim())
@@ -262,6 +277,10 @@ mod tests {
             ("faux\u{200B}.\u{200B}dev", "un de ses groupes"),
             ("faux».«dev", "un de ses groupes"),
             ("faux。dev", "un de ses groupes"),
+            ("faux\u{2024}dev", "un de ses groupes"),
+            ("faux\u{FE52}dev", "un de ses groupes"),
+            ("va sur 192.0.2.7/a", "un de ses groupes"),
+            ("BTS S.I.O", "«\u{a0}BTS S.I.O\u{a0}»"),
             ("Appelle 08 99 12 34 56", "un de ses groupes"),
             ("»", "un de ses groupes"),
         ] {

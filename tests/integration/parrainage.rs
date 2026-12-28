@@ -1320,6 +1320,8 @@ async fn un_droit_perdu_entre_temps_cree_le_compte_sans_la_carte() {
           WHERE name = 'Asso du quartier'",
         "UPDATE users SET suspended_at = 1 WHERE email = 'alice@example.test'",
         "DELETE FROM allowed_emails WHERE email = 'alice@example.test'",
+        // Son abonnement est fini : elle n'invite plus sur Survol non plus.
+        "UPDATE users SET essai_jusqu_au = 1 WHERE email = 'alice@example.test'",
     ] {
         let banc = banc().await;
         let groupe = asso(&banc.app).await;
@@ -1468,4 +1470,126 @@ async fn avec_google_la_carte_suit_la_seule_adresse_invitee() {
         banc.app.user_id(ALICE).await,
     );
     assert_eq!(carte, (groupe, user, alice));
+}
+
+#[tokio::test]
+async fn un_renvoi_vers_un_autre_groupe_change_les_deux_liens() {
+    for choisi in 0..2 {
+        let banc = banc().await;
+        let premier = asso(&banc.app).await;
+        let second = banc.app.space_id(ALICE, "entreprise").await;
+        sqlx::query("UPDATE spaces SET name = 'Fanfare' WHERE id = ?")
+            .bind(second)
+            .execute(&banc.app.state.db)
+            .await
+            .unwrap();
+        let mut alice = banc.app.logged_in(ALICE).await;
+        // Une autre personne, invitée dans le premier : la sienne ne bouge pas.
+        inviter_dans(&mut alice, "ami@perso.test", &premier.to_string()).await;
+        attendre(&banc.faux, 1).await;
+        inviter_dans(&mut alice, NOUVEAU, &premier.to_string()).await;
+        attendre(&banc.faux, 2).await;
+        dix_minutes_plus_tard(&banc.app).await;
+        inviter_dans(&mut alice, NOUVEAU, &second.to_string()).await;
+        let recus = attendre(&banc.faux, 3).await;
+        assert!(a_plat(&recus[2].corps()).contains("dans « Fanfare »"));
+        let jeton = jeton_du(&recus[1 + choisi]);
+        let reponse = confirmer(&mut banc.app.client(), &jeton, &BONS).await;
+        assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+        assert_eq!(nombre(&banc.app, CARTES).await, 1);
+        let groupe = nombre(&banc.app, "SELECT space_id FROM space_invitations").await;
+        assert_eq!(groupe, second);
+        // L'inscription efface aussi le groupe de l'autre lien.
+        let restes = "SELECT COUNT(*) FROM invitations WHERE space_id IS NOT NULL";
+        assert_eq!(nombre(&banc.app, restes).await, 1);
+        let reste = nombre(
+            &banc.app,
+            "SELECT space_id FROM invitations WHERE email = 'ami@perso.test'",
+        )
+        .await;
+        assert_eq!(reste, premier);
+    }
+}
+
+#[tokio::test]
+async fn deux_inscriptions_simultanees_font_un_compte_et_une_carte() {
+    let banc = banc().await;
+    let groupe = asso(&banc.app).await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    let (mut a, mut b) = (banc.app.client(), banc.app.client());
+    let (a, b) = tokio::join!(
+        confirmer(&mut a, &jeton, &BONS),
+        confirmer(&mut b, &jeton, &BONS)
+    );
+    let creees = [&a, &b]
+        .iter()
+        .filter(|r| r.status == StatusCode::SEE_OTHER)
+        .count();
+    assert_eq!(creees, 1, "{} {}", a.status, b.status);
+    assert_eq!(nombre(&banc.app, CARTES).await, 1);
+    let comptes = "SELECT COUNT(*) FROM users WHERE email = 'nouvelle.personne@perso.test'";
+    assert_eq!(nombre(&banc.app, comptes).await, 1);
+}
+
+#[tokio::test]
+async fn une_adresse_inscrite_autrement_avant_le_lien_n_a_pas_de_carte() {
+    let banc = banc().await;
+    let groupe = asso(&banc.app).await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    banc.app.add_user(NOUVEAU).await;
+    let reponse = confirmer(&mut banc.app.client(), &jeton, &BONS).await;
+    assert!(
+        texte(&reponse).contains("Ce compte existe déjà"),
+        "{}",
+        reponse.body
+    );
+    let db = &banc.app.state.db;
+    let google = parrainage::inscrire_google(db, &jeton, NOUVEAU, "g1").await;
+    assert!(!google.unwrap());
+    assert_eq!(nombre(&banc.app, CARTES).await, 0);
+    // Le ménage efface l'adresse et le groupe ; le lien meurt.
+    parrainage::purger(db, dashu::time::now()).await.unwrap();
+    let vides = "SELECT COUNT(*) FROM invitations WHERE email = '' AND space_id IS NULL";
+    assert_eq!(nombre(&banc.app, vides).await, 1);
+    assert_eq!(
+        statut_du_lien(&banc.app, &jeton).await,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// Une carte déjà posée suit la règle de toutes les invitations à un espace :
+/// l'archivage ou la suspension ne la retirent pas, et n'enlèvent rien au compte.
+#[tokio::test]
+async fn un_droit_perdu_apres_la_creation_ne_touche_pas_le_compte() {
+    for perte in [
+        "UPDATE spaces SET archived_at = 1 WHERE name = 'Asso du quartier'",
+        "UPDATE users SET suspended_at = 1 WHERE email = 'alice@example.test'",
+    ] {
+        let banc = banc().await;
+        let groupe = asso(&banc.app).await;
+        let mut alice = banc.app.logged_in(ALICE).await;
+        inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+        let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+        let mut filleul = banc.app.client();
+        confirmer(&mut filleul, &jeton, &BONS).await;
+        let fait = sqlx::query(perte).execute(&banc.app.state.db).await;
+        assert_eq!(fait.unwrap().rows_affected(), 1, "{perte}");
+        assert_eq!(filleul.get("/").await.status, StatusCode::OK, "{perte}");
+        assert_eq!(nombre(&banc.app, CARTES).await, 1, "{perte}");
+        let membres = "SELECT COUNT(*) FROM space_members";
+        assert_eq!(nombre(&banc.app, membres).await, 0, "{perte}");
+        // Refuser marche toujours.
+        let carte = nombre(&banc.app, "SELECT id FROM space_invitations").await;
+        filleul
+            .post(
+                &format!("/settings/invitations/{carte}/decline?next=/"),
+                &[],
+            )
+            .await;
+        assert_eq!(nombre(&banc.app, CARTES).await, 0, "{perte}");
+    }
 }
