@@ -70,7 +70,7 @@
 .scenes,.atoi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px clamp(20px,2.4vw,36px)}
 .scenes li{--carte:light-dark(#fff,#1f1e1c)}
 .fiche{padding:18px;border-radius:14px;background:var(--carte);box-shadow:0 1px 2px rgb(0 0 0/.06),0 10px 24px -14px rgb(0 0 0/.25);line-height:1.35;border:1px solid var(--border);border-left:5px solid var(--blue)}
-.scenes .maison{border-left-color:var(--orange)}
+.scenes .alternance{border-left-color:var(--orange)}
 .scenes .asso{border-left-color:var(--green)}
 .fiche p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:500}
 .fiche p{padding:6px 0}
