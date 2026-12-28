@@ -111,7 +111,9 @@
 .adresse{color:var(--text);font-weight:600;white-space:nowrap;-webkit-user-select:all;user-select:all}
 
 /* La fin : le ciel de l'heure, puis la courbe, qui est le haut du pied de page. */
-.fin-page{padding-top:clamp(64px,7vw,112px);overflow:hidden}
+.fin-page{--fondu:clamp(180px,22vw,400px);padding-top:var(--fondu);overflow:hidden}
+/* Le ciel naît du fond de la page, sans coupure ; le fondu finit au ras des mots. */
+.fin-page::before{content:"";position:absolute;z-index:-1;inset:0 0 auto;height:var(--fondu);background:linear-gradient(var(--bg),color-mix(in srgb,var(--bg) 85%,transparent) 22%,color-mix(in srgb,var(--bg) 50%,transparent) 50%,color-mix(in srgb,var(--bg) 15%,transparent) 78%,transparent)}
 .fin-page h2{line-height:0}
 .sol{fill:var(--text)}
 .courbe{display:block;width:100%;overflow:visible}
