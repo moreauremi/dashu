@@ -49,7 +49,6 @@ try {
       assert.deepEqual(barre.map((t) => t.texte), ["Accueil", "Fichiers", "Agenda", "Messages", "Plus"], `${quoi} : cinq onglets ${JSON.stringify(barre)}`);
       assert.ok(barre.every((t) => t.entier && t.g >= 0 && t.d <= largeur), `${quoi} : rien de coupé ${JSON.stringify(barre)}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${quoi} : rien ne déborde`);
-      if (largeur === 390 && taille === "") console.log(`IMG barre-390 ${(await p.screenshot({ type: "jpeg", quality: 70, clip: { x: 0, y: 640, width: 390, height: 140 } })).toString("base64")}`);
     }
   }
   // Réglages : trois choix au plus, Messages n'est pas une case.

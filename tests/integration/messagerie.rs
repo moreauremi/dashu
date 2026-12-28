@@ -251,11 +251,10 @@ async fn un_compte_personnel_a_messages_mais_pas_par_l_api_v1() {
     let app = ecoles().await;
     let mut alice = app.logged_in(ALICE).await;
     assert_eq!(alice.get("/messages").await.status, StatusCode::OK);
-    // Première ligne de la page Plus.
+    // Toujours dans la barre du bas, donc pas dans la page Plus.
     let plus = alice.get("/plus").await.body;
-    let plus = &plus[plus.find("<main").unwrap()..];
-    let ligne = plus.find("class=\"ios-row").unwrap();
-    assert!(plus[ligne..].starts_with("class=\"ios-row has-icon\" href=\"/messages\""));
+    assert!(plus.contains("<a class=\"tab\" href=\"/messages\""));
+    assert!(!plus.contains("class=\"ios-row has-icon\" href=\"/messages\""));
     let (statut, _) = app
         .api(
             Method::GET,
@@ -271,18 +270,16 @@ async fn un_compte_personnel_a_messages_mais_pas_par_l_api_v1() {
 }
 
 #[tokio::test]
-async fn la_page_plus_dit_les_messages_a_lire() {
+async fn l_onglet_messages_dit_qu_il_y_a_a_lire() {
     let app = ecoles().await;
     let (mut aline, mut bruno) = (ouvrir(&app, A1).await, ouvrir(&app, A2).await);
     let c = a_deux(&app, &mut aline, A2).await;
     dire(&mut aline, c, "un").await;
     dire(&mut aline, c, "deux").await;
-    // Même nombre que la barre latérale, avec le texte du lecteur d'écran.
-    let plus = bruno.get("/plus").await.body;
-    assert!(plus.contains("<b class=\"nav-n\">2<span class=\"sr-only\"> à lire</span></b>"));
-    // Rien à lire : pas de pastille sur la ligne.
-    let plus = aline.get("/plus").await.body;
-    assert!(!plus.contains("<b class=\"nav-n\">"));
+    // Le point de l'onglet (app.css) suit `data-messages`, sur toutes les pages.
+    assert!(bruno.get("/plus").await.body.contains(" data-messages"));
+    // Rien à lire : pas de point.
+    assert!(!aline.get("/plus").await.body.contains(" data-messages"));
 }
 
 #[tokio::test]

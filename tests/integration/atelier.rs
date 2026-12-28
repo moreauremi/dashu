@@ -176,7 +176,7 @@ async fn la_page_taches_suit_le_langage_atelier() {
 fn les_notes_suivent_le_langage_atelier() {
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let row = between(&css, "\n.note-row {", "}").expect("ligne de note");
-    assert!(row.contains("min-height: 44px"));
+    assert!(row.contains("min-height: var(--cible, 44px)"));
     assert!(css.contains(".note-row:hover::after {"));
     let link = between(&css, "\n.prose a {", "}").expect("lien du texte");
     assert!(link.contains("1px dotted"));
@@ -220,7 +220,7 @@ async fn les_fichiers_suivent_le_langage_atelier() {
 
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let row = between(&css, "\n.file-row {", "}").expect("ligne de fichier");
-    assert!(row.contains("min-height: 44px"));
+    assert!(row.contains("min-height: var(--cible, 44px)"));
     let actions = between(&css, "\n.file-actions {", "\n.crumbs").expect("actions");
     assert!(actions.contains("@media (hover: hover)"));
     let title = between(&css, "\n.file-view-title h1 {", "}").expect("titre du fichier");
@@ -340,7 +340,7 @@ fn les_outils_suivent_le_langage_atelier() {
     let title = between(&css, "\n.link-title {", "}").expect("tête du téléchargeur");
     assert!(title.contains("var(--font-mono)") && title.contains("var(--surface-2)"));
     let row = between(&css, "\n.tool-row {", "}").expect("ligne d'outil");
-    assert!(row.contains("min-height: 44px"));
+    assert!(row.contains("min-height: var(--cible, 44px)"));
     let list = between(&css, "\n.tool-list {", "}").expect("liste d'outils");
     assert!(list.contains("border-radius: var(--radius-lg)"));
     assert!(css.contains(".tool-row:hover .icon-btn,"));
