@@ -1029,7 +1029,7 @@ async fn un_membre_qui_perd_l_acces_est_prevenu_sans_rien_envoyer() {
 #[tokio::test]
 async fn une_note_sortie_du_groupe_ferme_la_session_des_autres() {
     for chemin in ["site", "api", "dossier", "espace supprimé"] {
-        let (app, addr, mut alice, bob, note) = setup().await;
+        let (app, addr, mut alice, mut bob, note) = setup().await;
         let mut b = open_page(addr, &bob, note).await;
         recv(&mut b).await;
         let ecole = app.space_id(ALICE, "ecole").await;
