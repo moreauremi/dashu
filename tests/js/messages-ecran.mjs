@@ -474,7 +474,7 @@ try {
   await fini.locator("dialog[data-actions]").getByRole("button", { name: "Ajouter" }).click();
   const alerte = fini.locator("dialog[data-actions] [role=alert]");
   await alerte.filter({ hasText: /\S/ }).waitFor();
-  assert.match(await alerte.innerText(), /^Ta session est terminée/);
+  assert.match(await alerte.innerText(), /^Survol n'a pas pu l'enregistrer\. Recharge la page et réessaie\./);
   assert.equal(await fini.getByText("Tâche ajoutée.").count(), 0, "pas de faux succès");
   await fini.context().close();
   await ordi.goto(`${s.base}/tasks`);
@@ -547,9 +547,9 @@ try {
   await ordi.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette tâche" }).waitFor();
   assert.equal(demandesCartes.length, 1, "un seul appel pour tout le fil");
   assert.equal(demandesCartes[0].searchParams.get("links"), `/notes/${note.id} /tasks/999999`, "seuls les liens de Survol sans ? ni # partent, sans doublon");
-  for (const texte of ["https://exemple.test/notes/1", "?a=1"]) {
-    assert.equal(await ordi.locator(".msg-texte", { hasText: texte }).locator("a").count(), 0, `reste du texte : ${texte}`);
-  }
+  assert.equal(await ordi.locator(".msg-texte", { hasText: "https://exemple.test/notes/1" }).locator("a").count(), 0, "un lien extérieur reste du texte");
+  // Avec « ? » : un lien qu'on touche, vers son adresse d'origine, sans carte ni appel.
+  assert.equal(await ordi.locator(`a.msg-lien[href="/notes/${note.id}?a=1"]`).count(), 1, "le lien avec ? mène à son adresse");
   await ecrire(bruno, "Bien reçu");
   await ordi.locator(".msg-texte", { hasText: "Bien reçu" }).waitFor();
   assert.equal(demandesCartes.length, 1, "pas de nouvel appel à chaque relecture du fil");
@@ -575,6 +575,17 @@ try {
   await vue(ordi, "avertissement");
   await champ.fill("");
   await avertir.waitFor({ state: "hidden" });
+  // Une réponse en retard n'affiche rien pour un texte qui n'est plus là.
+  await ordi.route("**/messages/api/conversations/*/cards*", async (r) => {
+    await new Promise((f) => setTimeout(f, 900));
+    await r.continue();
+  });
+  await champ.fill(`Regarde ${adresseNote}`);
+  await ordi.waitForTimeout(600);
+  await champ.fill("");
+  await ordi.waitForTimeout(1500);
+  assert.ok(await avertir.isHidden(), "une réponse en retard n'affiche rien");
+  await ordi.unroute("**/messages/api/conversations/*/cards*");
   const avant = demandesCartes.length;
   await champ.fill("Regarde https://exemple.test/notes/1");
   await ordi.waitForTimeout(700);
@@ -588,7 +599,7 @@ try {
   await resultat.waitFor();
   await vue(ordi, "joindre");
   assert.ok(!(await resultat.innerText()).includes("\u0001"), "les marques de recherche ne sont pas affichées");
-  await resultat.click();
+  await resultat.dblclick(); // un double toucher n'ajoute le lien qu'une fois
   await ordi.waitForFunction(() => document.querySelector(".msg-saisie textarea").value !== "");
   assert.equal(await champ.inputValue(), adresseNote, "le lien simple est ajouté au champ");
   await avertir.waitFor({ state: "visible" });
