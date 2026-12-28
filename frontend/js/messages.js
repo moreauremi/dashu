@@ -1063,8 +1063,6 @@ import { mentions } from "./mentions.js";
         neuve.more = conv.more;
       }
       conv = neuve;
-      // Un message rediffusé pendant que le canal était coupé : toutes les cartes connues sont redemandées, et la liste des accès relue.
-      for (const h of cartes.keys()) aRefaire.add(h);
       rendreTete();
       rendreMessages();
       relireAcces();
@@ -1947,6 +1945,7 @@ import { mentions } from "./mentions.js";
 
   let ws;
   let essai = 0;
+  let dejaPret = false;
   let reprise;
   function connecter() {
     clearTimeout(reprise);
@@ -1965,6 +1964,10 @@ import { mentions } from "./mentions.js";
     const ici = Boolean(conv) && (e.conversation ?? e.message?.conversation) === ouverte;
     if (e.type === "ready") {
       essai = 0;
+      // Le canal revient après une coupure : un message a pu être rediffusé sans que l'écran le sache (accès donné ou retiré),
+      // toutes les cartes connues sont redemandées. Pas à la première connexion : le fil vient d'être lu.
+      if (dejaPret) for (const h of cartes.keys()) aRefaire.add(h);
+      dejaPret = true;
       if (conv) $("[data-reseau]").hidden = true;
       relireListe();
       relireConversation();
