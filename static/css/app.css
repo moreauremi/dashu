@@ -19407,6 +19407,12 @@ li > .msg-boutons {
   margin-top: 4px;
 }
 
+/* Une puce de Survol, pas le gris du navigateur ; celle que j'ai posée garde le style plein de .chip. */
+.msg-reactions .chip:not([aria-current="true"]) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 /* ---- La saisie */
 
 .msg-pied {

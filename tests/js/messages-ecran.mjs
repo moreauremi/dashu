@@ -170,6 +170,32 @@ try {
   assert.notEqual(perso, "rgba(0, 0, 0, 0)", "la bulle a un fond");
   for (const accent of ["violet", "blue", "teal", "neutral"]) assert.equal(await fond(accent), perso, `bulle ${accent}`);
 
+  // Défaut 11 : les réactions ont un fond et un texte de Survol, lisibles (4,5 pour 1) en clair comme en sombre.
+  const { messages: tous } = await api(ordi, "GET", `/conversations/${id}`);
+  await api(bruno, "PUT", `/messages/${tous.find((m) => m.text === "Message numéro 59").id}/reaction`, { emoji: "👍" });
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await ordi.locator(".msg-reactions .chip").first().waitFor();
+  const contraste = () => ordi.evaluate(() => {
+    const lire = (c) => {
+      const el = document.createElement("canvas").getContext("2d");
+      el.fillStyle = c;
+      el.fillRect(0, 0, 1, 1);
+      return [...el.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const chip = getComputedStyle(document.querySelector(".msg-reactions .chip"));
+    const [a, b] = [lum(lire(chip.color)), lum(lire(chip.backgroundColor))];
+    return { bg: chip.backgroundColor, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+  });
+  for (const scheme of ["light", "dark"]) {
+    await ordi.emulateMedia({ colorScheme: scheme });
+    await ordi.waitForTimeout(600); // la puce change de couleur en fondu
+    const { bg, ratio } = await contraste();
+    assert.notEqual(bg, "rgba(0, 0, 0, 0)", `réaction sans fond, ${scheme}`);
+    assert.ok(ratio >= 4.5, `réaction à ${ratio.toFixed(2)} pour 1, thème ${scheme}`);
+  }
+  await ordi.emulateMedia({ colorScheme: "light" });
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {
