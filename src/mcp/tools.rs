@@ -203,7 +203,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "remplacer_note",
         title: "Remplacer le texte d'une note",
-        description: "Remplace tout le texte d'une note par un nouveau texte Markdown. L'ancien texte reste 30 jours dans l'historique de la note, sur le site : la personne peut le remettre.",
+        description: "Remplace tout le texte d'une note par un nouveau texte Markdown. L'ancien texte reste jusqu'à 30 jours dans l'historique de la note, sur le site : la personne peut le remettre.",
         kind: Kind::Destructive,
         properties: || {
             json!({
