@@ -67,7 +67,7 @@ pub fn demain_midi() -> i64 {
 }
 
 /// Un agenda de `qui`, rangé dans `espace`, avec une date demain à midi.
-async fn agenda(app: &TestApp, qui: &str, espace: i64, lien: &str, titre: &str) -> i64 {
+pub async fn agenda(app: &TestApp, qui: &str, espace: i64, lien: &str, titre: &str) -> i64 {
     let source: i64 = sqlx::query_scalar(
         "INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, last_fetched_at, created_at)
          VALUES ((SELECT dernier + 1 FROM calendar_numero), ?, ?, 'Agenda commun', '', ?, 0) RETURNING id",
@@ -94,7 +94,7 @@ async fn agenda(app: &TestApp, qui: &str, espace: i64, lien: &str, titre: &str) 
     source
 }
 
-fn lien(n: u32) -> String {
+pub fn lien(n: u32) -> String {
     format!("https://campus.example.test/{n}.ics?k={SECRET}")
 }
 

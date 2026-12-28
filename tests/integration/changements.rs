@@ -226,6 +226,35 @@ async fn annule_seulement_si_le_flux_le_dit() {
     assert_eq!(e.notes().await, 0);
 }
 
+/// Un événement du même nom à la même heure : le sien dit que la date tient, celui
+/// d'un autre membre ne cache pas l'annulation.
+#[tokio::test]
+async fn l_evenement_d_un_autre_ne_cache_pas_l_annulation() {
+    let e = Essai::new().await;
+    let source = e.agenda("ecole", "École").await;
+    e.app.share_space(ALICE, "ecole", BOB).await;
+    let mut cours = e.cours();
+    e.lire(source, &cours, 0).await;
+    let annule = cours.remove(1);
+    e.ranger(source, &cours, std::slice::from_ref(&annule), H)
+        .await;
+    for (auteur, dits) in [(BOB, &["annule A03 -"][..]), (ALICE, &[])] {
+        sqlx::query(
+            "INSERT INTO events (user_id, space_id, title, starts_at, ends_at, partage, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 1, 0, 0)",
+        )
+        .bind(e.app.user_id(auteur).await)
+        .bind(e.app.space_id(ALICE, "ecole").await)
+        .bind(&annule.title)
+        .bind(annule.starts_at)
+        .bind(annule.ends_at)
+        .execute(&e.app.state.db)
+        .await
+        .unwrap();
+        assert_eq!(e.dits(H).await, dits, "{auteur}");
+    }
+}
+
 #[tokio::test]
 async fn montre_dans_son_espace_pour_les_sept_jours_puis_efface() {
     let e = Essai::new().await;

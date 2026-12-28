@@ -389,6 +389,26 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 groupe: Vec::new(),
             })
         }
+        // L'événement qu'un autre montre au groupe ; le sien ou un privé : 404.
+        "evenement" => {
+            let (space, auteur, libelle): (i64, i64, String) = sqlx::query_as(
+                "SELECT e.space_id, e.user_id, e.title FROM evenements_vus v JOIN events e ON e.id = v.id
+                  WHERE v.id = ?1 AND v.user_id = ?2 AND v.auteur IS NOT NULL",
+            )
+            .bind(id)
+            .bind(moi)
+            .fetch_optional(db)
+            .await?
+            .ok_or(AppError::NotFound)?;
+            Ok(Cible {
+                space: Some(space),
+                vise: Some(auteur),
+                libelle,
+                corps: String::new(),
+                extrait: None,
+                groupe: Vec::new(),
+            })
+        }
         "profil" if visible(db, moi, id).await? => Ok(Cible {
             space: None,
             vise: Some(id),
@@ -1135,6 +1155,7 @@ async fn fiches(db: &SqlitePool, traites: bool) -> AppResult<Vec<Fiche>> {
                 "note" => "Note",
                 "espace" => "Espace",
                 "agenda" => "Agenda",
+                "evenement" => "Événement",
                 "message" => "Message",
                 "conversation" => "Conversation",
                 _ => "Personne",
@@ -1159,7 +1180,7 @@ async fn fiches(db: &SqlitePool, traites: bool) -> AppResult<Vec<Fiche>> {
             traite: l.traite_at.is_some(),
             retirable: matches!(
                 l.cible_type.as_str(),
-                "note" | "espace" | "agenda" | "message"
+                "note" | "espace" | "agenda" | "evenement" | "message"
             ),
             suspendable: l.vise_id.is_some() && !l.suspendu && !l.admin,
             journal: journal
@@ -1305,6 +1326,9 @@ async fn appliquer(
                 ("note", Some(space)) => retirer_note(state, cible, space, signale_le).await?,
                 ("espace", _) => retirer_espace(db, cible, vise, signale_le).await?,
                 ("agenda", Some(space)) => retirer_agenda(db, cible, space, signale_le).await?,
+                ("evenement", Some(space)) => {
+                    retirer_evenement(db, cible, space, signale_le).await?
+                }
                 ("message", _) => messagerie::retirer_signale(state, cible).await?,
                 _ => false,
             };
@@ -1430,6 +1454,27 @@ async fn retirer_agenda(
           WHERE id = ? AND space_id = ? AND partagee = 1 AND created_at <= ?",
     )
     .bind(agenda)
+    .bind(space)
+    .bind(signale_le)
+    .execute(db)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+/// L'événement reste à son auteur, qui est de nouveau seul à le voir. Un numéro
+/// effacé ne désigne plus rien (0095).
+async fn retirer_evenement(
+    db: &SqlitePool,
+    evenement: i64,
+    space: i64,
+    signale_le: i64,
+) -> AppResult<bool> {
+    Ok(sqlx::query(
+        "UPDATE events SET partage = 0
+          WHERE id = ? AND space_id = ? AND partage = 1 AND created_at <= ?",
+    )
+    .bind(evenement)
     .bind(space)
     .bind(signale_le)
     .execute(db)

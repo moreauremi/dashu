@@ -63,8 +63,9 @@ pub fn termine(paiement: bool, fin: Option<i64>, now: i64) -> bool {
 
 /// Les écritures qu'un compte en lecture seule garde (par chemin, sans le
 /// préfixe d'espace) : changer d'espace affiché, la visite, le profil, la
-/// photo, le mot de passe, les appareils, l'app iPhone, l'apparence, et
-/// supprimer son compte. Tout le reste d'une écriture est refusé.
+/// photo, le mot de passe, les appareils, l'app iPhone, l'apparence, ne plus
+/// montrer un événement à son groupe ou le supprimer, et supprimer son compte.
+/// Tout le reste d'une écriture est refusé.
 pub fn ecriture_permise(chemin: &str) -> bool {
     const EXACT: &[&str] = &[
         "/space",
@@ -109,7 +110,14 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/bloquer/",
         "/debloquer/",
     ];
-    EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
+    // Son événement seulement : `calendar::events` le vérifie.
+    let evenement = chemin
+        .strip_prefix("/calendar/events/")
+        .and_then(|reste| reste.split_once('/'))
+        .is_some_and(|(id, geste)| {
+            id.parse::<i64>().is_ok() && matches!(geste, "prive" | "delete")
+        });
+    evenement || EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
 }
 
 #[cfg(test)]
@@ -141,6 +149,8 @@ mod tests {
             "/settings/reconnexion",
             "/settings/sessions/app/3/revoke",
             "/app/connexion",
+            "/calendar/events/3/prive",
+            "/calendar/events/3/delete",
         ] {
             assert!(ecriture_permise(ok), "{ok}");
         }
@@ -158,6 +168,10 @@ mod tests {
             "/profil/autre",
             "/settings/profil/autre",
             "/settings/profile/x",
+            "/calendar/events",
+            "/calendar/events/3",
+            "/calendar/events/3/autre",
+            "/calendar/events/x/delete",
         ] {
             assert!(!ecriture_permise(non), "{non}");
         }

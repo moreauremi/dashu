@@ -81,6 +81,11 @@ impl Evenement {
         moment::nom(&self.title, self.ecole)
     }
 
+    /// L'événement d'un autre membre, montré au groupe.
+    fn autre(&self) -> Option<i64> {
+        self.event_id.filter(|_| self.auteur.is_some())
+    }
+
     fn lieu(&self) -> String {
         calendar::events::lieu_et_auteur(self.location.clone(), self.auteur.as_deref())
     }
@@ -288,7 +293,7 @@ fn ligne(ctx: &Ctx, notes: &[Note], e: Evenement, now: i64) -> Ligne {
     let nom = e.nom();
     Ligne {
         note: moment::note_de(notes, &e).map(|n| n.id),
-        moment: moment::adresse(e.space_id, e.starts_at, &e.title),
+        moment: moment::adresse(e.space_id, e.starts_at, &e.title, e.autre()),
         cours: e.cours(),
         heure: if e.all_day {
             String::new()

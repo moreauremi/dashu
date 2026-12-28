@@ -103,6 +103,11 @@
       <button class="btn" type="submit">{{ crate::assets::icon("whiteboard")|safe }}Nouveau tableau</button>
     </form>
     {% endif %}
+    {% if partage && shell.lecture_seule %}
+    <form method="post" action="/calendar/events/{{ id }}/prive">
+      <button class="btn" type="submit">Ne plus le montrer au groupe</button>
+    </form>
+    {% endif %}
     <button class="btn btn-danger-outline" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}Supprimer l'événement</button>
     {% endif %}
   </div>
