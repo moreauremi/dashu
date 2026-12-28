@@ -250,6 +250,18 @@ try {
   await bruno.getByRole("button", { name: "Accepter" }).first().click();
   await bruno.locator("details.msg-attend").waitFor({ state: "detached" }); // une seule invitation : plus de pli
 
+  // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
+  await ordi.goto(`${s.base}/bloquer/${bruno2.id}`);
+  await ordi.getByRole("button", { name: "Bloquer", exact: true }).click();
+  await ordi.waitForURL(/\/settings\/signalements/);
+  await ordi.goto(`${s.base}/messages/${id}`);
+  const debloquer = ordi.locator("[data-ferme] a");
+  await debloquer.waitFor();
+  assert.equal(await debloquer.innerText(), "Débloquer");
+  await debloquer.click();
+  await ordi.waitForURL(/\/settings\/signalements/);
+  assert.ok(await ordi.getByRole("button", { name: /Débloquer/ }).first().isVisible(), "la page mène au bouton Débloquer");
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {

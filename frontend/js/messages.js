@@ -618,7 +618,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       e.hidden = !sous;
     }
     const ferme = FERMEE[conv.state];
-    $("[data-ferme]").textContent = ferme || "";
+    // Bloquée : la sortie est dite (Réglages › Signalements liste les personnes bloquées, avec « Débloquer »).
+    $("[data-ferme]").replaceChildren(...(ferme ? [ferme] : []), ...(conv.state === "blocked" ? [" ", el("a", { href: "/settings/signalements" }, "Débloquer")] : []));
     $("[data-ferme]").hidden = !ferme;
     saisie.hidden = Boolean(ferme);
   }
