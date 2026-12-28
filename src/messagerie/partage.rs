@@ -254,7 +254,7 @@ pub(super) async fn donner(
     .execute(&mut *tx)
     .await?;
     tx.commit().await.map_err(AppError::from)?;
-    change(&state, conversation, id, a.depuis_id).await?;
+    prevenir(&state, vec![id]).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -286,7 +286,7 @@ pub(super) async fn retirer(
     .bind(id)
     .fetch_all(&state.db)
     .await?;
-    prevenir(&state, retires).await?;
+    prevenir(&state, retires).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -336,18 +336,23 @@ fn numero(element: Element) -> i64 {
     }
 }
 
-/// Les pages ouvertes relisent les cartes de ces messages.
-async fn prevenir(state: &AppState, messages: Vec<i64>) -> AppResult<()> {
+/// Les pages ouvertes relisent les cartes de ces messages. L'accès est déjà
+/// donné ou retiré en base : un échec se journalise, sans changer la réponse ni
+/// arrêter les messages suivants.
+async fn prevenir(state: &AppState, messages: Vec<i64>) {
     for id in messages {
-        let conversation: Option<i64> =
-            sqlx::query_scalar("SELECT conversation_id FROM messages WHERE id = ?")
-                .bind(id)
-                .fetch_optional(&state.db)
-                .await?;
-        if let Some(conversation) = conversation {
-            change(state, conversation, id, 0).await?;
+        if let Err(error) = rediffuser(state, id).await {
+            tracing::warn!("messagerie : accès changé, message {id} non rediffusé ({error:?})");
         }
     }
+}
+
+async fn rediffuser(state: &AppState, id: i64) -> AppResult<()> {
+    let conversation: i64 = sqlx::query_scalar("SELECT conversation_id FROM messages WHERE id = ?")
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+    change(state, conversation, id, 0).await?;
     Ok(())
 }
 
@@ -390,7 +395,7 @@ async fn tout_retirer(ctx: Ctx, state: AppState, element: Element) -> AppResult<
     .bind(numero(element))
     .fetch_all(&state.db)
     .await?;
-    prevenir(&state, retires).await?;
+    prevenir(&state, retires).await;
     Ok(see_other(&chemin(element)))
 }
 
