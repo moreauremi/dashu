@@ -142,19 +142,15 @@ async fn la_demande_rejouee_ne_cree_pas_deux_notes() {
     assert_eq!(b["deja_fait"], true);
     assert_eq!(nombre_de_notes(&app).await, 1);
 
-    // Deux demandes en même temps : une seule note.
-    let fichier = envoyer(
-        &app,
-        &t,
-        "autre.md",
-        b"# Autre",
-        json!({ "space": "perso" }),
-    )
-    .await;
-    let id = fichier["id"].as_i64().unwrap();
-    let (x, y) = tokio::join!(en_note(&app, &t, id), en_note(&app, &t, id));
-    assert_eq!(x.1["note"]["id"], y.1["note"]["id"], "{x:?} {y:?}");
-    assert_eq!(nombre_de_notes(&app).await, 2);
+    // Deux demandes en même temps, plusieurs fois : une seule note, et chacune la reçoit.
+    for tour in 0..20 {
+        let nom = format!("autre-{tour}.md");
+        let fichier = envoyer(&app, &t, &nom, b"# Autre", json!({ "space": "perso" })).await;
+        let id = fichier["id"].as_i64().unwrap();
+        let (x, y) = tokio::join!(en_note(&app, &t, id), en_note(&app, &t, id));
+        assert_eq!(x.1["note"]["id"], y.1["note"]["id"], "{x:?} {y:?}");
+        assert_eq!(nombre_de_notes(&app).await, 2 + tour);
+    }
 }
 
 #[tokio::test]

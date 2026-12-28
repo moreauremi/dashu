@@ -235,12 +235,21 @@ pub(super) async fn verifier(
 }
 
 /// Transforme le fichier `id` en note, ou rend la note déjà faite (rejeu).
-/// Tout ou rien : une transaction.
 pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<Fait, Echec> {
     let db = &state.db;
-    let Some(fichier) = voir(db, who.user, id).await? else {
-        return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
-    };
+    match convertir(state, who, id).await {
+        // Fichier parti, avant ou pendant (une autre demande) : la note de cette autre demande.
+        Err(echec) if voir(db, who.user, id).await?.is_none() => {
+            deja(db, who.user, id).await?.ok_or(echec)
+        }
+        fait => fait,
+    }
+}
+
+/// Tout ou rien : une transaction.
+async fn convertir(state: &AppState, who: Who<'_>, id: i64) -> Result<Fait, Echec> {
+    let db = &state.db;
+    let fichier = voir(db, who.user, id).await?.ok_or(Echec::NotFound)?;
     let space = fichier.space_id;
     verrou::verifier(db, who.user, Element::Fichier(id))
         .await
@@ -248,9 +257,8 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     let (title, body) = verifier(state, id, &fichier).await?;
 
     // La note d'abord : cette première écriture prend le verrou, la suite se
-    // voit seule. Si le fichier est parti entre-temps (une autre demande),
-    // rien n'est écrit et on rend la note de cette autre demande. Un fichier en
-    // lecture seule donne une note en lecture seule, toujours à son auteur.
+    // voit seule. Si le fichier est parti entre-temps, rien n'est écrit. Un fichier
+    // en lecture seule donne une note en lecture seule, toujours à son auteur.
     let now = time::now();
     let mut tx = db.begin().await?;
     let note = sqlx::query(
@@ -267,13 +275,10 @@ pub(crate) async fn en_note(state: &AppState, who: Who<'_>, id: i64) -> Result<F
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
-    let encore = voir(&mut *tx, who.user, id)
+    voir(&mut *tx, who.user, id)
         .await?
-        .filter(|f| f.space_id == space && f.expires_at.is_none());
-    if encore.is_none() {
-        drop(tx);
-        return deja(db, who.user, id).await?.ok_or(Echec::NotFound);
-    }
+        .filter(|f| f.space_id == space && f.expires_at.is_none())
+        .ok_or(Echec::NotFound)?;
     // Recomptés dans le verrou : un lien de partage ou une candidature créés
     // depuis la première vérification arrêtent tout (la transaction s'annule).
     verrou::verifier(&mut *tx, who.user, Element::Fichier(id))
