@@ -454,7 +454,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "lire_agenda",
         title: "Lire l'agenda",
-        description: "Les événements entre deux jours (62 jours au plus) : cours des flux iCal et événements ajoutés dans dashu. L'espace Perso réunit les agendas de tous les espaces.",
+        description: "Les événements entre deux jours (62 jours au plus) : cours des flux iCal et événements ajoutés dans dashu (pas ceux que d'autres membres montrent au groupe : ils se lisent sur le site). L'espace Perso réunit les agendas de tous les espaces.",
         kind: Kind::Read,
         properties: || {
             json!({

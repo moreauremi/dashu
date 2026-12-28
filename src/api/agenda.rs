@@ -137,6 +137,7 @@ fn as_form(
             .or_else(|| base.map(|b| b.location.clone()))
             .unwrap_or_default(),
         space_id: space_id.to_string(),
+        visible: None,
         google: None,
     })
 }
@@ -213,7 +214,7 @@ pub(crate) async fn delete_event(
 }
 
 pub(crate) async fn event_delete(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<()> {
-    events::remove(state, user.id, id)
+    events::remove(state, user.id, id, false)
         .await
         .map_err(|_| ApiError::not_found("événement"))?;
     tracing::info!("événement supprimé");

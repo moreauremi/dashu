@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM (\n               SELECT space_id FROM agendas_vus WHERE user_id = ?1\n               UNION ALL SELECT space_id FROM evenements_vus WHERE user_id = ?1\n           )\n           WHERE (?3 AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d4ae8d02c0362fc57f2e91dd03c971bf35ae5665f5b4abb8549708a10df43ef"
+}

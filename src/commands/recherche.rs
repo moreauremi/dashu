@@ -258,12 +258,13 @@ async fn des_fichiers(
 }
 
 /// Événements, par leur titre et leur lieu : ceux à venir d'abord, puis les
-/// derniers passés. Un événement reste à son auteur, même dans un espace
-/// partagé ; les dates d'un agenda de groupe sont à tous ses membres (`agenda_items`).
+/// derniers passés. Ceux que le compte voit (`agenda_items`) : les siens, et ce qui
+/// est montré à ses groupes, avec le nom de qui l'a créé.
 async fn des_evenements(ctx: &Ctx, state: &AppState, mots: &[String]) -> AppResult<Vec<Trouve>> {
     let now = time::now();
-    let lignes: Vec<(i64, String, String, i64, bool)> = sqlx::query_as(&format!(
-        "SELECT space_id, title, location, starts_at, all_day FROM agenda_items
+    type Lu = (i64, String, String, i64, bool, Option<String>);
+    let lignes: Vec<Lu> = sqlx::query_as(&format!(
+        "SELECT space_id, title, location, starts_at, all_day, auteur FROM agenda_items
           WHERE user_id = ?1 AND NOT doublon AND space_id IN {VISIBLES}
           ORDER BY ends_at <= ?2, abs(starts_at - ?2)
           LIMIT ?3"
@@ -276,6 +277,10 @@ async fn des_evenements(ctx: &Ctx, state: &AppState, mots: &[String]) -> AppResu
     let today = time::paris_date(now);
     Ok(lignes
         .into_iter()
+        .map(|(space_id, titre, lieu, debut, journee, auteur)| {
+            let lieu = crate::calendar::events::lieu_et_auteur(lieu, auteur.as_deref());
+            (space_id, titre, lieu, debut, journee)
+        })
         .filter(|(_, titre, lieu, ..)| notes::correspond(&format!("{titre} {lieu}"), mots))
         .take(PAR_TYPE)
         .filter_map(|(space_id, titre, lieu, debut, journee)| {

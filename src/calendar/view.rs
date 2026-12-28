@@ -47,6 +47,8 @@ pub struct EventRow {
     pub tag_color: String,
     /// Événement créé dans dashu, `None` pour un cours iCal.
     pub event_id: Option<i64>,
+    /// Qui l'a créé, s'il est à un autre membre du groupe ; déjà dit après le lieu.
+    pub auteur: String,
     /// Ce que la case ouvre : la page du moment, ou celle du module.
     pub href: String,
 }
@@ -186,12 +188,17 @@ fn layout(
             };
             if row.all_day || long {
                 // Dans la vue d'ensemble, on garde l'espace d'origine en tête.
+                // Le lieu n'y est pas : qui l'a créé suit le titre.
+                let mut label = if row.tag.is_empty() {
+                    row.title.clone()
+                } else {
+                    format!("{} · {}", row.tag, row.title)
+                };
+                if !row.auteur.is_empty() {
+                    label += &format!(" · par {}", row.auteur);
+                }
                 all_day.push(AllDayItem {
-                    label: if row.tag.is_empty() {
-                        row.title.clone()
-                    } else {
-                        format!("{} · {}", row.tag, row.title)
-                    },
+                    label,
                     color: ical::subject_color(&row.title),
                     tag_color: row.tag_color.clone(),
                     href: row.href.clone(),
@@ -449,6 +456,7 @@ mod tests {
             tag: String::new(),
             tag_color: String::new(),
             event_id: None,
+            auteur: String::new(),
             href: String::new(),
         }
     }
@@ -531,6 +539,7 @@ mod tests {
             tag: String::new(),
             tag_color: String::new(),
             event_id: None,
+            auteur: String::new(),
             href: String::new(),
         }];
         let grid = build(&[date], &events, 0);

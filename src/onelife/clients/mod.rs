@@ -163,7 +163,7 @@ pub(crate) struct DayRow {
 }
 
 /// Les journées du compte, tous clients confondus, dans l'ordre. Comme dans
-/// l'Agenda, chacun ne voit que ses événements (`events.user_id`).
+/// l'Agenda, chacun a les siens (`events.user_id`).
 pub(crate) async fn days(db: &SqlitePool, user: i64) -> AppResult<Vec<DayRow>> {
     Ok(sqlx::query_as!(
         DayRow,
@@ -761,6 +761,7 @@ pub async fn show(
             tag: String::new(),
             tag_color: String::new(),
             event_id: Some(d.event_id),
+            auteur: String::new(),
             href: url(&ctx, &format!("/{}/journees/{}", client.id, d.event_id)),
         })
         .collect();

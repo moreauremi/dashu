@@ -85,7 +85,7 @@ async fn trouver(db: &SqlitePool, ctx: &Ctx, c: &Cible) -> AppResult<Evenement> 
         return Err(AppError::NotFound);
     }
     let ensemble: Vec<Evenement> = sqlx::query_as(evenement!(
-        "e.space_id = ?2 AND e.starts_at = ?3 ORDER BY e.event_id DESC"
+        "e.space_id = ?2 AND e.starts_at = ?3 ORDER BY e.auteur IS NOT NULL, e.event_id DESC"
     ))
     .bind(ctx.user.id)
     .bind(c.espace)
@@ -997,6 +997,10 @@ struct Page {
     choix: Vec<(String, bool)>,
     /// Le formulaire d'un événement créé dans Survol.
     modifier: Option<String>,
+    /// Qui l'a créé, s'il est à un autre membre du groupe.
+    auteur: Option<String>,
+    /// À un autre, dans un espace à soi : l'événement qu'on peut supprimer.
+    a_supprimer: Option<i64>,
     /// Le module Notes est allumé.
     notes: bool,
     note: Option<i64>,
@@ -1091,7 +1095,14 @@ pub async fn page(
         mot,
         choix: choix(db, &ctx, &sujets, &e, sujet.as_deref()).await?,
         sujet,
-        modifier: e.event_id.map(|id| format!("/calendar/events/{id}")),
+        modifier: e
+            .event_id
+            .filter(|_| e.auteur.is_none())
+            .map(|id| format!("/calendar/events/{id}")),
+        a_supprimer: e
+            .event_id
+            .filter(|_| e.auteur.is_some() && ctx.space_by_id(e.space_id).is_some_and(|s| s.mine)),
+        auteur: e.auteur,
         notes: avec_notes,
         note,
         autres: fil
@@ -1273,6 +1284,7 @@ mod tests {
             ends_at: debut + 5400,
             all_day: false,
             event_id: None,
+            auteur: None,
             ecole,
             fil: 1,
         }

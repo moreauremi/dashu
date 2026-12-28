@@ -60,12 +60,22 @@
         <span class="field-label">Espace</span>
         <select name="space_id"{% if champ == "space_id" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
           {% for space in shell.spaces %}
-          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}{% if partages.contains(&space.id) %} data-partage{% endif %}>{{ space.name }}</option>
           {% endfor %}
         </select>
         {% if champ == "space_id" %}{% include "_erreur_champ.html" %}{% endif %}
-        <span class="hint">L'événement n'est visible que par toi, même dans un espace partagé.</span>
+        <span class="hint event-prive">L'événement n'est visible que par toi.</span>
       </label>
+
+      {#- Seulement pour un espace partagé (CSS, :has) ; ailleurs, le serveur ignore ce choix. -#}
+      {% if !partages.is_empty() %}
+      <fieldset class="day-choices event-visible" aria-describedby="event-visible-aide">
+        <legend class="field-label">Qui le voit</legend>
+        <label class="check-row"><input type="radio" name="visible" value="moi"{% if !partage %} checked{% endif %}><span>Moi seul</span></label>
+        <label class="check-row"><input type="radio" name="visible" value="groupe"{% if partage %} checked{% endif %}><span>Tout le groupe</span></label>
+        <p class="hint" id="event-visible-aide">Avec « Tout le groupe », les membres de cet espace voient le titre, la date, le lieu et ton nom. Personne d'autre ne le modifie.{% if id.is_some() %} S'il change d'espace, il n'est plus visible que par toi.{% endif %}</p>
+      </fieldset>
+      {% endif %}
 
       {% if let Some(email) = google_email %}
       <label class="check-row">
@@ -98,16 +108,6 @@
   </div>
 </section>
 {% if let Some(id) = id %}
-<dialog id="sheet-supprimer" class="sheet msg-feuille" aria-labelledby="sheet-supprimer-t">
-  <div class="sheet-group">
-    <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer « {{ title }} » ?</b>C'est définitif.{% if google %} Sa copie dans Google Agenda part aussi.{% endif %}</p>
-    <form method="post" action="/calendar/events/{{ id }}/delete">
-      <button class="ios-row ios-danger ios-centre" type="submit"><span class="ios-n">Supprimer l'événement</span></button>
-    </form>
-  </div>
-  <div class="sheet-group">
-    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
-  </div>
-</dialog>
+{% include "calendar/_supprimer.html" %}
 {% endif %}
 {% endblock %}

@@ -20,24 +20,24 @@ use crate::common::{between, token};
 use crate::export::read_zip;
 use crate::moment;
 
-const CLAIRE: &str = "claire@example.test";
-const DAVID: &str = "david@example.test";
+pub const CLAIRE: &str = "claire@example.test";
+pub const DAVID: &str = "david@example.test";
 /// Le jeton du lien : c'est lui qu'on cherche, l'adresse seule n'est pas un secret.
 const SECRET: &str = "jetondugroupetressecret";
 
 /// Un compte connecté une fois pour tout l'essai (cinq connexions d'affilée au
 /// plus par compte), et son jeton d'API.
-struct Compte {
-    nom: &'static str,
-    web: Client,
-    jeton: String,
+pub struct Compte {
+    pub nom: &'static str,
+    pub web: Client,
+    pub jeton: String,
 }
 
-struct Gens {
-    alice: Compte,
-    bob: Compte,
-    claire: Compte,
-    david: Compte,
+pub struct Gens {
+    pub alice: Compte,
+    pub bob: Compte,
+    pub claire: Compte,
+    pub david: Compte,
 }
 
 async fn compte(app: &TestApp, nom: &'static str) -> Compte {
@@ -49,7 +49,7 @@ async fn compte(app: &TestApp, nom: &'static str) -> Compte {
 }
 
 /// Quatre comptes ; École d'Alice est partagée avec Bob. Rend l'espace.
-async fn groupe(app: &TestApp) -> (i64, Gens) {
+pub async fn groupe(app: &TestApp) -> (i64, Gens) {
     app.add_user(CLAIRE).await;
     app.add_user(DAVID).await;
     let gens = Gens {
@@ -62,7 +62,7 @@ async fn groupe(app: &TestApp) -> (i64, Gens) {
     (app.space_id(ALICE, "ecole").await, gens)
 }
 
-fn demain_midi() -> i64 {
+pub fn demain_midi() -> i64 {
     time::day_start(time::paris_date(time::now()) + chrono::Days::new(1)) + 12 * 3600
 }
 
@@ -163,7 +163,7 @@ async fn lectures(app: &TestApp, qui: &mut Compte) -> Vec<(String, String)> {
 }
 
 /// Les pages où `qui` voit la date du groupe.
-async fn voit(app: &TestApp, qui: &mut Compte) -> Vec<String> {
+pub async fn voit(app: &TestApp, qui: &mut Compte) -> Vec<String> {
     lectures(app, qui)
         .await
         .into_iter()

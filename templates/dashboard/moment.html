@@ -12,6 +12,7 @@
     <p class="moment-quand cap-first">{{ quand }}</p>
     <h1>{{ nom }}</h1>
     {% if !details.is_empty() %}<p class="moment-details">{{ details }}</p>{% endif %}
+    {% if let Some(qui) = auteur %}<p class="moment-details">Créé par {{ qui }}, visible par tout le groupe</p>{% endif %}
     <p class="moment-lieu">
       {% if !lieu.is_empty() %}<span>{{ crate::assets::icon("map-pin")|safe }}{{ lieu }}</span>{% endif %}
       {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
@@ -48,6 +49,7 @@
       {% endif %}
       {% endif %}
       {% if let Some(href) = modifier %}<a class="btn" href="{{ href }}">Modifier</a>{% endif %}
+      {% if a_supprimer.is_some() %}<button class="btn btn-danger-outline" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}Supprimer</button>{% endif %}
     </div>
   </header>
 
@@ -84,4 +86,10 @@
   </section>
   {% endif %}
 </div>
+{% if let Some(id) = a_supprimer %}
+{% let title = nom %}
+{% let partage = true %}
+{% let google = false %}
+{% include "calendar/_supprimer.html" %}
+{% endif %}
 {% endblock %}

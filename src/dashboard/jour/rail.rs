@@ -112,7 +112,7 @@ pub async fn compte_neuf(db: &SqlitePool, user: &crate::auth::session::User) -> 
     }
     Ok(sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT 1 FROM agendas_vus WHERE user_id = ?1)
-            AND NOT EXISTS (SELECT 1 FROM events WHERE user_id = ?1)
+            AND NOT EXISTS (SELECT 1 FROM evenements_vus WHERE user_id = ?1)
             AND NOT EXISTS (SELECT 1 FROM tasks
                              WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))",
     )
@@ -209,10 +209,9 @@ async fn prochain(
                 Prochain {
                     cours: e.cours(),
                     jour: time::weekday_day_month(time::paris_date(e.starts_at)),
-                    detail: if e.location.is_empty() {
-                        heures
-                    } else {
-                        format!("{heures} · {}", e.location)
+                    detail: match e.lieu() {
+                        lieu if lieu.is_empty() => heures,
+                        lieu => format!("{heures} · {lieu}"),
                     },
                 }
             }),
@@ -771,6 +770,7 @@ mod tests {
             ends_at,
             all_day,
             event_id: None,
+            auteur: None,
             ecole: true,
             fil: 1,
         };
@@ -857,6 +857,7 @@ mod tests {
                 ends_at: fin,
                 all_day,
                 event_id: None,
+                auteur: None,
                 ecole: true,
                 fil: 1,
             };

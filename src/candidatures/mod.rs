@@ -876,6 +876,7 @@ pub async fn creer_evenement(
         all_day: c.entretien_a.is_none().then(|| "1".to_string()),
         location: String::new(),
         space_id: form.space_id.to_string(),
+        visible: None,
         google: None,
     };
     let valide = events::validate_in(&ctx.spaces, &evenement)

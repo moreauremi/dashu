@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT space_id AS \"id!: i64\" FROM space_access a\n           WHERE user_id = ? AND EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = a.space_id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "936c769e708f387a6f3ffbd09e1fcaac91e11058989a7c1bfb0e5753d14ccf26"
+}
