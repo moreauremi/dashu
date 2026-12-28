@@ -1343,3 +1343,32 @@ async fn remplacer_l_original_emmene_la_conversion_de_la_copie() {
     .unwrap();
     assert_eq!(places, [(perso, Some(920)); 2]);
 }
+
+/// Une fenêtre « Déplacer vers… » vide dit pourquoi : un groupe archivé n'est pas
+/// un élément fermé.
+#[tokio::test]
+async fn deplacer_vers_dit_pourquoi_rien_n_est_propose() {
+    let mut c = cas().await;
+    let note = c.choses[0].1;
+    let archiver = format!("/settings/spaces/{}/archive", c.ecole);
+    let r = c.alice.post(&archiver, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let url = format!("/destinations?note={note}");
+    let r = c.eve.get_fragment(&url).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(!r.body.contains("name=\"space_id\""), "{}", r.body);
+    assert!(!r.body.contains("en lecture seule"), "{}", r.body);
+    assert!(r.body.contains("Ce groupe est archivé"), "{}", r.body);
+    // Son auteur le sort toujours, sans phrase.
+    let r = c.bob.get_fragment(&url).await;
+    assert!(r.body.contains("name=\"space_id\""), "{}", r.body);
+    assert!(!r.body.contains("Ce groupe est archivé"), "{}", r.body);
+    // Fermé en plus : c'est la lecture seule qui compte.
+    executer(
+        &c.app,
+        &format!("UPDATE notes SET lecture_seule = 1 WHERE id = {note}"),
+    )
+    .await;
+    let r = c.eve.get_fragment(&url).await;
+    assert!(r.body.contains("en lecture seule"), "{}", r.body);
+}

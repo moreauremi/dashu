@@ -968,6 +968,8 @@ struct DestinationsFragment {
     /// L'élément est dans un espace partagé : le sortir le retire aux autres
     /// membres. Le nom de l'espace, pour l'avertissement.
     leaving_shared: Option<String>,
+    /// Rien à proposer : pourquoi.
+    vide: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -1015,6 +1017,7 @@ pub async fn picker(
             action: format!("/e/{}/1life/clients/dossier", ctx.active.slug),
             next: String::new(),
             leaving_shared: None,
+            vide: None,
             items: destinations(
                 &ctx.spaces,
                 &folders,
@@ -1041,6 +1044,7 @@ pub async fn picker(
             action: format!("/e/{}/1life/reglages/modeles", ctx.active.slug),
             next: String::new(),
             leaving_shared: None,
+            vide: None,
             items: destinations(
                 &ctx.spaces,
                 &folders,
@@ -1172,6 +1176,14 @@ pub async fn picker(
     let shared = shared_spaces(&ctx, &state.db).await?;
     let mut items = destinations(&ctx.spaces, &folders, &reach);
     items.retain(|d| !ferme && (sort || reach.here.is_some_and(|(space, _)| space == d.space_id)));
+    // Un groupe archivé n'est pas dans la liste, et l'élément n'en sort pas.
+    let vide = match (ferme, items.is_empty()) {
+        (true, _) => Some("Cet élément est en lecture seule : tu ne peux pas le déplacer."),
+        (false, true) => Some(
+            "Ce groupe est archivé : seul l'auteur ou le créateur du groupe peut déplacer cet élément.",
+        ),
+        (false, false) => None,
+    };
     for item in items.iter_mut().filter(|d| d.depth == 0) {
         item.shared = shared.contains(&item.space_id);
     }
@@ -1187,6 +1199,7 @@ pub async fn picker(
         next,
         items,
         leaving_shared,
+        vide,
     }))
 }
 
