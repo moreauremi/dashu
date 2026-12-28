@@ -10,7 +10,9 @@ use crate::notes_direct::note_in;
 use crate::tableaux::{creer, ouvrir};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
+use dashu::tools;
 use serde_json::json;
+use std::path::Path;
 use tower::ServiceExt;
 
 const EVE: &str = "eve@example.test";
@@ -1160,4 +1162,96 @@ async fn deplacer_vers_ne_propose_rien_pour_un_element_ferme() {
             assert!(r.body.contains("name=\"space_id\""), "{element}");
         }
     }
+}
+
+/// Bob convertit le fichier d'Ève, qui le sort du groupe avant la fin : la copie,
+/// au nom de Bob, reste dans le groupe. S'il n'en est plus membre, pas de copie.
+#[tokio::test]
+async fn une_conversion_en_cours_reste_dans_le_groupe() {
+    let mut vus = Vec::new();
+    for geste in ["", "dossier sorti", "fichier sorti", "retiré"] {
+        let mut c = cas().await;
+        let (bob, eve) = (c.app.user_id(BOB).await, c.app.user_id(EVE).await);
+        let ecole = c.ecole;
+        executer(
+            &c.app,
+            &format!(
+                "INSERT INTO folders (id, user_id, space_id, name, created_at)
+                   VALUES (910, {eve}, {ecole}, 'Ève', 0)"
+            ),
+        )
+        .await;
+        c.eve.upload_in_folder("IMG_1.HEIC", b"heic", 910).await;
+        let fichier = "SELECT id FROM files WHERE name = 'IMG_1.HEIC' AND folder_id = 910";
+        let fichier = nombre(&c.app, fichier).await;
+        // Chacun sa conversion : celle d'Ève suit toujours son fichier.
+        for qui in [&mut c.bob, &mut c.eve] {
+            let r = qui
+                .post(&format!("/files/{fichier}/convert"), &[("to", "jpg")])
+                .await;
+            assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+        }
+        let perso = c.app.space_id(EVE, "perso").await;
+        let ailleurs = perso.to_string();
+        let ou = [("space_id", ailleurs.as_str())];
+        let r = match geste {
+            "dossier sorti" => c.eve.post("/folders/910/move", &ou).await,
+            "fichier sorti" => c.eve.post(&format!("/files/{fichier}/move"), &ou).await,
+            "retiré" => {
+                let retirer = format!("/settings/spaces/{ecole}/members/{bob}/remove");
+                c.alice.post(&retirer, &[]).await
+            }
+            _ => c.eve.get("/files").await,
+        };
+        assert!(!r.status.is_client_error(), "{geste} : {}", r.body);
+        let taches: Vec<i64> = sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'convert'")
+            .fetch_all(&c.app.state.db)
+            .await
+            .unwrap();
+        assert_eq!(taches.len(), 2);
+        let service = |spec: &tools::JobSpec, dir: &Path, _: &dyn Fn(u8)| {
+            std::fs::write(dir.join(&spec.output), b"jpeg").map_err(|e| e.to_string())
+        };
+        for tache in taches {
+            let dir = tools::job_dir(&c.app.work_dir, tache);
+            std::fs::write(dir.join("started"), "").unwrap();
+            tools::worker::process_job(&dir, &service);
+        }
+        tools::collect(&c.app.state).await.unwrap();
+        // Où est la copie de chacun : l'espace, et le dossier (0 : la racine).
+        let mut copies = Vec::new();
+        for qui in [bob, eve] {
+            let copie: Option<(i64, Option<i64>)> = sqlx::query_as(
+                "SELECT space_id, folder_id FROM files WHERE user_id = ? AND mime = 'image/jpeg'",
+            )
+            .bind(qui)
+            .fetch_optional(&c.app.state.db)
+            .await
+            .unwrap();
+            copies.push(match copie {
+                None => "aucune".to_string(),
+                Some((espace, dossier)) => {
+                    let espace = match espace {
+                        e if e == ecole => "groupe",
+                        e if e == perso => "Perso d'Ève",
+                        _ => "ailleurs",
+                    };
+                    format!("{espace} {}", dossier.unwrap_or(0))
+                }
+            });
+        }
+        let reste =
+            "SELECT count(*) FROM jobs WHERE kind = 'convert' AND status IN ('queued', 'running')";
+        assert_eq!(nombre(&c.app, reste).await, 0, "{geste}");
+        vus.push((geste, copies.join(", ")));
+    }
+    assert_eq!(
+        vus,
+        [
+            ("", "groupe 910, groupe 910".to_string()),
+            ("dossier sorti", "groupe 0, Perso d'Ève 910".to_string()),
+            ("fichier sorti", "groupe 0, Perso d'Ève 0".to_string()),
+            ("retiré", "aucune, groupe 910".to_string()),
+        ]
+    );
 }

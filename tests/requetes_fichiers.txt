@@ -58,7 +58,7 @@ src/files/share.rs 5db2611950d3 : marque « partagé » des listes : numéros, s
 src/files/tags.rs 9fbcf38d6dfd : tags par fichier pour les listes : space_access ; les listes n'en prennent que leurs fichiers
 src/folders/mod.rs 6a32e13735ea : nombre de fichiers par dossier : space_access
 src/folders/mod.rs 5e88aadc7d57 : suppression d'un dossier du compte : ses fichiers remontent, rien n'est rendu
-src/folders/mod.rs 306f284eac80 : déplacement d'un dossier du compte : ses conversions suivent, rien n'est rendu
+src/folders/mod.rs 5bd006b55c7c : déplacement d'un dossier du compte : ses conversions suivent si leur auteur a accès à l'arrivée (space_access), rien n'est rendu
 src/folders/mod.rs ff5f210de038 : déplacement d'un dossier du compte : ses fichiers suivent, rien n'est rendu
 src/notes/mod.rs 0403a666da57 : images d'une note rangée ailleurs : numéro seulement, puis files::move_into refait le contrôle
 src/notes/mod.rs 2ba41133eef6 : noms de tags proposés : space_access

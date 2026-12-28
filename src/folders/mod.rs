@@ -800,12 +800,14 @@ pub(crate) async fn move_to(
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
+            // Même règle pour ses conversions (`tools::import`).
+            sqlx::query(
                 "UPDATE jobs SET space_id = ?1
-                   WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?2)",
-                target.id,
-                folder_id
+                   WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?2)
+                     AND user_id IN (SELECT user_id FROM space_access WHERE space_id = ?1)",
             )
+            .bind(target.id)
+            .bind(folder_id)
             .execute(&mut *tx)
             .await?;
             sqlx::query!(

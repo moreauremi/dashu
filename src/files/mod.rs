@@ -1429,12 +1429,14 @@ pub(crate) async fn move_into(
         return Err(AppError::NotFound);
     }
     // Une conversion en cours suit son fichier : son résultat arrivera dans
-    // le nouvel espace, à côté de lui (comme pour un dossier déplacé).
-    sqlx::query!(
-        "UPDATE jobs SET space_id = ? WHERE file_id = ? AND status IN ('queued', 'running')",
-        space,
-        id
+    // le nouvel espace, à côté de lui (comme pour un dossier déplacé). Celle d'un
+    // membre qui n'y a pas accès finit à la racine de l'espace de départ.
+    sqlx::query(
+        "UPDATE jobs SET space_id = ?1 WHERE file_id = ?2 AND status IN ('queued', 'running')
+           AND user_id IN (SELECT user_id FROM space_access WHERE space_id = ?1)",
     )
+    .bind(space)
+    .bind(id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
