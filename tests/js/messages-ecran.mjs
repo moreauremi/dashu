@@ -4,7 +4,9 @@
 //
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/messages-ecran.mjs <binaire dashu> [port]
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { extname } from "node:path";
 import { demarrer } from "./serveur.mjs";
 import { sql } from "./graines.mjs";
 
@@ -938,12 +940,15 @@ try {
     const lienImage = ordi.locator(".file-list a[href*='/files/']", { hasText: "plage.png" }).first();
     await lienImage.waitFor();
     const fichierDonne = Number(/\/files\/(\d+)/.exec(await lienImage.getAttribute("href"))[1]);
-    let vignette = 0;
-    for (let i = 0; i < 40 && vignette !== 200; i++) {
-      vignette = await statutDe(ordi, `/files/${fichierDonne}/thumb`);
-      if (vignette !== 200) await attendre(500);
-    }
-    assert.equal(vignette, 200, "la vignette de l'image est faite par le serveur");
+    // Le service de conversion ne tourne pas ici : la vignette (un vrai JPEG) est posée à côté du contenu, comme il le ferait.
+    const cleStockage = spawnSync("python3", ["-I", "-c", "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone()[0])", `${s.dir}/dashu.db`, `SELECT storage_key FROM files WHERE id = ${fichierDonne}`], { encoding: "utf8" }).stdout.trim();
+    const fichiersDuServeur = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? fichiersDuServeur(`${d}/${e.name}`) : [`${d}/${e.name}`]));
+    const contenu = fichiersDuServeur(`${s.dir}/fichiers`).find((f) => f.split("/").at(-1) === cleStockage);
+    assert.ok(contenu, "le contenu de l'image est sur le disque");
+    const jpeg = await ordi.screenshot({ type: "jpeg", clip: { x: 0, y: 0, width: 96, height: 72 } });
+    for (const suffixe of ["thumb", "preview"]) writeFileSync(`${contenu.slice(0, contenu.length - extname(contenu).length)}.${suffixe}.jpg`, jpeg);
+    sql(s.dir, `UPDATE files SET thumb = 1, preview = 1 WHERE id = ${fichierDonne};`);
+    assert.equal(await statutDe(ordi, `/files/${fichierDonne}/thumb`), 200, "la vignette de l'image est lue par son auteur");
 
     // Bruno a déjà la conversation ouverte pendant le don. Son canal en direct peut être coupé (le serveur ne lui dit plus rien),
     // puis rouvert : `coupe` retient les messages du serveur, `canal` est le canal à fermer pour que la page se reconnecte.
