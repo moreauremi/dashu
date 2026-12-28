@@ -169,6 +169,7 @@ async fn l_invitation_en_exemple_ne_part_qu_a_l_administrateur_et_ne_cree_rien()
         messages[0].entete("reply-to").as_deref(),
         Some("support@survol.dev")
     );
+    assert!(messages[0].objet().starts_with("Exemple : "));
     let corps = a_plat(&messages[0].corps());
     let base = &banc.app.state.config.base_url;
     assert!(corps.contains("Camille Durand (@camille.d) t'invite sur Survol"));

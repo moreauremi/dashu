@@ -278,7 +278,7 @@ async fn envoyer(
 /// `invitations` ; les plafonds et le journal des envois sont ceux des autres.
 pub async fn envoyer_exemple(state: &AppState, now: i64, email: &str) -> Result<(), Echec> {
     let base = &state.config.base_url;
-    let rendu = gabarits::invitation(
+    let mut rendu = gabarits::invitation(
         base,
         "Camille Durand (@camille.d)",
         None,
@@ -287,6 +287,7 @@ pub async fn envoyer_exemple(state: &AppState, now: i64, email: &str) -> Result<
         now + VALIDITE,
         state.config.stripe.is_some(),
     );
+    rendu.objet = format!("Exemple : {}", rendu.objet);
     state
         .courrier
         .envoyer(&state.db, now, email, Rang::Invitation, rendu)
