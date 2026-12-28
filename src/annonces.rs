@@ -381,7 +381,7 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
     let courrier = &state.courrier;
     let blocage = if !courrier.configure() {
         Some(
-            "Aucun relais SMTP n'est réglé sur le serveur (SMTP_HOST) : aucun courriel ne peut partir.",
+            "Aucun relais SMTP n'est réglé sur le serveur (SMTP_HOST) : aucun e-mail ne peut partir.",
         )
     } else if courrier.arret().is_some() {
         Some(
@@ -518,7 +518,7 @@ pub async fn publier(
         return Ok(see_other(ADMIN));
     }
     tracing::info!("annonce publiée");
-    ctx.flash_ok("Annonce publiée. Aucun courriel n'est parti.")
+    ctx.flash_ok("Annonce publiée. Aucun e-mail n'est parti.")
         .await?;
     Ok(see_other(ADMIN))
 }

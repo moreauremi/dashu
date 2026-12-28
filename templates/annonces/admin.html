@@ -16,7 +16,7 @@
     <div class="card-body">
       <form class="stack form-narrow" method="post" action="/settings/instance/annonces" hx-confirm="Publier pour {{ comptes }} compte{% if comptes > 1 %}s{% endif %} ? Une annonce publiée ne se modifie plus.">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <p class="hint">Elle s'affiche en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun courriel ne part sans un second geste.</p>
+        <p class="hint">Elle s'affiche en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun e-mail ne part sans un second geste.</p>
         <label class="field">
           <span class="field-label">Titre</span>
           <input type="text" name="titre" maxlength="{{ titre_max }}" autocomplete="off" required>
@@ -58,23 +58,23 @@
       <ul>
         <li>Comptes concernés à la publication : {{ s.comptes }}</li>
         <li>Prévenus par affichage dans Survol : {{ s.affichages }}</li>
-        <li>Prévenus par courriel : {{ s.courriels }}</li>
+        <li>Prévenus par e-mail : {{ s.courriels }}</li>
         {% if s.perimee %}
         <li>Dates par compte effacées, 12 mois après la date d'effet ou la fin de l'affichage</li>
         {% else %}
         <li>« J'ai compris », parmi les comptes actuels : {{ s.lues }}</li>
         {% if s.refuses > 0 %}<li>Adresses refusées par le relais : {{ s.refuses }}</li>{% endif %}
-        {% if s.incertains > 0 %}<li>Courriels en cours, ou coupés par un arrêt du serveur (jamais renvoyés) : {{ s.incertains }}</li>{% endif %}
-        <li>Courriels à envoyer : {{ s.restants }}</li>
+        {% if s.incertains > 0 %}<li>E-mails en cours, ou coupés par un arrêt du serveur (jamais renvoyés) : {{ s.incertains }}</li>{% endif %}
+        <li>E-mails à envoyer : {{ s.restants }}</li>
         {% endif %}
       </ul>
       {% if s.restants > 0 && !s.perimee %}
       {% if let Some(pourquoi) = blocage %}
       <p class="hint">{{ pourquoi }}</p>
       {% else %}
-      <form method="post" action="/settings/instance/annonces/{{ s.id }}/envoyer" hx-confirm="Envoyer un courriel à {{ s.restants }} personne{% if s.restants > 1 %}s{% endif %} ?">
+      <form method="post" action="/settings/instance/annonces/{{ s.id }}/envoyer" hx-confirm="Envoyer un e-mail à {{ s.restants }} personne{% if s.restants > 1 %}s{% endif %} ?">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <button class="btn" type="submit">Envoyer le courriel à {{ s.restants }} personne{% if s.restants > 1 %}s{% endif %}</button>
+        <button class="btn" type="submit">Envoyer l'e-mail à {{ s.restants }} personne{% if s.restants > 1 %}s{% endif %}</button>
       </form>
       <p class="hint">Un message par personne, 30 par minute au plus. Si l'envoi s'arrête, le même bouton reprend avec ceux qui ne l'ont pas reçu.</p>
       {% endif %}
