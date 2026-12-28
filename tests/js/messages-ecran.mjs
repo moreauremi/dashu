@@ -743,6 +743,30 @@ try {
   await ordi.locator(".msg-mention", { hasText: "@Bruno Kouassi-Delacroix" }).nth(1).waitFor();
   for (let i = 0; i < 20 && (await nbMessages()) !== avantEnvoi + 1; i++) await attendre(250);
   assert.equal(await nbMessages(), avantEnvoi + 1, "sans liste ouverte, Entrée envoie");
+  // Entrée envoie quand rien n'est vraiment choisi : un nom suivi d'autres mots, « @tous réunion » ou « rdv @18h30 » partent tels quels.
+  const partis = async (texte, attendu, c = groupe.id) => {
+    let dernier;
+    for (let i = 0; i < 24; i++) {
+      dernier = (await api(ordi, "GET", `/conversations/${c}`)).messages.at(-1).text;
+      if (dernier === attendu) return;
+      await attendre(250);
+    }
+    assert.equal(dernier, attendu, `« ${texte} » part tel quel`);
+  };
+  for (const texte of ["@tous réunion", "@Bruno Kouassi-Delacroix merci", "rdv @18h30"]) {
+    await champ.fill("");
+    await champ.pressSequentially(texte);
+    await champ.press("Enter");
+    await partis(texte, texte);
+    assert.equal(await champ.inputValue(), "", `« ${texte} » : le champ est vidé`);
+  }
+  // Envoyer par le bouton ferme la liste, et une recherche en retard ne la rouvre pas sur un champ vide.
+  await champ.pressSequentially("@Bru");
+  await liste.waitFor({ state: "visible" });
+  await ordi.locator(".msg-envoi").click();
+  await liste.waitFor({ state: "hidden" });
+  await partis("@Bru", "@Bru");
+  assert.equal(await champ.inputValue(), "");
   // Une note et un espace : l'adresse courte, comme « Joindre » ; les titres restent du texte.
   await ordi.goto(`${s.base}/messages/${id}`);
   await champ.click();
@@ -768,6 +792,29 @@ try {
   await ordi.locator("a.msg-carte-space .msg-pastille").last().waitFor();
   const envoye = (await api(ordi, "GET", `/conversations/${id}`)).messages.at(-1).text;
   assert.equal(envoye, `${adresseNote} puis ${adresseEspace[0].trim()}`, "pas de /e/<nom court> dans le message");
+  // Des notes, tâches ou fichiers seuls ne volent pas Entrée ; la flèche haut choisit la dernière ligne.
+  await champ.pressSequentially("@Compte");
+  await liste.getByRole("option").first().waitFor();
+  assert.equal(await liste.locator('[aria-selected="true"]').count(), 0, "rien n'est choisi d'avance");
+  assert.equal(await champ.getAttribute("aria-activedescendant"), null);
+  await ordi.keyboard.press("ArrowUp");
+  assert.equal(await liste.locator('[aria-selected="true"]').count(), 1, "la flèche haut choisit une ligne");
+  await ordi.keyboard.press("Escape");
+  await champ.fill("");
+  await champ.pressSequentially("@Compte");
+  await liste.getByRole("option").first().waitFor();
+  await champ.press("Enter");
+  await partis("@Compte", "@Compte", id);
+  // Une recherche en retard ne rouvre pas la liste après l'envoi par le bouton.
+  await champ.pressSequentially("@Compte");
+  await ordi.locator(".msg-envoi").click();
+  await ordi.waitForTimeout(1500);
+  assert.ok(await liste.isHidden(), "la liste reste fermée après l'envoi");
+  assert.equal(await champ.inputValue(), "");
+  // Le nom court de l'espace part aussi quand l'adresse est suivie d'une virgule, d'un point ou d'une parenthèse, ou mène à une autre page.
+  await champ.fill(`${s.base}/e/perso/notes/${note.id}, puis (${s.base}/e/perso/calendar). Et ${s.base}/e/perso`);
+  await champ.press("Enter");
+  await partis("adresses avec espace", `${s.base}/notes/${note.id}, puis (${s.base}/calendar). Et ${s.base}/`, id);
   // Chez Bruno, qui n'a pas cet espace : la phrase, sans rien dire de plus.
   await bruno.goto(`${s.base}/messages/${id}`);
   await bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cet espace" }).waitFor();
