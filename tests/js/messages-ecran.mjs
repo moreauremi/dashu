@@ -571,6 +571,7 @@ try {
   await resultat.waitFor();
   assert.ok(!(await resultat.innerText()).includes("\u0001"), "les marques de recherche ne sont pas affichées");
   await resultat.click();
+  await ordi.waitForFunction(() => document.querySelector(".msg-saisie textarea").value !== "");
   assert.equal(await champ.inputValue(), adresseNote, "le lien simple est ajouté au champ");
   await avertir.waitFor({ state: "visible" });
   await champ.fill("");
