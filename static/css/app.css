@@ -9138,7 +9138,8 @@ html:has(.cal-rendre) {
     flex: none;
     width: 100%;
     white-space: normal;
-    overflow-wrap: anywhere;
+    /* Un mot plus large que la case finit par « … », comme dans les cases voisines : jamais coupé au milieu. */
+    overflow-wrap: normal;
     hyphens: auto;
   }
 
@@ -18154,6 +18155,12 @@ html {
 
   .cal-page .bar-cal {
     display: flex;
+  }
+
+  /* Agenda vide : l'écran a déjà ses deux boutons. « + » les répéterait, « Aujourd'hui » n'a rien à montrer, et à
+     320 px en 112 % ils passaient sur « Ajouter un événement ». */
+  .cal-page > .empty-state ~ .bar-cal {
+    display: none;
   }
 }
 

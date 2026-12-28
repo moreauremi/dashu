@@ -11,7 +11,6 @@ import { evenementsDeTest, jourParis } from "./graines.mjs";
 const [bin, port = "3987"] = process.argv.slice(2);
 const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
 try {
-  evenementsDeTest(s);
   const calme = ".splash { display: none !important; }";
   const erreurs = [];
   const contexte = (largeur) =>
@@ -25,6 +24,26 @@ try {
   };
   const visible = (p, sel) => p.locator(sel).first().isVisible();
   const aujourdhui = jourParis(0);
+
+  // ---- Agenda vide, à 320 px, 112 %, sur un écran de 640 px : les boutons flottants (« Aujourd'hui », « + ») ne passent
+  // pas sur « Ajouter un événement » (ils le recouvraient). Avant les événements de test : sans eux l'agenda est vide.
+  const etroit = await contexte(320);
+  const vide = await ouvrir(etroit, `/calendar?view=day&date=${jourParis(2)}`);
+  await vide.setViewportSize({ width: 320, height: 640 });
+  await vide.evaluate(() => (document.getElementById("app").dataset.size = "large"));
+  assert.ok(await visible(vide, ".cal-page > .empty-state .cta-row .btn"), "agenda vide : ses deux boutons");
+  const recouvre = await vide.evaluate(() => {
+    const boite = (e) => e.getBoundingClientRect();
+    const flottants = [...document.querySelectorAll(".bar-cal > *")].filter((e) => e.getClientRects().length);
+    return [...document.querySelectorAll(".cal-page > .empty-state .cta-row .btn")].flatMap((c) =>
+      flottants
+        .filter((f) => { const [x, y] = [boite(f), boite(c)]; return x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom; })
+        .map((f) => `${f.textContent.trim() || f.getAttribute("aria-label")} sur ${c.textContent.trim()}`),
+    );
+  });
+  assert.deepEqual(recouvre, [], "agenda vide : rien ne passe sur ses boutons");
+  await etroit.close();
+  evenementsDeTest(s);
 
   const tel = await contexte(390);
   // ---- /calendar (la semaine, par défaut) tombe sur le Jour ; une ancienne adresse « semaine » aussi, avec sa date

@@ -1902,6 +1902,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     return seules.length ? [{ titre: "Les commandes de base", items: seules }, ...groupes] : groupes;
   }
 
+  const aideNombre = (n) => `${n}\u00a0commande${n > 1 ? "s" : ""}`;
+
   /** Un groupe : un titre et ses commandes ; replié s'il est long. Une commande est un bouton, sa forme puis sa phrase. */
   function aideGroupe({ titre, items }) {
     const long = items.length > GROUPE_LONG;
@@ -1930,7 +1932,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (long) {
       const resume = document.createElement("summary");
       const nombre = document.createElement("span");
-      nombre.textContent = `${items.length}\u00a0commandes`;
+      nombre.textContent = aideNombre(items.length);
       resume.append(nom, nombre);
       groupe.dataset.long = "";
       groupe.append(resume, liste);
@@ -1948,7 +1950,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     for (const u of unites) u.hidden = mots.length > 0 && !mots.every((mot) => fold(u.textContent).includes(mot));
     // Les blocs du plus profond au plus haut ; les groupes de commandes pliés s'ouvrent pour montrer ce qu'ils gardent.
     for (const g of $$("[data-g]", contenu).reverse()) g.hidden = mots.length > 0 && !$("[data-u]:not([hidden])", g);
-    for (const d of $$("details[data-long]", contenu)) d.open = mots.length > 0 && !d.hidden;
+    for (const d of $$("details[data-long]", contenu)) {
+      d.open = mots.length > 0 && !d.hidden;
+      $("summary > span", d).textContent = aideNombre($$("[data-u]:not([hidden])", d).length);
+    }
     // Au téléphone les touches sont cachées : elles ne comptent pas.
     const tel = matchMedia("(max-width: 860px)").matches;
     const n = unites.filter((u) => !u.hidden && !(tel && u.closest(".ios-masque"))).length;

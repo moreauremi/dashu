@@ -124,6 +124,23 @@ try {
   assert.equal(await p.locator("#aide details[data-long]:not([hidden])").first().evaluate((d) => d.open), true, "un groupe long s'ouvre sur ce qu'il garde");
   const gardees = await p.locator("#aide .aide-cmd:visible").allTextContents();
   assert.ok(gardees.length >= 2 && gardees.every((t) => /t[aâ]che/i.test(t)), "seules les commandes de tâches restent");
+  // Le nombre écrit sur un groupe replié suit le filtre : il comptait toutes les commandes même quand il n'en restait que deux.
+  const compteurs = () =>
+    p.locator("#aide details[data-long]:not([hidden])").evaluateAll((ds) =>
+      ds.map((d) => [
+        d.querySelector("summary > span").textContent.replaceAll("\u00a0", " "),
+        d.querySelectorAll("li[data-u]:not([hidden])").length,
+        d.querySelectorAll("li[data-u]").length,
+      ]),
+    );
+  const juste = (l) => l.length > 0 && l.every(([texte, n]) => texte === `${n} commande${n > 1 ? "s" : ""}`);
+  const filtre = await compteurs();
+  assert.ok(juste(filtre), `le compteur du groupe suit le filtre : ${JSON.stringify(filtre)}`);
+  assert.ok(filtre.some(([, n, tout]) => n < tout), "le filtre a bien retiré des commandes d'un groupe long");
+  await p.fill("#aide-q", "");
+  const entiers = await compteurs();
+  assert.ok(juste(entiers) && entiers.every(([, n, tout]) => n === tout), `sans filtre, le compteur redit tout : ${JSON.stringify(entiers)}`);
+  await p.fill("#aide-q", "TACHE");
   assert.equal(await p.locator("#aide-contenu details[data-u]:visible", { hasText: "Combien de place" }).count(), 0, "une question sans le mot se cache");
   await p.fill("#aide-q", "hyperplanning");
   assert.equal(await p.locator("#aide .aide-cmd:visible").count(), 0);
