@@ -327,19 +327,19 @@ try {
   const filtre = ordi.locator(".msg-filtre");
   await filtre.waitFor({ state: "visible" });
   const lignes = () => ordi.locator(".msg-liste [data-conversations] a.ios-row").count();
-  const toutes = await lignes();
+  const toutes = await optionsDe();
   assert.ok(toutes >= 10, `${toutes} conversations`);
   await filtre.fill("equipe 3");
-  assert.equal(await lignes(), 1, "sans accent ni casse : une seule");
+  assert.equal(await optionsDe(), 1, "sans accent ni casse : une seule");
   await filtre.fill("ÉQUIPE");
-  assert.equal(await lignes(), 8);
+  assert.equal(await optionsDe(), 8);
   await vue(ordi, "filtre");
   await filtre.fill("zzz");
-  assert.equal(await lignes(), 0);
+  assert.equal(await optionsDe(), 0);
   await ordi.getByText("Aucune conversation à ce nom.").waitFor();
   assert.ok(await filtre.evaluate((e) => e === document.activeElement), "le champ garde le curseur");
   await filtre.fill("");
-  assert.equal(await lignes(), toutes);
+  assert.equal(await optionsDe(), toutes);
 
   // Étape B, 4 : à la souris, répondre et réagir sont contre la bulle (au survol et au focus) et la feuille s'ouvre là ; au doigt, rien ne change.
   luApres(0);
@@ -716,7 +716,9 @@ try {
   await liste.waitFor({ state: "visible" });
   assert.equal(await champ.getAttribute("role"), "combobox");
   assert.equal(await champ.getAttribute("aria-expanded"), "true");
-  assert.deepEqual(await liste.getByRole("option").evaluateAll((l) => l.map((e) => e.querySelector(".ios-n").textContent)), ["@tous", "Bruno Kouassi-Delacroix"]);
+  const optionsDe = () => liste.getByRole("option").evaluateAll((l) => l.map((e) => [e.querySelector(".ios-n").textContent, e.querySelector(".ios-s").textContent]));
+  assert.deepEqual((await optionsDe()).filter(([, genre]) => genre !== "Espace"), [["@tous", "Tout le groupe"], ["Bruno Kouassi-Delacroix", "Personne"]]);
+  assert.ok((await optionsDe()).some(([, genre]) => genre === "Espace"), "les espaces suivent les personnes");
   await ordi.keyboard.press("ArrowDown");
   assert.equal(await liste.locator('[aria-selected="true"] .ios-n').innerText(), "Bruno Kouassi-Delacroix");
   assert.equal(await champ.getAttribute("aria-activedescendant"), "msg-ar-1");
@@ -785,7 +787,12 @@ try {
   assert.ok(adresseEspace, "l'adresse de l'espace est ajoutée");
   await champ.fill("");
   await champ.pressSequentially("@");
-  assert.ok(await liste.isHidden(), "à deux : ni personne ni @tous");
+  await liste.waitFor({ state: "visible" });
+  const adeux = await optionsDe();
+  assert.ok(adeux.length > 0 && adeux.every(([, genre]) => genre === "Espace"), `à deux : les espaces, ni personne ni @tous (${JSON.stringify(adeux)})`);
+  await champ.pressSequentially("Compte");
+  await liste.getByRole("option", { name: /Compte rendu/ }).waitFor();
+  assert.ok((await optionsDe()).every(([, genre]) => genre !== "Personne"), "à deux : dès qu'un mot est tapé, les notes, tâches et fichiers");
   // Le nom court de l'espace ne part pas dans le message ; la carte d'espace montre son nom et sa couleur.
   await champ.fill(`${s.base}/e/perso/notes/${note.id} puis ${adresseEspace[0].trim()}`);
   await champ.press("Enter");

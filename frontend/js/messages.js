@@ -1178,7 +1178,7 @@ import { mentions } from "./mentions.js";
       // « @ » seul : @tous d'abord ; dès qu'une lettre est tapée, les personnes d'abord.
       const gens = groupe ? (m ? [...personnes, ...tous] : [...tous, ...personnes]) : [];
       const lieux = espaces()
-        .filter((o) => m && sans(o.textContent).includes(m))
+        .filter((o) => sans(o.textContent).includes(m))
         .slice(0, 4)
         .map((o) => ({ cle: `e${o.value}`, nom: o.textContent, detail: "Espace", sigle: "E", texte: `${location.origin}/spaces/${o.value} ` }));
       return [...gens, ...lieux];
