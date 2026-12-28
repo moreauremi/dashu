@@ -778,7 +778,7 @@ import { mentions } from "./mentions.js";
         { class: "msg-bloc" },
         !suite && el("p", { class: "msg-nom" }, el("b", { class: (mien || conv.kind !== "groupe") && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
         el("div", { class: "msg-rang" }, bulle(m), !m.deleted && outils(m, mien ? "ton message" : `le message de ${nom}`)),
-        mien && !m.deleted && etatsDons(m),
+        ...(mien && !m.deleted ? etatsDons(m) : []),
         m.reactions.length > 0 && el("div", { class: "msg-reactions" }, ...m.reactions.map((r) => reaction(m, r))),
       ),
     );
@@ -988,7 +988,7 @@ import { mentions } from "./mentions.js";
       if (!mien && !m.event) $("[data-annonce]").textContent = `${m.author?.name} : ${enLigne(m.text)}`;
     }
     if (mien && m.key) oublier(m.key);
-    if (i >= 0 && !m.deleted && liensDe(m.text).length) {
+    if (i >= 0 && !m.deleted && !m.event && liensDe(m.text).length) {
       // Rediffusé : un accès a pu être donné ou retiré. Les cartes de ses liens sont redemandées.
       for (const l of liensDe(m.text)) aRefaire.add(l.href);
       if (mien) relireAcces();
@@ -1120,7 +1120,7 @@ import { mentions } from "./mentions.js";
             el("button", { class: "btn msg-donner-bouton", type: "button", "aria-pressed": String(accesChoisis.has(a.href)), onclick: basculer(a.href) }, "Donner accès à cette conversation"),
             el("span", { class: "msg-donner-dit" }, `Chaque membre pourra le lire et le télécharger, avec ses changements à venir.${a.href.startsWith("/notes/") ? " Ses images et ses fichiers ne seront pas montrés." : ""}`),
           ),
-      ]),
+      ]).filter(Boolean),
     );
     avertir.hidden = !avertis.length;
   }
