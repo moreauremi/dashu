@@ -6,6 +6,7 @@
 //! donnent la même réponse : `null`.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -147,10 +148,11 @@ async fn cartes(
             cards.push(None);
             continue;
         };
-        if !lues.contains_key(&cible) {
-            lues.insert(cible, carte(ctx, state, cible, membres).await?);
-        }
-        cards.push(lues[&cible].clone());
+        let lue = match lues.entry(cible) {
+            Entry::Occupied(lue) => lue.into_mut(),
+            Entry::Vacant(place) => place.insert(carte(ctx, state, cible, membres).await?),
+        };
+        cards.push(lue.clone());
     }
     Ok(Json(Cartes { cards }))
 }
