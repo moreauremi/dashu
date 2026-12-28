@@ -541,7 +541,7 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
             let db = crate::db::connect(&url)
                 .await
                 .context("ouverture de la base")?;
-            let result = totaux(&db, crate::time::now()).await;
+            let result = totaux(&db).await;
             db.close().await;
             result?
         }
@@ -929,8 +929,9 @@ pub async fn lister(db: &SqlitePool) -> anyhow::Result<String> {
 }
 
 /// Les élèves actifs par semaine de chaque organisation ouverte, comme sur
-/// « Gérer l'école » : masqués sous 5 personnes, arrondis à 5.
-pub async fn totaux(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
+/// « Gérer l'école » : masqués sous 5 personnes, arrondis à 5. Toutes les
+/// semaines gardées, pour les bilans.
+pub async fn totaux(db: &SqlitePool) -> anyhow::Result<String> {
     let ecoles: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, nom FROM organisations WHERE closed_at IS NULL ORDER BY id")
             .fetch_all(db)
@@ -941,7 +942,7 @@ pub async fn totaux(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
     let mut texte = String::new();
     for (id, nom) in ecoles {
         texte += &format!("{id} · {nom} · élèves actifs par semaine\n");
-        for s in crate::ecole::actifs_par_semaine(db, id, now).await? {
+        for s in crate::ecole::actifs_par_semaine(db, id).await? {
             let nombres = match (s.actifs, s.reguliers) {
                 (Some(n), Some(r)) => {
                     format!("au moins un jour, environ {n} ; au moins trois jours, environ {r}")
@@ -988,6 +989,11 @@ pub async fn fermer(state: &AppState, id: i64, confirmer: bool) -> anyhow::Resul
         // survivent aux comptes, pas à l'école. Celui qui les fait et celui
         // qu'ils visent sont de la même école (0052).
         sqlx::query("DELETE FROM signalements WHERE organisation_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // La ligne de l'école fermée reste : la cascade ne suffit pas.
+        sqlx::query("DELETE FROM semaines_ecole WHERE organisation_id = ?")
             .bind(id)
             .execute(&mut *tx)
             .await?;
