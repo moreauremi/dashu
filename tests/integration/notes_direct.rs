@@ -541,7 +541,7 @@ async fn un_enregistrement_relit_la_note_changee_en_base() {
     let mut a = open(addr, &alice, note, None).await.unwrap();
     recv(&mut a).await;
     let mut tx = app.state.db.begin().await.unwrap();
-    sqlx::query("UPDATE notes SET body_md = 'Bonjour\n\nAilleurs', encrypted = 0, revision = 5 WHERE id = ?")
+    sqlx::query("UPDATE notes SET title = 'Projet', body_md = 'Bonjour\n\nAilleurs', encrypted = 0, revision = 5 WHERE id = ?")
         .bind(note)
         .execute(&mut *tx)
         .await
