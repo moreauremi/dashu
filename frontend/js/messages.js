@@ -293,10 +293,18 @@ import { mentions } from "./mentions.js";
       const r = await api("GET", `/conversations/${ouverte}/access`);
       if (version !== versionAcces || !Array.isArray(r?.given)) return;
       const lus = r.given.filter((g) => Number.isInteger(g?.message) && Array.isArray(g.links));
+      const recus = new Map(lus.map((g) => [g.message, new Set(g.links.filter((l) => typeof l === "string"))]));
+      // Un don resté sans réponse que la liste confirme : plus rien à confirmer (pas « Accès donné » et « pas confirmé » ensemble).
+      const confirmes = dons.filter((d) => d.inconnu && recus.get(d.message)?.has(d.link));
+      if (confirmes.length) {
+        dons = dons.filter((d) => !confirmes.includes(d));
+        garderDons();
+        accesLu = "";
+      }
       const cle = JSON.stringify(lus);
       if (cle === accesLu) return;
       accesLu = cle;
-      donnes = new Map(lus.map((g) => [g.message, new Set(g.links.filter((l) => typeof l === "string"))]));
+      donnes = recus;
       rendreEnGardantLaPlace();
     } catch {
       // Pas de réponse : la ligne reste comme elle était ; le prochain geste la relit.
@@ -576,7 +584,11 @@ import { mentions } from "./mentions.js";
   try {
     attente = JSON.parse(sessionStorage.getItem(RESERVE)) || [];
     // Page fermée en plein envoi : à renvoyer, avec la même clé.
-    for (const e of attente) if (!e.refus) e.etat = "attend";
+    for (const e of attente) {
+      if (!e.refus) e.etat = "attend";
+      // Relu du stockage (page rouverte, onglet dupliqué) : le message repart seul, mais l'accès a pu être retiré entre-temps.
+      if (e.acces?.length) e.relu = true;
+    }
   } catch {
     attente = [];
   }
@@ -612,15 +624,16 @@ import { mentions } from "./mentions.js";
     }
   }
   /** Les accès à donner de ce message : une seule file, pour le message qui part et pour celui qu'on modifie. */
-  function empilerDons(message, conversation, liens) {
-    for (const link of liens) if (!dons.some((d) => d.message === message && d.link === link)) dons.push({ message, conversation, link, etat: "attend" });
+  function empilerDons(message, conversation, liens, inconnu = false) {
+    for (const link of liens) if (!dons.some((d) => d.message === message && d.link === link)) dons.push({ message, conversation, link, etat: inconnu ? "echec" : "attend", inconnu });
     garderDons();
   }
   /** Le message de cette clé est parti : ses accès passent dans `dons`, gardés, avant que l'envoi en attente soit oublié (par la réponse, ou par la rediffusion qui arrive avant elle). */
   function accesDe(key, m) {
     const e = attente.find((x) => x.key === key);
     if (!e?.acces?.length) return;
-    empilerDons(m.id, e.conversation, e.acces);
+    // Un envoi relu du stockage n'a pas de réponse sûre : ses accès attendent « Réessayer ».
+    empilerDons(m.id, e.conversation, e.acces, e.relu === true);
     e.acces = undefined;
     garder();
     donnerLiens();
@@ -1115,7 +1128,10 @@ import { mentions } from "./mentions.js";
     $("[data-cite]").hidden = !(repond || modifie);
     $("[data-cite-texte]").textContent = repond ? `Réponse à ${repond.name} : ${enLigne(repond.text)}` : "Modifier ton message";
     // Le choix de « Donner accès » est celui du texte qu'on écrit : il ne passe pas du brouillon au message modifié, ni l'inverse.
-    if (Boolean(modifiait) !== Boolean(modifie)) accesChoisis.clear();
+    if (Boolean(modifiait) !== Boolean(modifie)) {
+      accesChoisis.clear();
+      rendreAvertir();
+    }
     if (modifie) {
       if (!modifiait) misDeCote = champ.value;
       champ.value = m.text;
@@ -1946,6 +1962,7 @@ import { mentions } from "./mentions.js";
   let ws;
   let essai = 0;
   let dejaPret = false;
+  const rendueLe = Date.now();
   let reprise;
   function connecter() {
     clearTimeout(reprise);
@@ -1965,8 +1982,8 @@ import { mentions } from "./mentions.js";
     if (e.type === "ready") {
       essai = 0;
       // Le canal revient après une coupure : un message a pu être rediffusé sans que l'écran le sache (accès donné ou retiré),
-      // toutes les cartes connues sont redemandées. Pas à la première connexion : le fil vient d'être lu.
-      if (dejaPret) for (const h of cartes.keys()) aRefaire.add(h);
+      // toutes les cartes connues sont redemandées. Pas à la première connexion si elle est rapide : le fil vient d'être lu.
+      if (dejaPret || Date.now() - rendueLe > 5000) for (const h of cartes.keys()) aRefaire.add(h);
       dejaPret = true;
       if (conv) $("[data-reseau]").hidden = true;
       relireListe();
