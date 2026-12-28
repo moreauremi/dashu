@@ -526,6 +526,17 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     ecouter(b, "contextmenu", (e) => depart && e.preventDefault());
   }
 
+  /** Le premier message pas lu à l'ouverture : le trait « Nouveaux messages » est posé avant lui, jusqu'à la sortie.
+      Lu avant de marquer lu. Plus de non lus que de messages chargés : avant le plus ancien chargé, « Messages plus anciens » donne la suite. */
+  let traitAvant = 0;
+  function chercherTrait() {
+    const lu = conv.members.find((m) => m.id === moi)?.read ?? 0;
+    const premier = conv.messages.find((m) => m.id > lu && m.author?.id !== moi && !m.event);
+    // Rien de lu avant lui : le trait ne dirait rien.
+    const avant = premier && (conv.more || conv.messages.some((m) => m.id < premier.id && !m.event));
+    traitAvant = avant ? premier.id : 0;
+  }
+
   function rendreMessages() {
     // Le fil est redessiné : au clavier, le focus retrouve son message.
     const foyer = ol.contains(document.activeElement) && document.activeElement.closest("li[id]")?.id;
@@ -533,6 +544,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     let avant = null;
     for (const m of conv.messages) {
       if (!avant || jour(avant.at) !== jour(m.at)) noeuds.push(el("li", { class: "msg-jour" }, jour(m.at)));
+      if (m.id === traitAvant) noeuds.push(el("li", { class: "msg-nouveau", id: "nouveaux" }, "Nouveaux messages"));
       noeuds.push(ligne(m, avant));
       avant = m;
     }
@@ -1144,9 +1156,18 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       ecouter(zone, "scroll", caler);
       caler();
     }
+    chercherTrait();
     rendreTete();
     rendreMessages();
-    descendre();
+    const trait = document.getElementById("nouveaux");
+    if (trait) {
+      // Le trait en tête de ce qui est chargé : tout en haut, pour que « Messages plus anciens » se voie.
+      defile.scrollTop = conv.more && conv.messages[0].id === traitAvant ? 0 : Math.max(0, trait.offsetTop - 12);
+      $("[data-bas]").hidden = enBas();
+      basAvant = enBas();
+    } else {
+      descendre();
+    }
     marquerLu();
     // Avec une souris, on écrit tout de suite ; au doigt, le clavier ne s'ouvre pas tout seul.
     if (!saisie.hidden && matchMedia("(pointer: fine)").matches) champ.focus({ preventScroll: true });

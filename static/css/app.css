@@ -19269,6 +19269,26 @@ li > .msg-boutons {
   text-align: center;
 }
 
+/* Le trait entre le lu et le non lu, à l'ouverture. */
+.msg-nouveau {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 6px;
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.msg-nouveau::before,
+.msg-nouveau::after {
+  content: "";
+  flex: 1 1 0;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.4;
+}
+
 .msg-m {
   display: flex;
   align-items: flex-end;

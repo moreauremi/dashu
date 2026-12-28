@@ -105,9 +105,10 @@ try {
   await ordi.locator("ol[data-messages] > li.msg-m").nth(45).waitFor({ state: "attached" });
   const longue = await hauteur();
   assert.ok(longue <= courte + 1, `la page passe de ${courte} à ${longue} px avec 60 messages`);
+  // Le texte caché est positionné par rapport au fil (le fil peut défiler : il n'est pas « en bas » pour autant).
   const dehors = await ordi.evaluate(() => {
-    const f = document.querySelector(".msg-defile").getBoundingClientRect();
-    return [...document.querySelectorAll(".msg-defile .sr-only")].filter((e) => e.getBoundingClientRect().top > f.bottom + 1).length;
+    const f = document.querySelector(".msg-defile");
+    return [...f.querySelectorAll(".sr-only")].filter((e) => e.offsetParent !== f).length;
   });
   assert.equal(dehors, 0, "du texte caché sort du fil");
 
@@ -249,6 +250,46 @@ try {
   await bruno.getByRole("button", { name: "Accepter" }).first().waitFor({ state: "visible" });
   await bruno.getByRole("button", { name: "Accepter" }).first().click();
   await bruno.locator("details.msg-attend").waitFor({ state: "detached" }); // une seule invitation : plus de pli
+
+  // Étape B, 2 : on arrive au trait « Nouveaux messages », avant le premier message pas lu ; le fil n'est pas ramené en bas quand le champ grandit.
+  const moiId = `(SELECT id FROM users WHERE email = '${ALINE}')`;
+  const luApres = (decalage) =>
+    sql(s.dir, `UPDATE conversation_membres SET lu_id = (SELECT id FROM messages WHERE conversation_id = ${id} ORDER BY id DESC LIMIT 1 OFFSET ${decalage}) WHERE conversation_id = ${id} AND user_id = ${moiId};`);
+  const etat = () => ordi.evaluate(() => {
+    const f = document.querySelector(".msg-defile").getBoundingClientRect();
+    const n = document.getElementById("nouveaux")?.getBoundingClientRect();
+    const suivant = n && document.getElementById("nouveaux").nextElementSibling.innerText;
+    return { trait: Boolean(n), visible: Boolean(n) && n.top >= f.top - 1 && n.bottom <= f.bottom, suivant, nombre: document.querySelectorAll(".msg-nouveau").length, haut: document.querySelector(".msg-defile").scrollTop };
+  });
+  luApres(7);
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  let e = await etat();
+  assert.equal(e.nombre, 1, "un seul trait");
+  assert.ok(e.visible, "le trait est à l'écran à l'ouverture");
+  assert.match(e.suivant, /Message numéro|Un seul|pastille|corrigé|brouillon/, "le trait est avant un message");
+  luApres(30);
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  assert.ok((await etat()).visible, "trait visible, 30 messages avant la fin");
+  assert.ok((await coupe()) > 100, "le fil n'est pas ouvert en bas");
+  const avant30 = (await etat()).haut;
+  await champ.fill("une\ndeux\ntrois\nquatre\ncinq");
+  await ordi.waitForTimeout(400);
+  assert.equal((await etat()).visible, true, "le champ qui grandit n'a pas ramené le fil en bas");
+  assert.ok((await etat()).haut <= avant30 + 150, "même endroit du fil");
+  await champ.fill("");
+  luApres(59); // plus de non lus (58) que de messages chargés (50) : le trait est avant le plus ancien chargé
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  e = await etat();
+  assert.equal(e.nombre, 1);
+  assert.equal(e.haut, 0, "en haut du fil");
+  assert.ok(await ordi.locator("[data-anciens]").isVisible(), "« Messages plus anciens » donne la suite");
+  luApres(0); // tout lu : pas de trait
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  assert.equal((await etat()).nombre, 0, "pas de trait quand tout est lu");
 
   // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
   // la zone à toucher d'une réaction fait 44 px au doigt.
