@@ -35,22 +35,6 @@
     }
   }
 
-  // --- « Dernières notes », au téléphone : l'Accueil tient dans l'écran. S'il déborde, une ou deux notes
-  // sont cachées ; la dernière écrite reste toujours.
-  function ajusterNotes() {
-    const lignes = [...document.querySelectorAll(".jour-notes > li")];
-    for (const li of lignes) li.hidden = false;
-    while (lignes.length > 1 && document.documentElement.scrollHeight > innerHeight + 1) lignes.pop().hidden = true;
-  }
-  document.addEventListener("htmx:afterSwap", ajusterNotes);
-  // La largeur seule : la barre d'adresse de l'iPhone change la hauteur à chaque défilement.
-  let largeur = innerWidth;
-  addEventListener("resize", () => {
-    if (innerWidth === largeur) return;
-    largeur = innerWidth;
-    ajusterNotes();
-  });
-
   /** « courses:2x2,tasks:1x2 » : l'ordre et la taille de chaque widget. */
   function layout() {
     return widgets()
@@ -408,8 +392,8 @@
 
   // --- « Aujourd'hui », au téléphone : la page tient dans l'écran. Les dernières lignes de la liste la plus
   // longue (les cours à venir, « À faire », « Dernières notes ») sont cachées, une par liste reste, et le lien du titre dit
-  // combien il en manque. Si ça ne suffit pas, la page défile, avec tout.
-
+  // combien il en manque. Si ça ne suffit pas : les vides se resserrent, « Dernières notes » s'efface, puis
+  // « Agenda mis à jour ». Au bout, la page défile, avec tout le reste.
   function ajusterJour() {
     const corps = $("#jour-corps:not([hx-get])");
     if (!corps?.getClientRects().length) return;
@@ -432,15 +416,28 @@
       l.lien.prepend(suite);
     };
     const depasse = () => document.documentElement.scrollHeight > innerHeight + 1;
-    for (const l of listes) poser(l, l.lignes.length);
-    while (depasse()) {
-      const l = listes.filter((x) => vues(x) > 1 && x.lien).sort((a, b) => vues(b) - vues(a))[0];
-      if (!l) {
-        for (const x of listes) poser(x, x.lignes.length);
-        return;
+    const tout = () => listes.forEach((l) => poser(l, l.lignes.length));
+    const reduire = () => {
+      tout();
+      while (depasse()) {
+        const l = listes.filter((x) => vues(x) > 1 && x.lien).sort((a, b) => vues(b) - vues(a))[0];
+        if (!l) return false;
+        poser(l, vues(l) - 1);
       }
-      poser(l, vues(l) - 1);
+      return true;
+    };
+    const notes = $(".jour-notes", corps)?.closest(".dw");
+    const maj = $(".jour-maj", corps);
+    const jour = corps.closest(".jour"); // htmx rend à #jour-corps ses attributs d'arrivée
+    for (const pas of [0, 1, 2, 3]) {
+      jour.classList.toggle("jour-serre", pas > 0);
+      if (notes) notes.hidden = pas > 1;
+      if (maj) maj.hidden = pas > 2;
+      if (reduire()) return;
     }
+    jour.classList.remove("jour-serre");
+    if (maj) maj.hidden = false;
+    tout();
   }
 
   // La grille change de hauteur avec la fenêtre, le rail ou une annonce dépliée.

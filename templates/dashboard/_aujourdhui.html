@@ -110,12 +110,12 @@
 
   {% if let Some(r) = a_rendre %}{{ r|safe }}{% endif %}
 
-  {#- Trois au plus ; dashboard.js (« ajusterNotes ») en cache une ou deux si l'écran manque de hauteur. -#}
+  {#- Trois au plus ; dashboard.js (« ajusterJour ») en cache, ou efface le bloc, si l'écran manque de hauteur. -#}
   {% if !dernieres.is_empty() %}
   <section class="dw" aria-labelledby="jour-notes-t">
     <header class="card-head">
       <h2 id="jour-notes-t">Dernières notes</h2>
-      {% if notes_outil %}<a class="card-link" href="{{ crate::notes::LISTE }}"><span>Voir dans Fichiers</span></a>{% endif %}
+      {% if notes_outil %}<a class="card-link" href="{{ crate::notes::LISTE }}"><span>Fichiers</span></a>{% endif %}
     </header>
     <div class="widget-body">
       <ul class="jour-notes" role="list">

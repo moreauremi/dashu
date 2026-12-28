@@ -22034,13 +22034,18 @@ form.color-picks {
     padding-block: 3px;
   }
 
-  /* Avec « Dernières notes », trois listes : il leur faut 25 px de plus. */
-  .dash:not(.editing) .jour:has(.jour-notes) .courbe {
+  /* Trois ou quatre listes : dashboard.js resserre encore avant d'effacer un bloc. */
+  .dash:not(.editing) .jour.jour-serre .courbe {
     --courbe-h: 40px;
   }
 
-  .dash:not(.editing) .jour:has(.jour-notes) .dw .card-head {
+  .dash:not(.editing) .jour.jour-serre .dw .card-head {
     margin-top: 8px;
+  }
+
+  .dash:not(.editing) .jour.jour-serre .jour-maj {
+    margin-block: 0;
+    padding-top: 0;
   }
 }
 

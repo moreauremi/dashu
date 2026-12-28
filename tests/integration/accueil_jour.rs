@@ -810,7 +810,7 @@ async fn les_dernieres_notes_trois_au_plus_et_jamais_celles_mises_de_cote() {
     // Perso : de tous les espaces, la plus récente d'abord.
     let page = espace(&mut alice, "perso").await;
     assert_eq!(dernieres(&page), ["Réunion", "Droit", "Réseaux"]);
-    assert!(page.contains("Voir dans Fichiers") && page.contains("/files?type=notes"));
+    assert!(page.contains("<span>Fichiers</span>") && page.contains("/files?type=notes"));
     // Un autre espace : les siennes seulement.
     let page = espace(&mut alice, "ecole").await;
     assert_eq!(dernieres(&page), ["Droit", "Réseaux"]);

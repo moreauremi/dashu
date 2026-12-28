@@ -181,7 +181,7 @@ try {
   await p.goto(`${s.base}/e/perso/`);
   await p.addStyleTag({ content: calme });
   await p.waitForSelector("#jour .jour-finis");
-  const noms = await p.locator("#jour .jour-tete h2, #jour .jour-lien").evaluateAll((l) => l.map((e) => e.textContent.trim()));
+  const noms = await p.locator("#jour .jour-tete h2, #jour .jour-cours .jour-lien").evaluateAll((l) => l.map((e) => e.textContent.trim()));
   assert.deepEqual([...noms].sort(), [long, "Bloc 2", "Oral blanc"].sort(), "chaque chose une seule fois");
   const suite = await p.locator(".jour-ligne").first().boundingBox();
   assert.ok(suite.height >= 44 && suite.height <= 60, `deux lignes de texte : ${suite.height}`);
@@ -236,8 +236,8 @@ try {
       // Les lignes qui se voient sont entières.
       coupees: [...document.querySelectorAll(".dw .widget-body [data-fit] > li")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().bottom > e.closest(".dw").getBoundingClientRect().bottom + 1).length,
     }));
-  const accueil = async (p) => {
-    await p.goto(`${s.base}/e/ecole/`);
+  const accueil = async (p, espace = "ecole") => {
+    await p.goto(`${s.base}/e/${espace}/`);
     await p.addStyleTag({ content: calme });
     await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
   };
@@ -268,14 +268,26 @@ try {
   petit.on("pageerror", (e) => erreurs.push(String(e)));
   await accueil(petit);
   assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "390 × 844 : la page ne défile pas");
-  const reste = await petit.locator("#jour .card-link").allInnerTexts();
-  assert.ok(reste.length === 2 && reste.every((x) => /^\+ \d+ de plus ·/.test(x)), `ce qui manque est dit : ${reste}`);
-  assert.ok((await petit.locator("#jour .jour-cours > li:visible").count()) >= 1 && (await petit.locator("#jour .tasks > li:visible").count()) >= 2, "la place est prise");
+  const reste = await petit.locator("#jour .card-link:visible").allInnerTexts();
+  assert.ok(reste.length >= 2 && reste.every((x) => /^\+ \d+ de plus ·/.test(x)), `ce qui manque est dit : ${reste}`);
+  assert.ok((await petit.locator("#jour .jour-cours > li:visible").count()) >= 1 && (await petit.locator("#jour .tasks > li:visible").count()) >= 1, "une ligne au moins par liste");
   // Cocher une tâche renvoie toute la liste : la page tient encore.
   await petit.locator("#jour .check").first().tap();
   await petit.waitForSelector('#jour .task.is-done');
   assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "après une tâche cochée");
-  // Un petit écran : tout est là, et la page défile.
+  // Sans cours : des tâches et des notes seulement.
+  for (let i = 0; i < 6; i++) await s.api("POST", "/tasks", { title: `Dossier ${i}`, space: "entreprise", due_date: jourParis(0) });
+  for (let i = 0; i < 4; i++) await s.api("POST", "/notes", { title: `Réunion ${i}`, body_md: "", space: "entreprise" });
+  await accueil(petit, "entreprise");
+  assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "390 × 844, sans cours : la page ne défile pas");
+  assert.ok((await petit.locator("#jour .jour-notes > li:visible").count()) >= 1, "la dernière note se voit");
+  // Même une seule note déborderait : « Dernières notes » s'efface d'abord, l'onglet Fichiers reste.
+  await petit.setViewportSize({ width: 390, height: 780 });
+  await accueil(petit);
+  assert.equal(await petit.locator("#jour .jour-notes").isVisible(), false, "« Dernières notes » s'efface");
+  assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "390 × 780 : la page ne défile pas");
+  assert.ok(await petit.locator('.tabbar a[href*="/files"]').isVisible(), "l'onglet Fichiers");
+  // Un petit écran : tout le reste est là, et la page défile.
   await petit.setViewportSize({ width: 375, height: 560 });
   await petit.waitForFunction(() => !document.querySelector("#jour [data-suite]"), null, { timeout: 5000 });
   assert.equal(await petit.locator("#jour .jour-cours > li:visible").count(), 5);
