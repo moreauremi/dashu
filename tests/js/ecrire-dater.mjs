@@ -140,6 +140,8 @@ try {
       const v = document.querySelector("#editor").pmView;
       v.focus();
       v.dispatch(v.state.tr.setSelection(v.state.selection.constructor.atEnd(v.state.doc)));
+      // 20 ms après avoir pris le curseur, ProseMirror repose sa sélection : ce minuteur part après le sien, donc finit après.
+      return new Promise((r) => setTimeout(r, 20));
     });
     await p.keyboard.type(texte);
     await p.keyboard.press("Shift+Home");
