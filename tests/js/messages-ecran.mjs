@@ -536,7 +536,7 @@ try {
     assert.equal(await ordi.locator(".msg-texte", { hasText: texte }).locator("a").count(), 0, `reste du texte : ${texte}`);
   }
   await ecrire(bruno, "Bien reçu");
-  await ordi.getByText("Bien reçu").waitFor();
+  await ordi.locator(".msg-texte", { hasText: "Bien reçu" }).waitFor();
   assert.equal(demandesCartes.length, 1, "pas de nouvel appel à chaque relecture du fil");
   // Chez Bruno : la note n'est pas à lui ; une phrase vraie dans tous les cas, jamais « pas partagé ».
   await bruno.goto(`${s.base}/messages/${id}`);
