@@ -19306,8 +19306,9 @@ li > .msg-boutons {
   transition: transform 150ms var(--ease);
 }
 
+/* Une conversation n'est dans aucun espace : mes bulles ont la couleur de Perso, pas celle de l'espace ouvert. */
 .mien .msg-bulle {
-  background: var(--accent-soft);
+  background: color-mix(in oklab, var(--orange) 15%, var(--surface));
 }
 
 .msg-attente .msg-bulle {

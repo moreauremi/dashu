@@ -161,6 +161,15 @@ try {
   await ordi.click("[data-cite-fermer]");
   await champ.fill("");
 
+  // Défaut 10 : mes bulles gardent la couleur de Perso, quel que soit l'espace ouvert.
+  const fond = (accent) => ordi.evaluate((a) => {
+    document.getElementById("app").dataset.accent = a;
+    return getComputedStyle(document.querySelector(".mien .msg-bulle")).backgroundColor;
+  }, accent);
+  const perso = await fond("orange");
+  assert.notEqual(perso, "rgba(0, 0, 0, 0)", "la bulle a un fond");
+  for (const accent of ["violet", "blue", "teal", "neutral"]) assert.equal(await fond(accent), perso, `bulle ${accent}`);
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {
