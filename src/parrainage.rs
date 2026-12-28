@@ -363,7 +363,7 @@ pub async fn confirmer_page(
 ) -> AppResult<Response> {
     ouvert(&state)?;
     let email = match adresse_du_jeton(&state.db, &query.t, crate::time::now()).await {
-        Err(AppError::NotFound) => return Ok(lien_mort()),
+        Err(AppError::NotFound) => return lien_mort(&state, &session).await,
         autre => autre?,
     };
     let csrf = crate::auth::csrf_anonyme(&session).await?;

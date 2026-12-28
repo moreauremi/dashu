@@ -549,6 +549,46 @@ async fn deux_renvois_simultanes_ne_laissent_qu_un_lien_celui_du_courriel() {
 }
 
 #[tokio::test]
+async fn un_lien_mort_aide_une_personne_invitee_et_ramene_un_compte_a_l_accueil() {
+    let banc = banc().await;
+    let zero = "0".repeat(64);
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter(&mut alice, NOUVEAU).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    let mut filleul = banc.app.client();
+    confirmer(&mut filleul, &jeton, &BONS).await;
+
+    for chemin in [
+        "/invitation/confirmer",
+        "/inscription/confirmer",
+        "/mot-de-passe/nouveau",
+    ] {
+        let inconnu = format!("{chemin}?t={zero}");
+        let page = banc.app.client().get(&inconnu).await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND);
+        assert!(page.body.contains("support@survol.dev"), "{}", page.body);
+        assert!(page.body.contains("href=\"/login\""), "{}", page.body);
+        let page = filleul.get(&inconnu).await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND);
+        assert!(page.body.contains("Aller à l'Accueil"), "{}", page.body);
+        assert!(!page.body.contains("href=\"/login\""), "{}", page.body);
+    }
+    // Un lien qui a servi et un lien inventé : la même page, avec ou sans session.
+    let (servi, inconnu) = (
+        format!("/invitation/confirmer?t={jeton}"),
+        format!("/invitation/confirmer?t={zero}"),
+    );
+    assert_eq!(
+        filleul.get(&servi).await.body,
+        filleul.get(&inconnu).await.body
+    );
+    assert_eq!(
+        banc.app.client().get(&servi).await.body,
+        banc.app.client().get(&inconnu).await.body
+    );
+}
+
+#[tokio::test]
 async fn une_adresse_deja_inscrite_recoit_la_meme_reponse_et_aucun_courriel() {
     let banc = banc().await;
     let mut alice = banc.app.logged_in(ALICE).await;
