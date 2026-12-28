@@ -444,6 +444,7 @@ fn resolve(raw: &str, slug: &str, window: (NaiveDate, NaiveDate)) -> Link {
     let (space, rest) = crate::spaces::url::split(path).unwrap_or((slug, path));
     let skipped = SKIP.iter().any(|p| rest.starts_with(p))
         || rest.ends_with("/live")
+        || rest.ends_with("/historique")
         || rest.ends_with("download.pdf");
     // Un chemin qui ne tient pas dans un nom de fichier sûr n'est pas exporté.
     let safe = rest

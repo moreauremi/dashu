@@ -51,6 +51,7 @@
               {% endfor %}
             </select>
           </label>
+          {% if content.notes > 0 %}<p class="hint">Dans un autre espace, l'historique des notes s'efface.</p>{% endif %}
           <label class="choice">
             <input type="radio" name="content" value="delete">
             <span>Le supprimer avec l'espace</span>

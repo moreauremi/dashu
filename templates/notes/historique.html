@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% block title %}Historique · {{ nom }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{#- Historique d'une note (src/notes/historique.rs) : ses versions d'avant, ou
+    l'une d'elles, à lire et à remettre. -#}
+{% if let Some(v) = lue %}
+{% let ios_back_href = format!("/notes/{}/historique", self.id) %}{% let ios_back_label = "Retour à l'historique" %}{% let ios_title = v.ligne.quand.as_str() %}{% let ios_sub = nom.as_str() %}
+{% include "_ios_en_tete.html" %}
+{% else %}
+{% let ios_back_href = format!("/notes/{}", self.id) %}{% let ios_back_label = "Retour à la note" %}{% let ios_title = "Historique" %}{% let ios_sub = nom.as_str() %}
+{% include "_ios_en_tete.html" %}
+{% endif %}
+<header class="page-head">
+  <div>
+    <nav class="crumbs" aria-label="Emplacement">
+      <a class="crumb" href="/notes/{{ id }}">{{ nom }}</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+      {% if lue.is_some() %}<a class="crumb" href="/notes/{{ id }}/historique">Historique</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>{% endif %}
+    </nav>
+    <h1>{% if let Some(v) = lue %}{{ v.ligne.quand }}{% else %}Historique{% endif %}</h1>
+  </div>
+</header>
+
+{% if let Some(v) = lue %}
+<div class="stack">
+  <div class="file-reste" role="note">{{ crate::assets::icon("clock")|safe }}<p><strong>Lecture seule</strong> {{ v.ligne.avant }}.{% if modifiable %} Remettre cette version garde aussi le texte actuel.{% endif %}</p></div>
+  {% if modifiable %}
+  <form method="post" action="/notes/{{ id }}/historique/{{ v.ligne.id }}">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <button class="btn btn-primary" type="submit">Remettre cette version</button>
+  </form>
+  {% endif %}
+  <section class="card note-version" aria-labelledby="version-titre">
+    <header class="card-head"><h2 id="version-titre">{% if v.titre.is_empty() %}Sans titre{% else %}{{ v.titre }}{% endif %}</h2></header>
+    <div class="card-body"><article class="prose note-body" aria-label="Texte de cette version">{{ v.html|safe }}</article></div>
+  </section>
+</div>
+{% else %}
+<p class="muted files-hint">Les {{ crate::notes::historique::VERSIONS }} dernières versions, {{ crate::notes::historique::JOURS }} jours au plus. Changer la note d'espace les efface.</p>
+<section class="card trash-card" aria-label="Versions">
+  <div class="trash-body">
+    {% if versions.is_empty() %}
+    <p class="empty-state is-compact">{{ crate::assets::icon("clock")|safe }}<span>Aucune version d'avant pour l'instant.</span></p>
+    {% else %}
+    <ul class="sources trash-list" role="list">
+      {% for v in versions %}
+      <li class="source trash-row">
+        <div class="source-main"><strong>{{ v.quand }}</strong></div>
+        <span class="muted">{{ v.avant }}</span>
+        <div class="trash-actions"><a class="btn" href="/notes/{{ id }}/historique/{{ v.id }}" aria-label="Voir la version {{ loop.index }} sur {{ versions.len() }}, {{ v.quand }}">Voir</a></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -547,6 +547,8 @@ async fn erase_in_db(
         "UPDATE notes SET deleted_by = NULL WHERE deleted_by = ?",
         "UPDATE files SET deleted_by = NULL WHERE deleted_by = ?",
         "UPDATE folders SET deleted_by = NULL WHERE deleted_by = ?",
+        // Le nom de son jeton aussi ; la version reste avec la note de l'autre.
+        "UPDATE note_versions SET user_id = NULL, via = NULL WHERE user_id = ?",
         "UPDATE signalements SET cible_id = -id WHERE cible_type = 'profil' AND cible_id = ?",
     ] {
         sqlx::query(sql).bind(user).execute(&mut *tx).await?;

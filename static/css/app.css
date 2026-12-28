@@ -7199,8 +7199,15 @@ input.note-title[type="text"],
 }
 
 /* Le texte rendu par le serveur, sans l'éditeur : un retour à la ligne entre deux blocs n'y est pas une ligne vide. */
-.file-ferme-mention ~ .editor .note-body {
+.file-ferme-mention ~ .editor .note-body,
+.note-version .note-body {
   white-space: normal;
+}
+
+.note-version .note-body {
+  min-height: 0;
+  margin-inline: 0;
+  padding-bottom: 0;
 }
 
 .file-ferme {

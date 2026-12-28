@@ -55,6 +55,7 @@ mod fichiers_liste;
 mod fichiers_tags;
 mod files;
 mod garde_place;
+mod historique;
 mod hublot;
 mod installation;
 mod instance;

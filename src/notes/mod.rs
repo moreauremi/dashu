@@ -10,6 +10,8 @@
 
 pub mod cle;
 pub mod export;
+pub(crate) mod fusion;
+pub mod historique;
 pub mod live;
 pub mod markdown;
 pub mod modeles;
@@ -1033,6 +1035,7 @@ pub async fn save(
             Some(new) => revision = new,
             None => return Ok(conflict()),
         }
+        historique::garder(&mut tx, id, ctx.user.id, None, now).await?;
         cle::ecrire(&mut tx, id, &title, &body).await?;
         tx.commit().await?;
     }

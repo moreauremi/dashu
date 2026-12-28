@@ -73,6 +73,8 @@ INSERT INTO note_tags (note_id, tag_id) VALUES ({nb}, 9003);
 INSERT INTO file_tags (file_id, tag_id) VALUES ({fb}, 9003);
 INSERT INTO note_templates (user_id, name, body_md, created_at) VALUES ({b}, 'zqmodele', 'zqmodeletexte', 0);
 INSERT INTO note_envois (user_id, cle, note_id) VALUES ({b}, 'zqnoteenvoi', {nb});
+INSERT INTO note_versions (note_id, created_at, user_id, via, taille, title, body_md) VALUES ({nb}, 0, {b}, 'zqvia', 0, 'zqversiontitre', 'zqversiontexte');
+INSERT INTO note_versions (note_id, created_at, user_id, via, taille, title, body_md) VALUES ({np}, 0, {b}, 'zqviapartage', 0, 'legsversiontitre', 'legsversiontexte');
 INSERT INTO folders (id, user_id, space_id, name, created_at) VALUES (9008, {b}, {pb}, 'zqdossier', 0);
 UPDATE notes SET folder_id = 9008 WHERE id = {nb};
 INSERT INTO folders (user_id, space_id, name, created_at) VALUES ({b}, {ea}, 'legsdossier', 0);
@@ -148,6 +150,8 @@ const HORS_EXPORT: &[&str] = &[
     "google_deletions.*",
     "jobs.*",
     "note_envois.*",
+    // Avec la corbeille et Temporaire.
+    "note_versions.*",
     "oauth_codes.*",
     "oauth_grants.*",
     "oauth_refresh_used.*",
@@ -181,6 +185,14 @@ const HORS_EXPORT: &[&str] = &[
 const RESTE: &[(&str, &str)] = &[
     (
         "folders.name",
+        "ce contenu reste dans l'espace de son propriétaire",
+    ),
+    (
+        "note_versions.title",
+        "ce contenu reste dans l'espace de son propriétaire",
+    ),
+    (
+        "note_versions.body_md",
         "ce contenu reste dans l'espace de son propriétaire",
     ),
     (

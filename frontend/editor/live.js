@@ -15,6 +15,9 @@
 //   * le titre, les présents et les curseurs des autres ;
 //   * les derniers mots d'une page fermée pendant qu'un autre écrivait : le
 //     serveur les confie à une page ouverte, qui les recale (`relay`) ;
+//   * un texte écrit ailleurs (Claude, l'API) : le serveur le confie à une page,
+//     qui en fait des étapes (`texte`). Ce que chacun tape au même moment reste,
+//     même dans un passage que ce texte remplace (`remettre`) ;
 //   * la photo du document que demande le serveur quand les étapes prennent
 //     trop de mémoire (`photo`) : les suivants en partent.
 //
@@ -23,14 +26,18 @@
 import { EditorState, Plugin, PluginKey, Selection, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { Slice } from "prosemirror-model";
-import { ReplaceStep, Step } from "prosemirror-transform";
+import { Mapping, ReplaceStep, Step } from "prosemirror-transform";
 import { collab, receiveTransaction, sendableSteps, getVersion } from "prosemirror-collab";
 
 import { schema } from "./format.js";
 import { TOTAL, totaux } from "./total.js";
+import { ecrits, rejoindre } from "./rejoindre.js";
 
 /** Méta que prosemirror-collab pose sur une transaction venue du serveur. */
 const REMOTE = "collab$";
+
+/** L'identifiant du serveur pour les étapes d'un texte écrit ailleurs (src/notes/live.rs). */
+const ecritAilleurs = (id) => String(id).startsWith("ailleurs-");
 
 /** Vrai pour une transaction qui applique les modifications d'un autre. */
 export const isRemote = (tr) => Boolean(tr.getMeta(REMOTE));
@@ -237,6 +244,7 @@ function receiveSteps(state, steps, clientIDs, clientID, apply) {
  *   onPeers(others)         les autres présents (app)
  *   sonder()                le canal est tombé : promesse de l'état si c'est
  *                           définitif (partie, session), sinon null (app)
+ *   etiquettes()            les étiquettes de la note ont changé ailleurs (site)
  *   relire()                la note vient de passer en lecture seule (site)
  *   perdu(title, markdown)  reconnexion : un passage écrit ici n'a plus de place (app)
  */
@@ -317,7 +325,7 @@ export function startLive(hooks) {
     if (ended) return;
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     try {
-      ws = new WebSocket(`${scheme}//${location.host}${url}?photos=1`);
+      ws = new WebSocket(`${scheme}//${location.host}${url}?photos=1&textes=1`);
       if (direct) later("init", INIT_TIMEOUT, cut);
     } catch {
       giveUp();
@@ -416,6 +424,10 @@ export function startLive(hooks) {
         return onSteps(message);
       case "relay":
         return relay(message);
+      case "texte":
+        return texte(message);
+      case "tags":
+        return hooks.etiquettes?.();
       case "photo":
         return photo();
       case "cursor":
@@ -424,8 +436,9 @@ export function startLive(hooks) {
       case "peers":
         return onPeers(message.peers);
       case "title":
-        // Celui qui tape son titre garde le sien.
-        if (document.activeElement !== title) title.value = message.title;
+        // Celui qui tape son titre garde le sien. Changé par Claude ou l'API, il suffit de ne rien avoir en attente :
+        // une note neuve a le curseur dans son titre sans que personne n'y écrive.
+        if (message.ailleurs ? !titlePending : document.activeElement !== title) title.value = message.title;
         return;
       case "saved":
         return onSaved(message);
@@ -588,6 +601,11 @@ export function startLive(hooks) {
   function onSteps(message) {
     if (!view) return;
     const local = getVersion(view.state);
+    if (!message.steps.length) {
+      // Le serveur avait laissé nos étapes de côté, le temps d'un texte écrit ailleurs.
+      inflight = null;
+      return maybeSend();
+    }
     if (message.from > local) {
       // Des étapes nous ont échappé : la reconnexion les rattrape.
       resync();
@@ -617,11 +635,16 @@ export function startLive(hooks) {
     for (const id of clientIDs) if (id !== clientID) writers.add(id);
     try {
       const steps = json.map((s) => Step.fromJSON(schema, s));
+      const avant = view.state;
+      const siens = clientIDs.some(ecritAilleurs) ? ecrits(unconfirmed().map(({ step }) => step)) : [];
+      const passage = new Mapping();
       receiveSteps(view.state, steps, clientIDs, clientID, (_, tr) => {
+        passage.appendMapping(tr.mapping);
         view.dispatch(tr);
         return view.state;
       });
       badSteps = 0;
+      remettre(avant, siens, passage);
       return true;
     } catch {
       badSteps += 1;
@@ -629,6 +652,53 @@ export function startLive(hooks) {
       else resync();
       return false;
     }
+  }
+
+  /** Des mots tapés ici (`siens`, dans le document `avant`) étaient au milieu d'un passage que Claude vient de remplacer :
+   *  prosemirror-collab les retire avec lui. Ils reviennent à cet endroit, et le curseur après eux. */
+  function remettre(avant, siens, passage) {
+    const lu = (doc, de, a) => doc.textBetween(de, a, "\n", "\n");
+    const tr = view.state.tr;
+    const { head } = avant.selection;
+    let curseur = null;
+    for (const [de, a] of siens) {
+      const [ici, fin] = [passage.map(de, -1), passage.map(a, 1)];
+      const mots = lu(avant.doc, de, a);
+      if (!mots || (fin >= ici && lu(view.state.doc, ici, Math.min(fin, view.state.doc.content.size)).includes(mots))) continue;
+      const place = tr.mapping.map(Math.min(ici, view.state.doc.content.size));
+      const taille = tr.doc.content.size;
+      tr.replace(place, place, avant.doc.slice(de, a));
+      if (head >= de && head <= a) curseur = place + tr.doc.content.size - taille - (a - head);
+    }
+    if (!tr.docChanged) return;
+    if (curseur !== null) tr.setSelection(TextSelection.near(tr.doc.resolve(Math.max(0, Math.min(curseur, tr.doc.content.size))), -1));
+    view.dispatch(tr);
+  }
+
+  /** La note a été écrite ailleurs (Claude, l'API) : `doc` est ce qu'elle doit devenir, à partir de `version`, la dernière
+   *  enregistrée. Des mots sont arrivés depuis : on les enregistre d'abord, et le serveur renvoie le texte avec eux. Il
+   *  retient les étapes de tous jusqu'à notre réponse. */
+  function texte({ id, version, doc }) {
+    if (!view) return;
+    if (getVersion(view.state) !== version) return saveNow();
+    let steps, cursor;
+    try {
+      const state = EditorState.create({ doc: confirmedDoc() });
+      const tr = rejoindre(state, hooks.buildDoc(doc, []));
+      const etapes = decouper(state, tr)?.steps;
+      if (!etapes) return;
+      // Le nom de Claude se pose au bout de son dernier passage.
+      const fin = ecrits(tr.steps).at(-1)?.[1];
+      if (fin) cursor = { anchor: fin, head: fin };
+      steps = etapes.map((s) => s.toJSON());
+    } catch {
+      return; // illisible ici : une autre page essaiera, le texte est en base
+    }
+    do {
+      const debut = lot(steps);
+      steps = steps.slice(debut.length);
+      send({ type: "steps", relay: id, version, steps: debut, clientID, more: steps.length > 0, cursor });
+    } while (steps.length);
   }
 
   /** Les derniers mots `last` d'une page partie, faits sur `version` sans
