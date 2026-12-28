@@ -210,6 +210,8 @@ pub(crate) fn proposer_entreprise(ctx: &Ctx) -> bool {
 #[derive(Default, Deserialize)]
 pub struct Retour {
     next: Option<String>,
+    /// « Ajoute l'espace Entreprise et le journal » : allumer aussi Alternance.
+    journal: Option<String>,
 }
 
 impl Retour {
@@ -527,7 +529,13 @@ pub async fn create(
     match create_space(&state.db, ctx.user.id, &ctx.all_spaces(), &form).await? {
         Ok((slug, name)) => {
             ctx.session.insert(ACTIVE_SPACE, &slug).await?;
-            ctx.flash_ok(format!("Espace « {name} » créé")).await?;
+            let journal = retour.journal.is_some();
+            if journal {
+                crate::settings::modules::regler_alternance(&state.db, ctx.user.id, true).await?;
+            }
+            let suite = if journal { ", journal allumé" } else { "" };
+            ctx.flash_ok(format!("Espace « {name} » créé{suite}"))
+                .await?;
             // L'onglet passe sur le nouvel espace (pas seulement la session).
             url::go_to(&headers, retour.page(), &slug)
         }

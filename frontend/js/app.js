@@ -190,24 +190,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // a la feuille de partage du système (iPhone).
     $$("[data-share]").forEach((button) => (button.hidden = !navigator.share));
 
-    // « Pour commencer » : l'étape de l'iPhone n'a de sens que dans Safari, hors de
-    // l'app posée sur l'écran d'accueil. « Passer » la cache sur cet appareil.
-    const etapeIphone = $("[data-depart-iphone]");
-    if (etapeIphone) {
-      const MARQUE = "survol-depart-iphone";
-      let passee = false;
-      try {
-        passee = localStorage.getItem(MARQUE) === "1";
-      } catch {}
-      etapeIphone.hidden = standalone || passee || !/iPhone|iPod/.test(navigator.userAgent);
-      $("[data-depart-passer]", etapeIphone).addEventListener("click", () => {
-        etapeIphone.hidden = true;
-        try {
-          localStorage.setItem(MARQUE, "1");
-        } catch {}
-      });
-    }
-
     // Message flash : visible 4 secondes, 8 s'il porte un lien ou un bouton (le temps de
     // le suivre) ou dit une erreur (le temps de la lire).
     $$("[data-toast]").forEach((toast) => {

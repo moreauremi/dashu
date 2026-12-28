@@ -69,7 +69,7 @@ dynamique src/courrier/mod.rs 4 : courrier_envois (plafonds d'envoi, part d'un e
 dynamique src/empreintes.rs 7 : empreinte d'une adresse suspendue puis supprimée : le compte supprimé lui-même, puis un booléen (cette adresse prouvée est-elle refusée, a-t-elle déjà un compte) ; aucune donnée d'un autre compte n'est rendue
 dynamique src/reinit.rs 4 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé
 dynamique src/auth/session.rs 1 : nombre d'invitations en attente du compte connecté (space_invitations, user_id = lui), `users` non lu
-dynamique src/dashboard/depart.rs 1 : « Pour commencer » : le compte lui-même (son nom d'utilisateur, le nom de son école) et quatre booléens sur ses propres données
+dynamique src/dashboard/depart.rs 1 : « Pour commencer » : le compte lui-même (son nom d'utilisateur, le nom de son école) et trois booléens sur ses propres données
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 2 : pragma_foreign_key_check au démarrage ; l'enregistrement de la session en cours, par son propre identifiant (table sessions seulement)
 dynamique src/ecole.rs 4 : page « Gérer l'école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue) ; actifs par semaine : total de l'école du compte, masqué sous 5

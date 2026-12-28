@@ -4107,11 +4107,10 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 
 ## « Pour commencer »
 
-- En haut de l'Accueil, sur téléphone et ordinateur (`src/dashboard/depart.rs`, `dashboard/_depart.html`) : « Ton compte est prêt » (coché, avec le `@nom`, l'école et un lien vers le profil), puis ce qu'il reste à faire : ajouter son emploi du temps, écrire sa première note, travailler à plusieurs.
+- En haut de l'Accueil, sur téléphone et ordinateur (`src/dashboard/depart.rs`, `dashboard/_depart.html`) : « Ton compte est prêt » (coché, avec le `@nom`, l'école et un lien vers le profil), puis trois étapes au plus (28 décembre 2026). Compte d'école : agenda, première note, travail à plusieurs. Autre compte : première note, travail à plusieurs, agenda. « Mets Survol à ta main » n'y est plus : tout est dans Réglages › Personnaliser.
 - Une étape disparaît une fois faite, d'après les données : un agenda, une note, un espace partagé ou une invitation envoyée. Celle d'un module coupé ne se montre pas. Toutes faites : plus de bloc.
 - La croix (`POST /visite`, jeton CSRF, retour à l'Accueil) le ferme pour de bon. La date va dans `users.visite_vue_le` (migration `0039`), qui retenait la visite faite : un compte qui l'avait vue n'a pas le bloc. Pas de migration.
 - Jamais dans la démo statique, ni pour un compte en lecture seule.
-- **Étape de l'iPhone** (27 décembre 2026) : « Mets Survol sur ton écran d'accueil » (les rappels n'arrivent que de là, puis on les autorise). Le serveur l'écrit tant qu'aucun appareil du compte ne reçoit les rappels ; `app.js` ne la montre que dans Safari sur iPhone, hors de l'app posée, et « Passer » la cache sur cet appareil (`localStorage`). Elle ne garde jamais le bloc ouvert seule.
 
 ## Invitation à un espace
 
@@ -4121,8 +4120,7 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 ## Espaces de départ
 
 - Compte d'école : Perso et École. Les autres : Perso, École et Entreprise. Les comptes existants ne changent pas.
-- « En alternance ? Ajoute un espace Entreprise » : un geste, dans « Pour commencer » et dans Réglages › Espaces, tant que le compte d'école n'a pas cet espace.
-- « En alternance ? Allume le journal » (compte d'école, tant qu'Alternance est éteint) : dans « Pour commencer », un lien vers Réglages › Outils. Alternance reste éteint d'office.
+- Alternance, compte d'école : **une seule ligne** dans « Pour commencer ». « En alternance ? Ajoute l'espace Entreprise et le journal » fait les deux d'un geste (`POST /settings/spaces?journal=1`). S'il ne manque que l'espace, elle ne propose que lui ; s'il ne manque que le journal, « Allume le journal » mène à Réglages › Outils. Alternance reste éteint d'office. Réglages › Espaces propose l'espace seul.
 
 ## Fenêtre de profil
 

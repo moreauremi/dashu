@@ -8,6 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::Deserialize;
+use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::Ctx;
@@ -340,6 +341,14 @@ pub struct ModuleForm {
     actif: Option<String>,
 }
 
+/// Allume ou coupe les deux onglets d'Alternance.
+pub(crate) async fn regler_alternance(db: &SqlitePool, user: i64, actif: bool) -> AppResult<()> {
+    for tool in registry::ALTERNANCE.into_iter().filter_map(registry::get) {
+        registry::set_enabled(db, user, tool, actif).await?;
+    }
+    Ok(())
+}
+
 /// `POST /settings/modules/{id}` : active (`actif=1`) ou coupe un module pour
 /// tout le compte. 404 pour tout ce qui n'a pas d'interrupteur : module
 /// inconnu, `Autorises` ou `Admin` (aucune requête ne les accorde, sauf la
@@ -354,9 +363,7 @@ pub async fn set(
 ) -> AppResult<Response> {
     let actif = form.actif.is_some();
     let nom = if id == "alternance" {
-        for tool in registry::ALTERNANCE.into_iter().filter_map(registry::get) {
-            registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
-        }
+        regler_alternance(&state.db, ctx.user.id, actif).await?;
         "Alternance"
     } else {
         let tool = registry::get(&id)
