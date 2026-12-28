@@ -17794,6 +17794,7 @@ html {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     opacity: 0;
+    pointer-events: none;
     transform: translateY(24px);
     visibility: hidden;
     transition:
@@ -19416,6 +19417,33 @@ li > .msg-boutons {
   .msg-m:not(:hover) .msg-outils:not(:focus-within) {
     opacity: 0;
     pointer-events: none;
+  }
+
+  /* La barre se pose sur la ligne de l'heure et du nom, au bout opposé à celui-ci : elle ne les recouvre pas.
+     Le bloc a de quoi la loger (l'heure et le nom d'un côté, la barre de l'autre). */
+  .msg-bloc {
+    position: relative;
+    min-width: min(calc(100% - 40px), 420px);
+  }
+
+  .msg-rang {
+    position: static;
+  }
+
+  .msg-outils {
+    top: -6px;
+    right: 0;
+    left: auto;
+  }
+
+  .mien .msg-outils {
+    right: auto;
+    left: 0;
+  }
+
+  /* Sans ligne d'heure au-dessus, elle passe dans l'espace entre deux messages. */
+  .msg-m.suite .msg-outils {
+    top: -24px;
   }
 }
 
