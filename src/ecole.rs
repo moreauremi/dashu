@@ -105,6 +105,8 @@ struct EcolePage {
     inactifs: Option<i64>,
     inactif_jours: i64,
     semaines: Vec<(String, Option<i64>)>,
+    /// Aucune semaine ne se montre : une seule phrase au lieu de quatre.
+    semaines_cachees: bool,
     signalements: Vec<crate::signalements::Transmis>,
 }
 
@@ -149,6 +151,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             par_jour,
         })
         .collect();
+    let semaines = actifs_par_semaine(&state.db, ecole, now).await?;
     Ok(web::html(EcolePage {
         nom,
         pris,
@@ -160,7 +163,8 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         anciens,
         inactifs: masquer(sans_activite, anciens),
         inactif_jours: INACTIF_JOURS,
-        semaines: actifs_par_semaine(&state.db, ecole, now).await?,
+        semaines_cachees: semaines.iter().all(|(_, actifs)| actifs.is_none()),
+        semaines,
         signalements: crate::signalements::transmis(&state.db, ecole, ctx.user.id).await?,
         shell: ctx.shell("settings").await?,
     }))
