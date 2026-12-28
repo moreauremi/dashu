@@ -305,6 +305,15 @@ pub(super) async fn avant_envoi(
     cartes(&ctx, &state, &liens, LIENS_ENVOI_MAX, Some(&membres)).await
 }
 
+/// `GET /spaces/{id}` : l'adresse d'un espace dans un message. Un membre va à
+/// son tableau de bord, sous **son** nom court (il diffère d'un membre à
+/// l'autre) ; pour tout autre, un espace qui n'existe pas ou qu'il n'a pas
+/// donne la même page introuvable.
+pub(crate) async fn espace(ctx: Ctx, Path(id): Path<i64>) -> AppResult<Response> {
+    let s = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
+    Ok(see_other(&spaces::url::prefixed(&s.slug, "/")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +329,8 @@ mod tests {
             ),
             ("/tasks/4", Some(Cible::Tache(4))),
             ("/calendar/events/5", Some(Cible::Evenement(5))),
+            ("https://survol.test/spaces/7", Some(Cible::Espace(7))),
+            ("/spaces/7/membres", None),
             ("https://autre.test/notes/12", None),
             ("https://survol.test@autre.test/notes/12", None),
             ("https://survol.test.autre.test/notes/12", None),
@@ -337,13 +348,4 @@ mod tests {
             assert_eq!(Cible::lire(lien, base), attendu, "{lien}");
         }
     }
-}
-
-/// `GET /spaces/{id}` : l'adresse d'un espace dans un message. Un membre va à
-/// son tableau de bord, sous **son** nom court (il diffère d'un membre à
-/// l'autre) ; pour tout autre, un espace qui n'existe pas ou qu'il n'a pas
-/// donne la même page introuvable.
-pub(crate) async fn espace(ctx: Ctx, Path(id): Path<i64>) -> AppResult<Response> {
-    let s = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
-    Ok(see_other(&spaces::url::prefixed(&s.slug, "/")))
 }
