@@ -70,7 +70,7 @@
           {% if let Some(nom) = member.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = member.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
         </span>
         {% if space.mine %}
-        <form method="post" action="/settings/spaces/{{ space.id }}/members/{{ member.id }}/remove" hx-confirm="Retirer {{ member.name }} de « {{ space.name }} » ? Son accès est coupé ; ce que cette personne a créé reste dans le groupe.">
+        <form method="post" action="/settings/spaces/{{ space.id }}/members/{{ member.id }}/remove" hx-confirm="Retirer {{ member.name }} de « {{ space.name }} » ? Son accès est coupé ; ce que cette personne a créé reste dans le groupe.{% if let Some(retrait) = retraits.get(&member.id) %} {{ retrait }}{% endif %}">
           <button class="btn btn-danger-outline" type="submit">Retirer du groupe</button>
         </form>
         {% endif %}

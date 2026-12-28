@@ -3,9 +3,11 @@
 //! * Chaque compte a un plafond : le sien (`users.quota_bytes`) ou, sans
 //!   plafond à lui, la valeur par défaut du serveur (`FILES_QUOTA`, 2 Gio).
 //! * L'usage est la somme des tailles enregistrées en base de ses fichiers,
-//!   tous espaces confondus, corbeille comprise. Les fichiers de l'onglet
-//!   Outils pas encore rangés (`expires_at`) ne comptent pas dans la jauge. Le
-//!   disque n'est jamais parcouru.
+//!   tous espaces confondus, corbeille comprise. Un fichier compte chez son
+//!   auteur, ou chez le propriétaire de l'espace si l'auteur n'y a plus accès
+//!   ([`fichiers_comptes`]). Les fichiers de l'onglet Outils pas encore rangés
+//!   (`expires_at`) ne comptent pas dans la jauge. Le disque n'est jamais
+//!   parcouru.
 //! * Un fichier qui arrive (envoi, téléchargement, conversion) doit tenir avec
 //!   ce qui occupe déjà le disque hors de la jauge : les fichiers de l'onglet
 //!   Outils et les envois ouverts, à leur taille annoncée ([`reserved`]). Sans
@@ -83,25 +85,40 @@ impl Usage {
     }
 }
 
+/// Les fichiers rangés qui comptent dans la place du compte `?1`, en SQL : les
+/// siens là où il a encore accès, et ceux laissés dans ses espaces par un auteur
+/// qui n'y a plus accès (parti ou retiré). La corbeille d'un espace a le même
+/// propriétaire que lui, et ses membres. Chaque fichier compte chez une personne
+/// exactement : calculé à la lecture, un membre qui revient reprend les siens.
+macro_rules! fichiers_comptes {
+    () => {
+        "(SELECT f.space_id, f.size FROM files f JOIN spaces s ON s.id = f.space_id
+           WHERE f.user_id = ?1 AND f.expires_at IS NULL
+             AND (s.user_id = ?1 OR EXISTS (SELECT 1 FROM space_members m
+                   WHERE m.space_id = coalesce(s.trash_of, s.id) AND m.user_id = ?1))
+          UNION ALL
+          SELECT f.space_id, f.size FROM spaces s JOIN files f ON f.space_id = s.id
+           WHERE s.user_id = ?1 AND f.user_id <> ?1 AND f.expires_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM space_members m
+                   WHERE m.space_id = coalesce(s.trash_of, s.id) AND m.user_id = f.user_id))"
+    };
+}
+pub(crate) use fichiers_comptes;
+
 /// Usage et plafond d'un compte. `default` : la valeur par défaut du serveur
 /// (`FilesConfig::default_quota_bytes`). À appeler dans la transaction qui
 /// enregistre un fichier, pour que la vérification et l'écriture se tiennent.
 pub async fn usage(db: impl SqliteExecutor<'_>, user: i64, default: u64) -> sqlx::Result<Usage> {
-    let default = to_i64(default);
-    let row = sqlx::query!(
-        r#"SELECT
-             (SELECT coalesce(sum(size), 0) FROM files
-               WHERE user_id = ?1 AND expires_at IS NULL) AS "used!: i64",
-             coalesce((SELECT quota_bytes FROM users WHERE id = ?1), ?2) AS "cap!: i64""#,
-        user,
-        default
-    )
+    let (used, cap): (i64, i64) = sqlx::query_as(concat!(
+        "SELECT (SELECT coalesce(sum(size), 0) FROM ",
+        fichiers_comptes!(),
+        "), coalesce((SELECT quota_bytes FROM users WHERE id = ?1), ?2)"
+    ))
+    .bind(user)
+    .bind(to_i64(default))
     .fetch_one(db)
     .await?;
-    Ok(Usage {
-        used: row.used,
-        cap: row.cap,
-    })
+    Ok(Usage { used, cap })
 }
 
 /// L'usage, plus les fichiers de l'onglet Outils et la taille annoncée des
@@ -110,12 +127,13 @@ pub async fn usage(db: impl SqliteExecutor<'_>, user: i64, default: u64) -> sqlx
 pub async fn reserved(db: impl SqliteExecutor<'_>, user: i64, default: u64) -> sqlx::Result<Usage> {
     // raccourci : requête sans macro (pas de vérification à la compilation,
     // `.sqlx/` inchangé) ; à passer en `query!` à la prochaine régénération.
-    let (used, cap): (i64, i64) = sqlx::query_as(
-        "SELECT
-           (SELECT coalesce(sum(size), 0) FROM files WHERE user_id = ?1)
-             + (SELECT coalesce(sum(size), 0) FROM uploads WHERE user_id = ?1),
-           coalesce((SELECT quota_bytes FROM users WHERE id = ?1), ?2)",
-    )
+    let (used, cap): (i64, i64) = sqlx::query_as(concat!(
+        "SELECT (SELECT coalesce(sum(size), 0) FROM ",
+        fichiers_comptes!(),
+        ") + (SELECT coalesce(sum(size), 0) FROM files WHERE user_id = ?1 AND expires_at IS NOT NULL)
+           + (SELECT coalesce(sum(size), 0) FROM uploads WHERE user_id = ?1),
+           coalesce((SELECT quota_bytes FROM users WHERE id = ?1), ?2)"
+    ))
     .bind(user)
     .bind(to_i64(default))
     .fetch_one(db)

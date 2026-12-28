@@ -4,7 +4,8 @@
 //! Le stockage suit le calcul du plafond (`files::quota::usage`, jauge de
 //! Fichiers, `dashu quota`) : les fichiers envoyés par le compte, corbeille
 //! comprise, sans Temporaire. Un fichier qu'il a envoyé dans l'espace d'un
-//! autre compte compte pour lui, sous le nom de cet espace.
+//! autre compte compte pour lui, sous le nom de cet espace, tant qu'il en est
+//! membre ; ensuite, pour le propriétaire de l'espace.
 
 use axum::extract::State;
 use axum::response::Response;
@@ -63,30 +64,29 @@ pub async fn storage(state: &AppState, user: i64) -> AppResult<Option<Storage>> 
 }
 
 async fn rows(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<StorageRow>> {
-    let groups = sqlx::query!(
-        r#"SELECT s.name, s.color,
-                  (s.trash_of IS NOT NULL OR s.deleted_at IS NOT NULL) AS "trash!: bool",
-                  count(*) AS "files!: i64", coalesce(sum(f.size), 0) AS "size!: i64"
-           FROM files f JOIN spaces s ON s.id = f.space_id
-           WHERE f.user_id = ? AND f.expires_at IS NULL
-           GROUP BY f.space_id"#,
-        user
-    )
+    let groups: Vec<(String, String, bool, i64, i64)> = sqlx::query_as(concat!(
+        "SELECT s.name, s.color, s.trash_of IS NOT NULL OR s.deleted_at IS NOT NULL,
+                count(*), coalesce(sum(c.size), 0)
+           FROM ",
+        quota::fichiers_comptes!(),
+        " c JOIN spaces s ON s.id = c.space_id GROUP BY s.id"
+    ))
+    .bind(user)
     .fetch_all(db)
     .await?;
     let mut rows = Vec::new();
     let (mut trash_files, mut trash_size) = (0, 0);
-    for group in groups {
-        if group.trash {
-            trash_files += group.files;
-            trash_size += group.size;
+    for (name, color, trash, files, size) in groups {
+        if trash {
+            trash_files += files;
+            trash_size += size;
         } else {
             rows.push(StorageRow {
-                label: size_label(group.size),
-                name: group.name,
-                color: group.color,
-                files: group.files,
-                size: group.size,
+                label: size_label(size),
+                name,
+                color,
+                files,
+                size,
             });
         }
     }

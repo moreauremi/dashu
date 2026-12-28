@@ -46,8 +46,8 @@ src/files/mod.rs ee9423ebbb7b : efface un fichier du Temporaire du compte ; un f
 src/files/mod.rs 16225e6d7c32 : arrivée d'un fichier : réglage « lecture seule » du fichier remplacé, sur celui que la transaction vient de créer
 src/files/mod.rs 3dcdfc3867a4 : copier dans Perso : règle commune dans l'écriture (fichier_visible!), la copie est au compte
 src/files/mod.rs df633a4fbe8a : bouton « Remplacer l'original » : numéro d'une conversion du compte (j.user_id), aucun nom
-src/files/quota.rs a14378e26909 : place prise par le compte lui-même (somme)
-src/files/quota.rs e30eccf67d38 : place réservée par le compte lui-même (somme)
+src/files/quota.rs 3a3c3348c868 : fichiers qui comptent chez le compte (fichiers_comptes!) : les siens là où il a accès, et ceux laissés dans ses propres espaces par un auteur parti ; taille et espace seulement, aucun nom
+src/files/quota.rs 693a18687c7d : place réservée par le Temporaire du compte lui-même (somme)
 src/files/quota.rs b3da6620ae79 : console dashu quota (Rémi) : somme de l'installation
 src/files/share.rs c431db834ba7 : liens d'un fichier : space_access, aucun nom rendu ; en lecture seule, ceux du compte seulement
 src/files/share.rs 8c0d114dc4a6 : créer un lien : plus strict que voir (rangé seulement ; dans une école, l'auteur ou le propriétaire de l'espace)
@@ -66,7 +66,6 @@ src/onelife/clients/mod.rs 14da08a92b57 : fichiers du dossier d'un client : spac
 src/onelife/templates.rs 78d400392749 : modèles du dossier choisi : space_access
 src/onelife/templates.rs b0be21a037ef : document Word de référence : numéro seulement, space_access, puis files::voir
 src/push/mod.rs 7c7bd4cf4639 : notification de fin de conversion : nom du résultat, envoyée au seul compte qui a lancé la conversion
-src/settings/donnees.rs 1a8bb3ee427b : place prise par les fichiers du compte lui-même (sommes par espace)
 src/settings/donnees.rs 8b695ac91478 : place prise par le Temporaire du compte lui-même
 src/settings/suppression.rs 2ff5bd4cad3c : suppression de compte : ses tags passent au propriétaire de l'espace, rien n'est rendu
 src/settings/suppression.rs 937a1941286f : suppression de compte : ses tags passent au propriétaire de l'espace, rien n'est rendu
@@ -78,7 +77,7 @@ src/spaces/mod.rs 15a9519ad61b : changer d'espace : ce fichier est-il dans le Te
 src/spaces/mod.rs 9b00af950d19 : contenu d'un espace avant de le supprimer : nombre et taille
 src/spaces/mod.rs 696e099be871 : suppression d'un espace par son propriétaire : ses fichiers vont dans un autre de ses espaces
 src/spaces/mod.rs c0bef5eaba74 : départ d'un membre : ses liens sont révoqués, rien n'est rendu
-src/spaces/mod.rs bf1c2d2d87e1 : confirmation de départ : nombre et taille des fichiers du compte lui-même (user_id) dans un espace auquel il a accès, corbeille de cet espace comprise ; rien d'un autre membre
+src/spaces/mod.rs f94bad4b6464 : confirmations de départ et de retrait : nombre et taille par auteur dans un espace auquel le compte a accès, corbeille de cet espace comprise ; un membre ne voit que sa ligne, le propriétaire celles des membres
 src/tools/mod.rs 0785c6ddcaba : règles d'un espace à l'arrivée d'un fichier : type seulement, space_access ; la conversion passe par files::voir
 src/tools/mod.rs 56a41fbbb20c : service de conversion : marque « pas de vignette », rien n'est rendu
 src/tools/mod.rs 58d891c863dd : rattrapage des vignettes au démarrage : numéros, pour files::pour_vignette

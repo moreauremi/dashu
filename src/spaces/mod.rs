@@ -7,6 +7,8 @@
 //! slug, identifiant court utilisé par l'API et la session, ne change pas
 //! quand on renomme un espace.
 
+use std::collections::HashMap;
+
 use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -1197,7 +1199,8 @@ impl Person {
 ///   révoqués ;
 /// * si l'espace était son espace « moment », ce réglage revient au défaut.
 ///
-/// Ce qu'il a créé reste dans l'espace.
+/// Ce qu'il a créé reste dans l'espace ; ses fichiers y comptent désormais dans
+/// la place du propriétaire (`files::quota::fichiers_comptes`), rien à écrire.
 pub(crate) async fn remove_member(db: &SqlitePool, space_id: i64, user_id: i64) -> AppResult<()> {
     let now = crate::time::now();
     let mut tx = db.begin().await?;
@@ -1290,65 +1293,69 @@ struct MembersPage {
     /// l'Agenda est coupé, ou l'espace archivé.
     agendas: Option<Vec<groupe::Partage>>,
     /// Ce que devient ce que le compte a envoyé dans ce groupe s'il le quitte
-    /// (`avant_depart`) ; `None` : il est propriétaire, ou n'y a rien envoyé.
+    /// (`phrase_depart`) ; `None` : il est propriétaire, ou n'y a rien envoyé.
     depart: Option<String>,
+    /// Pour le propriétaire : ce que coûte à sa place le retrait d'un membre
+    /// (`phrase_retrait`), par numéro de compte ; absent : rien envoyé.
+    retraits: HashMap<i64, String>,
 }
 
-/// La phrase ajoutée à la confirmation de départ : ses fichiers du groupe
-/// (corbeille du groupe comprise) restent dans le groupe, comptent toujours
-/// dans sa place (`files::quota::usage` somme par auteur, sans regarder
-/// l'espace) et ne se supprimeront plus : il n'y a plus accès.
-async fn avant_depart(db: &SqlitePool, user: i64, space: i64) -> AppResult<Option<String>> {
+/// Les fichiers d'un membre dans un groupe : nombre, octets, et combien sont
+/// dans la corbeille du groupe.
+type Laisses = (i64, i64, i64);
+
+/// Ce que chacun a envoyé dans le groupe, corbeille du groupe comprise, par
+/// numéro de compte : ce qui y restera, et comptera dans la place du
+/// propriétaire (`files::quota`), s'il n'en est plus membre.
+async fn fichiers_par_membre(db: &SqlitePool, space: i64) -> AppResult<HashMap<i64, Laisses>> {
     // raccourci : requête sans macro (pas de vérification à la compilation,
     // `.sqlx/` inchangé) ; à passer en `query!` à la prochaine régénération.
-    let (n, octets, corbeille): (i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*), coalesce(sum(size), 0), count(deleted_at) FROM files
-         WHERE user_id = ?1 AND expires_at IS NULL
-           AND (space_id = ?2 OR space_id IN (SELECT id FROM spaces WHERE trash_of = ?2))",
+    let lignes: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT user_id, count(*), coalesce(sum(size), 0), count(deleted_at) FROM files
+         WHERE expires_at IS NULL
+           AND space_id IN (SELECT id FROM spaces WHERE id = ?1 OR trash_of = ?1)
+         GROUP BY user_id",
     )
-    .bind(user)
     .bind(space)
-    .fetch_one(db)
+    .fetch_all(db)
     .await?;
-    Ok(phrase_depart(n, octets, corbeille))
+    Ok(lignes
+        .into_iter()
+        .map(|(user, n, octets, corbeille)| (user, (n, octets, corbeille)))
+        .collect())
 }
 
-fn phrase_depart(n: i64, octets: i64, corbeille: i64) -> Option<String> {
-    if n == 0 {
-        return None;
-    }
+/// La phrase ajoutée à la confirmation de départ.
+fn phrase_depart((n, octets, corbeille): Laisses) -> String {
     let taille = files::quota::size_label(octets);
-    // Tout est déjà dans la corbeille : son auteur peut encore l'y effacer.
-    if corbeille == n {
-        return Some(if n == 1 {
-            format!(
-                "Ton fichier ({taille}) est dans la corbeille du groupe et compte dans ta place jusqu'à son effacement. \
-                 Supprime-le définitivement dans la corbeille avant de partir si tu ne veux pas le laisser."
-            )
-        } else {
-            format!(
-                "Tes {n} fichiers ({taille}) sont dans la corbeille du groupe et comptent dans ta place jusqu'à leur effacement. \
-                 Supprime-les définitivement dans la corbeille avant de partir si tu ne veux pas les laisser."
-            )
-        });
-    }
-    let dont = match corbeille {
-        0 => String::new(),
-        c => format!(", dont {c} dans la corbeille du groupe"),
+    // Tout est déjà dans la corbeille du groupe, ou une partie.
+    let (ou, dont) = match corbeille {
+        0 => ("le groupe", String::new()),
+        c if c == n => ("la corbeille du groupe", String::new()),
+        c => (
+            "le groupe",
+            format!(", dont {c} dans la corbeille du groupe"),
+        ),
     };
-    Some(if n == 1 {
+    if n == 1 {
         format!(
-            "Ton fichier ({taille}) reste dans le groupe et compte toujours dans ta place. \
-             Supprime-le ou sors-le avant de partir si tu ne veux pas le laisser. \
-             Supprimé, il compte jusqu'à ce que la corbeille du groupe soit vidée."
+            "Ton fichier ({taille}) reste dans {ou}, ne comptera plus dans ta place, et tu ne pourras plus l'ouvrir ni le supprimer."
         )
     } else {
         format!(
-            "Tes {n} fichiers ({taille}{dont}) restent dans le groupe et comptent toujours dans ta place. \
-             Supprime-les ou sors-les avant de partir si tu ne veux pas les laisser. \
-             Supprimés, ils comptent jusqu'à ce que la corbeille du groupe soit vidée."
+            "Tes {n} fichiers ({taille}{dont}) restent dans {ou}, ne compteront plus dans ta place, et tu ne pourras plus les ouvrir ni les supprimer."
         )
-    })
+    }
+}
+
+/// La phrase ajoutée à la confirmation du créateur qui retire un membre.
+fn phrase_retrait((n, octets, _): Laisses) -> String {
+    let taille = files::quota::size_label(octets);
+    if n == 1 {
+        format!("Son fichier ({taille}) comptera dans ta place.")
+    } else {
+        format!("Ses {n} fichiers ({taille}) compteront dans ta place.")
+    }
 }
 
 impl MembersPage {
@@ -1528,13 +1535,22 @@ async fn page_membres(
     } else {
         Some(groupe::partages(db, &space, ctx.user.id).await?)
     };
+    let mut laisses = fichiers_par_membre(db, space.id).await?;
     let page = MembersPage {
         agendas,
         a_nommer: a_nommer(db, &space).await?,
         depart: if space.mine {
             None
         } else {
-            avant_depart(db, ctx.user.id, space.id).await?
+            laisses.remove(&ctx.user.id).map(phrase_depart)
+        },
+        retraits: if space.mine {
+            laisses
+                .into_iter()
+                .map(|(user, l)| (user, phrase_retrait(l)))
+                .collect()
+        } else {
+            HashMap::new()
         },
         essai,
         owner,

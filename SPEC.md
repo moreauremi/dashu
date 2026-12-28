@@ -521,7 +521,8 @@ Ajouté le 25 novembre 2026, à la demande de Rémi.
 
 **Ce qui compte**
 
-- Tous les fichiers du compte (`files.user_id`, celui qui les a envoyés), tous espaces confondus, espaces partagés compris : fichiers envoyés, images collées et pièces jointes des notes, résultats de conversion rangés. Le contenu de la corbeille compte jusqu'à la suppression définitive.
+- Tous les fichiers du compte (`files.user_id`, celui qui les a envoyés), tous espaces confondus, espaces partagés compris (tant qu'il en est membre, voir plus bas) : fichiers envoyés, images collées et pièces jointes des notes, résultats de conversion rangés. Le contenu de la corbeille compte jusqu'à la suppression définitive.
+- **Ancien membre d'un groupe** (décision de Rémi du 28 décembre 2026) : les fichiers laissés dans un groupe, corbeille comprise, par un auteur qui n'y a plus accès (parti ou retiré) comptent dans la place du propriétaire du groupe, plus dans la sienne. Calculé à la lecture (`quota::fichiers_comptes`), sans changer l'auteur : s'il revient, ils comptent de nouveau chez lui. Le propriétaire peut ainsi dépasser son plafond : rien n'est supprimé, ses nouveaux envois sont refusés, et il libère la place en supprimant ces fichiers puis en vidant la corbeille.
 - Ne comptent pas dans la jauge : les fichiers de l'onglet Outils pas encore gardés (Temporaire, effacés après 24 heures), les sauvegardes, les liens de partage (ils désignent un fichier déjà compté), les vignettes et aperçus.
 - Mais un fichier qui arrive (envoi, téléchargement de lien, conversion, rangé ou dans Temporaire) doit tenir avec l'usage, les fichiers de Temporaire et la taille annoncée des envois encore ouverts (`quota::reserved`) : sinon Temporaire et des envois jamais finis, gardés 24 heures, rempliraient le disque au-delà du plafond (pentest du 17 déc. 2026). Un envoi interrompu garde sa place réservée jusqu'à sa reprise ou sa purge (24 heures).
 - L'usage est la somme des tailles enregistrées en base, jamais un parcours du disque.
@@ -1008,7 +1009,7 @@ Demandé par Rémi le 16 novembre 2026. dashu accepte plusieurs comptes depuis `
 
 - il n'a plus accès à l'espace dès la requête suivante ;
 - une note qu'il avait ouverte en direct le lui dit tout de suite, sans attendre qu'il tape : « Tu n'as plus accès à cette note ». La note passe en lecture seule, le texte reste affiché et copiable, et rien d'autre n'est créé. Le serveur prévient la page et la sort de la session au retrait ou au départ (`Live::acces_perdu`), puis refuse tout ce qu'elle enverrait encore. Une page en enregistrement classique (404 à l'envoi) ou qui se reconnecte à une note devenue introuvable dit la même chose. Une suppression d'espace, une modération ou un déplacement de la note n'ont pas ce message immédiat : il vient à la prochaine frappe, au plus tard au battement de 30 secondes ;
-- ce qu'il y a créé reste dans l'espace ;
+- ce qu'il y a créé reste dans l'espace ; ses fichiers comptent alors dans la place du propriétaire (« Quota de stockage »), et les deux confirmations le disent, avec la taille, s'il y en a ;
 - ses agendas rattachés à l'espace reviennent dans son Perso ;
 - les liens de partage qu'il a créés vers les fichiers de l'espace sont révoqués ;
 - si l'espace était son espace « moment », ce réglage revient au défaut.
