@@ -177,7 +177,7 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
         recu.objet(),
         format!("Confirme ton adresse pour Survol — {ECOLE}")
     );
-    // Texte brut et HTML, sans image ni suivi.
+    // Texte brut et HTML ; la seule image est le logo, sans suivi.
     assert!(
         recu.entete("content-type")
             .unwrap()
@@ -195,7 +195,8 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
         "{corps}"
     );
     assert!(corps.contains("24 heures"));
-    assert!(!corps.contains("<img"));
+    assert_eq!(corps.matches("<img").count(), 1);
+    assert!(corps.contains(r#"src="http://localhost:3000/static/icons/icon-192.png""#));
     assert!(!corps.contains("rien n'est créé"));
     // Le lien est celui de l'application et porte un jeton que la base connaît.
     let jeton = jeton_du_message(&corps);
@@ -232,7 +233,12 @@ async fn le_nom_de_l_ecole_et_de_la_personne_ne_creent_aucun_en_tete() {
     verification(&app, NOW, "victime@example.test", Some(ecole))
         .await
         .unwrap();
-    let rendu = gabarits::compte_active(Some("Léa\r\nBcc: pirate@example.test"), ecole, NOW);
+    let rendu = gabarits::compte_active(
+        "http://localhost:3000",
+        Some("Léa\r\nBcc: pirate@example.test"),
+        ecole,
+        NOW,
+    );
     app.state
         .courrier
         .envoyer(
@@ -277,7 +283,7 @@ async fn le_nom_de_l_ecole_et_de_la_personne_ne_creent_aucun_en_tete() {
 #[tokio::test]
 async fn le_courriel_compte_active_dit_le_jour_sans_lien() {
     let (app, faux) = app_et_faux().await;
-    let rendu = gabarits::compte_active(Some("Léa"), ECOLE, NOW);
+    let rendu = gabarits::compte_active("http://localhost:3000", Some("Léa"), ECOLE, NOW);
     app.state
         .courrier
         .envoyer(
@@ -298,7 +304,10 @@ async fn le_courriel_compte_active_dit_le_jour_sans_lien() {
         "{corps}"
     );
     assert!(corps.contains(&format!("préviens ton école ({ECOLE})")));
-    assert!(!corps.contains("http"), "aucun lien de connexion : {corps}");
+    assert!(
+        !corps.contains(r#"href="http"#),
+        "aucun lien de connexion : {corps}"
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -626,7 +635,7 @@ async fn le_jeton_n_est_jamais_en_clair_ni_en_base_ni_dans_les_journaux() {
 /// « Compte activé » à `u{i}@example.test` : un message sans jeton, qui prend
 /// pourtant une place dans les plafonds.
 async fn compte_active_a(app: &TestApp, now: i64, i: u32) -> Result<(), Echec> {
-    let rendu = gabarits::compte_active(None, ECOLE, now);
+    let rendu = gabarits::compte_active("http://localhost:3000", None, ECOLE, now);
     app.state
         .courrier
         .envoyer(

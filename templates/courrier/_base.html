@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="format-detection" content="telephone=no, date=no, address=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{ objet }}</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+@media (prefers-color-scheme: dark) {
+  .fond { background-color: #0b0b0a !important; }
+  .texte { color: #f2efe9 !important; }
+  .doux { color: #a39d94 !important; }
+  .trait { border-color: #262421 !important; }
+  .bouton { background-color: #f2efe9 !important; color: #0b0b0a !important; }
+}
+</style>
+</head>
+<body class="fond" style="margin:0;padding:0;background-color:#ffffff;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{% block apercu %}{% endblock %}</div>
+<table role="presentation" lang="fr" class="fond" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;">
+<tr><td align="center" style="padding:40px 24px;">
+<!--[if mso]><table role="presentation" width="552" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:552px;table-layout:fixed;text-align:left;">
+<tr><td style="padding:0 0 32px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td style="padding:0 12px 0 0;"><img src="{{ base }}/static/icons/icon-192.png" width="36" height="36" alt="" style="display:block;border:0;border-radius:9px;"></td>
+<td class="texte" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:21px;line-height:36px;font-weight:bold;letter-spacing:-0.4px;color:#141413;">Survol</td>
+</tr></table>
+</td></tr>
+<tr><td class="texte" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#141413;overflow-wrap:break-word;">
+<h1 class="texte" style="margin:0 0 20px;font-size:26px;line-height:1.25;font-weight:bold;letter-spacing:-0.5px;color:#141413;">{% block titre %}{% endblock %}</h1>
+{% block corps %}{% endblock %}
+<p style="margin:32px 0 0;"><strong>{% block signature %}Survol{% endblock %}</strong><br><span class="doux" style="font-size:14px;color:#5f5b55;">Une question&nbsp;? Écris à <a href="mailto:support@survol.dev" class="doux" style="color:#5f5b55;">support@survol.dev</a></span></p>
+</td></tr>
+<tr><td style="padding:32px 0 0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;"><tr><td class="doux trait" style="padding:20px 0 0;border-top:1px solid #e2dfd8;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.55;color:#5f5b55;overflow-wrap:break-word;">
+{% block pied %}{% endblock %}
+<p style="margin:0;">Message automatique, merci de ne pas y répondre.</p>
+</td></tr></table>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</body>
+</html>
