@@ -310,10 +310,7 @@ async fn vider_garde_ce_qui_est_aux_autres() {
         .await;
     }
     let avant = photo(&c.app).await;
-    let r = c
-        .eve
-        .post("/settings/trash/empty", &[("annonce", "4")])
-        .await;
+    let r = c.eve.vider().await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
     assert_eq!(photo(&c.app).await, avant);
     let page = c.eve.get("/files?dossier=corbeille").await.body;
@@ -671,7 +668,7 @@ async fn un_dossier_a_soi_n_emporte_pas_le_travail_d_un_autre() {
     ] {
         let r = qui.post("/settings/trash/dossier/910/erase", &[]).await;
         assert_eq!(r.status, attendu, "{}", r.body);
-        qui.post("/settings/trash/empty", &[("annonce", "1")]).await;
+        qui.vider().await;
         assert_eq!(photo(&c.app).await, jete);
     }
     // Restauré par Ève, il ne devient pas supprimable pour autant.

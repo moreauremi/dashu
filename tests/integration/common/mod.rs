@@ -949,6 +949,14 @@ pub struct TestResponse {
     pub bytes: Vec<u8>,
 }
 
+/// L'empreinte de ce que « Vider la corbeille » annonce sur cette page ; vide sans
+/// ce bouton.
+pub fn annonce(page: &str) -> String {
+    page.split_once(r#"name="annonce" value=""#)
+        .and_then(|(_, reste)| reste.split_once('"'))
+        .map_or_else(String::new, |(valeur, _)| valeur.to_string())
+}
+
 impl TestResponse {
     /// Cible d'une redirection.
     pub fn location(&self) -> &str {
@@ -974,6 +982,17 @@ impl Client {
 
     pub async fn get(&mut self, path: &str) -> TestResponse {
         self.send(Method::GET, path, None, CsrfMode::Header, false)
+            .await
+    }
+
+    /// Ouvre la corbeille de tout le compte (Perso), puis la vide.
+    pub async fn vider(&mut self) -> TestResponse {
+        let page = self.get("/e/perso/files?dossier=corbeille").await;
+        self.with_header("x-espace", "perso")
+            .post(
+                "/settings/trash/empty",
+                &[("annonce", &annonce(&page.body))],
+            )
             .await
     }
 

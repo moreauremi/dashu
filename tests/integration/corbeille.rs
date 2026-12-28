@@ -643,9 +643,7 @@ async fn supprimer_definitivement_et_vider_sur_le_site_seulement() {
         .get("/files?dossier=corbeille")
         .await;
     assert!(page.body.contains("hx-confirm=\"Vider la corbeille ?"));
-    let emptied = alice
-        .post("/settings/trash/empty", &[("annonce", "2")])
-        .await;
+    let emptied = alice.vider().await;
     assert!(
         alice
             .follow(emptied)
