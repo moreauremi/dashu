@@ -1147,6 +1147,16 @@ try {
       await ordi.locator('.msg-plus[aria-label^="Actions sur ton message"]').last().click({ force: true });
       await attendre(500);
     }
+    if (!(await actions.isVisible())) {
+      const etat = await ordi.evaluate(() => ({
+        plus: [...document.querySelectorAll(".msg-plus")].slice(-3).map((e) => e.getAttribute("aria-label")),
+        ouvert: document.querySelector("dialog[data-actions]").open,
+        lis: document.querySelectorAll("ol[data-messages] > li").length,
+        fin: document.querySelector("ol[data-messages]").lastElementChild?.textContent.slice(0, 80),
+        champ: document.querySelector(".msg-saisie textarea").value.slice(0, 60),
+      }));
+      console.error(`diagnostic Modifier : ${JSON.stringify(etat)}`);
+    }
     await actions.waitFor({ state: "visible" });
     await actions.getByRole("button", { name: "Modifier", exact: true }).click();
     await champ.fill(`À corriger ${s.base}/notes/${noteModifiee}`);
