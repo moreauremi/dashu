@@ -102,13 +102,29 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   // ------------------------------------------------------------ Liens de Survol
 
   const LIEN = /https?:\/\/[^\s<>"']+/g;
-  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?\/(notes|files)\/(\d+)$/;
-  /** Une note ou un fichier de Survol : son nom à l'écran et son adresse. */
+  /** Les quatre formes d'un lien de Survol, avec ou sans le nom court d'un espace devant. */
+  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?(\/(notes|files|tasks|calendar\/events)\/\d+)$/;
+  const GENRES = {
+    notes: { nom: "Note de Survol", ce: "cette note" },
+    files: { nom: "Fichier de Survol", ce: "ce fichier" },
+    tasks: { nom: "Tâche de Survol", ce: "cette tâche" },
+    "calendar/events": { nom: "Rendez-vous de Survol", ce: "ce rendez-vous" },
+  };
+  const KINDS = { note: "Note", file: "Fichier", task: "Tâche", event: "Rendez-vous" };
+  /** Un lien de Survol (même origine, une des quatre formes, ni « ? » ni « # ») : son genre, son nom à l'écran
+      et son chemin court (celui que reçoivent les routes des cartes). Un lien de partage ou extérieur : `null`. */
   function lienSurvol(adresse) {
-    if (!adresse.startsWith(`${location.origin}/`)) return null;
-    const cible = DANS_SURVOL.exec(new URL(adresse).pathname);
-    return cible && { nom: cible[1] === "notes" ? "Note de Survol" : "Fichier de Survol", href: `/${cible[1]}/${cible[2]}` };
+    if (!adresse.startsWith(`${location.origin}/`) || /[?#]/.test(adresse)) return null;
+    let chemin;
+    try {
+      chemin = new URL(adresse).pathname;
+    } catch {
+      return null;
+    }
+    const cible = DANS_SURVOL.exec(chemin);
+    return cible && { ...GENRES[cible[2]], href: cible[1] };
   }
+  const liensDe = (texte) => [...texte.matchAll(LIEN)].map((t) => lienSurvol(t[0])).filter(Boolean);
   /** Le texte sur une ligne (aperçu, citation), ces liens par leur nom. Le
       serveur le coupe à 140 signes : une adresse coupée devient « … ». */
   const enLigne = (texte) =>
@@ -117,7 +133,62 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       return coupee ? "…" : lienSurvol(adresse)?.nom || adresse;
     });
 
-  /** Seul un lien vers une note ou un fichier de Survol se touche ; une autre
+  /** Les cartes déjà connues : chemin court → carte, ou `null` (la personne ne peut pas l'ouvrir). Absent : pas encore connue. */
+  const cartes = new Map();
+  /** Un appel qui a échoué (429, 404, hors ligne) : on ne réessaie pas ce lien avant cette date. */
+  const cartesRefusees = new Map();
+  let cartesEnCours = false;
+
+  /** Une carte lue du serveur, ou une erreur si elle n'a pas la forme promise. */
+  function carteSure(c) {
+    if (c === null) return null;
+    if (!c || !(c.kind in KINDS) || typeof c.title !== "string") throw new Error("Carte inattendue");
+    return { kind: c.kind, title: c.title, space: typeof c.space === "string" ? c.space : null };
+  }
+
+  /** Un appel par lot (50 liens au plus) pour tout ce que le fil montre et que l'écran ne connaît pas encore. */
+  async function chargerCartes() {
+    if (cartesEnCours) return;
+    const voulus = [...new Set(conv.messages.filter((m) => !m.deleted && !m.event).flatMap((m) => liensDe(m.text).map((l) => l.href)))].filter(
+      (h) => !cartes.has(h) && !(cartesRefusees.get(h) > Date.now()),
+    );
+    if (!voulus.length) return;
+    cartesEnCours = true;
+    const suivait = enBas();
+    let neuf = false;
+    for (let i = 0; i < voulus.length; i += 50) {
+      const lot = voulus.slice(i, i + 50);
+      try {
+        const r = await api("GET", `/cards?${new URLSearchParams({ links: lot.join(" ") })}`);
+        if (!Array.isArray(r.cards) || r.cards.length !== lot.length) throw new Error("Cartes inattendues");
+        const lues = r.cards.map(carteSure);
+        lot.forEach((h, j) => cartes.set(h, lues[j]));
+        neuf = true;
+      } catch {
+        for (const h of lot) cartesRefusees.set(h, Date.now() + 60000);
+      }
+    }
+    cartesEnCours = false;
+    if (fin.signal.aborted || !neuf) return;
+    rendreMessages();
+    if (suivait) descendre();
+  }
+
+  /** Le lien d'un message : une carte (ouverte ou refusée) si l'écran la connaît, sinon le lien simple. */
+  function maillon(s) {
+    if (!cartes.has(s.href)) return el("a", { class: "msg-lien", href: s.href }, s.nom);
+    const c = cartes.get(s.href);
+    if (!c) return el("span", { class: "msg-carte msg-carte-refus" }, `Tu ne peux pas ouvrir ${s.ce}`);
+    return el(
+      "a",
+      { class: "msg-carte", href: s.href },
+      el("span", { class: "msg-carte-genre" }, KINDS[c.kind]),
+      el("b", { class: "msg-carte-titre" }, c.title || s.nom),
+      c.space && el("span", { class: "msg-carte-espace" }, c.space),
+    );
+  }
+
+  /** Seul un lien vers une note, une tâche, un fichier ou un rendez-vous de Survol se touche ; une autre
       adresse reste du texte (pas de faux lien). L'accès est celui de Survol. */
   function corps(texte) {
     const p = el("p", { class: "msg-texte" });
@@ -125,7 +196,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     for (const trouve of texte.matchAll(LIEN)) {
       const survol = lienSurvol(trouve[0]);
       if (!survol) continue;
-      p.append(texte.slice(debut, trouve.index), el("a", { class: "msg-lien", href: survol.href }, survol.nom));
+      p.append(texte.slice(debut, trouve.index), maillon(survol));
       debut = trouve.index + trouve[0].length;
     }
     p.append(texte.slice(debut));
@@ -582,6 +653,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     window.htmx?.process(ol);
     rendreAttente();
     rendreLu();
+    chargerCartes();
     if (foyer) document.getElementById(foyer)?.querySelector(".msg-plus")?.focus({ preventScroll: true });
   }
 
@@ -773,6 +845,126 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   }
 
   /** Le champ grandit avec le texte ; le CSS le borne. */
+  // ------------------------------------------------------------ Avant l'envoi : qui ne pourra pas ouvrir le lien
+
+  const avertir = el("p", { class: "msg-note msg-avertir", role: "status", hidden: true });
+  saisie?.before(avertir);
+  let cleAvertie = "";
+  let minuterie;
+  const noms = (ids) => {
+    const prenoms = ids.map((id) => conv.members.find((m) => m.id === id)).filter(Boolean).map((m) => prenom(m.name));
+    return { prenoms, liste: prenoms.length > 1 ? `${prenoms.slice(0, -1).join(", ")} et ${prenoms.at(-1)}` : prenoms[0] };
+  };
+  /** Une ligne au-dessus du champ quand il contient un lien que des membres ne pourront pas ouvrir ; l'envoi reste permis.
+      Rien ne s'affiche si la liste est vide : le serveur ne dit pas que « tout le monde peut l'ouvrir ». */
+  function verifierChamp() {
+    clearTimeout(minuterie);
+    const liens = [...new Map(liensDe(champ.value).map((l) => [l.href, l])).values()].slice(0, 10);
+    const cle = liens.map((l) => l.href).join(" ");
+    if (cle === cleAvertie) return;
+    if (!liens.length) {
+      cleAvertie = cle;
+      avertir.hidden = true;
+      avertir.replaceChildren();
+      return;
+    }
+    minuterie = setTimeout(async () => {
+      cleAvertie = cle;
+      try {
+        const r = await api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: liens.map((l) => l.href).join(" ") })}`);
+        if (!Array.isArray(r.cards) || r.cards.length !== liens.length) throw new Error("Cartes inattendues");
+        if (cleAvertie !== cle) return;
+        const lignes = r.cards.flatMap((c, i) => {
+          const { prenoms, liste } = noms(Array.isArray(c?.cannot_open) ? c.cannot_open : []);
+          return prenoms.length ? [`${liste} ${prenoms.length > 1 ? "ne peuvent" : "ne peut"} pas ouvrir ${liens[i].ce}`] : [];
+        });
+        avertir.replaceChildren(...lignes.map((l) => el("span", { class: "msg-avertir-ligne" }, l)));
+        avertir.hidden = !lignes.length;
+      } catch {
+        // 429, hors ligne : pas d'avertissement ; le prochain changement du champ réessaie.
+        if (cleAvertie === cle) cleAvertie = "";
+      }
+    }, 400);
+  }
+
+  // ------------------------------------------------------------ Joindre
+
+  /** « + » dans le champ : on cherche une note, une tâche ou un fichier ; son lien simple s'ajoute au message (qui reste du texte). */
+  function joindre(ancre) {
+    const d = $("[data-actions]");
+    const q = el("input", { type: "search", name: "q", autocomplete: "off", spellcheck: "false", placeholder: "Titre d'une note, d'une tâche, d'un fichier", "aria-label": "Chercher ce qu'il faut joindre" });
+    const etat = el("p", { class: "msg-note", role: "status" });
+    const resultats = el("div", { class: "msg-gens", role: "group", "aria-label": "Résultats" });
+    let numero = 0;
+    let attente;
+    const ajouter = async (chemin) => {
+      const r = await tenter(() => api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: chemin })}`));
+      if (!r) return;
+      if (!r.cards?.[0]) return dire("Tu ne peux pas joindre ça.");
+      const adresse = `${location.origin}${chemin}`;
+      const texte = champ.value && !/\s$/.test(champ.value) ? `${champ.value} ${adresse}` : champ.value + adresse;
+      if ([...texte].length > champ.maxLength) return dire("Ton message serait trop long.");
+      champ.value = texte;
+      champ.dispatchEvent(new Event("input"));
+      d.close();
+      champ.focus({ preventScroll: true });
+    };
+    const chercher = async () => {
+      const mot = q.value.trim();
+      const moi_ = ++numero;
+      if ([...mot].filter((c) => /[\p{L}\p{N}]/u.test(c)).length < 2) {
+        etat.textContent = "";
+        return resultats.replaceChildren();
+      }
+      let groupes;
+      try {
+        const reponse = await fetch(`/cmd/recherche?q=${encodeURIComponent(mot)}`, { headers: entetes, signal: fin.signal });
+        if (reponse.status === 429) throw Object.assign(new Error(), { limite: true });
+        if (!reponse.ok) throw new Error();
+        groupes = (await reponse.json()).groupes;
+      } catch (e) {
+        if (moi_ !== numero) return;
+        etat.textContent = e.limite ? "Beaucoup de recherches d'un coup : attends quelques secondes." : "La recherche n'a pas répondu.";
+        return resultats.replaceChildren();
+      }
+      if (moi_ !== numero) return;
+      // Les rendez-vous ne s'ouvrent que chez leur auteur : on ne les joint pas.
+      const trouves = groupes
+        .filter((g) => ["Notes", "Tâches", "Fichiers"].includes(g.nom))
+        .flatMap((g) => g.items.map((i) => ({ ...i, groupe: g.nom })))
+        .map((i) => ({ ...i, cible: DANS_SURVOL.exec(new URL(i.href, location.origin).pathname) }))
+        .filter((i) => i.cible);
+      etat.textContent = trouves.length ? "" : "Rien de trouvé.";
+      resultats.replaceChildren(
+        ...trouves.map((i) =>
+          el(
+            "button",
+            { class: "ios-row", type: "button", onclick: () => ajouter(i.cible[1]) },
+            // Les mots trouvés sont entre deux marques (\u0001 et \u0002) : le titre se lit en texte.
+            libelle(i.titre.replace(/[\u0001\u0002]/g, ""), `${i.groupe.replace(/s$/, "")} · ${i.espace}`),
+          ),
+        ),
+      );
+    };
+    ecouter(q, "input", () => {
+      clearTimeout(attente);
+      attente = setTimeout(chercher, 350);
+    });
+    feuille(
+      d,
+      ancre,
+      el(
+        "div",
+        { class: "sheet-group" },
+        el("p", { class: "sheet-head" }, el("b", {}, "Joindre"), el("span", {}, "Le lien est ajouté à ton message ; il s'ouvre pour ceux qui y ont accès.")),
+        el("label", { class: "ios-row" }, el("span", { class: "ios-n" }, "Chercher"), q),
+        etat,
+        resultats,
+      ),
+    );
+    q.focus();
+  }
+
   function grandir() {
     if (CSS.supports("field-sizing", "content")) return;
     champ.style.height = "auto";
@@ -794,6 +986,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     attente.push({ conversation: ouverte, text, key: cle(), reply_to: repond, etat: "attend" });
     garder();
     champ.value = "";
+    verifierChamp();
     preparer(null);
     rendreAttente();
     descendre();
@@ -1262,6 +1455,11 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       // Stockage refusé : pas de brouillon rendu.
     }
     grandir();
+    verifierChamp();
+    if (!saisie.hidden) {
+      const plus = el("button", { class: "msg-joindre", type: "button", "aria-haspopup": "dialog", "aria-label": "Joindre une note, une tâche ou un fichier", onclick: (e) => joindre(e.currentTarget) }, "+");
+      saisie.prepend(plus);
+    }
     for (const b of tous("[data-infos]")) ecouter(b, "click", options);
     ecouter($("[data-anciens]"), "click", plusAnciens);
     ecouter($("[data-bas]"), "click", descendre);
@@ -1293,6 +1491,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     ecouter(champ, "input", () => {
       grandir();
       memoriser();
+      verifierChamp();
       if (modifie || !champ.value.trim() || Date.now() - dernierEcrit < 3000 || ws?.readyState !== 1) return;
       dernierEcrit = Date.now();
       ws.send(JSON.stringify({ type: "typing", conversation: ouverte }));

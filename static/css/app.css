@@ -17794,7 +17794,6 @@ html {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     opacity: 0;
-    pointer-events: none;
     transform: translateY(24px);
     visibility: hidden;
     transition:
@@ -19416,6 +19415,7 @@ li > .msg-boutons {
 
   .msg-m:not(:hover) .msg-outils:not(:focus-within) {
     opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -19461,6 +19461,69 @@ li > .msg-boutons {
 /* Sur le fond teinté de mes bulles, l'accent passe sous 4,5:1. */
 .mien .msg-lien {
   color: var(--text);
+}
+
+/* Un lien de Survol dans un message : une carte (genre, titre, espace) ; refusée, une phrase. */
+.msg-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.msg-carte:hover {
+  border-color: var(--text-2);
+}
+
+.msg-carte-genre,
+.msg-carte-espace {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.msg-carte-titre {
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.msg-carte-refus {
+  border-style: dashed;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Avant l'envoi : qui ne pourra pas ouvrir le lien (un avertissement, pas un blocage). */
+.msg-avertir {
+  color: var(--text);
+}
+
+.msg-avertir-ligne {
+  display: block;
+}
+
+.msg-joindre {
+  flex: none;
+  width: var(--control);
+  min-width: 44px;
+  height: var(--control);
+  min-height: 44px;
+  border: 1px solid var(--field-border);
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .msg-citation {
