@@ -846,6 +846,7 @@ pub async fn a_montrer(
             AND (c.etat NOT IN ('annule', 'absent') OR NOT EXISTS (
                     SELECT 1 FROM agenda_items i
                      WHERE i.user_id = ?1 AND i.starts_at = c.avant_starts_at AND i.title = c.avant_title
+                       AND i.auteur IS NULL
                        AND i.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)))
           ORDER BY min(c.avant_starts_at, COALESCE(c.starts_at, c.avant_starts_at)), c.id",
     )

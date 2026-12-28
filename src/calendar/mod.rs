@@ -612,7 +612,12 @@ pub(crate) async fn events_between(
                 auteur,
             )| {
                 EventRow {
-                    href: crate::dashboard::jour::moment::adresse(espace, starts_at, &title),
+                    href: crate::dashboard::jour::moment::adresse(
+                        espace,
+                        starts_at,
+                        &title,
+                        event_id.filter(|_| auteur.is_some()),
+                    ),
                     title,
                     location: events::lieu_et_auteur(location, auteur.as_deref()),
                     starts_at,

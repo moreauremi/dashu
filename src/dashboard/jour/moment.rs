@@ -57,6 +57,9 @@ pub struct Cible {
     espace: i64,
     debut: i64,
     empreinte: String,
+    /// Celui d'un autre membre : un cours peut avoir le même titre à la même heure.
+    #[serde(default)]
+    evenement: Option<i64>,
 }
 
 /// Le début du SHA-256 d'un titre : assez pour le reconnaître parmi les
@@ -67,16 +70,18 @@ pub(super) fn empreinte(titre: &str) -> String {
     hex
 }
 
-pub(super) fn requete(espace: i64, debut: i64, titre: &str) -> String {
+/// `autre` : l'événement d'un autre membre ([`Evenement::autre`]).
+pub(super) fn requete(espace: i64, debut: i64, titre: &str, autre: Option<i64>) -> String {
+    let evenement = autre.map_or_else(String::new, |id| format!("&evenement={id}"));
     format!(
-        "espace={espace}&debut={debut}&empreinte={}",
+        "espace={espace}&debut={debut}&empreinte={}{evenement}",
         empreinte(titre)
     )
 }
 
 /// L'adresse de la page d'un moment.
-pub(crate) fn adresse(espace: i64, debut: i64, titre: &str) -> String {
-    format!("/moment?{}", requete(espace, debut, titre))
+pub(crate) fn adresse(espace: i64, debut: i64, titre: &str, autre: Option<i64>) -> String {
+    format!("/moment?{}", requete(espace, debut, titre, autre))
 }
 
 /// L'événement, dans l'agenda du compte ; 404 sinon.
@@ -84,7 +89,7 @@ async fn trouver(db: &SqlitePool, ctx: &Ctx, c: &Cible) -> AppResult<Evenement> 
     if ctx.tools.is_cut("calendar") || ctx.space_by_id(c.espace).is_none() {
         return Err(AppError::NotFound);
     }
-    let ensemble: Vec<Evenement> = sqlx::query_as(evenement!(
+    let mut ensemble: Vec<Evenement> = sqlx::query_as(evenement!(
         "e.space_id = ?2 AND e.starts_at = ?3 ORDER BY e.auteur IS NOT NULL, e.event_id DESC"
     ))
     .bind(ctx.user.id)
@@ -92,10 +97,10 @@ async fn trouver(db: &SqlitePool, ctx: &Ctx, c: &Cible) -> AppResult<Evenement> 
     .bind(c.debut)
     .fetch_all(db)
     .await?;
-    ensemble
-        .into_iter()
-        .find(|e| empreinte(&e.title) == c.empreinte)
-        .ok_or(AppError::NotFound)
+    ensemble.retain(|e| empreinte(&e.title) == c.empreinte);
+    // Celui que nomme l'adresse, d'abord ; le tri garde l'ordre des autres.
+    ensemble.sort_by_key(|e| c.evenement.is_none() || e.autre() != c.evenement);
+    ensemble.into_iter().next().ok_or(AppError::NotFound)
 }
 
 /// Le nom d'un événement, sans ses détails : « CEJM - MARTIN P. - A03 » donne
@@ -444,7 +449,7 @@ pub(crate) async fn de_la_note(
     Ok(moment_lie(db, ctx, id, espace)
         .await?
         .map(|e| MomentDeNote {
-            adresse: adresse(e.space_id, e.starts_at, &e.title),
+            adresse: adresse(e.space_id, e.starts_at, &e.title, e.autre()),
             nom: e.nom(),
             cours: e.cours(),
             en_cours: !e.all_day && e.starts_at <= now && e.ends_at > now,
@@ -819,7 +824,7 @@ async fn choses(db: &SqlitePool, ctx: &Ctx, sujets: &Sujets, e: &Evenement) -> A
         }
     }
     Ok(Choses {
-        requete: requete(e.space_id, e.starts_at, &e.title),
+        requete: requete(e.space_id, e.starts_at, &e.title, e.autre()),
         aujourdhui: jour == aujourdhui,
         ici,
         ensuite,
@@ -999,6 +1004,8 @@ struct Page {
     modifier: Option<String>,
     /// Qui l'a créé, s'il est à un autre membre du groupe.
     auteur: Option<String>,
+    /// L'événement d'un autre : il se signale.
+    autre: Option<i64>,
     /// À un autre, dans un espace à soi : l'événement qu'on peut supprimer.
     a_supprimer: Option<i64>,
     /// Le module Notes est allumé.
@@ -1030,7 +1037,7 @@ pub async fn page(
     {
         return Ok(see_other(&crate::spaces::url::prefixed(
             &space.slug,
-            &adresse(e.space_id, e.starts_at, &e.title),
+            &adresse(e.space_id, e.starts_at, &e.title, e.autre()),
         )));
     }
     let aujourdhui = time::paris_date(time::now());
@@ -1074,7 +1081,7 @@ pub async fn page(
     };
     let mot = if e.cours() { "Matière" } else { "Sujet" };
     Ok(web::html(Page {
-        requete: requete(e.space_id, e.starts_at, &e.title),
+        requete: requete(e.space_id, e.starts_at, &e.title, e.autre()),
         quand: if e.all_day {
             format!("{relatif} · toute la journée")
         } else {
@@ -1100,8 +1107,9 @@ pub async fn page(
             .filter(|_| e.auteur.is_none())
             .map(|id| format!("/calendar/events/{id}")),
         a_supprimer: e
-            .event_id
-            .filter(|_| e.auteur.is_some() && ctx.space_by_id(e.space_id).is_some_and(|s| s.mine)),
+            .autre()
+            .filter(|_| !ctx.lecture_seule && ctx.space_by_id(e.space_id).is_some_and(|s| s.mine)),
+        autre: e.autre(),
         auteur: e.auteur,
         notes: avec_notes,
         note,
@@ -1200,7 +1208,7 @@ pub async fn sujet(
     let affiche = e.nom();
     let nom = ical::titre_d_avant(&affiche);
     let sujet = super::court_ou_vide(&form.sujet);
-    let retour = see_other(&adresse(e.space_id, e.starts_at, &e.title));
+    let retour = see_other(&adresse(e.space_id, e.starts_at, &e.title, e.autre()));
     if sujet.is_empty() && form.aucun.is_none() {
         return Ok(retour);
     }

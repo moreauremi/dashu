@@ -362,7 +362,8 @@ pub(super) async fn fragment(
 
     let en_tete = j.en_tete();
     let maintenant = en_tete.map(|e| Maintenant {
-        sa_page: moment.is_some_and(|m| m == moment::requete(e.space_id, e.starts_at, &e.title)),
+        sa_page: moment
+            .is_some_and(|m| m == moment::requete(e.space_id, e.starts_at, &e.title, e.autre())),
         ..maintenant(ctx, &j, e, ouverte.as_ref())
     });
     let mut suites = Vec::new();

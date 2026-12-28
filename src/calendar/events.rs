@@ -561,13 +561,35 @@ pub(crate) async fn remove(
     Ok(event)
 }
 
+/// `POST /calendar/events/{id}/prive` : ne plus le montrer au groupe. Le
+/// formulaire le fait aussi, mais un compte en lecture seule ne l'enregistre pas.
+pub async fn prive(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let event = owned(&state, ctx.user.id, id).await?;
+    sqlx::query("UPDATE events SET partage = 0 WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(ctx.user.id)
+        .execute(&state.db)
+        .await?;
+    ctx.flash_ok(format!(
+        "Événement « {} » : il n'est plus visible que par toi",
+        event.title
+    ))
+    .await?;
+    Ok(see_other(&format!("/calendar/events/{id}")))
+}
+
 /// `POST /calendar/events/{id}/delete`
 pub async fn delete(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    let event = remove(&state, ctx.user.id, id, true).await?;
+    // En lecture seule, il ne supprime que les siens.
+    let event = remove(&state, ctx.user.id, id, !ctx.lecture_seule).await?;
     ctx.flash_ok(format!("Événement « {} » supprimé", event.title))
         .await?;
     Ok(see_other(&calendar_url(

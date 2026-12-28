@@ -8,7 +8,7 @@
 use axum::http::{Method, StatusCode};
 use dashu::time;
 
-use crate::agenda_groupe::{CLAIRE, Compte, DAVID, Gens, demain_midi, groupe, voit};
+use crate::agenda_groupe::{CLAIRE, Compte, DAVID, Gens, agenda, demain_midi, groupe, lien, voit};
 use crate::common::{
     ALICE, BOB, PASSWORD, TestApp, TestResponse, decrypt, device, fake_service, subscription,
 };
@@ -455,4 +455,183 @@ async fn chacun_est_rappele_selon_ses_reglages() {
     let message = decrypt(&mut telephone, &chez_alice.2);
     assert_eq!(message["title"], TITRE);
     assert!(message["body"].as_str().unwrap().contains(AUTRICE));
+}
+
+const ADMIN: &str = "/settings/instance/signalements";
+
+#[tokio::test]
+async fn il_se_signale_et_l_administration_le_rend_prive() {
+    let (app, espace, mut g) = depart().await;
+    let app = app.avec_signalement();
+    app.share_space(ALICE, "ecole", CLAIRE).await;
+    for qui in [&mut g.alice, &mut g.bob, &mut g.claire, &mut g.david] {
+        qui.web.suivre(&app);
+    }
+    let motif = [("motif", "indesirable")];
+    let retirer = [("action", "retirer"), ("raison", "Publicité")];
+
+    let prive = creer(&app, &mut g.bob, espace, "moi").await;
+    let premier = creer(&app, &mut g.bob, espace, "groupe").await;
+    let signaler = format!("/signaler/evenement/{premier}");
+    // Le bouton est chez les autres membres, jamais chez l'auteur.
+    for (qui, montre) in [
+        (&mut g.alice, true),
+        (&mut g.claire, true),
+        (&mut g.bob, false),
+    ] {
+        let page = ouvrir(qui, espace, Some(premier)).await;
+        assert_eq!(page.contains(&signaler), montre, "{}", qui.nom);
+    }
+    // Ni le sien, ni celui d'un groupe où l'on n'est pas, ni un événement privé.
+    for (qui, id) in [
+        (&mut g.bob, premier),
+        (&mut g.david, premier),
+        (&mut g.claire, prive),
+    ] {
+        let adresse = format!("/signaler/evenement/{id}");
+        assert_eq!(qui.web.get(&adresse).await.status, StatusCode::NOT_FOUND);
+        let r = qui.web.post(&adresse, &motif).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", qui.nom);
+    }
+    let page = g.claire.web.get(&signaler).await.body;
+    assert!(
+        page.contains("L'événement «\u{a0}ZOOLOGIE\u{a0}»"),
+        "{page}"
+    );
+    let r = g.claire.web.post(&signaler, &motif).await;
+    assert_eq!(r.location(), "/settings/signalements");
+
+    // Effacé, puis un autre qui reprend son numéro : ce n'est pas le même.
+    let r = g
+        .bob
+        .web
+        .post(&format!("/calendar/events/{premier}/delete"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let second = creer(&app, &mut g.bob, espace, "groupe").await;
+    assert_eq!(second, premier, "le numéro resert");
+    g.claire.web.post(&signaler, &motif).await;
+    let signales: Vec<(i64, i64, i64)> =
+        sqlx::query_as("SELECT id, cible_id, vise_id FROM signalements ORDER BY id")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    let bob = app.user_id(BOB).await;
+    let (vieux, neuf) = (signales[0].0, signales[1].0);
+    assert_eq!(signales, [(vieux, -vieux, bob), (neuf, second, bob)]);
+
+    let fiches = g.alice.web.get(ADMIN).await.body;
+    assert!(
+        fiches.contains("Événement «\u{a0}ZOOLOGIE\u{a0}»"),
+        "{fiches}"
+    );
+    let r = g
+        .alice
+        .web
+        .post(&format!("{ADMIN}/{vieux}"), &retirer)
+        .await;
+    let page = g.alice.web.follow(r).await.body;
+    assert!(page.contains("rien à retirer"));
+    assert_eq!(etat(&app, second).await, Some((espace, true)));
+
+    // Le compte suspendu : son événement reste, comme ses notes et son agenda partagé.
+    let suspendre = async |quand: Option<i64>| {
+        sqlx::query("UPDATE users SET suspended_at = ? WHERE id = ?")
+            .bind(quand)
+            .bind(bob)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    };
+    suspendre(Some(1)).await;
+    assert_eq!(nombre(&app, &mut g.claire).await, PAGES);
+    suspendre(None).await;
+
+    // Retirer : il reste à son auteur, qui est seul à le voir.
+    let r = g.alice.web.post(&format!("{ADMIN}/{neuf}"), &retirer).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(etat(&app, second).await, Some((espace, false)));
+    for qui in [&mut g.alice, &mut g.claire] {
+        assert_eq!(nombre(&app, qui).await, 0, "{}", qui.nom);
+    }
+    let suivi = g.bob.web.get("/settings/signalements").await.body;
+    assert!(suivi.contains("Partage retiré") && suivi.contains("Publicité"));
+}
+
+/// La page du moment, demain à midi ; `evenement` : celui que nomme l'adresse.
+async fn ouvrir(qui: &mut Compte, espace: i64, evenement: Option<i64>) -> String {
+    let nomme = evenement.map_or_else(String::new, |id| format!("&evenement={id}"));
+    let adresse = moment::q("", espace, TITRE, demain_midi()) + &nomme;
+    let r = qui.web.get(&adresse).await;
+    assert_eq!(r.status, StatusCode::OK);
+    r.body
+}
+
+#[tokio::test]
+async fn un_cours_de_meme_titre_a_la_meme_heure_ne_le_cache_pas() {
+    let (app, espace, mut g) = depart().await;
+    agenda(&app, ALICE, espace, &lien(1), TITRE).await;
+    let id = creer(&app, &mut g.bob, espace, "groupe").await;
+    let jour = time::paris_date(demain_midi()).format("%Y-%m-%d");
+    let jour = format!("/e/ecole/calendar?view=day&date={jour}");
+    let jour = g.alice.web.get(&jour).await.body;
+    assert!(jour.matches("/moment?").count() >= 2, "{jour}");
+    assert!(jour.contains(&format!("evenement={id}\"")), "{jour}");
+
+    let effacer = format!("/calendar/events/{id}/delete");
+    let page = ouvrir(&mut g.alice, espace, Some(id)).await;
+    assert!(page.contains("Créé par Inès Robert"), "{page}");
+    assert!(page.contains(&effacer), "{page}");
+    // Le formulaire de la note garde lequel c'est.
+    assert!(page.contains(&format!(r#"name="evenement" value="{id}""#)));
+    let cours = ouvrir(&mut g.alice, espace, None).await;
+    assert!(!cours.contains("Créé par") && !cours.contains(&effacer));
+
+    // Redevenu privé, son numéro dans l'adresse ne dit plus rien.
+    let adresse = format!("/calendar/events/{id}");
+    envoyer(&mut g.bob, &adresse, espace, TITRE, "moi").await;
+    let page = ouvrir(&mut g.alice, espace, Some(id)).await;
+    assert!(!page.contains("Créé par") && !page.contains(&effacer));
+}
+
+#[tokio::test]
+async fn en_lecture_seule_on_reprend_et_on_supprime_le_sien() {
+    let (app, espace, mut g) = depart().await;
+    let app = app.avec_paiement().await;
+    for qui in [&mut g.alice, &mut g.bob] {
+        qui.web.suivre(&app);
+    }
+    let id = creer(&app, &mut g.bob, espace, "groupe").await;
+    let adresse = format!("/calendar/events/{id}");
+    let (prive, effacer) = (format!("{adresse}/prive"), format!("{adresse}/delete"));
+    let bouton = "Ne plus le montrer au groupe";
+    assert!(!g.bob.web.get(&adresse).await.body.contains(bouton));
+    sqlx::query("UPDATE users SET essai_jusqu_au = 1")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    // La propriétaire du groupe, en lecture seule elle aussi, ne touche pas à celui de Bob.
+    let page = ouvrir(&mut g.alice, espace, Some(id)).await;
+    assert!(page.contains("Créé par") && !page.contains(&effacer));
+    for geste in [&prive, &effacer] {
+        let r = g.alice.web.post(geste, &[]).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{geste}");
+    }
+    assert_eq!(etat(&app, id).await, Some((espace, true)));
+
+    // Bob : enregistrer est refusé, reprendre et supprimer restent possibles.
+    let page = g.bob.web.get(&adresse).await.body;
+    assert!(page.contains(bouton) && page.contains(&prive));
+    let champs = [("title", "Autre"), ("visible", "moi")];
+    let r = g.bob.web.post(&adresse, &champs).await;
+    assert_ne!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(etat(&app, id).await, Some((espace, true)));
+    let r = g.bob.web.post(&prive, &[]).await;
+    assert_eq!(r.location(), adresse);
+    assert_eq!(etat(&app, id).await, Some((espace, false)));
+    assert_eq!(nombre(&app, &mut g.alice).await, 0);
+    let r = g.bob.web.post(&effacer, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(etat(&app, id).await, None);
 }

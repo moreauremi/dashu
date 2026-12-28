@@ -44,11 +44,13 @@
         <input type="hidden" name="espace" value="{{ cible.espace }}">
         <input type="hidden" name="debut" value="{{ cible.debut }}">
         <input type="hidden" name="empreinte" value="{{ cible.empreinte }}">
+        {% if let Some(id) = cible.evenement %}<input type="hidden" name="evenement" value="{{ id }}">{% endif %}
         <button class="btn btn-primary" type="submit">Prendre des notes</button>
       </form>
       {% endif %}
       {% endif %}
       {% if let Some(href) = modifier %}<a class="btn" href="{{ href }}">Modifier</a>{% endif %}
+      {% if let Some(id) = autre %}{% if shell.signalement %}<a class="btn" href="/signaler/evenement/{{ id }}" aria-label="Signaler l'événement">Signaler</a>{% endif %}{% endif %}
       {% if a_supprimer.is_some() %}<button class="btn btn-danger-outline" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}Supprimer</button>{% endif %}
     </div>
   </header>

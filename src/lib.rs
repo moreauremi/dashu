@@ -934,6 +934,7 @@ pub fn build_router(state: AppState) -> Router {
             "/calendar/events/{id}",
             get(calendar::events::edit_page).post(calendar::events::update),
         )
+        .route("/calendar/events/{id}/prive", post(calendar::events::prive))
         .route(
             "/calendar/events/{id}/delete",
             post(calendar::events::delete),
