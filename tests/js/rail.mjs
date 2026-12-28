@@ -151,6 +151,13 @@ try {
   assert.equal(await p.getAttribute("#app", "data-rail"), "ouvert", "J ne joue pas sans rail");
   await p.context().close();
 
+  // ---- L'Aide n'a pas de rail : la fenêtre qui s'élargit n'y casse rien.
+  p = await ouvrir(1100, "/aide", false);
+  await p.waitForLoadState("networkidle");
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.waitForTimeout(300);
+  await p.context().close();
+
   assert.deepEqual(erreurs, []);
   console.log("rail : ok");
 } finally {

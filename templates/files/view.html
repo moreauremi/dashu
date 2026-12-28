@@ -170,6 +170,8 @@
 <section class="file-preview is-{{ show }}" aria-label="Aperçu">
   {%- if show == "image" %}
   <img src="/files/{{ id }}/raw" alt="{{ name }}">
+  {#- Fichier abîmé : montré à la place de l'image (app.js, `apercuImage`). -#}
+  <div class="empty-state file-preview-none" hidden>{{ crate::assets::icon("alert")|safe }}<p>Aperçu impossible. Télécharge le fichier pour l'ouvrir.</p></div>
   {%- else if show == "picture" %}
   <img src="/files/{{ id }}/preview" alt="Aperçu de {{ name }}">
   {%- else if show == "pdf" %}

@@ -250,6 +250,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     $$("[data-tab-picker]").forEach(tabPicker);
     updateNowLine();
     pdfViewer();
+    apercuImage();
     memoireGraph();
     setupPage();
     tourPage();
@@ -285,6 +286,18 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       };
       setTimeout(wait, 2500);
     }
+  }
+
+  /** Une image que le navigateur ne sait pas lire : la phrase à côté, pas son icône cassée. */
+  function apercuImage() {
+    const img = $(".file-preview.is-image > img");
+    if (!img) return;
+    const rater = () => {
+      img.hidden = true;
+      img.nextElementSibling.hidden = false;
+    };
+    if (img.complete && !img.naturalWidth) rater();
+    else img.addEventListener("error", rater);
   }
 
   // Lecteur de PDF (static/js/pdf.js, source dans frontend/pdf.js) : chargé
@@ -2031,6 +2044,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     matchMedia($("#app")?.hasAttribute("data-rail-large") ? "(min-width: 1440px)" : "(min-width: 1200px)").matches;
 
   function direRail() {
+    if (!rail()) return; // page sans rail (Aide, connexion) : la largeur peut y changer aussi
     const pousse = railPousse();
     if (pousse) rail()?.classList.remove("is-ouvert");
     const ouvert = pousse ? $("#app").dataset.rail === "ouvert" : railParDessus();

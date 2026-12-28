@@ -157,6 +157,17 @@ try {
   const large = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
   assert.ok(large[0] <= 390 && large[1] <= 390, `pas de défilement horizontal ${large}`);
 
+  // ---- Une image abîmée : une phrase, pas l'icône cassée du navigateur.
+  const large2 = await contexte(1280);
+  const i = await ouvrir(large2, "/e/ecole/files");
+  await envoyer(i, { name: "abimee.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]) });
+  await i.waitForSelector(".upload-bilan");
+  await i.goto(`${s.base}/e/ecole/files`);
+  await i.goto(`${s.base}${await i.locator('a[href*="/files/"]', { hasText: "abimee" }).first().getAttribute("href")}`);
+  await i.locator(".file-preview", { hasText: "Aperçu impossible" }).waitFor();
+  assert.equal(await i.locator(".file-preview > img").isVisible(), false);
+  await large2.close();
+
   assert.deepEqual(erreurs, []);
   console.log("depot-md : tout est bon");
 } finally {
