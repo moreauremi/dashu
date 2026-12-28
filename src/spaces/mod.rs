@@ -1670,6 +1670,18 @@ fn ferme_aux_invitations(space: &Space) -> Option<String> {
     })
 }
 
+/// Les espaces où ce compte peut inviter depuis le site, numéro et nom : les
+/// siens, ouverts aux invitations, et déjà nommés (voir [`a_nommer`]).
+pub(crate) async fn ou_inviter(db: &SqlitePool, user_id: i64) -> AppResult<Vec<(i64, String)>> {
+    let mut ouverts = Vec::new();
+    for space in list(db, user_id).await? {
+        if space.mine && ferme_aux_invitations(&space).is_none() && !a_nommer(db, &space).await? {
+            ouverts.push((space.id, space.name));
+        }
+    }
+    Ok(ouverts)
+}
+
 /// Le propriétaire invite un compte existant, par son adresse ou par son
 /// `@nom` d'utilisateur. Rend le numéro de l'invitation et ce qui a été
 /// saisi, ou le refus (rien n'est créé). Aussi pour l'API.

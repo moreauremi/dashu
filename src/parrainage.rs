@@ -21,6 +21,11 @@
 //!    ligne de l'invitation disparaît avec l'usage. Par Google : le jeton passe
 //!    par la session et le retour de Google le consomme si l'adresse vérifiée
 //!    par Google est celle de l'invitation (`inscrire_google`).
+//! 4. L'invitation peut porter un groupe (« L'inviter aussi dans ») : le compte
+//!    créé trouve l'invitation à cet espace sur son Accueil, jamais membre
+//!    d'office. Le droit d'y inviter est relu à l'envoi et à la création
+//!    ([`inviter_au_groupe`]) ; perdu entre-temps, le compte naît sans elle.
+//!    Une adresse déjà inscrite n'est pas invitée au groupe, et rien ne le dit.
 //!
 //! Le compte n'est créé que par ce jeton : l'adresse n'est autorisée
 //! (`allowed_emails`) qu'à l'instant de la création, jamais à l'invitation.
@@ -61,6 +66,7 @@ const TROP_PAR_INSTANCE: &str =
     "Beaucoup d'invitations sont parties aujourd'hui sur Survol : réessaie demain.";
 const TROP_EN_ATTENTE: &str = "Tu as 20 invitations qui attendent une réponse : patiente qu'elles soient acceptées ou expirées.";
 const ADRESSE_INVALIDE: &str = "Cette adresse e-mail n'est pas valable.";
+const GROUPE_REFUSE: &str = "Tu ne peux pas inviter dans ce groupe : choisis-en un autre.";
 const FERME: &str = "Les inscriptions ne sont pas ouvertes sur ce serveur.";
 
 /// Ce qu'a donné une demande d'invitation.
@@ -162,16 +168,65 @@ fn fin_d_essai(now: i64) -> i64 {
 }
 
 /// Qui invite, tel que le courriel le dit : « Prénom Nom (@nom) », ou ce qui
-/// existe des deux, ou « Quelqu'un ». Nettoyé : c'est du texte d'un tiers.
+/// existe des deux, ou « Quelqu'un ». Nettoyé : c'est du texte d'un tiers. Un
+/// prénom ou un nom qui ferait un lien ([`gabarits::cliquable`]) ne part pas.
 pub fn presentation(prenom: &str, nom: &str, username: Option<&str>) -> String {
     let noms = gabarits::nettoyer(&format!("{prenom} {nom}"));
-    let arobase = username.map(|u| format!("@{}", gabarits::nettoyer(u)));
-    match (noms.is_empty(), arobase) {
+    match (
+        noms.is_empty() || gabarits::cliquable(&noms),
+        username.map(arobase),
+    ) {
         (false, Some(a)) => format!("{noms} ({a})"),
         (false, None) => noms,
         (true, Some(a)) => a,
         (true, None) => "Quelqu'un".into(),
     }
+}
+
+/// « @nom ». S'il ressemble à une adresse web, un signe invisible (U+2060) suit
+/// chaque point : il se lit pareil, et les messageries n'en font pas un lien.
+fn arobase(username: &str) -> String {
+    let nom = format!("@{}", gabarits::nettoyer(username));
+    if gabarits::cliquable(&nom) {
+        nom.replace('.', ".\u{2060}")
+    } else {
+        nom
+    }
+}
+
+/// Pose le groupe choisi sur l'invitation créée, et sur celle d'avant si c'est
+/// un renvoi : les deux liens mènent au même. Sans choix, un renvoi garde le
+/// groupe d'avant. Rend son nom, pour le courriel ; `None` sans groupe, ou si
+/// l'invitant ne peut plus y inviter.
+async fn poser_le_groupe(
+    db: &SqlitePool,
+    invitant: i64,
+    email: &str,
+    choisi: Option<i64>,
+    now: i64,
+) -> AppResult<Option<String>> {
+    let posees: Vec<Option<i64>> = sqlx::query_scalar(
+        "UPDATE invitations
+            SET space_id = coalesce(?1, (SELECT a.space_id FROM invitations a
+                                          WHERE a.email = ?2 AND a.invitant_id = ?3
+                                            AND a.expires_at > ?4 AND a.space_id IS NOT NULL
+                                          LIMIT 1))
+          WHERE email = ?2 AND invitant_id = ?3 AND expires_at > ?4
+         RETURNING space_id",
+    )
+    .bind(choisi)
+    .bind(email)
+    .bind(invitant)
+    .bind(now)
+    .fetch_all(db)
+    .await?;
+    let Some(pose) = posees.into_iter().flatten().next() else {
+        return Ok(None);
+    };
+    let ouverts = crate::spaces::ou_inviter(db, invitant).await?;
+    Ok(ouverts
+        .into_iter()
+        .find_map(|(id, nom)| (id == pose).then_some(nom)))
 }
 
 /// Envoie le courriel d'une invitation créée. Quand rien ne part (plafond
@@ -188,12 +243,14 @@ async fn envoyer(
     clair: &str,
     invitant: &str,
     court: &str,
+    groupe: Option<&str>,
 ) -> Result<(), Echec> {
     let base = &state.config.base_url;
     let lien = format!("{base}/invitation/confirmer?t={clair}");
     let rendu = gabarits::invitation(
         base,
         invitant,
+        groupe,
         court,
         &lien,
         now + VALIDITE,
@@ -208,7 +265,7 @@ async fn envoyer(
         Err(echec) => Err(echec),
     };
     if resultat.is_err() {
-        sqlx::query("UPDATE invitations SET email = '' WHERE token_hash = ?")
+        sqlx::query("UPDATE invitations SET email = '', space_id = NULL WHERE token_hash = ?")
             .bind(hash(clair))
             .execute(&state.db)
             .await?;
@@ -235,6 +292,8 @@ struct InviterPage {
     /// Rien ne peut partir : le motif, sans formulaire.
     ferme: Option<&'static str>,
     en_attente: i64,
+    /// Où l'inviter aussi : numéro et nom.
+    groupes: Vec<(i64, String)>,
 }
 
 /// `GET /inviter`
@@ -262,12 +321,16 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         shell: ctx.shell("settings").await?,
         ferme,
         en_attente,
+        groupes: crate::spaces::ou_inviter(&state.db, ctx.user.id).await?,
     }))
 }
 
 #[derive(Deserialize)]
 pub struct InviterForm {
     email: String,
+    /// Le numéro du groupe ; vide : aucun.
+    #[serde(default)]
+    groupe: String,
 }
 
 /// `POST /inviter` : la protection CSRF est celle de tout `POST` connecté.
@@ -292,6 +355,23 @@ pub async fn inviter(
         ctx.flash_error(ADRESSE_INVALIDE).await?;
         return Ok(retour());
     };
+    // Groupe choisi : le droit d'y inviter et le plafond des invitations à un
+    // groupe (`noms`) se vérifient ici, avant de regarder l'adresse.
+    let groupe = match form.groupe.as_str() {
+        "" => None,
+        choisi => {
+            let ouverts = crate::spaces::ou_inviter(&state.db, ctx.user.id).await?;
+            let Some((id, _)) = ouverts.iter().find(|(id, _)| id.to_string() == choisi) else {
+                ctx.flash_error(GROUPE_REFUSE).await?;
+                return Ok(retour());
+            };
+            if !crate::noms::recherche_permise(&state.db, ctx.user.id).await? {
+                ctx.flash_error(crate::noms::RECHERCHES_EPUISEES).await?;
+                return Ok(retour());
+            }
+            Some(*id)
+        }
+    };
     let now = crate::time::now();
     // Lu avant la demande : le temps de réponse ne dit rien de l'adresse.
     let username = crate::noms::reglages(&state.db, ctx.user.id).await?.0;
@@ -308,20 +388,37 @@ pub async fn inviter(
                 username.as_deref(),
             );
             let court = match &username {
-                Some(nom) => format!("@{}", gabarits::nettoyer(nom)),
+                Some(nom) => arobase(nom),
                 None => invitant.clone(),
             };
+            let moi = ctx.user.id;
+            ctx.flash_ok(NEUTRE).await?;
             // Après la réponse : le délai du relais ne dit rien de l'adresse.
             tokio::spawn(async move {
-                if let Err(echec) = envoyer(&state, now, &email, &clair, &invitant, &court).await {
+                let groupe = poser_le_groupe(&state.db, moi, &email, groupe, now)
+                    .await
+                    .unwrap_or_else(|error| {
+                        signaler(error);
+                        None
+                    });
+                let groupe = groupe.as_deref();
+                if let Err(echec) =
+                    envoyer(&state, now, &email, &clair, &invitant, &court, groupe).await
+                {
                     // Jamais l'adresse : seulement le code court.
                     tracing::warn!(code = echec.code(), "invitation : courriel non envoyé");
                 }
             });
-            ctx.flash_ok(NEUTRE).await?;
         }
     }
     Ok(retour())
+}
+
+/// Une invitation à un groupe qui rate ne bloque ni le courriel ni le compte.
+fn signaler(error: AppError) {
+    if let AppError::Internal(error) = error {
+        tracing::warn!(error = %error, "invitation : groupe laissé de côté");
+    }
 }
 
 // ---------------------------------------------------------------- Inscription
@@ -460,7 +557,7 @@ pub async fn confirmer(
     let mut tx = state.db.begin().await?;
     // Écriture d'abord : deux confirmations simultanées ne réussissent pas
     // toutes les deux.
-    let Some((email, parrain)) = consommer(&mut tx, &form.t, now).await? else {
+    let Some((email, parrain, groupe)) = consommer(&mut tx, &form.t, now).await? else {
         return Err(AppError::NotFound);
     };
     // Le jeton reçu par courriel prouve l'adresse. Il n'est pas consommé.
@@ -506,6 +603,9 @@ pub async fn confirmer(
     }
     crate::instance::allow(&mut *tx, &email, None).await?;
     tx.commit().await?;
+    inviter_au_groupe(&state.db, parrain, groupe, user, now)
+        .await
+        .unwrap_or_else(signaler);
 
     tracing::info!("compte créé par une invitation");
     sign_in(&state, &session, user, form.partage.is_some()).await?;
@@ -513,7 +613,52 @@ pub async fn confirmer(
     Ok(see_other(app.unwrap_or("/")))
 }
 
-/// Consomme le jeton, une seule fois : l'adresse et l'invitant, ou `None` s'il
+/// Le compte `user` vient de naître d'une invitation qui portait un groupe : il
+/// y est invité, à lui d'accepter. Rien si l'invitant ne peut plus y inviter
+/// (espace archivé, supprimé, plus à lui), s'il ne peut plus inviter sur Survol
+/// (suspendu, retiré, essai ou abonnement fini, comme `POST /inviter`), ou si
+/// la base refuse (autre école, blocage).
+async fn inviter_au_groupe(
+    db: &SqlitePool,
+    invitant: i64,
+    groupe: Option<i64>,
+    user: i64,
+    now: i64,
+) -> AppResult<()> {
+    let Some(groupe) = groupe else {
+        return Ok(());
+    };
+    let actif: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users u JOIN allowed_emails a ON a.email = u.email
+                         WHERE u.id = ? AND u.suspended_at IS NULL)",
+    )
+    .bind(invitant)
+    .fetch_one(db)
+    .await?;
+    if !actif || crate::essai::fin(db, invitant).await?.is_some() {
+        return Ok(());
+    }
+    let ouverts = crate::spaces::ou_inviter(db, invitant).await?;
+    if !ouverts.iter().any(|(id, _)| *id == groupe) {
+        return Ok(());
+    }
+    let invite = sqlx::query(
+        "INSERT INTO space_invitations (space_id, user_id, invited_by, created_at)
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(groupe)
+    .bind(user)
+    .bind(invitant)
+    .bind(now)
+    .execute(db)
+    .await;
+    match invite {
+        Err(error) if !crate::organisations::refus_de_la_base(&error) => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Consomme le jeton, une seule fois : l'adresse, l'invitant et le groupe, ou `None` s'il
 /// est inconnu, expiré, déjà pris, un leurre, ou d'une adresse devenue celle
 /// d'une école (son compte bloquerait `/rejoindre` et Microsoft). La ligne est
 /// effacée avec l'usage, et l'adresse retirée des autres lignes (un renvoi), qui
@@ -522,23 +667,23 @@ async fn consommer(
     db: &mut sqlx::SqliteConnection,
     clair: &str,
     now: i64,
-) -> sqlx::Result<Option<(String, i64)>> {
+) -> sqlx::Result<Option<(String, i64, Option<i64>)>> {
     if !crate::courrier::jetons::forme_valable(clair) {
         return Ok(None);
     }
-    let pris: Option<(String, i64)> = sqlx::query_as(
+    let pris: Option<(String, i64, Option<i64>)> = sqlx::query_as(
         "DELETE FROM invitations
           WHERE token_hash = ? AND expires_at > ? AND email != ''
             AND NOT EXISTS (SELECT 1 FROM organisation_domaines
                              WHERE domaine = substr(email, instr(email, '@') + 1))
-         RETURNING email, invitant_id",
+         RETURNING email, invitant_id, space_id",
     )
     .bind(hash(clair))
     .bind(now)
     .fetch_optional(&mut *db)
     .await?;
-    if let Some((email, _)) = &pris {
-        sqlx::query("UPDATE invitations SET email = '' WHERE email = ?")
+    if let Some((email, ..)) = &pris {
+        sqlx::query("UPDATE invitations SET email = '', space_id = NULL WHERE email = ?")
             .bind(email)
             .execute(db)
             .await?;
@@ -596,7 +741,7 @@ pub async fn inscrire_google(
 ) -> sqlx::Result<bool> {
     let now = crate::time::now();
     let mut tx = db.begin().await?;
-    let Some((adresse, parrain)) = consommer(&mut tx, clair, now).await? else {
+    let Some((adresse, parrain, groupe)) = consommer(&mut tx, clair, now).await? else {
         return Ok(false);
     };
     // Une autre adresse chez Google : la transaction s'annule, le jeton reste.
@@ -622,14 +767,17 @@ pub async fn inscrire_google(
     .bind(fin_d_essai(now))
     .execute(&mut *tx)
     .await;
-    match cree {
-        Ok(_) => {}
+    let user = match cree {
+        Ok(done) => done.last_insert_rowid(),
         // Un compte existe déjà à cette adresse : connexion ordinaire.
         Err(sqlx::Error::Database(e)) if e.is_unique_violation() => return Ok(false),
         Err(error) => return Err(error),
-    }
+    };
     crate::instance::allow(&mut *tx, email, None).await?;
     tx.commit().await?;
+    inviter_au_groupe(db, parrain, groupe, user, now)
+        .await
+        .unwrap_or_else(signaler);
     tracing::info!("compte créé par une invitation, avec Google");
     Ok(true)
 }
@@ -640,7 +788,7 @@ pub async fn inscrire_google(
 pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
     // Compte créé autrement (école, Microsoft) : l'adresse part aussi, la ligne reste un leurre.
     sqlx::query(
-        "UPDATE invitations SET email = ''
+        "UPDATE invitations SET email = '', space_id = NULL
           WHERE email != '' AND EXISTS (SELECT 1 FROM users WHERE users.email = invitations.email)",
     )
     .execute(db)
@@ -694,6 +842,19 @@ mod tests {
         assert_eq!(presentation(" ", "", None), "Quelqu'un");
         // Un nom ne crée ni saut de ligne ni en-tête.
         assert_eq!(presentation("Al\r\nBcc: x", "M", None), "Al Bcc: x M");
+        // Ni lien : le prénom et le nom s'effacent, le @nom reste lisible.
+        for (prenom, nom) in [
+            ("faux-survol.dev", ""),
+            ("Va sur", "https://faux"),
+            ("Appelle", "08 99 12 34 56"),
+        ] {
+            assert_eq!(presentation(prenom, nom, Some("al")), "@al");
+            assert_eq!(presentation(prenom, nom, None), "Quelqu'un");
+        }
+        assert_eq!(
+            presentation("Alice", "", Some("faux.survol.dev")),
+            "Alice (@faux.\u{2060}survol.\u{2060}dev)"
+        );
     }
 
     #[tokio::test]
@@ -739,7 +900,7 @@ mod tests {
             .await
             .unwrap();
         for n in 0..(EN_ATTENTE - 6) {
-            sqlx::query("INSERT INTO invitations VALUES (?, 1, ?, ?, ?)")
+            sqlx::query("INSERT INTO invitations VALUES (?, 1, ?, ?, ?, NULL)")
                 .bind(format!("{n:064}"))
                 .bind(format!("z{n}@y.test"))
                 .bind(now - 2 * 86_400)
@@ -940,6 +1101,38 @@ mod tests {
                 .await
                 .unwrap()
         );
+        db.close().await;
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// La base refuse un blocage ou deux écoles : pas de carte, pas d'erreur.
+    #[tokio::test]
+    async fn un_blocage_ou_une_autre_ecole_ne_laisse_pas_de_carte() {
+        let (db, path) = base("carte").await;
+        let faire = async |sql: &str| {
+            sqlx::query(sql).execute(&db).await.unwrap();
+        };
+        let cartes = async || -> i64 {
+            assert!(inviter_au_groupe(&db, 1, Some(7), 2, 0).await.is_ok());
+            sqlx::query_scalar("SELECT COUNT(*) FROM space_invitations")
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        };
+        faire("INSERT INTO allowed_emails VALUES ('a@x.test', 0, NULL)").await;
+        faire(
+            "INSERT INTO spaces (id, user_id, slug, name, color, icon, position)
+             VALUES (7, 1, 'asso', 'Asso', 'blue', 'users', 0)",
+        )
+        .await;
+        faire("INSERT INTO blocages VALUES (2, 1, 0)").await;
+        assert_eq!(cartes().await, 0);
+        faire("DELETE FROM blocages").await;
+        faire("INSERT INTO organisations (id, nom, created_at) VALUES (1, 'E', 0)").await;
+        faire("UPDATE users SET organisation_id = 1 WHERE id = 2").await;
+        assert_eq!(cartes().await, 0);
+        faire("UPDATE users SET organisation_id = NULL WHERE id = 2").await;
+        assert_eq!(cartes().await, 1);
         db.close().await;
         let _ = std::fs::remove_file(&path);
     }

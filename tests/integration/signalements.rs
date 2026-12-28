@@ -975,13 +975,23 @@ async fn un_numero_redonne_n_est_pas_retire() {
     decider(&app, &mut alice, "retirer", "x").await;
     assert_eq!(compter(&app, "space_members").await, 1);
     assert_eq!(compter(&app, "signalement_decisions").await, 0);
-    // Le même espace, lui, se retire.
+    // Le même espace, lui, se retire, invitations sur Survol comprises : leur
+    // lien reste, sans le groupe.
+    sqlx::query(
+        "INSERT INTO invitations (token_hash, invitant_id, email, created_at, expires_at, space_id)
+         SELECT 'h', user_id, 'n@perso.test', 0, 9, id FROM spaces WHERE id = ?",
+    )
+    .bind(espace)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE space_members SET joined_at = 0")
         .execute(&app.state.db)
         .await
         .unwrap();
     decider(&app, &mut alice, "retirer", "x").await;
     assert_eq!(compter(&app, "space_members").await, 0);
+    assert_eq!(compter(&app, "invitations WHERE space_id IS NULL").await, 1);
     assert_eq!(bob.get("/").await.status, StatusCode::OK);
 }
 

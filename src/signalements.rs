@@ -1465,6 +1465,11 @@ async fn retirer_espace(
         .bind(space)
         .execute(db)
         .await?;
+    // Les invitations sur Survol qui y mènent aussi (`parrainage`) : le lien reste, sans le groupe.
+    sqlx::query("UPDATE invitations SET space_id = NULL WHERE space_id = ?")
+        .bind(space)
+        .execute(db)
+        .await?;
     sqlx::query(
         "UPDATE share_links SET revoked_at = ? WHERE revoked_at IS NULL
            AND file_id IN (SELECT id FROM files WHERE space_id = ?)",
