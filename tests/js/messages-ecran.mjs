@@ -1120,12 +1120,11 @@ try {
     await donner.first().click();
     await champ.press("Enter");
     const perdu = ordi.locator("li.msg-m", { has: ordi.locator(`a[href="/notes/${noteSansReponse}"]`) });
-    await perdu.locator(".msg-donfait").waitFor();
-    assert.match(await perdu.locator(".msg-donfait").innerText(), /L'accès à cette note n'est pas confirmé\./);
+    await perdu.locator(".msg-acces").waitFor();
     await ordi.unroute(/\/messages\/api\/messages\/\d+\/access$/);
     await attendre(1500);
     assert.equal(appels, 1, "un don sans réponse ne repart pas seul");
-    await perdu.locator(".msg-acces").waitFor();
+    assert.equal(await perdu.locator(".msg-donfait").count(), 0, "la liste du serveur le confirme : pas « Accès donné » et « pas confirmé » ensemble");
     await perdu.getByRole("button", { name: /Retirer/ }).click();
     await perdu.locator(".msg-acces").waitFor({ state: "detached" });
     assert.equal(await perdu.locator(".msg-donfait").count(), 0, "le retrait emporte le don resté sans réponse");
@@ -1169,6 +1168,59 @@ try {
     assert.equal(await champ.inputValue(), "", "le champ est vide");
     assert.equal(await ordi.locator(".msg-donner-bouton").count(), 0, "le choix n'est pas passé au brouillon");
     assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteModifiee}`), 200, "Bruno lit la note ajoutée en modifiant");
+
+    // Le bouton perd sa coche quand le choix est vidé : le brouillon et le message modifié ont ici le même lien.
+    const ouvrirModifier = async () => {
+      await attendre(1500);
+      for (let i = 0; i < 6 && !(await actions.isVisible()); i++) {
+        await ordi.evaluate(() => [...document.querySelectorAll('.msg-plus[aria-label^="Actions sur ton message"]')].at(-1).click());
+        await attendre(500);
+      }
+      await actions.waitFor({ state: "visible" });
+      await actions.getByRole("button", { name: "Modifier", exact: true }).click();
+    };
+    const noteMemeLien = await nouvelleNote("Même lien", "texte");
+    const lienMeme = `${s.base}/notes/${noteMemeLien}`;
+    await ecrire(ordi, `À reprendre ${lienMeme}`);
+    await ordi.goto(`${s.base}/messages/${id}`);
+    await ordi.locator("li.msg-m", { hasText: "À reprendre" }).last().waitFor();
+    await champ.fill(lienMeme);
+    await donner.first().waitFor();
+    await donner.first().click();
+    assert.equal(await marque(donner.first()), "true");
+    await ouvrirModifier();
+    assert.match(await champ.inputValue(), /^À reprendre /);
+    assert.equal(await marque(donner.first()), "false", "le choix du brouillon ne passe pas au message modifié, coche comprise");
+    await ordi.click("[data-cite-fermer]");
+    assert.equal(await champ.inputValue(), lienMeme, "le brouillon revient");
+    await champ.fill("");
+
+    // Un envoi relu du stockage (page rouverte) repart seul, mais ne redonne jamais l'accès tout seul : « pas confirmé » et « Réessayer ».
+    const noteRelue = await nouvelleNote("Envoi relu", "texte");
+    let postsAcces = 0;
+    await ordi.route("**/messages/api/conversations/*/messages", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+    await ordi.route(/\/messages\/api\/messages\/\d+\/access$/, (route) => {
+      postsAcces++;
+      return route.continue();
+    });
+    await champ.fill(`${s.base}/notes/${noteRelue}`);
+    await donner.first().waitFor();
+    await donner.first().click();
+    await champ.press("Enter");
+    await ordi.locator(".msg-attente .msg-erreur").waitFor();
+    await ordi.unroute("**/messages/api/conversations/*/messages");
+    await ordi.reload();
+    const relu = ordi.locator("li.msg-m", { has: ordi.locator(`a[href="/notes/${noteRelue}"]`) });
+    await relu.locator(".msg-donfait").waitFor();
+    assert.match(await relu.locator(".msg-donfait").innerText(), /L'accès à cette note n'est pas confirmé\./);
+    await attendre(1500);
+    assert.equal(postsAcces, 0, "aucun don refait tout seul");
+    assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteRelue}`), 404, "fermé pour Bruno");
+    await relu.getByRole("button", { name: "Réessayer" }).click();
+    await relu.locator(".msg-acces").waitFor();
+    assert.equal(postsAcces, 1, "« Réessayer » donne l'accès, une fois");
+    assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteRelue}`), 200, "Bruno lit la note");
+    await ordi.unroute(/\/messages\/api\/messages\/\d+\/access$/);
   }
 
   // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
