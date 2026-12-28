@@ -78,6 +78,7 @@ src/spaces/mod.rs 15a9519ad61b : changer d'espace : ce fichier est-il dans le Te
 src/spaces/mod.rs 9b00af950d19 : contenu d'un espace avant de le supprimer : nombre et taille
 src/spaces/mod.rs 696e099be871 : suppression d'un espace par son propriétaire : ses fichiers vont dans un autre de ses espaces
 src/spaces/mod.rs c0bef5eaba74 : départ d'un membre : ses liens sont révoqués, rien n'est rendu
+src/spaces/mod.rs bf1c2d2d87e1 : confirmation de départ : nombre et taille des fichiers du compte lui-même (user_id) dans un espace auquel il a accès, corbeille de cet espace comprise ; rien d'un autre membre
 src/tools/mod.rs 0785c6ddcaba : règles d'un espace à l'arrivée d'un fichier : type seulement, space_access ; la conversion passe par files::voir
 src/tools/mod.rs 56a41fbbb20c : service de conversion : marque « pas de vignette », rien n'est rendu
 src/tools/mod.rs 58d891c863dd : rattrapage des vignettes au démarrage : numéros, pour files::pour_vignette
