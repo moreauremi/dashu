@@ -4663,3 +4663,26 @@ Lot 1 de la vision du 26 décembre 2026 (maquette validée par Rémi le même jo
 ## Hors de ce lot
 
 Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à un sujet, tâche redatée quand la séance bouge, fichiers rattachés sans passer par une note, recherche par moment, démo.
+
+# Survol — Semaines figées d'une école (28 décembre 2026)
+
+« Gérer l'école » et `dashu organisation totaux` donnent, par semaine finie, les élèves venus au moins un jour et au moins trois jours (`src/ecole.rs`, migration 0096). Recalculés à chaque visite, ces nombres pouvaient changer quand un compte partait, et dire si cet élève venait souvent.
+
+## Fonctionnement
+
+- Le ménage de toutes les heures écrit chaque semaine finie **une seule fois** dans `semaines_ecole` : l'école, le lundi, les deux nombres **tels qu'affichés** (arrondis à 5, ou vides : « pas montré »). Jamais un nombre exact ni un compte. La semaine n'est plus recalculée ensuite.
+- Un jour d'activité est un jour UTC : la semaine se fige donc le lundi, entre 1 h et 2 h à Paris en hiver, entre 2 h et 3 h en été.
+- Après un arrêt du serveur, le premier passage rattrape les quatre dernières semaines, avec les comptes présents à ce moment-là.
+- La semaine en cours n'est jamais montrée. La page montre les quatre dernières semaines, la console toutes celles gardées.
+- **90 jours**, comme les jours d'activité : la première des douze semaines de mesure (1er février) est encore là au bilan final (30 avril, 88 jours après). Tout part à la fermeture de l'école.
+
+## Critères d'acceptation
+
+- [ ] Un compte supprimé après la fin de la semaine ne change aucun nombre.
+- [ ] Deux passages du ménage : une seule ligne par école et par semaine.
+- [ ] Trois semaines d'arrêt sont rattrapées ; les deux changements d'heure ne décalent aucune semaine.
+- [ ] École fermée ou effacée : plus aucune ligne ; celles des autres écoles restent.
+
+## Hors de ce lot
+
+« Inactifs depuis 30 jours » et le nombre de comptes Microsoft, encore recalculés à chaque visite.

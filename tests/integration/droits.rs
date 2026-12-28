@@ -25,6 +25,7 @@ const SANS_PERSONNE: &[&str] = &[
     "organisation_domaines",
     "organisation_liens",
     "organisations",
+    "semaines_ecole",
     "stripe_evenements",
     "stripe_orphelins",
     "validations",

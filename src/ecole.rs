@@ -21,7 +21,7 @@ const COHORTE_MINIMUM: i64 = 5;
 const INACTIF_JOURS: i64 = 30;
 /// Les totaux d'activité sont arrondis à ce pas (C11).
 const PAS: i64 = 5;
-/// Semaines montrées par [`actifs_par_semaine`].
+/// Semaines montrées sur la page, et rattrapées par [`figer_semaines`].
 const SEMAINES: i64 = 4;
 /// Jours d'une même semaine du second nombre (convention, 8.1 b).
 const JOURS_REGULIERS: i64 = 3;
@@ -66,46 +66,80 @@ pub struct Semaine {
     pub reguliers: Option<i64>,
 }
 
-/// Les élèves qui se sont servis de Survol au moins un jour, et au moins trois
-/// jours, pour chacune des dernières semaines entières (du lundi au dimanche,
-/// en jours UTC), la plus récente d'abord. Nombres masqués comme les autres
-/// (parmi les comptes ouverts avant la fin de la semaine).
+/// Fige les dernières semaines finies de chaque école ouverte (ménage de toutes
+/// les heures) : les élèves venus au moins un jour, et au moins trois jours,
+/// parmi les comptes ouverts avant la fin de la semaine, masqués comme les
+/// autres nombres. Une semaine déjà écrite ne change plus : recalculée, elle
+/// dirait d'une visite à l'autre si un élève parti entre-temps venait souvent.
 ///
-/// La semaine en cours n'y est pas : relue chaque jour, elle dirait qui vient
-/// d'ouvrir Survol. Des semaines qui ne se recouvrent pas ne se soustraient pas.
-pub async fn actifs_par_semaine(
-    db: &sqlx::SqlitePool,
-    ecole: i64,
-    now: i64,
-) -> sqlx::Result<Vec<Semaine>> {
+/// Une semaine va du lundi au dimanche en jours UTC (`activite_jour`) : elle se
+/// fige donc le lundi après 1 h à Paris, 2 h en été. Un serveur éteint à ce
+/// moment rattrape jusqu'à [`SEMAINES`] semaines.
+pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()> {
     let jour = now / 86_400;
     // Le jour 0 (1er janvier 1970) est un jeudi.
     let lundi = jour - (jour + 3) % 7;
-    let mut semaines = Vec::new();
-    for n in 1..=SEMAINES {
-        let debut = lundi - 7 * n;
-        let (eleves, actifs, reguliers): (i64, i64, i64) = sqlx::query_as(
-            "SELECT count(*), coalesce(sum(jours >= 1), 0), coalesce(sum(jours >= ?3), 0)
-               FROM (SELECT (SELECT count(*) FROM activite_jour a
-                              WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6) AS jours
-                       FROM users u
-                      WHERE u.organisation_id = ?2 AND u.org_admin = 0
-                        AND u.created_at < (?1 + 7) * 86400)",
-        )
-        .bind(debut)
-        .bind(ecole)
-        .bind(JOURS_REGULIERS)
-        .fetch_one(db)
+    let ecoles: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM organisations WHERE closed_at IS NULL")
+            .fetch_all(db)
+            .await?;
+    for ecole in ecoles {
+        for n in 1..=SEMAINES {
+            let debut = lundi - 7 * n;
+            let (eleves, actifs, reguliers): (i64, i64, i64) = sqlx::query_as(
+                "SELECT count(*), coalesce(sum(jours >= 1), 0), coalesce(sum(jours >= ?3), 0)
+                   FROM (SELECT (SELECT count(*) FROM activite_jour a
+                                  WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6) AS jours
+                           FROM users u
+                          WHERE u.organisation_id = ?2 AND u.org_admin = 0
+                            AND u.created_at < (?1 + 7) * 86400)",
+            )
+            .bind(debut)
+            .bind(ecole)
+            .bind(JOURS_REGULIERS)
+            .fetch_one(db)
+            .await?;
+            let (actifs, reguliers) = masquer_les_deux(actifs, reguliers, eleves);
+            sqlx::query(
+                "INSERT OR IGNORE INTO semaines_ecole (organisation_id, lundi, actifs, reguliers)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(ecole)
+            .bind(debut)
+            .bind(actifs)
+            .bind(reguliers)
+            .execute(db)
+            .await?;
+        }
+    }
+    // La même durée que les jours d'activité : la première des douze semaines
+    // de mesure est encore là au bilan final, 88 jours après son lundi.
+    sqlx::query("DELETE FROM semaines_ecole WHERE lundi < ?")
+        .bind(jour - crate::organisations::ACTIVITE_JOURS)
+        .execute(db)
         .await?;
-        let date = |jour: i64| crate::time::day_month(crate::time::paris_date(jour * 86_400));
-        let (actifs, reguliers) = masquer_les_deux(actifs, reguliers, eleves);
-        semaines.push(Semaine {
-            dates: format!("du {} au {}", date(debut), date(debut + 6)),
+    Ok(())
+}
+
+/// Les semaines figées d'une école, la plus récente d'abord. La semaine en cours
+/// n'y est pas : relue chaque jour, elle dirait qui vient d'ouvrir Survol.
+pub async fn actifs_par_semaine(db: &sqlx::SqlitePool, ecole: i64) -> sqlx::Result<Vec<Semaine>> {
+    let lignes: Vec<(i64, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT lundi, actifs, reguliers FROM semaines_ecole
+          WHERE organisation_id = ? ORDER BY lundi DESC",
+    )
+    .bind(ecole)
+    .fetch_all(db)
+    .await?;
+    let date = |jour: i64| crate::time::day_month(crate::time::paris_date(jour * 86_400));
+    Ok(lignes
+        .into_iter()
+        .map(|(lundi, actifs, reguliers)| Semaine {
+            dates: format!("du {} au {}", date(lundi), date(lundi + 6)),
             actifs,
             reguliers,
-        });
-    }
-    Ok(semaines)
+        })
+        .collect())
 }
 
 /// Le lien d'inscription actif : seule son empreinte est gardée, son adresse
@@ -177,7 +211,8 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             par_jour,
         })
         .collect();
-    let semaines = actifs_par_semaine(&state.db, ecole, now).await?;
+    let mut semaines = actifs_par_semaine(&state.db, ecole).await?;
+    semaines.truncate(SEMAINES as usize);
     Ok(web::html(EcolePage {
         nom,
         pris,

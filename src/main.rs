@@ -170,6 +170,11 @@ async fn serve() -> anyhow::Result<()> {
                 tracing::warn!("appareils : ménage impossible ({error})");
             }
             if let Err(error) =
+                dashu::ecole::figer_semaines(&devices_pool, dashu::time::now()).await
+            {
+                tracing::warn!("écoles : semaines non figées ({error})");
+            }
+            if let Err(error) =
                 dashu::courrier::jetons::purger(&devices_pool, dashu::time::now()).await
             {
                 tracing::warn!("courrier : ménage impossible ({error})");

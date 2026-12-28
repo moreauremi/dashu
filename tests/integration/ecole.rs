@@ -257,7 +257,8 @@ async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
     .execute(db)
     .await
     .unwrap();
-    let semaines = dashu::ecole::actifs_par_semaine(db, a, now).await.unwrap();
+    dashu::ecole::figer_semaines(db, now).await.unwrap();
+    let semaines = dashu::ecole::actifs_par_semaine(db, a).await.unwrap();
     // Deux jours au plus : personne n'est venu trois jours.
     let attendu = [
         ("du 14 décembre au 20 décembre", Some(10)),
@@ -272,7 +273,7 @@ async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
     });
     assert_eq!(semaines, attendu);
 
-    let texte = organisations::totaux(db, now).await.unwrap();
+    let texte = organisations::totaux(db).await.unwrap();
     assert!(
         texte.contains(
             "du 14 décembre au 20 décembre : au moins un jour, environ 10 ; au moins trois jours, masqué\n"
@@ -326,26 +327,27 @@ async fn les_eleves_venus_trois_jours_se_comptent_dans_une_meme_semaine() {
         .unwrap();
     }
     let nombres = async |now: i64| {
-        let semaines = dashu::ecole::actifs_par_semaine(db, a, now).await.unwrap();
+        dashu::ecole::figer_semaines(db, now).await.unwrap();
+        let semaines = dashu::ecole::actifs_par_semaine(db, a).await.unwrap();
         semaines
             .iter()
             .map(|s| (s.actifs, s.reguliers))
             .collect::<Vec<_>>()
     };
-    let attendu = [
-        (Some(20), Some(10)),
-        (Some(5), None),
-        (None, None),
-        (None, None),
-    ];
-    assert_eq!(nombres(now).await, attendu);
-    // Les semaines finissent à minuit UTC : à Paris, le lundi à 0 h 30, celle
-    // qui finit n'est pas encore montrée.
+    // Les semaines finissent à minuit UTC : une demi-heure avant, celle qui
+    // finit n'est pas encore figée.
     let minuit = ce_lundi * 86_400;
+    let rien = (None, None);
+    assert_eq!(
+        nombres(minuit - 1_800).await,
+        [(Some(5), None), rien, rien, rien]
+    );
+    // Un second passage n'écrit rien de plus.
+    let attendu = [(Some(20), Some(10)), (Some(5), None), rien, rien, rien];
     assert_eq!(nombres(minuit).await, attendu);
-    assert_eq!(nombres(minuit - 1_800).await[..3], attendu[1..]);
+    assert_eq!(nombres(now).await, attendu);
 
-    let texte = organisations::totaux(db, now).await.unwrap();
+    let texte = organisations::totaux(db).await.unwrap();
     assert!(
         texte.contains(" : au moins un jour, environ 20 ; au moins trois jours, environ 10\n"),
         "{texte}"
@@ -362,13 +364,77 @@ async fn les_eleves_venus_trois_jours_se_comptent_dans_une_meme_semaine() {
         assert_eq!(page.matches(phrase).count(), fois, "{phrase}\n{page}");
     }
 
-    // Un compte supprimé quitte les deux nombres : 16 et 5, puis 15 et 4.
-    for (dernier, attendu) in [(4, (Some(15), Some(5))), (5, (Some(15), None))] {
-        sqlx::query("DELETE FROM users WHERE id BETWEEN 900001 AND 900000 + ?")
-            .bind(dernier)
-            .execute(db)
-            .await
-            .unwrap();
-        assert_eq!(nombres(now).await[0], attendu);
-    }
+    // Cinq élèves réguliers partent : recalculée, la semaine tomberait à 15 et
+    // « pas montré ». Figée, elle ne bouge pas, même après un autre passage.
+    sqlx::query("DELETE FROM users WHERE id BETWEEN 900001 AND 900005")
+        .execute(db)
+        .await
+        .unwrap();
+    assert_eq!(nombres(now).await, attendu);
+    let apres = admin.get("/ecole").await.body;
+    assert!(apres.contains("Au moins trois jours&nbsp;: environ 10<"));
+}
+
+#[tokio::test]
+async fn les_semaines_figees_se_rattrapent_et_partent_avec_l_ecole() {
+    let (app, a, b) = ecoles().await;
+    let db = &app.state.db;
+    let dates = async |ecole: i64| {
+        let semaines = dashu::ecole::actifs_par_semaine(db, ecole).await.unwrap();
+        semaines.into_iter().map(|s| s.dates).collect::<Vec<_>>()
+    };
+    let heure = |jour: i64, h: i64| jour * 86_400 + h * 3_600;
+    // Le lundi 29 mars 2027 suit le passage à l'heure d'été : à 0 h 30 à Paris
+    // (dimanche, 22 h 30 UTC), rien de neuf ; à 2 h (0 h UTC), la semaine est là.
+    let lundi = 20_906;
+    dashu::ecole::figer_semaines(db, heure(lundi, 0) - 5_400)
+        .await
+        .unwrap();
+    assert_eq!(dates(a).await[0], "du 15 mars au 21 mars");
+    dashu::ecole::figer_semaines(db, heure(lundi, 0))
+        .await
+        .unwrap();
+    assert_eq!(dates(a).await[0], "du 22 mars au 28 mars");
+    assert_eq!(dates(a).await.len(), 5);
+    // Serveur éteint trois semaines, rallumé un mercredi : les trois sont là.
+    dashu::ecole::figer_semaines(db, heure(lundi + 21 + 2, 9))
+        .await
+        .unwrap();
+    assert_eq!(
+        dates(a).await[..4],
+        [
+            "du 12 avril au 18 avril",
+            "du 5 avril au 11 avril",
+            "du 29 mars au 4 avril",
+            "du 22 mars au 28 mars",
+        ]
+    );
+    assert_eq!(dates(a).await.len(), 8);
+    // Retour à l'heure d'hiver, le dimanche 31 octobre ; les semaines de plus de
+    // 90 jours sont parties.
+    dashu::ecole::figer_semaines(db, heure(lundi + 31 * 7, 0))
+        .await
+        .unwrap();
+    assert_eq!(dates(a).await[0], "du 25 octobre au 31 octobre");
+    assert_eq!(dates(a).await.len(), 4);
+
+    // Fermée : plus de semaine, et le ménage n'en écrit plus. L'autre les garde.
+    organisations::fermer(&app.state, a, true).await.unwrap();
+    dashu::ecole::figer_semaines(db, heure(lundi + 31 * 7, 1))
+        .await
+        .unwrap();
+    assert!(dates(a).await.is_empty());
+    assert_eq!(dates(b).await.len(), 4);
+    // Ligne de l'école effacée : la cascade emporte ce qui resterait.
+    sqlx::query("INSERT INTO semaines_ecole (organisation_id, lundi) VALUES (?, 1)")
+        .bind(a)
+        .execute(db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM organisations WHERE id = ?")
+        .bind(a)
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(dates(a).await.is_empty());
 }
