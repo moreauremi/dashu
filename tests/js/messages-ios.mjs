@@ -86,7 +86,11 @@ try {
   assert.match(await aline.locator(".msg-liste .ios-s").first().innerText(), /Et le fichier Fichier de Survol/);
   await aline.goto(`${s.base}/messages/${id}`);
   assert.equal(await aline.locator(".msg-citation span").innerText(), "Le plan : Note de Survol");
-  assert.equal(await aline.locator(".msg-lien").first().getAttribute("href"), "/notes/1");
+  // Le lien est une carte, une phrase si la note n'est pas à Aline, ou le lien simple (le temps que la carte arrive) : jamais une adresse.
+  await aline.locator(".msg-lien, a.msg-carte, .msg-carte-refus").first().waitFor();
+  await aline.waitForTimeout(800);
+  const ouvrable = aline.locator("a.msg-lien, a.msg-carte").first();
+  if (await ouvrable.count()) assert.equal(await ouvrable.getAttribute("href"), "/notes/1");
   assert.ok(!(await aline.locator("ol[data-messages]").innerText()).includes("http"), "aucune adresse brute");
   // À deux, le nom reste pour les lecteurs d'écran seulement.
   assert.equal(await aline.locator(".msg-nom b:not(.sr-only)").count(), 0);
