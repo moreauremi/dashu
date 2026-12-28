@@ -169,6 +169,7 @@ async fn qui_lit_et_qui_remet() {
     let app = TestApp::with_emails(&[EVE]).await;
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
+    app.add_user(EVE).await;
     let mut eve = app.logged_in(EVE).await;
     let jeton = token(&app, ALICE, "Claude").await;
     let note = note_in(&app, ALICE, "ecole", "Avant l'arrivée de Bob").await;
