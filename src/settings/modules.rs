@@ -383,11 +383,15 @@ pub async fn set(
 
     if web::is_fragment_request(&headers) {
         let tools = registry::load(&state, ctx.user.id, ctx.active.id).await?;
-        let tabs = crate::tabbar::du_site(ctx.user.mobile_tabs.as_deref(), tools.is_shown("files"))
-            .into_iter()
-            .filter(|tab| registry::tool_of_tab(tab.key).is_none_or(|id| tools.is_shown(id)))
-            .filter(|tab| tab.permis(ctx.messages.is_some()))
-            .collect();
+        let tabs = crate::tabbar::du_site(
+            ctx.user.mobile_tabs.as_deref(),
+            tools.is_shown("files"),
+            ctx.messages.is_some(),
+        )
+        .into_iter()
+        .filter(|tab| registry::tool_of_tab(tab.key).is_none_or(|id| tools.is_shown(id)))
+        .filter(|tab| tab.permis(ctx.messages.is_some()))
+        .collect();
         let (grises, achat) = premium(&state, ctx.user.id).await?;
         return Ok(web::html(Fragment {
             lignes: lignes(&state, ctx.user.id).await?,

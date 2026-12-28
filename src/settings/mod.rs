@@ -208,6 +208,7 @@ struct SettingsPage {
     /// Les raccourcis de la barre dans leur ordre, puis les autres ; l'indice est celui de `tabbar::ALL`.
     tab_choices: Vec<(&'static Tab, bool, usize)>,
     tab_max: usize,
+    tab_messagerie: bool,
     tab_count: usize,
     first_name: String,
     last_name: String,
@@ -439,7 +440,12 @@ async fn render(
         messages_bientot: !state.config.messagerie,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
-        tab_max: tabbar::MAX,
+        tab_max: if ctx.messages.is_some() {
+            tabbar::MAX_SITE
+        } else {
+            tabbar::MAX
+        },
+        tab_messagerie: ctx.messages.is_some(),
         tab_count: 0,
         new_color: "",
         new_icon: "",
@@ -511,10 +517,15 @@ async fn render(
         }
         BARRE => {
             let fichiers = !ctx.tools.is_cut("files");
-            let current: Vec<_> = tabbar::du_site(ctx.user.mobile_tabs.as_deref(), fichiers)
-                .into_iter()
-                .filter(|tab| tab.permis(ctx.messages.is_some()))
-                .collect();
+            // Messages, toujours là avec la messagerie, n'est pas une case.
+            let current: Vec<_> = tabbar::du_site(
+                ctx.user.mobile_tabs.as_deref(),
+                fichiers,
+                ctx.messages.is_some(),
+            )
+            .into_iter()
+            .filter(|tab| tab.key != "messages")
+            .collect();
             page.tab_count = current.len();
             let index = |tab: &Tab| tabbar::ALL.iter().position(|t| t == tab).unwrap_or(0);
             page.tab_choices = current
@@ -523,7 +534,7 @@ async fn render(
                 .chain(
                     tabbar::ALL
                         .iter()
-                        .filter(|tab| !current.contains(tab) && tab.permis(ctx.messages.is_some()))
+                        .filter(|tab| !current.contains(tab) && tab.key != "messages")
                         // Fichiers tient lieu de Notes ; un module coupé ne se propose pas.
                         .filter(|tab| !fichiers || tab.key != "notes")
                         .filter(|tab| {
@@ -717,12 +728,15 @@ async fn lieux(state: &AppState, ctx: &Ctx) -> AppResult<Vec<Lieu>> {
     let blocs = crate::dashboard::layout::load(db, user.id, ctx.active.id, &caches)
         .await?
         .len();
-    let raccourcis: Vec<_> =
-        tabbar::du_site(user.mobile_tabs.as_deref(), !ctx.tools.is_cut("files"))
-            .into_iter()
-            .filter(|tab| tab.permis(ctx.messages.is_some()))
-            .map(|tab| tab.label)
-            .collect();
+    let raccourcis: Vec<_> = tabbar::du_site(
+        user.mobile_tabs.as_deref(),
+        !ctx.tools.is_cut("files"),
+        ctx.messages.is_some(),
+    )
+    .into_iter()
+    .filter(|tab| tab.permis(ctx.messages.is_some()))
+    .map(|tab| tab.label)
+    .collect();
     let (allumes, outils) = modules::compte(state, user.id).await?;
     // Même condition que l'Accueil (`dashboard::page`).
     let sans_cours = user
@@ -872,8 +886,14 @@ pub async fn set_tabs(
         .map(str::trim)
         .chain(tabbar::ALL.iter().map(|tab| tab.key))
         .filter(|key| checked.contains(key))
-        .filter(|key| *key != "messages" || ctx.messages.is_some())
+        // Messages n'est pas une case : avec la messagerie il est toujours là (`tabbar::du_site`).
+        .filter(|key| *key != "messages")
         .collect();
+    if ctx.messages.is_some() && keys.len() > tabbar::MAX_SITE {
+        ctx.flash_error(format!("{} raccourcis au plus.", tabbar::MAX_SITE))
+            .await?;
+        return Ok(see_other(BARRE_HREF));
+    }
     match tabbar::encode(&keys) {
         Ok(value) => {
             store_tabs(&state.db, ctx.user.id, &value).await?;

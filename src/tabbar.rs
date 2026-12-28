@@ -1,5 +1,5 @@
 //! Barre de raccourcis du téléphone : en bas de l'écran, quatre entrées au
-//! plus, choisies parmi les pages et actions de l'application (Réglages).
+//! plus (trois sur le site avec la messagerie, qui ajoute Messages), choisies parmi les pages et actions de l'application (Réglages).
 //!
 //! Le choix est enregistré sur le compte (`users.mobile_tabs`), comme le
 //! thème : il suit l'utilisateur d'un téléphone à l'autre.
@@ -148,10 +148,15 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
     }
 }
 
+/// Raccourcis au choix sur le site quand la messagerie est ouverte : Messages prend la cinquième place,
+/// avec « Plus ». L'API et l'app iPhone gardent [`MAX`].
+pub const MAX_SITE: usize = 3;
+
 /// La barre du site : Fichiers (`fichiers` : il est affiché) tient lieu de
 /// Notes, une seule fois. La valeur enregistrée et l'API ([`selected`]) gardent
-/// `notes` : l'app iPhone a toujours cet onglet.
-pub fn du_site(stored: Option<&str>, fichiers: bool) -> Vec<&'static Tab> {
+/// `notes` : l'app iPhone a toujours cet onglet. Messagerie ouverte (`messagerie`) : les trois
+/// premiers choix, puis Messages, toujours là ; un « messages » enregistré ne compte pas dans les trois.
+pub fn du_site(stored: Option<&str>, fichiers: bool, messagerie: bool) -> Vec<&'static Tab> {
     let mut tabs: Vec<&'static Tab> = Vec::new();
     for tab in selected(stored) {
         let key = match tab.key {
@@ -163,6 +168,11 @@ pub fn du_site(stored: Option<&str>, fichiers: bool) -> Vec<&'static Tab> {
         {
             tabs.push(tab);
         }
+    }
+    if messagerie {
+        tabs.retain(|tab| tab.key != "messages");
+        tabs.truncate(MAX_SITE);
+        tabs.extend(ALL.iter().find(|tab| tab.key == "messages"));
     }
     tabs
 }
@@ -219,15 +229,51 @@ mod tests {
     #[test]
     fn fichiers_tient_lieu_de_notes_sur_le_site() {
         assert_eq!(
-            keys(&du_site(None, true)),
+            keys(&du_site(None, true, false)),
             ["dashboard", "files", "calendar", "tasks"]
         );
         assert_eq!(
-            keys(&du_site(Some("files,search,notes"), true)),
+            keys(&du_site(Some("files,search,notes"), true, false)),
             ["files", "search"]
         );
         // Là où Fichiers est masqué, Notes garde sa liste.
-        assert_eq!(keys(&du_site(None, false)), keys(&selected(None)));
+        assert_eq!(keys(&du_site(None, false, false)), keys(&selected(None)));
+    }
+
+    #[test]
+    fn messages_est_toujours_la_avec_la_messagerie() {
+        // Par défaut : Accueil, Fichiers, Agenda, Messages (Tâches passe dans Plus).
+        assert_eq!(
+            keys(&du_site(None, true, true)),
+            ["dashboard", "files", "calendar", "messages"]
+        );
+        // Quatre choix : les trois premiers restent, le quatrième est dans Plus.
+        assert_eq!(
+            keys(&du_site(
+                Some("settings,calendar,search,dashboard"),
+                true,
+                true
+            )),
+            ["settings", "calendar", "search", "messages"]
+        );
+        // Un « messages » enregistré ne se montre pas deux fois et ne prend pas une des trois places.
+        assert_eq!(
+            keys(&du_site(
+                Some("messages,dashboard,calendar,search"),
+                true,
+                true
+            )),
+            ["dashboard", "calendar", "search", "messages"]
+        );
+        // Sans messagerie, rien ne change.
+        assert_eq!(
+            keys(&du_site(
+                Some("dashboard,calendar,search,tasks"),
+                true,
+                false
+            )),
+            ["dashboard", "calendar", "search", "tasks"]
+        );
     }
 
     #[test]

@@ -334,13 +334,17 @@ impl Ctx {
             csrf: self.csrf.clone(),
             path: self.path.clone(),
             flash,
-            tabs: tabbar::du_site(self.user.mobile_tabs.as_deref(), fichiers)
-                .into_iter()
-                .filter(|tab| {
-                    registry::tool_of_tab(tab.key).is_none_or(|id| self.tools.is_shown(id))
-                        && tab.permis(self.messages.is_some())
-                })
-                .collect(),
+            tabs: tabbar::du_site(
+                self.user.mobile_tabs.as_deref(),
+                fichiers,
+                self.messages.is_some(),
+            )
+            .into_iter()
+            .filter(|tab| {
+                registry::tool_of_tab(tab.key).is_none_or(|id| self.tools.is_shown(id))
+                    && tab.permis(self.messages.is_some())
+            })
+            .collect(),
             tools: self.tools.visible().collect(),
             launch: self.launch && self.user.launch_screen && !self.user.reduce_motion,
             reduce_motion: self.user.reduce_motion,

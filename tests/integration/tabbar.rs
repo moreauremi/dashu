@@ -224,3 +224,43 @@ async fn un_module_entre_dans_la_barre_une_fois_allume() {
         ["Fichiers"]
     );
 }
+
+/// Messagerie ouverte : Messages est toujours là, avant « Plus » ; il reste trois raccourcis au choix.
+#[tokio::test]
+async fn avec_la_messagerie_messages_est_toujours_la() {
+    let app = TestApp::new().await.avec_messagerie().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/files?type=notes").await;
+    assert_eq!(
+        tabbar(&page.body),
+        ["Accueil", "Fichiers", "Agenda", "Messages"]
+    );
+
+    let page = alice.get("/settings/barre").await;
+    assert!(page.body.contains(r#"data-max="3""#));
+    assert!(!page.body.contains(r#"name="tab_messages""#), "pas de case");
+
+    // Quatre choix : refusés, et le quatrième raccourci d'un ancien compte reste dans « Autres ».
+    let quatre = [
+        ("tab_dashboard", "on"),
+        ("tab_files", "on"),
+        ("tab_calendar", "on"),
+        ("tab_search", "on"),
+    ];
+    let refused = alice.post("/settings/tabs", &quatre).await;
+    let page = alice.follow(refused).await;
+    assert!(page.body.contains("3 raccourcis au plus."));
+
+    let saved = alice
+        .post(
+            "/settings/tabs",
+            &[
+                ("tab_settings", "on"),
+                ("tab_tasks", "on"),
+                ("tab_messages", "on"),
+            ],
+        )
+        .await;
+    let page = alice.follow(saved).await;
+    assert_eq!(tabbar(&page.body), ["Tâches", "Réglages", "Messages"]);
+}
