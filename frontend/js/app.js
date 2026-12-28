@@ -190,6 +190,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     // a la feuille de partage du système (iPhone).
     $$("[data-share]").forEach((button) => (button.hidden = !navigator.share));
 
+    rappelPage();
+
     // Message flash : visible 4 secondes, 8 s'il porte un lien ou un bouton (le temps de
     // le suivre) ou dit une erreur (le temps de la lire).
     $$("[data-toast]").forEach((toast) => {
@@ -2802,6 +2804,87 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     } catch {}
   }
 
+  /** Demande la permission, puis abonne cet appareil. `false` : permission refusée. */
+  async function pushActiver(cle) {
+    // La permission d'abord, directement dans le geste (exigé par iOS).
+    if ((await Notification.requestPermission()) !== "granted") return false;
+    const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    await navigator.serviceWorker.ready;
+    // Un ancien abonnement (autre clé du serveur) gênerait le nouveau.
+    const old = await registration.pushManager.getSubscription();
+    if (old) await old.unsubscribe();
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: keyBytes(cle),
+    });
+    const response = await pushEnvoyer(subscription);
+    if (!response.ok) {
+      await subscription.unsubscribe();
+      throw new Error(response.status === 400 ? await response.text() : "réessaie.");
+    }
+    return true;
+  }
+
+  // ---- Rappel avant un cours (templates/calendar/source.html) : éteint tant que la personne ne l'a pas
+  // allumé, montré seulement là où il marche. Sur iPhone, les notifications n'existent que dans l'app posée.
+  async function pushAbonnement() {
+    if (Notification.permission !== "granted") return null;
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    return registration ? registration.pushManager.getSubscription() : null;
+  }
+
+  async function rappelPage() {
+    const box = $("[data-rappel]");
+    if (!box || partagee()) return;
+    if (/iPhone|iPod/.test(navigator.userAgent) && !standalone) {
+      $("[data-rappel-iphone]").hidden = false;
+      return;
+    }
+    if (!pushSupported() || Notification.permission === "denied") return;
+    const abonne = await pushAbonnement().catch(() => null);
+    $("input", box).checked = box.dataset.actif === "true" && !!abonne;
+    box.hidden = false;
+  }
+
+  document.addEventListener("change", async (event) => {
+    const box = event.target.closest?.("[data-rappel]");
+    if (!box) return;
+    const bouton = event.target;
+    const etat = $("[data-rappel-etat]", box);
+    // Pas `disabled`, qui ferait perdre le focus : un second appui pendant l'envoi ne compte pas.
+    if (box.ariaBusy === "true") {
+      bouton.checked = !bouton.checked;
+      return;
+    }
+    const actif = bouton.checked;
+    box.ariaBusy = "true";
+    etat.textContent = "";
+    try {
+      if (actif) {
+        // Sans permission encore, rien n'attend avant de la demander : iOS l'exige dans le geste.
+        const abonne = Notification.permission === "granted" && (await pushAbonnement());
+        if (!abonne && !(await pushActiver(box.dataset.key))) {
+          bouton.checked = false;
+          etat.textContent = "Tu n'as pas donné la permission : rien n'est activé. Tu peux l'autoriser dans les réglages de ton appareil.";
+          return;
+        }
+        if (abonne && !(await pushEnvoyer(abonne)).ok) throw new Error("réessaie.");
+      }
+      const response = await pushPost("/settings/notifications/cours", { actif });
+      if (!response.ok) throw new Error("réessaie.");
+      box.dataset.actif = String(actif);
+      etat.textContent = actif
+        ? "C'est activé sur cet appareil. Les autres rappels sont dans Réglages › Notifications."
+        : "C'est coupé : plus de rappel avant les cours.";
+    } catch (error) {
+      bouton.checked = !actif;
+      // Les erreurs du navigateur sont en anglais ; les nôtres disent quoi faire.
+      etat.textContent = `Ça n'a pas marché : ${error?.constructor === Error ? error.message : "réessaie."}`;
+    } finally {
+      box.ariaBusy = null;
+    }
+  });
+
   async function pushState(box) {
     const status = $("[data-push-status]", box);
     const on = $("[data-push-enable]", box);
@@ -2852,25 +2935,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     button.disabled = true;
     try {
       if (button.matches("[data-push-enable]")) {
-        // La permission d'abord, directement dans le geste (exigé par iOS).
-        const permission = await Notification.requestPermission();
-        if (permission !== "granted") {
+        if (!(await pushActiver(box.dataset.key))) {
           status.textContent = "Permission refusée : rien n'est activé.";
           return;
-        }
-        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-        await navigator.serviceWorker.ready;
-        // Un ancien abonnement (autre clé du serveur) gênerait le nouveau.
-        const old = await registration.pushManager.getSubscription();
-        if (old) await old.unsubscribe();
-        const subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: keyBytes(box.dataset.key),
-        });
-        const response = await pushPost("/settings/notifications/abonnement", subscription.toJSON());
-        if (!response.ok) {
-          await subscription.unsubscribe();
-          throw new Error(await response.text());
         }
       } else {
         const registration = await navigator.serviceWorker.getRegistration("/");

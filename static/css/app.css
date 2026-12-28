@@ -2314,6 +2314,15 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   line-height: 1.25;
 }
 
+/* « Me prévenir 10 min avant chaque cours » : toute la ligne répond au doigt. */
+.edt-rappel .switch-row {
+  min-height: 44px;
+}
+
+.edt-rappel .hint:empty {
+  display: none;
+}
+
 /* « Journée entière » cochée : les heures ne servent plus. */
 .event-form:has(input[name="all_day"]:checked) .event-times {
   display: none;
