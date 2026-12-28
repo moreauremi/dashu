@@ -2329,6 +2329,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       if (menu.getBoundingClientRect().bottom > innerHeight - 8) placeMenu(menu, true);
       // Au clavier, le premier choix (ou le champ à remplir) prend le focus ;
       // un nom à changer est sélectionné, prêt à être retapé.
+      // Sauf s'il est déjà dedans : « toggle » arrive après l'ouverture, plus tard encore sur un appareil lent.
+      if (menu.contains(document.activeElement)) return;
       const first = menu.querySelector('button:not([disabled]), a[href], input:not([type="hidden"]), select');
       first?.focus({ preventScroll: true });
       if (first instanceof HTMLInputElement && first.type === "text") first.select();

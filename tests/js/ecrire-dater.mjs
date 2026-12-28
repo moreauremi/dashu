@@ -96,7 +96,16 @@ try {
   await p.keyboard.type("Sans date");
   await ajouter("Sans date");
   await p.keyboard.type("Plus tard");
-  await champ.locator(".task-quand").click();
+  // La date touchée avant que le menu ait fini de s'ouvrir (appareil lent) garde le focus : sinon Entrée choisissait « Aujourd'hui ».
+  const foyer = await champ.evaluate(async (form) => {
+    const date = form.elements.due_date;
+    const ouvert = new Promise((r) => date.closest("[popover]").addEventListener("toggle", () => setTimeout(r), { once: true }));
+    form.querySelector(".task-quand").click();
+    date.focus();
+    await ouvert;
+    return document.activeElement?.name;
+  });
+  assert.equal(foyer, "due_date", "le menu ne reprend pas le focus à la date");
   await champ.locator("[name=due_date]").fill(jour(9));
   assert.match(await champ.locator("[data-quand-mot]").innerText(), /^\d+ \S+$/);
   await p.keyboard.press("Enter");
