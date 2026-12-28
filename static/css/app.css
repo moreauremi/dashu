@@ -19565,7 +19565,7 @@ a.msg-carte:hover {
 /* Un nom cité : la couleur de la personne, qui passe 4,5:1 sur la bulle des autres ; sur ma bulle teintée, le texte
    normal, souligné. Le mien (et « @tous ») est surligné. */
 .msg-mention {
-  color: var(--accent, var(--text));
+  color: color-mix(in oklab, var(--accent, var(--text)) 65%, var(--text));
   font-weight: 600;
 }
 
@@ -19580,7 +19580,7 @@ a.msg-carte:hover {
 .msg-mention.moi {
   padding: 0 3px;
   border-radius: 4px;
-  background: color-mix(in oklab, var(--accent, var(--text)) 18%, transparent);
+  background: color-mix(in oklab, var(--accent, var(--text)) 14%, transparent);
 }
 
 /* « @ » dans le champ : la liste s'ouvre au-dessus, la saisie reste visible. */
