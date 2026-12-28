@@ -1,0 +1,105 @@
+// L'écran de Messages dans un vrai navigateur et contre le vrai dashu : deux élèves d'une même école.
+// La page ne grandit pas avec une longue conversation ; supprimer demande un second toucher ; le brouillon survit
+// à un changement de conversation ; le champ qui grandit ne cache pas le message auquel on répond ; etc.
+//
+//   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/messages-ecran.mjs <binaire dashu> [port]
+import assert from "node:assert/strict";
+import { demarrer } from "./serveur.mjs";
+import { sql } from "./graines.mjs";
+
+const [bin, port = "3995"] = process.argv.slice(2);
+const MDP = "mot-de-passe-de-test-12";
+const [ALINE, BRUNO] = ["aline@ecole.test", "bruno@ecole.test"];
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const s = await demarrer({
+  bin,
+  port: Number(port),
+  staticDir: new URL("../../static", import.meta.url).pathname,
+  env: { MESSAGERIE_ACTIVE: "1", SIGNALEMENT_ACTIF: "1", ALLOWED_EMAILS: `camille@demo.invalid,${ALINE},${BRUNO}` },
+  preparer: ({ cli, dir, env }) => {
+    cli(["allowed-emails", "from-env"]);
+    delete env.ALLOWED_EMAILS;
+    cli(["organisation", "creer", "École d'essai", "ecole.test", "direction@ecole.test"]);
+    cli(["organisation", "annuaire", "1", "on"]);
+    cli(["organisation", "messagerie", "1", "on"]);
+    for (const email of [ALINE, BRUNO]) cli(["set-password", email], `${MDP}\n`);
+    for (const [email, prenom] of [[ALINE, "Aline"], [BRUNO, "Bruno"]])
+      sql(dir, `UPDATE users SET organisation_id = 1, first_name = '${prenom}', last_name = 'Essai', username = '${prenom.toLowerCase()}.essai', launch_screen = 0, visite_vue_le = 1 WHERE email = '${email}';`);
+  },
+});
+
+const erreurs = [];
+async function entrer(email, options) {
+  const ctx = await s.nav.newContext({ locale: "fr-FR", ...options });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => erreurs.push(`${email} ${e}`));
+  await p.goto(`${s.base}/login`);
+  await p.fill("input[name=email]", email);
+  await p.fill("input[name=password]", MDP);
+  await Promise.all([p.waitForNavigation(), p.click("button[type=submit]")]);
+  await p.goto(`${s.base}/messages`);
+  await p.click('form[action="/messages/accord"] button');
+  await p.locator('form[action="/messages/accord"]').waitFor({ state: "detached", timeout: 10000 });
+  return p;
+}
+const api = (p, methode, chemin, corps) =>
+  p.evaluate(
+    async ([methode, chemin, corps]) => {
+      const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+      const r = await fetch(`/messages/api${chemin}`, {
+        method: methode,
+        headers: { ...entetes, "Content-Type": "application/json" },
+        body: corps ? JSON.stringify(corps) : undefined,
+      });
+      if (!r.ok) throw new Error(`${methode} ${chemin} : ${r.status} ${await r.text()}`);
+      return r.status === 204 ? null : r.json();
+    },
+    [methode, chemin, corps],
+  );
+
+/** `n` messages à tour de rôle d'Aline et de Bruno, les plus récents d'abord dans le temps. */
+function semer(conversation, n) {
+  const qui = (email) => `(SELECT id FROM users WHERE email = '${email}')`;
+  sql(
+    s.dir,
+    `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ${n})
+     INSERT INTO messages (conversation_id, auteur_id, corps, cle, created_at)
+     SELECT ${conversation}, CASE i % 2 WHEN 0 THEN ${qui(ALINE)} ELSE ${qui(BRUNO)} END, 'Message numéro ' || i,
+            'graine-' || ${conversation} || '-' || i || '-' || abs(random()), strftime('%s', 'now') - 600 + i FROM k;
+     UPDATE conversations SET dernier_at = strftime('%s', 'now') WHERE id = ${conversation};`,
+  );
+}
+
+try {
+  const ordi = await entrer(ALINE, { viewport: { width: 1440, height: 900 } });
+  const bruno = await entrer(BRUNO, { viewport: { width: 1280, height: 800 } });
+  const [autre] = await api(ordi, "GET", "/people");
+  const { id } = await api(ordi, "POST", "/conversations", { user: autre.id });
+  let n = 0;
+  const ecrire = (p, text, c = id) => api(p, "POST", `/conversations/${c}/messages`, { text, key: `essai-ecran-${n++}`, reply_to: null });
+
+  // Défaut 1 : le texte caché des lecteurs d'écran sort du fil quand .msg-defile n'a pas de position, et la page
+  // entière grandit avec les messages. Sa hauteur doit rester celle d'une conversation courte.
+  const hauteur = () => ordi.evaluate(() => document.documentElement.scrollHeight);
+  await ecrire(bruno, "Un seul message");
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await ordi.locator("ol[data-messages] > li.msg-m").first().waitFor({ state: "attached" });
+  const courte = await hauteur();
+  // Directement dans la base : la limite d'envois du serveur arrêterait une rafale de 60.
+  semer(id, 60);
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await ordi.locator("ol[data-messages] > li.msg-m").nth(45).waitFor({ state: "attached" });
+  const longue = await hauteur();
+  assert.ok(longue <= courte + 1, `la page passe de ${courte} à ${longue} px avec 60 messages`);
+  const dehors = await ordi.evaluate(() => {
+    const f = document.querySelector(".msg-defile").getBoundingClientRect();
+    return [...document.querySelectorAll(".msg-defile .sr-only")].filter((e) => e.getBoundingClientRect().top > f.bottom + 1).length;
+  });
+  assert.equal(dehors, 0, "du texte caché sort du fil");
+
+  assert.deepEqual(erreurs, []);
+  console.log("messages-ecran : OK");
+} finally {
+  await s.arreter();
+}

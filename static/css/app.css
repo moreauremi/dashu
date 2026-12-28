@@ -19216,6 +19216,8 @@ li > .msg-boutons {
 }
 
 .msg-defile {
+  /* Le texte caché (.sr-only) reste dans le fil : sans position, il sort et agrandit la page. */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 12px 16px;
