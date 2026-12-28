@@ -291,6 +291,32 @@ try {
   await champ.waitFor();
   assert.equal((await etat()).nombre, 0, "pas de trait quand tout est lu");
 
+  // Étape B, 3 : à partir de dix conversations, un filtre par nom, sans accents ni casse, sans serveur.
+  await ordi.goto(`${s.base}/messages`);
+  await ordi.locator(".msg-liste a").first().waitFor();
+  assert.ok(!(await ordi.locator(".msg-filtre").isVisible()), "pas de filtre sous dix conversations");
+  sql(s.dir, `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 8)
+    INSERT INTO conversations (organisation_id, genre, titre, paire, cree_par, created_at, dernier_at)
+      SELECT 1, 'groupe', 'Équipe ' || i, NULL, ${moiId}, strftime('%s', 'now'), strftime('%s', 'now') FROM k;
+    INSERT INTO conversation_membres (conversation_id, user_id, etat, silencieux, created_at)
+      SELECT id, ${moiId}, 'actif', 0, strftime('%s', 'now') FROM conversations WHERE titre LIKE 'Équipe %';`);
+  await ordi.goto(`${s.base}/messages`);
+  const filtre = ordi.locator(".msg-filtre");
+  await filtre.waitFor({ state: "visible" });
+  const lignes = () => ordi.locator(".msg-liste [data-conversations] a.ios-row").count();
+  const toutes = await lignes();
+  assert.ok(toutes >= 10, `${toutes} conversations`);
+  await filtre.fill("equipe 3");
+  assert.equal(await lignes(), 1, "sans accent ni casse : une seule");
+  await filtre.fill("ÉQUIPE");
+  assert.equal(await lignes(), 8);
+  await filtre.fill("zzz");
+  assert.equal(await lignes(), 0);
+  await ordi.getByText("Aucune conversation à ce nom.").waitFor();
+  assert.ok(await filtre.evaluate((e) => e === document.activeElement), "le champ garde le curseur");
+  await filtre.fill("");
+  assert.equal(await lignes(), toutes);
+
   // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
   // la zone à toucher d'une réaction fait 44 px au doigt.
   await ordi.goto(`${s.base}/messages/${id}`);

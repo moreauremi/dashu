@@ -19194,6 +19194,13 @@ form[action$="/lecture-seule"] .ios-n,
   font: var(--f-sub);
 }
 
+/* Le filtre de la liste (dix conversations ou plus). */
+.msg-filtre {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+}
+
 /* Conversation silencieuse : le compteur du menu ne la compte pas, sa pastille est grise. */
 .msg-liste .nav-n.muet {
   background: var(--text-2);

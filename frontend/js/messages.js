@@ -250,6 +250,16 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     );
   }
 
+  /** Filtrer la liste par nom, sans serveur : à partir de dix conversations. Sans accents ni casse. */
+  const sansAccent = (texte) => texte.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  let filtre = "";
+  const champFiltre = el("input", { type: "search", class: "msg-filtre", "aria-label": "Filtrer les conversations", placeholder: "Filtrer par nom", autocomplete: "off", hidden: true });
+  $("[data-conversations]").before(champFiltre);
+  ecouter(champFiltre, "input", () => {
+    filtre = sansAccent(champFiltre.value.trim());
+    rendreListe();
+  });
+
   /** Les demandes et invitations repliées (plus d'une) restent repliées ou ouvertes d'une relecture à l'autre. */
   let attenteOuverte = false;
 
@@ -257,6 +267,12 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const bloc = $("[data-conversations]");
     const invitations = liste.filter((c) => c.state === "invite");
     const autres = liste.filter((c) => c.state !== "invite");
+    champFiltre.hidden = autres.length < 10;
+    if (champFiltre.hidden) {
+      champFiltre.value = "";
+      filtre = "";
+    }
+    const trouvees = filtre ? autres.filter((c) => sansAccent(c.title).includes(filtre)) : autres;
     const { received = [], sent = [], question, note } = demandes || {};
     const titre = (texte) => el("h2", { class: "ios-label" }, texte);
     const groupe = (texte, lignes) =>
@@ -276,7 +292,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
             ),
           ]
         : atraiter),
-      ...groupe("Conversations", autres),
+      ...(filtre && !trouvees.length ? [el("p", { class: "hint msg-aide" }, "Aucune conversation à ce nom.")] : groupe("Conversations", trouvees)),
     );
     if (question) bloc.prepend(poser(question));
     if (sent.length) {
