@@ -181,6 +181,9 @@ import { mentions } from "./mentions.js";
     let neuf = false;
     for (let i = 0; i < voulus.length; i += 50) {
       const lot = voulus.slice(i, i + 50);
+      // Redemandées maintenant : une rediffusion pendant l'appel les remet dans la liste, et un nouvel appel part.
+      const refaites = lot.filter((h) => aRefaire.has(h));
+      for (const h of refaites) aRefaire.delete(h);
       try {
         const r = await api("GET", `/cards?${new URLSearchParams({ links: lot.join(" ") })}`);
         if (!Array.isArray(r.cards) || r.cards.length !== lot.length) throw new Error("Cartes inattendues");
@@ -191,8 +194,10 @@ import { mentions } from "./mentions.js";
         });
       } catch {
         for (const h of lot) cartesRefusees.set(h, Date.now() + 60000);
+        // Une carte qu'on n'a pas pu redemander n'est plus sûre : le lien simple, jusqu'à la prochaine réponse.
+        for (const h of refaites) cartes.delete(h);
+        if (refaites.length) neuf = true;
       }
-      for (const h of lot) aRefaire.delete(h);
     }
     cartesEnCours = false;
     if (fin.signal.aborted) return;
@@ -277,7 +282,12 @@ import { mentions } from "./mentions.js";
 
   /** Les accès que j'ai donnés dans cette conversation : à l'ouverture, après chaque don, retrait ou modification. */
   async function relireAcces() {
-    if (!conv || !ouverte || !conv.messages.some((m) => m.author?.id === moi && !m.deleted && !m.event && liensDe(m.text).length)) return;
+    if (!conv || !ouverte) return;
+    if (!conv.messages.some((m) => m.author?.id === moi && !m.deleted && !m.event && liensDe(m.text).length)) {
+      donnes = new Map();
+      accesLu = "";
+      return;
+    }
     const version = ++versionAcces;
     try {
       const r = await api("GET", `/conversations/${ouverte}/access`);
@@ -303,6 +313,12 @@ import { mentions } from "./mentions.js";
       bouton.disabled = false;
       return;
     }
+    // Retiré : plus de ligne « Accès donné » tout de suite, même si la relecture échoue ; un don resté sans réponse sur ce lien ne repart pas.
+    donnes.get(m.id)?.delete(s.href);
+    accesLu = "";
+    dons = dons.filter((d) => !(d.message === m.id && d.link === s.href));
+    garderDons();
+    rendreEnGardantLaPlace();
     oublierCartes(m.text);
     relireAcces();
   }
@@ -582,7 +598,8 @@ import { mentions } from "./mentions.js";
   let dons = [];
   try {
     dons = (JSON.parse(sessionStorage.getItem(RESERVE_DONS)) || []).filter((d) => Number.isInteger(d?.message) && Number.isInteger(d.conversation) && typeof d.link === "string");
-    for (const d of dons) if (!d.refus) d.etat = "attend";
+    // Un don resté en route avant le rechargement a un résultat inconnu : il ne repart que par « Réessayer ».
+    for (const d of dons) if (!d.refus) Object.assign(d, { etat: "echec", inconnu: true });
   } catch {
     dons = [];
   }
@@ -594,6 +611,20 @@ import { mentions } from "./mentions.js";
       // Stockage refusé : les accès à donner vivent le temps de la page.
     }
   }
+  /** Les accès à donner de ce message : une seule file, pour le message qui part et pour celui qu'on modifie. */
+  function empilerDons(message, conversation, liens) {
+    for (const link of liens) if (!dons.some((d) => d.message === message && d.link === link)) dons.push({ message, conversation, link, etat: "attend" });
+    garderDons();
+  }
+  /** Le message de cette clé est parti : ses accès passent dans `dons`, gardés, avant que l'envoi en attente soit oublié (par la réponse, ou par la rediffusion qui arrive avant elle). */
+  function accesDe(key, m) {
+    const e = attente.find((x) => x.key === key);
+    if (!e?.acces?.length) return;
+    empilerDons(m.id, e.conversation, e.acces);
+    e.acces = undefined;
+    garder();
+    donnerLiens();
+  }
   let donEnCours = false;
   /** Un accès après l'autre : « Accès donné » ne s'écrit jamais ici, il vient de la liste du serveur. */
   async function donnerLiens() {
@@ -603,6 +634,8 @@ import { mentions } from "./mentions.js";
     let donne = false;
     while (!fin.signal.aborted && (d = dons.find((x) => x.etat === "attend"))) {
       d.etat = "envoi";
+      // Gardé avant l'appel : un rechargement en plein envoi sait que le résultat est inconnu.
+      garderDons();
       try {
         await api("POST", `/messages/${d.message}/access`, { link: d.link });
         dons = dons.filter((x) => x !== d);
@@ -610,13 +643,16 @@ import { mentions } from "./mentions.js";
       } catch (erreur) {
         if (fin.signal.aborted) break;
         d.etat = "echec";
-        // 400 dit sa raison ; 404, 403 : rien de plus à dire.
+        // 400 dit sa raison ; 404, 403 : rien de plus à dire. Sans réponse du serveur (réseau, 5xx), le don a pu être fait : résultat inconnu.
         d.refus = erreur.refus ? (erreur.statut === 400 ? erreur.message : "refus") : null;
+        d.inconnu = !erreur.refus;
       }
       garderDons();
       if (conv) rendreMessages();
+      donne = true;
     }
     donEnCours = false;
+    // Dans tous les cas la liste du serveur dit où l'on en est.
     if (donne) relireAcces();
   }
   /** Sous mon message : l'accès en route, ou ce qui n'a pas pu se faire, avec « Réessayer ». */
@@ -626,10 +662,11 @@ import { mentions } from "./mentions.js";
       .map((d) => {
         const ce = GENRES[/^\/([a-z/]+)\/\d+$/.exec(d.link)?.[1]]?.ce || "ce lien";
         if (d.etat !== "echec") return el("p", { class: "msg-etat" }, `Accès à ${ce} en cours…`);
-        const raison = d.refus && d.refus !== "refus" ? d.refus : d.refus ? `L'accès à ${ce} n'a pas pu être donné.` : `Pas de réseau : l'accès à ${ce} n'est pas donné.`;
+        const raison = d.inconnu ? `L'accès à ${ce} n'est pas confirmé.` : d.refus !== "refus" ? d.refus : `L'accès à ${ce} n'a pas pu être donné.`;
         const reessayer = () => {
           d.etat = "attend";
           d.refus = null;
+          d.inconnu = false;
           garderDons();
           rendreMessages();
           donnerLiens();
@@ -666,14 +703,10 @@ import { mentions } from "./mentions.js";
           reply_to: e.reply_to?.id ?? null,
         });
         echecs = 0;
+        // Le message est parti : ses accès se donnent maintenant, un par lien, et se disent sur lui s'ils échouent.
+        accesDe(e.key, m);
         oublier(e.key);
-        // Le message est parti : les accès se donnent maintenant, un par lien, et se disent sur lui s'ils échouent.
-        if (e.acces?.length) {
-          for (const link of e.acces) dons.push({ message: m.id, conversation: e.conversation, link, etat: "attend" });
-          garderDons();
-        }
         if (e.conversation === ouverte) recevoir(m);
-        if (e.acces?.length) donnerLiens();
         relireListe();
       } catch (erreur) {
         if (fin.signal.aborted) break;
@@ -697,9 +730,7 @@ import { mentions } from "./mentions.js";
   /** Tout ce que le serveur n'a pas refusé repart, dans l'ordre. */
   function relancer() {
     for (const e of attente) if (e.etat === "echec" && !e.refus) e.etat = "attend";
-    for (const d of dons) if (d.etat === "echec" && !d.refus) d.etat = "attend";
     vider();
-    donnerLiens();
   }
 
   // ------------------------------------------------------------ La conversation
@@ -905,6 +936,7 @@ import { mentions } from "./mentions.js";
       grandir();
       memoriser();
       verifierChamp();
+      rendreAvertir();
       rendreAttente();
       champ.focus();
     };
@@ -978,6 +1010,7 @@ import { mentions } from "./mentions.js";
     const i = conv.messages.findIndex((x) => x.id === m.id);
     const suivait = enBas();
     const mien = m.author?.id === moi;
+    const ancien = conv.messages[i];
     if (i >= 0) {
       conv.messages[i] = m;
     } else {
@@ -987,9 +1020,13 @@ import { mentions } from "./mentions.js";
       conv.messages.sort((a, b) => a.id - b.id);
       if (!mien && !m.event) $("[data-annonce]").textContent = `${m.author?.name} : ${enLigne(m.text)}`;
     }
-    if (mien && m.key) oublier(m.key);
-    if (i >= 0 && !m.deleted && !m.event && liensDe(m.text).length) {
-      // Rediffusé : un accès a pu être donné ou retiré. Les cartes de ses liens sont redemandées.
+    if (mien && m.key) {
+      accesDe(m.key, m);
+      oublier(m.key);
+    }
+    // Rediffusé : un accès a pu être donné ou retiré. Sauf une réaction seule (même texte, d'autres réactions), les cartes de ses liens sont redemandées.
+    const reaction = ancien && ancien.text === m.text && ancien.edited === m.edited && JSON.stringify(ancien.reactions) !== JSON.stringify(m.reactions);
+    if (ancien && !reaction && !m.deleted && !m.event && liensDe(m.text).length) {
       for (const l of liensDe(m.text)) aRefaire.add(l.href);
       if (mien) relireAcces();
     }
@@ -1026,8 +1063,11 @@ import { mentions } from "./mentions.js";
         neuve.more = conv.more;
       }
       conv = neuve;
+      // Un message rediffusé pendant que le canal était coupé : toutes les cartes connues sont redemandées, et la liste des accès relue.
+      for (const h of cartes.keys()) aRefaire.add(h);
       rendreTete();
       rendreMessages();
+      relireAcces();
       if (suivait) descendre();
       marquerLu();
     } catch (erreur) {
@@ -1076,6 +1116,8 @@ import { mentions } from "./mentions.js";
     modifie = quoi === "modifier" ? m : null;
     $("[data-cite]").hidden = !(repond || modifie);
     $("[data-cite-texte]").textContent = repond ? `Réponse à ${repond.name} : ${enLigne(repond.text)}` : "Modifier ton message";
+    // Le choix de « Donner accès » est celui du texte qu'on écrit : il ne passe pas du brouillon au message modifié, ni l'inverse.
+    if (Boolean(modifiait) !== Boolean(modifie)) accesChoisis.clear();
     if (modifie) {
       if (!modifiait) misDeCote = champ.value;
       champ.value = m.text;
@@ -1113,7 +1155,7 @@ import { mentions } from "./mentions.js";
     avertir.replaceChildren(
       ...avertis.flatMap((a) => [
         el("span", { class: "msg-avertir-ligne" }, a.ligne),
-        a.donnable &&
+        (a.donnable || accesChoisis.has(a.href)) &&
           el(
             "span",
             { class: "msg-donner" },
@@ -1135,7 +1177,8 @@ import { mentions } from "./mentions.js";
     // Les liens ont changé : l'ancien avertissement tombe tout de suite, et une réponse en retard est jetée.
     cleChamp = cle;
     cleAvertie = "";
-    avertis = [];
+    // Les lignes des liens qui restent dans le champ restent (un choix fait reste visible) ; celles des autres tombent.
+    avertis = avertis.filter((a) => liens.some((l) => l.href === a.href));
     // Un lien retiré du champ emporte son choix.
     for (const h of accesChoisis) if (!liens.some((l) => l.href === h)) accesChoisis.delete(h);
     rendreAvertir();
@@ -1146,17 +1189,26 @@ import { mentions } from "./mentions.js";
         const r = await api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: liens.map((l) => l.href).join(" ") })}`);
         if (!Array.isArray(r.cards) || r.cards.length !== liens.length) throw new Error("Cartes inattendues");
         if (cleChamp !== cle) return;
+        const ancien = avertis;
         avertis = r.cards.flatMap((c, i) => {
           const { prenoms, liste } = noms(Array.isArray(c?.cannot_open) ? c.cannot_open : []);
           return prenoms.length
             ? [{ href: liens[i].href, ligne: `${liste} ${prenoms.length > 1 ? "ne peuvent" : "ne peut"} pas ouvrir ${liens[i].ce}`, donnable: c.can_give === true }]
             : [];
         });
-        // Le serveur ne laisse plus donner celui-là : son choix tombe.
-        for (const h of accesChoisis) if (!avertis.some((a) => a.href === h && a.donnable)) accesChoisis.delete(h);
+        // Un choix déjà fait garde sa ligne et son bouton (annulable) tant qu'il partira à l'envoi ; sans ligne connue, il tombe.
+        for (const h of accesChoisis) {
+          const a = ancien.find((x) => x.href === h);
+          if (!avertis.some((x) => x.href === h)) {
+            if (a) avertis.push(a);
+            else accesChoisis.delete(h);
+          }
+        }
         rendreAvertir();
       } catch {
-        // 429, hors ligne : pas d'avertissement ; le prochain changement du champ réessaie.
+        // 429, hors ligne : pas de nouvel avertissement ; le prochain changement du champ réessaie. Un choix sans ligne visible tombe.
+        for (const h of accesChoisis) if (!avertis.some((x) => x.href === h)) accesChoisis.delete(h);
+        rendreAvertir();
         if (cleChamp === cle) cleChamp = "";
       }
     }, 400);
@@ -1455,15 +1507,23 @@ import { mentions } from "./mentions.js";
     fermerArobase();
     const text = sansEspace(champ.value.trim());
     if (!text) return;
+    // Les accès touchés partent avec ce message, ou avec sa modification : le brouillon ne les garde plus.
+    const acces = [...accesChoisis].filter((h) => avertis.some((a) => a.href === h) && liensDe(text).some((l) => l.href === h));
+    accesChoisis.clear();
     if (modifie) {
-      const m = await tenter(() => api("PATCH", `/messages/${modifie.id}`, { text }));
-      if (!m) return;
+      const cible = modifie.id;
+      const m = await tenter(() => api("PATCH", `/messages/${cible}`, { text }));
+      if (!m) {
+        for (const h of acces) accesChoisis.add(h);
+        rendreAvertir();
+        return;
+      }
+      empilerDons(m.id, ouverte, acces);
       preparer(null);
       recevoir(m);
+      donnerLiens();
       return;
     }
-    const acces = [...accesChoisis].filter((h) => liensDe(text).some((l) => l.href === h));
-    accesChoisis.clear();
     attente.push({ conversation: ouverte, text, key: cle(), reply_to: repond, etat: "attend", acces: acces.length ? acces : undefined });
     garder();
     champ.value = "";
