@@ -317,6 +317,41 @@ try {
   await filtre.fill("");
   assert.equal(await lignes(), toutes);
 
+  // Étape B, 4 : à la souris, répondre et réagir sont contre la bulle (au survol et au focus) et la feuille s'ouvre là ; au doigt, rien ne change.
+  luApres(0);
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  await ordi.evaluate(() => (document.querySelector(".msg-defile").scrollTop = 0));
+  const bulle = ordi.locator(".msg-m:not(.mien) .msg-bulle").first();
+  const repondre = ordi.locator(".msg-m:not(.mien) .msg-outil", { hasText: "Répondre" }).first();
+  await ordi.mouse.move(0, 0);
+  assert.equal(await repondre.evaluate((e) => getComputedStyle(e.parentElement).opacity), "0", "outils cachés sans survol");
+  await bulle.hover();
+  assert.equal(await repondre.evaluate((e) => getComputedStyle(e.parentElement).opacity), "1", "outils au survol");
+  const [b, o] = [await bulle.boundingBox(), await repondre.boundingBox()];
+  assert.ok(o.y + o.height >= b.y - 4 && o.y <= b.y + 20 && o.x >= b.x - 4, `les outils sont contre la bulle (${JSON.stringify(o)} / ${JSON.stringify(b)})`);
+  await repondre.click();
+  assert.match(await ordi.locator("[data-cite-texte]").innerText(), /^Réponse à /);
+  await ordi.click("[data-cite-fermer]");
+  await ordi.mouse.move(0, 0);
+  await ordi.locator(".msg-m:not(.mien) .msg-outil", { hasText: "Réagir" }).first().focus();
+  assert.equal(await repondre.evaluate((e) => getComputedStyle(e.parentElement).opacity), "1", "outils au focus clavier");
+  const reagir = ordi.locator(".msg-m:not(.mien) .msg-outil", { hasText: "Réagir" }).first();
+  const ro = await reagir.boundingBox();
+  await reagir.click();
+  await actions.waitFor({ state: "visible" });
+  await ordi.waitForTimeout(500); // la feuille finit de glisser
+  const dlg = await actions.boundingBox();
+  assert.ok(dlg.y >= ro.y + ro.height - 2 && dlg.y - (ro.y + ro.height) < 20 && Math.abs(dlg.x - ro.x) < 20, `la feuille s'ouvre là : ${JSON.stringify(dlg)} / ${JSON.stringify(ro)}`);
+  assert.equal(await actions.getByRole("button", { name: /Copier/ }).count(), 0, "« Réagir » ne montre que les réactions");
+  assert.equal(await actions.locator(".msg-emojis button").count(), 6);
+  await actions.getByRole("button", { name: "Fermer" }).click();
+  const doigt4 = await entrer(ALINE, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await doigt4.goto(`${s.base}/messages/${id}`);
+  await doigt4.locator(".msg-plus").first().waitFor({ state: "attached" });
+  assert.equal(await doigt4.locator(".msg-outil").count(), 0, "au doigt, pas de boutons de plus");
+  await doigt4.context().close();
+
   // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
   // la zone à toucher d'une réaction fait 44 px au doigt.
   await ordi.goto(`${s.base}/messages/${id}`);

@@ -483,7 +483,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         "div",
         { class: "msg-bloc" },
         !suite && el("p", { class: "msg-nom" }, el("b", { class: (mien || conv.kind !== "groupe") && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
-        el("div", { class: "msg-rang" }, bulle(m), !m.deleted && boutonActions(m, mien ? "ton message" : `le message de ${nom}`)),
+        el("div", { class: "msg-rang" }, bulle(m), !m.deleted && outils(m, mien ? "ton message" : `le message de ${nom}`)),
         m.reactions.length > 0 && el("div", { class: "msg-reactions" }, ...m.reactions.map((r) => reaction(m, r))),
       ),
     );
@@ -501,12 +501,24 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     return b;
   }
 
-  const boutonActions = (m, quoi) =>
-    el(
+  /** Souris : les gestes de tous les jours contre la bulle, au survol et au focus. Au doigt, seul « … » reste (l'appui long fait le reste). */
+  const SOURIS = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  function outils(m, quoi) {
+    const plus = el(
       "button",
-      { class: "icon-btn msg-plus", type: "button", "aria-haspopup": "dialog", "aria-label": `Actions sur ${quoi}, ${heure(m.at)}`, onclick: () => actions(m) },
+      { class: "icon-btn msg-plus", type: "button", "aria-haspopup": "dialog", "aria-label": `Actions sur ${quoi}, ${heure(m.at)}`, onclick: (e) => actions(m, e.currentTarget) },
       $('[data-ic="more"]').content.cloneNode(true),
     );
+    const geste = (texte, faire, haspopup) =>
+      el("button", { class: "msg-outil", type: "button", "aria-haspopup": haspopup, "aria-label": `${texte}, ${quoi}`, onclick: faire }, texte);
+    return el(
+      "div",
+      { class: "msg-outils" },
+      SOURIS && conv.state === "open" && geste("Répondre", () => preparer(m, "repondre")),
+      SOURIS && conv.state === "open" && geste("Réagir", (e) => actions(m, e.currentTarget, true), "dialog"),
+      plus,
+    );
+  }
 
   /** Appui long au doigt (380 ms, comme une carte de Tâches). Un doigt qui
       glisse fait défiler ; un appui court laisse les liens agir. */
@@ -816,14 +828,30 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   const lien = (texte, href) => el("a", { class: "ios-row", href }, libelle(texte));
   const groupe = (...rangees) => el("div", { class: "sheet-group" }, ...rangees);
 
-  function feuille(dialog, ...groupes) {
+  /** Sur ordinateur, la feuille s'ouvre contre ce qui l'a ouverte (`ancre`), pas au milieu de l'écran. */
+  function placer(dialog, ancre) {
+    if (!ancre || !SOURIS) return;
+    const r = ancre.getBoundingClientRect();
+    const zoom = Number(getComputedStyle(document.getElementById("app")).getPropertyValue("--zoom")) || 1;
+    const taille = dialog.getBoundingClientRect();
+    dialog.style.margin = "0";
+    dialog.style.inset = "auto";
+    // Les mesures sont celles de l'écran ; la page est zoomée (--zoom) : les positions se donnent dans son repère.
+    dialog.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - taille.height - 8)) / zoom}px`;
+    dialog.style.left = `${Math.max(8, Math.min(r.left, innerWidth - taille.width - 8)) / zoom}px`;
+  }
+
+  function feuille(dialog, ancre, ...groupes) {
+    dialog.removeAttribute("style");
     const fermer = el("button", { class: "ios-row sheet-cancel", type: "button", onclick: () => dialog.close() }, "Fermer");
     dialog.replaceChildren(...groupes.filter(Boolean), groupe(fermer));
     window.htmx?.process(dialog);
     if (!dialog.open) dialog.showModal();
+    placer(dialog, ancre);
   }
 
-  function actions(m) {
+  /** `reactions` : seulement les six réactions (le bouton « Réagir »). */
+  function actions(m, ancre, reactions) {
     const d = $("[data-actions]");
     const mien = m.author?.id === moi;
     const ouvert = conv.state === "open";
@@ -851,8 +879,10 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const copier = () => navigator.clipboard?.writeText(m.text).catch(() => dire("Copie refusée par le navigateur."));
     feuille(
       d,
+      ancre,
       ouvert && el("div", { class: "sheet-group msg-emojis", role: "group", "aria-label": "Réagir" }, ...emojis),
-      groupe(
+      !reactions &&
+        groupe(
         ouvert && rangee("Répondre", puis(() => preparer(m, "repondre"))),
         rangee("Copier le texte", puis(copier)),
         mien && ouvert && rangee("Modifier", puis(() => preparer(m, "modifier"))),
@@ -897,6 +927,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     };
     feuille(
       d,
+      null,
       enGroupe && el("ul", { class: "sheet-group", role: "list" }, ...conv.members.map(membre)),
       conv.owner &&
         el(

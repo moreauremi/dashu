@@ -19376,19 +19376,45 @@ li > .msg-boutons {
   font-size: 12px;
 }
 
-.msg-plus {
+/* Les gestes d'un message, contre la bulle : sur sa tranche haute, du côté de la bulle. */
+.msg-outils {
   position: absolute;
-  top: 0;
-  left: calc(100% + 4px);
+  top: -14px;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
-.mien .msg-plus {
-  right: calc(100% + 4px);
+.mien .msg-outils {
+  right: 0;
   left: auto;
+  flex-direction: row-reverse;
+}
+
+.msg-outil {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 @media (hover: hover) {
-  .msg-m:not(:hover) .msg-plus:not(:focus-visible) {
+  .msg-outils .msg-plus {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+
+  .msg-m:not(:hover) .msg-outils:not(:focus-within) {
     opacity: 0;
   }
 }
@@ -19396,6 +19422,16 @@ li > .msg-boutons {
 /* Au doigt, l'appui long sur la bulle fait le travail. Le bouton reste pour
    VoiceOver et le clavier : invisible, il se montre s'il reçoit le focus. */
 @media (hover: none) {
+  .msg-outils {
+    top: 0;
+    left: calc(100% + 4px);
+  }
+
+  .mien .msg-outils {
+    right: calc(100% + 4px);
+    left: auto;
+  }
+
   .msg-plus:not(:focus-visible) {
     width: 1px;
     height: 1px;
@@ -19403,7 +19439,7 @@ li > .msg-boutons {
     clip-path: inset(50%);
   }
 
-  .msg-rang > .msg-bulle:has(+ .msg-plus) {
+  .msg-rang > .msg-bulle:has(+ .msg-outils) {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
