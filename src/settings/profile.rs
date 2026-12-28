@@ -250,17 +250,19 @@ pub async fn avatar(ctx: Ctx, State(state): State<AppState>) -> AppResult<Respon
 
 #[derive(Deserialize)]
 pub struct SizeForm {
-    /// `small`, `normal` ou `large`.
+    /// `small` (Normale), `normal` (Grande) ou `large` (Très grande).
     pub(crate) size: String,
     pub(crate) next: Option<String>,
 }
 
-/// Valeur enregistrée pour une taille : `small`, `large`, ou rien pour `normal`.
+/// Valeur enregistrée pour une taille : `normal`, `large`, ou rien pour `small`, celle de départ depuis le
+/// 28 décembre 2026. Les mots sont ceux de l'API : chacun a gardé sa grandeur sur ordinateur, seuls les noms
+/// affichés ont changé (Normale, Grande, Très grande).
 pub(crate) fn parse_size(raw: &str) -> Result<Option<&'static str>, String> {
     match raw {
-        "small" => Ok(Some("small")),
+        "small" => Ok(None),
+        "normal" => Ok(Some("normal")),
         "large" => Ok(Some("large")),
-        "normal" => Ok(None),
         _ => Err("Taille inconnue.".into()),
     }
 }

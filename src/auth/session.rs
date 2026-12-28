@@ -213,7 +213,7 @@ pub struct Shell {
     pub initials: String,
     pub avatar_color: String,
     pub avatar_url: Option<String>,
-    /// Taille de l'interface : `small`, `large`, ou vide (normale).
+    /// Taille de l'interface : `normal` (Grande), `large` (Très grande), ou vide (Normale).
     pub ui_size: String,
     /// Barre latérale détachée (cachée à gauche) plutôt qu'ancrée.
     pub sidebar_floating: bool,
@@ -323,7 +323,13 @@ impl Ctx {
             initials: self.user.initials(),
             avatar_color: self.user.avatar_color.clone(),
             avatar_url: self.user.avatar_url(),
-            ui_size: self.user.ui_size.clone().unwrap_or_default(),
+            // « small », écrit avant le 28 décembre 2026, est la taille de départ.
+            ui_size: self
+                .user
+                .ui_size
+                .clone()
+                .filter(|taille| taille != "small")
+                .unwrap_or_default(),
             sidebar_floating: self.user.sidebar_floating,
             theme: self.user.theme.clone().unwrap_or_default(),
             palette: Palette::du_compte(&self.user.palette),

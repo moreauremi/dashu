@@ -750,7 +750,7 @@ const TOOLS: &[Tool] = &[
                 "first_name": { "type": "string", "maxLength": 40, "description": "Prénom" },
                 "last_name": { "type": "string", "maxLength": 40, "description": "Nom" },
                 "theme": { "type": "string", "enum": ["dark", "light", "system"] },
-                "ui_size": { "type": "string", "enum": ["small", "normal", "large"] },
+                "ui_size": { "type": "string", "enum": ["small", "normal", "large"], "description": "Taille de l'interface : small (Normale, celle de départ), normal (Grande), large (Très grande)" },
                 "sidebar_floating": { "type": "boolean", "description": "true : barre latérale détachée ; false : ancrée" },
                 "mobile_tabs": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 4, "description": "Raccourcis de la barre du téléphone (voir lire_reglages)" },
                 "moment_space": { "type": ["string", "null"], "description": "Slug de l'espace des jours sans cours ; null : le dernier utilisé" },

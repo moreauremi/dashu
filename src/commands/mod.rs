@@ -70,7 +70,7 @@ pub enum Action {
     Download,
     /// Thème : `dark`, `light` ou `system`.
     Theme(&'static str),
-    /// Taille de l'interface : `small`, `normal` ou `large`.
+    /// Taille de l'interface : `small` (Normale), `normal` (Grande) ou `large` (Très grande).
     Size(&'static str),
     Sidebar,
     Refresh,

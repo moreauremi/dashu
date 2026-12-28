@@ -101,7 +101,7 @@ try {
   await frappe;
   assert.equal(await p.evaluate(() => window.sorties), 0, "le curseur n'a pas quitté le texte");
   assert.equal(await p.locator(".ProseMirror").innerText().then((t) => t.trim()), texte, "rien de perdu à l'écran");
-  assert.equal(await haut(), avant, "le texte n'a pas bougé");
+  assert.ok(Math.abs((await haut()) - avant) < 0.5, "le texte n'a pas bougé"); // à 90 %, l'arrondi varie d'un 64e de pixel
   assert.match(await p.locator(".folder-chip").innerText(), /École/);
   await enregistree(p);
   let n = await note(id);

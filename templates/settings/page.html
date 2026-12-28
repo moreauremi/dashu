@@ -289,9 +289,9 @@
         <h3>Taille</h3>
         <form class="segmented" method="post" action="/settings/size" role="group" aria-label="Taille de l'interface">
           <input type="hidden" name="next" value="/settings/apparence">
-          <button id="taille-small" name="size" value="small" aria-pressed="{{ shell.ui_size == "small" }}">Petite</button>
-          <button id="taille-normal" name="size" value="normal" aria-pressed="{{ shell.ui_size.is_empty() }}">Normale</button>
-          <button id="taille-large" name="size" value="large" aria-pressed="{{ shell.ui_size == "large" }}">Grande</button>
+          <button id="taille-small" name="size" value="small" aria-pressed="{{ shell.ui_size.is_empty() }}">Normale</button>
+          <button id="taille-normal" name="size" value="normal" aria-pressed="{{ shell.ui_size == "normal" }}">Grande</button>
+          <button id="taille-large" name="size" value="large" aria-pressed="{{ shell.ui_size == "large" }}">Très grande</button>
         </form>
       </div>
       <div>

@@ -30,7 +30,9 @@ try {
   const panneau = (p) => p.locator("#rail-panneau").isVisible();
   const deplie = (p) => p.getAttribute("#rail-btn", "aria-expanded");
   const focus = (p) => p.evaluate(() => document.activeElement?.id ?? "");
-  const largeurDuRail = (p) => p.evaluate(() => Math.round(document.querySelector("#rail").getBoundingClientRect().width));
+  const zoom = (p) => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--zoom")));
+  // Dans les pixels de la mise en page : l'écran les montre à la taille de l'interface.
+  const largeurDuRail = async (p) => Math.round((await p.evaluate(() => document.querySelector("#rail").getBoundingClientRect().width)) / (await zoom(p)));
   const sansDebord = async (p, ou) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `débordement : ${ou}`);
 
   // ---- 1280 px : il pousse la page ; J le replie, et le choix reste après un rechargement.
@@ -123,19 +125,20 @@ try {
   await p.waitForSelector('#w-tasks .check[aria-label="TP SQL"][aria-checked="false"]');
   await p.context().close();
 
-  // ---- Très grands écrans : un palier de zoom par largeur (1,1 dès 1 680 px, 1,25 dès 1 920, 1,5 dès 2 400), la taille
-  // réglée par l'utilisateur le multiplie encore, la page grandit d'autant, et l'île reste au milieu de l'écran.
-  const zoom = (p) => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--zoom")));
-  for (const [largeur, attendu, grand] of [[1600, 1, 1.12], [1679, 1, 1.12], [1680, 1.1, 1.23], [1920, 1.15, 1.29], [2560, 1.5, 1.68]]) {
+  // ---- Très grands écrans : un palier de zoom par largeur (dès 1 680, 1 920 et 2 400 px), pour chacune des trois
+  // tailles (Normale, Grande, Très grande), la page grandit d'autant, et l'île reste au milieu de l'écran.
+  for (const [largeur, attendu, grand, tresGrand] of [[1600, 0.9, 1, 1.12], [1679, 0.9, 1, 1.12], [1680, 0.99, 1.1, 1.23], [1920, 1.035, 1.15, 1.29], [2560, 1.35, 1.5, 1.68]]) {
     p = await ouvrir(largeur, "/e/ecole/");
     assert.equal(await zoom(p), attendu, `zoom à ${largeur} px`);
     assert.equal(await p.evaluate(() => Math.round(document.querySelector("#sidebar").getBoundingClientRect().width)), Math.round(240 * attendu), "la page grandit vraiment");
     const ile = await p.evaluate(() => { const b = document.querySelector(".island").getBoundingClientRect(); return (b.left + b.right) / 2 - innerWidth / 2; });
     assert.ok(Math.abs(ile) <= 1, `l'île est centrée sur l'écran à ${largeur} px (${ile})`);
     await sansDebord(p, `Accueil ${largeur}`);
-    await p.evaluate(() => document.querySelector("#app").setAttribute("data-size", "large"));
-    assert.equal(await zoom(p), grand, `taille d'interface 112 % à ${largeur} px`);
-    await sansDebord(p, `Accueil ${largeur}, 112 %`);
+    for (const [taille, vaut] of [["normal", grand], ["large", tresGrand]]) {
+      await p.evaluate((t) => document.querySelector("#app").setAttribute("data-size", t), taille);
+      assert.equal(await zoom(p), vaut, `${taille} à ${largeur} px`);
+      await sansDebord(p, `Accueil ${largeur}, ${taille}`);
+    }
     const [bx, hx] = await p.evaluate(() => { const r = document.querySelector("#rail").getBoundingClientRect(), i = document.querySelector(".island").getBoundingClientRect(); return [r.left - i.right, innerWidth - r.right]; });
     assert.ok(bx >= 0 && hx >= 0, "l'île ne passe pas sous le rail");
     await p.context().close();
