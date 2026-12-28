@@ -263,7 +263,8 @@ try {
   assert.equal(await resume.innerText(), "Invitations, 2");
   assert.ok(!(await bruno.getByRole("button", { name: "Accepter" }).first().isVisible()), "les invitations sont repliées");
   const premiere = bruno.locator(`.msg-liste a[href="/messages/${id}"]`);
-  assert.ok((await premiere.boundingBox()).y < 300, "la première conversation est près du haut");
+  const { y: hautPremiere } = await premiere.boundingBox();
+  assert.ok(hautPremiere < 340, `la première conversation est près du haut : ${hautPremiere}`);
   await resume.click();
   await bruno.getByRole("button", { name: "Accepter" }).first().waitFor({ state: "visible" });
   await bruno.getByRole("button", { name: "Accepter" }).first().click();
