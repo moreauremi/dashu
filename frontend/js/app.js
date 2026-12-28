@@ -176,6 +176,22 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     syncThemeColor();
   }
 
+  /** « Accès donné dans N messages · Tout retirer » (templates/messages/_ouvert.html) : montré seulement si le serveur
+      compte au moins un message ; 404 pour qui n'y a pas droit, et rien ne s'affiche. */
+  async function accesDonnes() {
+    const f = $("[data-acces-donnes]");
+    if (!f) return;
+    try {
+      const r = await fetch(f.dataset.accesDonnes, { headers: { Accept: "application/json" } });
+      const n = r.ok ? (await r.json()).count : 0;
+      if (!Number.isInteger(n) || n < 1 || !f.isConnected) return;
+      f.querySelector("[data-texte]").textContent = `Accès donné dans ${n} message${n > 1 ? "s" : ""}`;
+      f.hidden = false;
+    } catch {
+      // Pas de réponse : la ligne reste cachée jusqu'à la prochaine ouverture de la page.
+    }
+  }
+
   function onPage() {
     const app = $("#app");
     if ((app || location.pathname === "/login") && tenirLeStockage(app) && location.href.endsWith("/login"))
@@ -185,6 +201,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     suivreTheme();
     initVerre();
     initRail();
+    accesDonnes();
 
     // Feuille « … » d'une note : « Partager » n'existe que si le navigateur
     // a la feuille de partage du système (iPhone).

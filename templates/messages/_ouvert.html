@@ -1,0 +1,6 @@
+{#- « Accès donné dans N messages · Tout retirer », sur la page d'une note ou d'un fichier (variable `acces_base`).
+    La ligne reste cachée : app.js (accesDonnes) demande le nombre et ne la montre que pour qui y a droit (le serveur
+    répond 404 aux autres) et s'il y a au moins un message. Le formulaire n'a pas de champ : le jeton vient de htmx. -#}
+<form class="acces-ouvert" method="post" action="{{ acces_base }}/retirer" data-acces-donnes="{{ acces_base }}/messages" hx-confirm="Retirer l'accès donné dans tous les messages ?" hidden>
+  <span data-texte></span><span aria-hidden="true">·</span><button type="submit">Tout retirer</button>
+</form>

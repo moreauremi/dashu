@@ -22,9 +22,10 @@
   </div>
   {% endif %}
 </header>
+<p class="muted file-preview-hint">Donné dans une conversation de Messages : tu peux le lire{% if !fichier.is_empty() %} et le télécharger{% endif %}, rien de plus.</p>
 {% if image %}
 <section class="file-preview is-image" aria-label="Aperçu"><img src="{{ fichier }}/raw" alt="{{ nom }}"></section>
 {% else if fichier.is_empty() %}
-<article class="file-preview-doc prose">{{ texte_html|safe }}</article>
+<section class="file-preview is-markdown" aria-label="Note"><div class="file-preview-doc prose">{{ texte_html|safe }}</div></section>
 {% endif %}
 {% endblock %}

@@ -111,6 +111,7 @@
       défilent ensemble. Le texte s'édite mis en forme ; « / » choisit un bloc. -#}
   <div class="note-scroll" data-note-scroll>
     <div class="note-sheet">
+      {% if !neuve %}{% let acces_base = format!("/messages/acces/notes/{}", self.id) %}{% include "messages/_ouvert.html" %}{% endif %}
       {% if let Some(m) = moment %}<a class="note-moment" href="{{ m.adresse }}">{{ crate::assets::icon("calendar")|safe }}Voir le {% if m.cours %}cours{% else %}moment{% endif %}<span class="sr-only"> : {{ m.nom }}</span></a>{% endif %}
       {% if verrou.ferme %}
       {#- Une page à lire : ni éditeur, ni canal en direct (src/verrou.rs). -#}

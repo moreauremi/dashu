@@ -163,6 +163,7 @@
 </dialog>
 {% endif %}
 
+{% let acces_base = format!("/messages/acces/files/{}", self.id) %}{% include "messages/_ouvert.html" %}
 {% if verrou.ferme %}{% let copier_url = format!("/files/{}/copier", self.id) %}{% include "files/_mention.html" %}{% endif %}
 {% if let Some(raison) = reste %}
 <div class="file-reste" role="note">{{ crate::assets::icon("info")|safe }}<p><strong>Ce fichier reste un fichier</strong>{{ raison }}</p></div>
