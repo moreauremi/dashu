@@ -24,7 +24,7 @@ use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::spaces::Space;
 use crate::time;
-use crate::verrou::{self, Sorte};
+use crate::verrou::{self, Element, Sorte};
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Longueur maximale d'un nom de dossier.
@@ -1154,11 +1154,22 @@ pub async fn picker(
         Err(AppError::Protege(_)) => false,
         Err(autre) => return Err(autre),
     };
+    // Un élément qu'un autre a fermé ne se range nulle part.
+    let change = match (query.note, query.fichier) {
+        (Some(id), _) => verrou::verifier(&state.db, user, Element::Note(id)).await,
+        (None, Some(id)) => verrou::verifier(&state.db, user, Element::Fichier(id)).await,
+        (None, None) => Ok(()),
+    };
+    let ferme = match change {
+        Ok(()) => false,
+        Err(AppError::Protege(_)) => true,
+        Err(autre) => return Err(autre),
+    };
     // Les espaces partagés (rejoints, ou à soi avec des membres) : marqués,
     // et un avertissement quand l'élément en vient.
     let shared = shared_spaces(&ctx, &state.db).await?;
     let mut items = destinations(&ctx.spaces, &folders, &reach);
-    items.retain(|d| sort || reach.here.is_some_and(|(space, _)| space == d.space_id));
+    items.retain(|d| !ferme && (sort || reach.here.is_some_and(|(space, _)| space == d.space_id)));
     for item in items.iter_mut().filter(|d| d.depth == 0) {
         item.shared = shared.contains(&item.space_id);
     }

@@ -1133,3 +1133,31 @@ async fn cocher_a_deux_garde_une_seule_suivante() {
         "{vus:#?}"
     );
 }
+
+/// « Déplacer vers… » d'un élément qu'un autre a fermé : rien n'est proposé, et
+/// la fenêtre dit pourquoi.
+#[tokio::test]
+async fn deplacer_vers_ne_propose_rien_pour_un_element_ferme() {
+    let mut c = cas().await;
+    let [note, fichier, ..] = c.choses.map(|(_, id)| id);
+    executer(
+        &c.app,
+        &format!(
+            "UPDATE notes SET lecture_seule = 1 WHERE id = {note};
+             UPDATE files SET lecture_seule = 1 WHERE id = {fichier}"
+        ),
+    )
+    .await;
+    for element in [format!("note={note}"), format!("fichier={fichier}")] {
+        let url = format!("/destinations?{element}");
+        let r = c.eve.get_fragment(&url).await;
+        assert_eq!(r.status, StatusCode::OK, "{element} : {}", r.body);
+        assert!(!r.body.contains("name=\"space_id\""), "{element}");
+        assert!(r.body.contains("en lecture seule"), "{element}");
+        // Son auteur et le créateur le rangent toujours.
+        for qui in [&mut c.bob, &mut c.alice] {
+            let r = qui.get_fragment(&url).await;
+            assert!(r.body.contains("name=\"space_id\""), "{element}");
+        }
+    }
+}
