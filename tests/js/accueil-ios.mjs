@@ -52,11 +52,11 @@ try {
   assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date de l'en-tête est entière");
   assert.equal(await visible(p, "#jour"), false, "des widgets réglés : pas d'« Aujourd'hui »");
   // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
-  // « OK » et le titre en dépendent.
+  // « Terminé » et le titre en dépendent.
   assert.equal(await visible(p, ".dash-head h1"), false, "le titre du bureau est caché : l'en-tête de verre le remplace");
   assert.ok(await visible(p, ".dash-ios-date"), "le titre de l'Accueil est visible");
   assert.ok(await visible(p, ".dash-ios-edit"), "« Modifier » est visible");
-  assert.equal(await visible(p, "[data-dash-done]"), false, "« OK » ne l'est pas hors du mode");
+  assert.equal(await visible(p, "[data-dash-done]"), false, "« Terminé » ne l'est pas hors du mode");
   assert.equal(await visible(p, ".dash-ios-add"), false, "le « + » n'est que dans le mode");
   await p.goto(`${s.base}/e/perso/files`);
   assert.ok(await visible(p, ".mnav-t h1"), "le titre d'une autre page est visible");
@@ -92,13 +92,13 @@ try {
   const faite = (await s.api("GET", "/tasks?status=done")).find((x) => x.id === aCocher.id);
   assert.ok(faite, "la tâche est cochée côté serveur");
 
-  // ---- « Modifier » : « − », poignée, « OK » ; « + » ouvre le catalogue (une feuille) ; l'ordre se règle et s'enregistre.
+  // ---- « Modifier » : « − », poignée, « Terminé » ; « + » ouvre le catalogue (une feuille) ; l'ordre se règle et s'enregistre.
   await p.tap(".dash-ios-edit");
   await p.waitForSelector(".dash.editing");
   await p.waitForFunction(() => scrollY === 0, null, { timeout: 3000 }); // le bouton est en bas de page : on commence en haut
   await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length));
-  assert.equal(await visible(p, ".dash-ios-edit"), false, "« Modifier » laisse la place à « OK »");
-  assert.ok(await visible(p, "[data-dash-done]"), "« OK »");
+  assert.equal(await visible(p, ".dash-ios-edit"), false, "« Modifier » laisse la place à « Terminé »");
+  assert.ok(await visible(p, "[data-dash-done]"), "« Terminé »");
   await p.waitForSelector(".dash-ios-add button", { state: "visible" }); // il revient avec la barre, une fois en haut
   const carte = p.locator(".dw").first();
   const moins = carte.locator('[data-dw="remove"]');

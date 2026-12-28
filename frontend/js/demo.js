@@ -132,7 +132,7 @@
       event.detail.isError = false;
       // Une recherche libre (paramètre q) n'a pas de page exportée.
       const search = /\/_q\/(?:[^/]*-)?q-/.test(event.detail.pathInfo?.requestPath || "");
-      toast(search ? "Recherche libre dans la version complète ; ici, les tags fonctionnent" : MESSAGE);
+      toast(search ? "Recherche libre dans la version complète ; ici, les étiquettes fonctionnent" : MESSAGE);
     }
   });
   document.addEventListener("htmx:sendError", () => toast());

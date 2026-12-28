@@ -106,7 +106,7 @@
     </div>
   </header>
 
-  {#- Une seule vue, comme une page Notion : titre, tags, puis le texte, qui
+  {#- Une seule vue, comme une page Notion : titre, étiquettes, puis le texte, qui
       défilent ensemble. Le texte s'édite mis en forme ; « / » choisit un bloc. -#}
   <div class="note-scroll" data-note-scroll>
     <div class="note-sheet">
@@ -142,7 +142,7 @@
         <input type="hidden" name="revision" id="note-revision" value="{{ revision }}">
       </form>
 
-      {#- Dossier et tags de la note, sur une ligne. -#}
+      {#- Dossier et étiquettes de la note, sur une ligne. -#}
       <div class="note-meta">
         {% include "notes/_folder.html" %}
         {% include "notes/_tags.html" %}

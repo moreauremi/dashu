@@ -233,7 +233,7 @@ async fn filtrer_par_tag() {
     }
     // Les tags des fichiers de l'endroit, avec leur nombre.
     let page = alice.get("/files?dossier=espace").await.body;
-    let chips = crate::common::between(&page, "aria-label=\"Filtrer par tag\"", "</nav>").unwrap();
+    let chips = crate::common::between(&page, "aria-label=\"Filtrer par étiquette\"", "</nav>").unwrap();
     assert!(chips.contains("#réseau<span class=\"chip-count\">2</span>"));
     assert!(chips.contains("#examens<span class=\"chip-count\">1</span>"));
 

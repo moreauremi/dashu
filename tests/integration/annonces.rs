@@ -156,7 +156,7 @@ async fn seul_l_administrateur_publie_et_envoie() {
 
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get(ADMIN).await.body;
-    assert!(page.contains("Courriels à envoyer\u{a0}: 2"), "{page}");
+    assert!(page.contains("E-mails à envoyer\u{a0}: 2"), "{page}");
     // Un lien vers un autre site ne se publie pas.
     let form = [
         ("titre", "x"),
@@ -298,7 +298,7 @@ async fn l_envoi_laisse_une_part_du_plafond_du_jour_aux_autres_courriels() {
     assert_eq!(faux.messages().len(), 2);
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get(ADMIN).await.body;
-    assert!(page.contains("Courriels à envoyer\u{a0}: 4"), "{page}");
+    assert!(page.contains("E-mails à envoyer\u{a0}: 4"), "{page}");
     assert!(page.contains("reprends demain"));
     assert!(page.contains("mots de passe oubliés"));
     // Chaque lendemain, la reprise en envoie encore 2, jusqu'à la fin.

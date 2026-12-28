@@ -32,7 +32,7 @@ async fn la_date_est_le_titre_du_telephone_et_du_bureau() {
         !date.trim().is_empty(),
         "la date reste dans le titre du bureau"
     );
-    // « Modifier l'Accueil » (en bas de page) et « OK » du téléphone, et le « + » du bas portent les attributs que dashboard.js écoute,
+    // « Modifier l'Accueil » (en bas de page) et « Terminé » du téléphone, et le « + » du bas portent les attributs que dashboard.js écoute,
     // comme les boutons du bureau.
     assert!(!verre.contains("data-dash-edit") && verre.contains("data-dash-done"));
     let (_, bas) = page.body.split_once("data-dash-grid").expect("grille");

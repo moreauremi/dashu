@@ -120,7 +120,7 @@
 
 <div id="file-results"{% if neuf %} data-neuf{% endif %}>
   {% if let Some(f) = filtres %}
-  {#- Au téléphone, « Seulement Perso » et les tags sont dans le menu « Trier » (file-tel) :
+  {#- Au téléphone, « Seulement Perso » et les étiquettes sont dans le menu « Trier » (file-tel) :
       les trois types et ce bouton tiennent entiers sur une ligne. -#}
   <div class="file-tools">
     <nav class="chips" aria-label="Filtrer">
@@ -134,9 +134,9 @@
       {%- endif %}
     <div class="file-menus">
     {% if !chips.is_empty() %}
-    <button class="chip file-bureau" type="button" popovertarget="pm-tags"{% if tag.is_some() %} aria-current="true"{% endif %}>{% if let Some(tag) = tag %}#{{ tag }}{% else %}Tags{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</button>
+    <button class="chip file-bureau" type="button" popovertarget="pm-tags"{% if tag.is_some() %} aria-current="true"{% endif %}>{% if let Some(tag) = tag %}#{{ tag }}{% else %}Étiquettes{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</button>
     <div id="pm-tags" class="pop-menu" popover>
-      <nav aria-label="Filtrer par tag">
+      <nav aria-label="Filtrer par étiquette">
         {% for chip in chips %}
         <a href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>#{{ chip.name }}<span class="chip-count">{{ chip.count }}</span></a>
         {% endfor %}
