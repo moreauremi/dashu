@@ -400,6 +400,10 @@ textarea {
   color: inherit;
 }
 
+input {
+  text-overflow: ellipsis;
+}
+
 button {
   cursor: pointer;
 }
@@ -1340,6 +1344,7 @@ html.app-android {
   font-size: clamp(40px, 5.5vw, 56px);
   line-height: 1;
   letter-spacing: -0.055em;
+  text-wrap: balance;
 }
 
 /* clamp() reste à 40 px jusqu'à 727 px de large : pas d'interlettrage serré tant que le titre ne dépasse pas 40 px. */
@@ -1355,6 +1360,13 @@ html.app-android {
     font-size: 32px;
     letter-spacing: -0.022em;
     line-height: 38px;
+  }
+
+  /* Un nom de fichier n'a pas d'espaces où couper : une ligne. */
+  .page-head .file-view-title h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }}
 
 .page-head h1 + p {
@@ -1369,6 +1381,10 @@ html.app-android {
     align-items: baseline;
     gap: 0 16px;
     min-width: 0;
+  }
+
+  .journal-head .back-link {
+    margin-right: 100%; /* seul sur sa ligne, au-dessus du titre */
   }}
 
 /* Message flash : confirme une action après une redirection, puis s'efface (app.js). */
@@ -2000,6 +2016,17 @@ select:focus-visible,
     opacity: 1;
   }}
 
+@property --chips-fondu {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes chips-fondu {
+  from { --chips-fondu: 32px; }
+  to { --chips-fondu: 0px; }
+}
+
 /* Sur téléphone, les filtres (tags des notes et des fichiers, sortes de la
    corbeille) tiennent sur une ligne qui défile de côté : quinze tags sur
    plusieurs lignes prenaient la moitié de l'écran avant la première note.
@@ -2018,6 +2045,17 @@ select:focus-visible,
 
   .chips:not(.board-filters)::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Une puce coupée au bord s'efface : la rangée continue. Rien quand tout tient (la chronologie n'existe pas) ni au
+     bout. Sans animation-timeline, ou animations réduites : la rangée sans fondu. */
+  @supports (animation-timeline: scroll()) {
+    .chips:not(.board-filters) {
+      mask-image: linear-gradient(90deg, #000 calc(100% - var(--chips-fondu)), transparent);
+      animation: chips-fondu linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: calc(100% - 32px) 100%;
+    }
   }
 
   .chips:not(.board-filters) > .chip {
@@ -4725,9 +4763,16 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 /* Le nom reste entier : ce qui ne tient pas à côté passe dessous. */
-.space-archived-row .space-name {
+.space-archived-row > :is(.space-name, .annuaire-qui) {
   flex: 1 0 auto;
   max-width: 100%;
+}
+
+/* Téléphone : le nom et son @nom, puis les boutons, dans le même ordre pour chaque personne. */
+@media (max-width: 860px) {
+  .space-archived-row > .annuaire-qui {
+    flex-basis: 100%;
+  }
 }
 
 .moment-form {
@@ -5213,6 +5258,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   line-height: 1.1;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+  /* Le titre entier est dans le champ « Titre », juste dessous. */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .task-detail-title + .hint {
@@ -5986,6 +6036,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 /* Page à lire (lecture seule) : le titre entier, sur autant de lignes qu'il faut. */
 h1.note-title {
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 input.note-title[type="text"],
@@ -8689,6 +8740,34 @@ input.note-title[type="text"],
   font: 400 14px/20px var(--font-ui);
 }
 
+/* Rail ouvert : la barre se resserre et « Relire » garde son icône (son nom reste pour le lecteur d'écran). */
+@media (min-width: 861px) {
+  .cal-head {
+    container: cal-tete / inline-size;
+  }
+
+  @container cal-tete (max-width: 890px) {
+    .cal-head > .toolbar {
+      column-gap: 8px;
+    }
+
+    .cal-head > .toolbar .btn {
+      position: relative;
+      padding: 0 12px;
+    }
+
+    .cal-head > .toolbar > form > .btn {
+      width: var(--control);
+      padding: 0;
+    }
+
+    .cal-head > .toolbar > form > .btn > span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -9291,16 +9370,21 @@ html:has(.cal-rendre) {
     display: none;
   }
 
-  /* Premier jour de la grille : l'aile dépasse sur la colonne des heures (z-index 3). */
-  .cal-hours + .cal-col > .nowline {
+  /* L'heure va dans la colonne des heures, quel que soit le jour : placée depuis .cal-scroll, à la hauteur du trait
+     (ni le jour ni le trait ne sont positionnés). Au-dessus de cette colonne (z-index 3), comme l'aile du premier jour. */
+  .cal-col.is-today,
+  .cal-col > .nowline {
+    position: static;
+  }
+
+  .cal-col > .nowline {
     z-index: 3;
   }
 
   .nowline > .aile {
     position: absolute;
-    top: -12px;
-    left: -12px;
     display: block;
+    margin: -12px 0 0 -12px;
     width: 22px;
     height: 22px;
     filter: drop-shadow(0 0 1.5px var(--bg)) drop-shadow(0 0 1.5px var(--bg));
@@ -9308,15 +9392,16 @@ html:has(.cal-rendre) {
 
   .nowline > .nowline-h {
     position: absolute;
-    top: -18px;
-    right: 4px;
+    left: 0;
     display: block;
-    padding: 0 3px;
-    border-radius: 3px;
-    background: color-mix(in oklab, var(--bg) 80%, transparent);
+    width: calc(var(--gutter) - 1px);
+    margin-top: -8px;
+    padding-right: 12px;
+    background: var(--surface);
     color: var(--accent-g);
     font: 600 11px/14px var(--font-ui);
     font-variant-numeric: tabular-nums;
+    text-align: right;
   }}
 
 .cal-empty,
@@ -9776,7 +9861,13 @@ html:has(.cal-rendre) {
 }
 
 .tab-choice:has(input:disabled) {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-3);
   cursor: not-allowed;
+}
+
+.tab-choice:has(input:disabled) :is(.i, input) {
   opacity: 0.5;
 }
 
@@ -10503,6 +10594,7 @@ ol.setup-hint {
 
 .depart-t h3 {
   margin: 0;
+  text-wrap: balance;
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.35;
@@ -11516,13 +11608,23 @@ ol.setup-hint {
   --pill: light-dark(color-mix(in srgb, var(--text) 8%, transparent), color-mix(in srgb, var(--tel-bg) 75%, transparent));
 }
 
-@supports (font: -apple-system-body) {
+@media (max-width: 860px) {
+  @supports (font: -apple-system-body) {
+    :root {
+      --f-body: -apple-system-body;
+      --f-head: -apple-system-headline;
+      --f-sub: -apple-system-subheadline;
+      --f-foot: -apple-system-footnote;
+    }
+  }
+}
+
+/* Ordinateur : Inter partout, aussi dans ce qui est écrit d'abord pour le téléphone (Révisions, Messages). */
+@media (min-width: 861px) {
   :root {
-    --f-body: -apple-system-body;
-    --f-head: -apple-system-headline;
-    --f-sub: -apple-system-subheadline;
-    --f-foot: -apple-system-footnote;
-  }}
+    --font-sys: var(--font-ui);
+  }
+}
 
 /* Accent sur du verre : un peu plus soutenu que l'accent, pour rester lisible sur un fond chargé. */
 :root,
@@ -11862,7 +11964,11 @@ ol.setup-hint {
 
 .sheet-head b {
   outline: none;
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--text);
   font: 600 17px/22px var(--font-sys);
 }
@@ -11886,6 +11992,7 @@ ol.setup-hint {
 }
 
 .meme-nom .sheet-head b {
+  display: block;
   margin-bottom: 4px;
 }
 
@@ -12329,7 +12436,7 @@ ol.setup-hint {
     font: 400 15px/21px var(--font-sys);
   }
 
-  .mnav-t h1:only-child {
+  .mnav-t h1:is(:only-child, :has(+ span:empty)) {
     margin-top: 10px;
     font: 600 17px/22px var(--font-sys);
   }
@@ -14362,7 +14469,8 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 /* « Passer la visite » : un lien discret, à gauche des deux boutons. */
 .tour-skip {
   margin-right: auto;
-  padding: 8px 0;
+  min-height: var(--control);
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text-2);
@@ -15294,10 +15402,15 @@ ol.month-grid {
 }
 /* Mon école (src/annuaire.rs) : une ligne par personne, qui passe sur deux
    lignes sur téléphone. */
+.settings.annuaire { max-width: 960px; } /* une personne et ses boutons sur une ligne */
 .annuaire-recherche { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .annuaire-recherche .field { flex: 1 1 220px; }
 .annuaire-recherche .hint { flex-basis: 100%; }
 .annuaire-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; }
+@media (min-width: 861px) {
+  /* Sans place, « Signaler ou bloquer » passe dessous, à droite sous les autres boutons. */
+  .annuaire-ligne > a.btn { margin-left: auto; }
+}
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }
 .annuaire-inviter { display: flex; align-items: center; gap: 8px; }
@@ -15393,6 +15506,32 @@ html {
     content: "";
     position: absolute;
     inset: -4px -2px;
+  }
+
+  .folder-chip::after {
+    inset-block: -14px -6px; /* le champ des étiquettes est juste dessous */
+  }
+
+  .segmented > :is(a, button),
+  .legal > p:first-child > a {
+    position: relative;
+  }
+
+  .segmented > :is(a, button)::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  .legal > p:first-child > a::after {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+
+  .note-meta .tag-add input {
+    height: 44px;
+    margin-block: -10px;
   }
 
   .tag-removable button::after {
@@ -16314,7 +16453,7 @@ html {
   }
 
   .tab-choice:has(input:disabled) {
-    opacity: 0.4;
+    color: var(--text-3);
   }
 
   .tab-choice > .i {
@@ -16764,9 +16903,14 @@ html {
   }
 
   .file-section .file-meta > .tag {
+    display: block;
+    max-width: 100%;
     height: auto;
+    margin: 0;
     padding: 0;
+    overflow: hidden;
     background: none;
+    text-overflow: ellipsis;
   }
 }
 
@@ -16991,6 +17135,13 @@ html {
 
   .dash-option + .dash-option {
     border-top: 0.7px solid var(--sep);
+  }
+
+  /* Petit téléphone : le nom d'un widget prend la place de son icône, sinon il passe sous « S ». */
+  @media (max-width: 359px) {
+    .dash-option > .space-badge {
+      display: none;
+    }
   }
 
   .dash-option-name strong {
@@ -18038,6 +18189,11 @@ html {
   /* Le « + » reste à droite quand « Aujourd'hui » n'est pas là. */
   .bar-cal > .gbtn-big {
     margin-left: auto;
+  }
+
+  .bar-cal > .gbtn-txt {
+    height: 48px;
+    border-radius: 24px;
   }
 
   /* « Aujourd'hui », « Groupe » et « + » : une ligne, même à la plus grande taille. */
@@ -19586,6 +19742,10 @@ li > .msg-boutons {
     margin: 4px 4px 0;
     font: 700 30px/36px var(--font-sys);
     letter-spacing: -0.02em;
+  }
+
+  .dash .ios-head > .personnes {
+    margin-left: 4px;
   }
 
   .dash.editing .dash-ios-date {
