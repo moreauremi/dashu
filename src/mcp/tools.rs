@@ -1255,7 +1255,7 @@ async fn run(
         "creer_dossier" => to_value(api::folder_create(&state.db, user, args(arguments)?).await?),
         "modifier_dossier" => {
             let edit: WithId<api::FolderChanges> = args(arguments)?;
-            to_value(api::folder_update(&state.db, user, edit.id, edit.rest).await?)
+            to_value(api::folder_update(state, user, edit.id, edit.rest).await?)
         }
         "supprimer_dossier" => {
             let ById { id } = args(arguments)?;

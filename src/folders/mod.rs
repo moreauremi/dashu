@@ -842,7 +842,7 @@ pub(crate) async fn move_to(
     tx.commit().await?;
     // Les images que ses notes affichent, rangées ailleurs dans l'ancien
     // espace, les suivent (SPEC, « Parcours et espaces »).
-    let mut carried = 0;
+    let (mut carried, mut restent) = (0, 0);
     if target.id != folder.space_id {
         for folder_id in std::iter::once(id).chain(subs.iter().copied()) {
             for note in sqlx::query_scalar!(
@@ -852,7 +852,7 @@ pub(crate) async fn move_to(
             .fetch_all(db)
             .await?
             {
-                carried += crate::notes::carry_images(
+                let (suivent, laissees) = crate::notes::carry_images(
                     state,
                     user,
                     note,
@@ -861,6 +861,8 @@ pub(crate) async fn move_to(
                     Some(folder_id),
                 )
                 .await?;
+                carried += suivent;
+                restent += laissees;
             }
         }
     }
@@ -873,6 +875,10 @@ pub(crate) async fn move_to(
         0 => {}
         1 => message.push_str(" · 1 image de ses notes le suit"),
         n => message.push_str(&format!(" · {n} images de ses notes le suivent")),
+    }
+    if restent > 0 {
+        message.push_str(" · ");
+        message.push_str(&crate::notes::images_restees(restent));
     }
     Ok(Moved::Done(message))
 }

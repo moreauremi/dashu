@@ -7,8 +7,10 @@
 use crate::common::{
     ALICE, BOB, Client, TestApp, decrypt, device, fake_service, subscription, token,
 };
+use crate::tableaux::creer;
 use axum::http::{Method, StatusCode};
-use dashu::{tools, worker};
+use dashu::files::quota;
+use dashu::tools::{self, worker};
 use serde_json::json;
 
 const CLAIRE: &str = "claire@example.test";
@@ -250,6 +252,12 @@ async fn un_groupe_dont_le_createur_deborde_ne_recoit_plus_de_fichier() {
     )
     .await;
     ranger(&mut bob, "notes", note, ecole).await;
+    assert!(
+        bob.get("/files")
+            .await
+            .body
+            .contains("1 image est restée dans l&#39;ancien espace, faute de place")
+    );
     assert_eq!(
         nombre(
             &app,
@@ -385,17 +393,174 @@ async fn vider_efface_ce_qu_un_ancien_membre_a_jete_jamais_ce_qu_un_membre_a_jet
     let slug = "/settings/trash/empty";
     claire
         .with_header("x-espace", "perso")
-        .post(slug, &[])
+        .post(slug, &[("annonce", "1")])
         .await;
     assert_eq!(nombre(&app, reste).await, 2);
+
+    // La page d'Alice, ouverte avant le départ de Bob, annonçait 1 : rien ne part.
+    assert!(page.contains(r#"name="annonce" value="2""#), "{page}");
+    for avant in [&[("annonce", "1")][..], &[]] {
+        let r = alice
+            .with_header("x-espace", "ecole")
+            .post(slug, avant)
+            .await;
+        assert_eq!(nombre(&app, reste).await, 2);
+        let page = alice.follow(r).await.body;
+        assert!(page.contains("la corbeille a changé"), "{page}");
+    }
     let encore = fichier(&app, CLAIRE, ecole, "claire2.txt", 10, false).await;
     claire.post(&format!("/files/{encore}/delete"), &[]).await;
-    alice.with_header("x-espace", "ecole").post(slug, &[]).await;
+    alice
+        .with_header("x-espace", "ecole")
+        .post(slug, &[("annonce", "2")])
+        .await;
     let garde: Vec<i64> = sqlx::query_scalar("SELECT id FROM files")
         .fetch_all(&app.state.db)
         .await
         .unwrap();
     assert_eq!(garde, [encore], "seul reste ce que Claire a jeté");
+}
+
+/// Jeté par un ancien membre, mais à un membre encore là, seul ou dans un dossier
+/// mélangé : « Vider » le laisse.
+#[tokio::test]
+async fn vider_laisse_ce_qui_est_a_un_membre_present() {
+    let (app, mut alice, mut bob, ecole) = groupe().await;
+    let mut claire = app.logged_in(CLAIRE).await;
+    let (bob_id, claire_id) = (app.user_id(BOB).await, app.user_id(CLAIRE).await);
+    sql(
+        &app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, parent_id, name, created_at) VALUES
+               (900, {bob_id}, {ecole}, NULL, 'Mixte', 0), (901, {bob_id}, {ecole}, NULL, 'De Bob', 0),
+               (902, {bob_id}, {ecole}, NULL, 'Dossier de Claire dedans', 0),
+               (903, {claire_id}, {ecole}, 902, 'Dessous', 0),
+               (904, {bob_id}, {ecole}, NULL, 'Note de Claire dedans', 0);"
+        ),
+    )
+    .await;
+    let seul = fichier(&app, CLAIRE, ecole, "seul.txt", 10, false).await;
+    let melange = fichier(&app, CLAIRE, ecole, "melange.txt", 10, false).await;
+    let voisin = fichier(&app, BOB, ecole, "voisin.txt", 10, false).await;
+    let a_bob = fichier(&app, BOB, ecole, "a-bob.txt", 10, false).await;
+    let a_alice = fichier(&app, ALICE, ecole, "a-alice.txt", 10, false).await;
+    let creee = claire.post("/notes", &[]).await;
+    let note = creee.location().rsplit('/').next().unwrap().to_string();
+    sql(
+        &app,
+        &format!(
+            "UPDATE files SET folder_id = 900 WHERE id IN ({melange}, {voisin});
+             UPDATE files SET folder_id = 901 WHERE id = {a_bob};
+             UPDATE notes SET space_id = {ecole}, folder_id = 904 WHERE id = {note};"
+        ),
+    )
+    .await;
+    let de_claire = creer(&mut claire, ecole, "Schéma de Claire").await;
+    let d_alice = creer(&mut alice, ecole, "Schéma d'Alice").await;
+    for chemin in [
+        format!("/files/{seul}/delete"),
+        format!("/files/{a_alice}/delete"),
+        "/folders/900/delete".into(),
+        "/folders/901/delete".into(),
+        "/folders/902/delete".into(),
+        "/folders/904/delete".into(),
+        format!("/tableaux/{de_claire}/supprimer"),
+        format!("/tableaux/{d_alice}/supprimer"),
+    ] {
+        let r = alice.post(&chemin, &[]).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{chemin} : {}", r.body);
+    }
+    for table in ["notes", "files", "folders", "tableaux"] {
+        sql(
+            &app,
+            &format!("UPDATE {table} SET deleted_by = {bob_id} WHERE deleted_at IS NOT NULL"),
+        )
+        .await;
+    }
+    bob.post(&format!("/settings/spaces/{ecole}/leave"), &[])
+        .await;
+
+    // Partent : le dossier et le fichier de Bob, le fichier et le tableau d'Alice.
+    let page = alice.get("/e/ecole/files?dossier=corbeille").await.body;
+    assert!(
+        page.contains("3 éléments supprimés par d'anciens membres seront effacés"),
+        "{page}"
+    );
+    assert!(page.contains("5 autres éléments restent."), "{page}");
+    alice
+        .with_header("x-espace", "ecole")
+        .post("/settings/trash/empty", &[("annonce", "3")])
+        .await;
+    for (requete, attendu) in [
+        (
+            "SELECT group_concat(id) FROM (SELECT id FROM files ORDER BY id)",
+            format!("{seul},{melange},{voisin}"),
+        ),
+        (
+            "SELECT group_concat(id) FROM (SELECT id FROM folders WHERE id >= 900 ORDER BY id)",
+            "900,902,903,904".into(),
+        ),
+        ("SELECT group_concat(id) FROM notes", note),
+        (
+            "SELECT group_concat(id) FROM tableaux",
+            de_claire.to_string(),
+        ),
+    ] {
+        let garde: String = sqlx::query_scalar(requete)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        assert_eq!(garde, attendu, "{requete}");
+    }
+}
+
+/// Partir, revenir et recommencer ne fait pas grossir le total gardé.
+#[tokio::test]
+async fn partir_et_revenir_ne_donne_pas_de_place() {
+    let (app, _alice, mut bob, ecole) = groupe().await;
+    let perso = app.space_id(BOB, "perso").await;
+    let bob_id = app.user_id(BOB).await;
+    sql(
+        &app,
+        &format!("UPDATE users SET quota_bytes = 10000 WHERE id = {bob_id}"),
+    )
+    .await;
+    let mut dernier = 0;
+    for tour in 0..6 {
+        // Un envoi dans Perso, s'il a la place (la règle des envois).
+        let place = quota::usage(&app.state.db, bob_id, 0).await.unwrap();
+        if place.fits(10_000) {
+            dernier = fichier(&app, BOB, perso, &format!("tour-{tour}"), 10_000, false).await;
+        }
+        if tour > 0 {
+            app.share_space(ALICE, "ecole", BOB).await;
+        }
+        ranger(&mut bob, "files", dernier, ecole).await;
+        let r = bob
+            .post(&format!("/settings/spaces/{ecole}/leave"), &[])
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "tour {tour}");
+    }
+    assert_eq!(espace_de(&app, dernier).await, perso);
+    assert_eq!(nombre(&app, "SELECT sum(size) FROM files").await, 20_000);
+}
+
+/// D'un groupe à un autre du même créateur, rien ne change de compte : permis même
+/// au-dessus du plafond. Depuis Perso, non.
+#[tokio::test]
+async fn un_createur_qui_deborde_range_entre_ses_groupes() {
+    let (app, mut alice, _bob, ecole) = groupe().await;
+    app.share_space(ALICE, "entreprise", BOB).await;
+    let (perso, entreprise) = (
+        app.space_id(ALICE, "perso").await,
+        app.space_id(ALICE, "entreprise").await,
+    );
+    let du_groupe = fichier(&app, ALICE, ecole, "groupe.txt", 9_000, false).await;
+    let a_elle = fichier(&app, ALICE, perso, "perso.txt", 2_000, false).await;
+    ranger(&mut alice, "files", du_groupe, entreprise).await;
+    assert_eq!(espace_de(&app, du_groupe).await, entreprise);
+    ranger(&mut alice, "files", a_elle, entreprise).await;
+    assert_eq!(espace_de(&app, a_elle).await, perso);
 }
 
 #[tokio::test]

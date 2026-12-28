@@ -158,9 +158,8 @@ pub(crate) fn defaut(state: &AppState) -> u64 {
 }
 
 /// Refuse un fichier de plus dans un groupe dont le créateur dépasse déjà son
-/// plafond, à lui comme aux membres : sinon des membres qui déposent puis partent
-/// y empileraient sans fin. Rien pour un espace sans membre. À appeler dans la
-/// transaction qui range le fichier.
+/// plafond, à lui comme aux membres, et à un membre qui dépasse le sien : le total
+/// gardé reste borné. Rien pour un espace sans membre. À appeler dans la transaction qui range le fichier.
 pub(crate) async fn arrivee(
     db: &mut SqliteConnection,
     user: i64,
@@ -177,15 +176,20 @@ pub(crate) async fn arrivee(
     let Some(createur) = createur else {
         return Ok(());
     };
-    let usage = usage(&mut *db, createur, default).await?;
-    if usage.room() >= 0 {
-        return Ok(());
+    let place = usage(&mut *db, createur, default).await?;
+    if place.room() >= 0 {
+        let sienne = usage(&mut *db, user, default).await?;
+        return if sienne.room() >= 0 {
+            Ok(())
+        } else {
+            Err(sienne.full())
+        };
     }
     Err(AppError::TooLarge(if createur == user {
         format!(
             "Tu dépasses ta place : {} utilisés sur {}. Pour ajouter des fichiers dans ce groupe, supprime-en (Réglages › Données montre où ils sont), puis vide la corbeille.",
-            size_label(usage.used),
-            size_label(usage.cap)
+            size_label(place.used),
+            size_label(place.cap)
         )
     } else {
         "Ce groupe n'a plus de place pour de nouveaux fichiers. Préviens la personne qui l'a créé : elle peut en libérer.".into()
@@ -195,7 +199,9 @@ pub(crate) async fn arrivee(
 /// Avant de ranger ces fichiers dans l'espace `vers` : [`arrivee`], puis la
 /// place de chaque personne chez qui ils se mettent à compter (sortis de
 /// Temporaire, ou d'un espace où ils comptaient chez une autre). Rien à vérifier
-/// pour ceux qui y sont déjà. À appeler dans la transaction qui les range.
+/// pour ceux qui y sont déjà, ni [`arrivee`] pour ceux qui passent d'un groupe à
+/// un autre du même créateur sans changer de compte. À appeler dans la
+/// transaction qui les range.
 pub(crate) async fn deplacement(
     db: &mut SqliteConnection,
     user: i64,
@@ -203,15 +209,16 @@ pub(crate) async fn deplacement(
     vers: i64,
     default: u64,
 ) -> Result<(), AppError> {
-    // (chez qui il comptera, chez qui il compte, taille) : la règle de
-    // [`fichiers_comptes`], fichier par fichier.
-    let fichiers: Vec<(i64, Option<i64>, i64)> = sqlx::query_as(
+    // (chez qui il comptera, chez qui il compte, taille, déjà dans un groupe du
+    // même créateur) : la règle de [`fichiers_comptes`], fichier par fichier.
+    let fichiers: Vec<(i64, Option<i64>, i64, bool)> = sqlx::query_as(
         "SELECT CASE WHEN EXISTS (SELECT 1 FROM space_access WHERE space_id = v.id AND user_id = f.user_id)
                      THEN f.user_id ELSE v.user_id END,
                 CASE WHEN f.expires_at IS NOT NULL THEN NULL
                      WHEN EXISTS (SELECT 1 FROM space_access WHERE space_id = d.id AND user_id = f.user_id)
                      THEN f.user_id ELSE d.user_id END,
-                f.size
+                f.size,
+                d.user_id = v.user_id AND EXISTS (SELECT 1 FROM space_members WHERE space_id = d.id)
            FROM files f JOIN spaces d ON d.id = f.space_id JOIN spaces v ON v.id = ?2
           WHERE f.id IN (SELECT value FROM json_each(?1))
             AND (f.space_id <> v.id OR f.expires_at IS NOT NULL)",
@@ -220,12 +227,14 @@ pub(crate) async fn deplacement(
     .bind(vers)
     .fetch_all(&mut *db)
     .await?;
-    if fichiers.is_empty() {
-        return Ok(());
+    if fichiers
+        .iter()
+        .any(|&(apres, avant, _, du_createur)| !du_createur || avant != Some(apres))
+    {
+        arrivee(db, user, vers, default).await?;
     }
-    arrivee(db, user, vers, default).await?;
     let mut en_plus: BTreeMap<i64, i64> = BTreeMap::new();
-    for (apres, avant, size) in fichiers {
+    for (apres, avant, size, _) in fichiers {
         if avant != Some(apres) {
             *en_plus.entry(apres).or_default() += size;
         }

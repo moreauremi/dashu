@@ -5,7 +5,7 @@
 //! définitivement (avec confirmation), vider : sur le site seulement.
 //! L'ancienne adresse, `/settings/trash`, y mène.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use askama::Template;
 use axum::extract::{Path, State};
@@ -143,11 +143,31 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
     for (space, membre) in lignes {
         a_moi.entry(space).or_default().extend(membre);
     }
+    // Les opérations qui ont emporté, dans ces espaces, un élément d'un membre
+    // encore là : « Vider » les laisse, même jetées par un ancien membre.
+    let mixtes: HashSet<i64> = sqlx::query_scalar(
+        "SELECT n.trash_op FROM spaces c JOIN notes n ON n.space_id = c.id
+           JOIN space_members m ON m.space_id = c.trash_of AND m.user_id = n.user_id
+          WHERE c.user_id = ?1 AND n.trash_op IS NOT NULL
+         UNION
+         SELECT f.trash_op FROM spaces c JOIN files f ON f.space_id = c.id
+           JOIN space_members m ON m.space_id = c.trash_of AND m.user_id = f.user_id
+          WHERE c.user_id = ?1 AND f.trash_op IS NOT NULL
+         UNION
+         SELECT d.trash_op FROM spaces c JOIN folders d ON d.space_id = c.id
+           JOIN space_members m ON m.space_id = c.trash_of AND m.user_id = d.user_id
+          WHERE c.user_id = ?1 AND d.trash_op IS NOT NULL",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    let present = |space: i64, qui: Option<i64>| {
+        qui.is_some_and(|qui| a_moi.get(&space).is_some_and(|m| m.contains(&qui)))
+    };
     let ancien = |space: i64, by: Option<i64>| {
-        by != Some(user)
-            && a_moi
-                .get(&space)
-                .is_some_and(|membres| by.is_none_or(|by| !membres.contains(&by)))
+        by != Some(user) && a_moi.contains_key(&space) && !present(space, by)
     };
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
@@ -195,7 +215,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
             via: row.via.unwrap_or_else(|| super::VIA_SITE.to_string()),
             deleted_at: row.deleted_at,
             contents,
-            ancien: ancien(row.space_id, row.by),
+            ancien: ancien(row.space_id, row.by) && row.op.is_some_and(|op| !mixtes.contains(&op)),
             ferme: row.op.is_some_and(|op| gardes.get(&op) == Some(&true)),
             garde: row.op.is_some_and(|op| gardes.contains_key(&op)),
         });
@@ -222,7 +242,7 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
                 via: t.deleted_via.unwrap_or_else(|| super::VIA_SITE.to_string()),
                 deleted_at: t.deleted_at,
                 contents: String::new(),
-                ancien: ancien(t.space_id, t.deleted_by),
+                ancien: ancien(t.space_id, t.deleted_by) && !present(t.space_id, t.created_by),
                 ferme: false,
                 garde: t.garde,
             });
@@ -417,6 +437,8 @@ fn kind_of(key: &str) -> AppResult<Kind> {
 pub struct BackForm {
     /// Page où revenir (la corbeille, filtre compris).
     next: Option<String>,
+    /// « Vider » : le nombre d'éléments annoncé par la confirmation.
+    annonce: Option<usize>,
 }
 
 fn back(form: &BackForm) -> &str {
@@ -498,12 +520,17 @@ pub async fn empty(
 ) -> AppResult<Response> {
     // Ce que montre la corbeille ouverte (l'espace de l'onglet, ou tout
     // depuis Perso), et seulement ce que « Vider » efface.
-    let mut count = 0;
-    for entry in visible(&ctx, &state.db).await? {
-        if entry.a_vider(ctx.user.id) {
-            super::erase(&state, ctx.user.id, entry.kind, entry.id).await?;
-            count += 1;
-        }
+    let mut a_vider = visible(&ctx, &state.db).await?;
+    a_vider.retain(|entry| entry.a_vider(ctx.user.id));
+    let count = a_vider.len();
+    // Un départ ou une autre page ouverte a pu changer le nombre confirmé.
+    if count > 0 && form.annonce != Some(count) {
+        ctx.flash_error("Rien n'a été effacé : la corbeille a changé depuis que tu l'as ouverte. Relis ce qu'elle contient, puis recommence.")
+            .await?;
+        return Ok(see_other(back(&form)));
+    }
+    for entry in a_vider {
+        super::erase(&state, ctx.user.id, entry.kind, entry.id).await?;
     }
     ctx.flash_ok(match count {
         0 => "Rien à vider : la corbeille ne contient rien que tu aies supprimé".to_string(),

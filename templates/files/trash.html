@@ -72,6 +72,7 @@
     {% if mine > 0 %}
     <form class="trash-foot" method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if anciens == 0 %}{% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %}{% else if mine == 1 %}1 élément supprimé par un ancien membre sera effacé{% else if anciens == mine %}{{ mine }} éléments supprimés par d'anciens membres seront effacés{% else %}{{ mine }} éléments, dont {{ anciens }} supprimé{% if anciens > 1 %}s{% endif %} par d'anciens membres, seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 autre élément reste.{% else if others > 1 %} {{ others }} autres éléments restent.{% endif %}">
       <input type="hidden" name="next" value="{{ here }}">
+      <input type="hidden" name="annonce" value="{{ mine }}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Vider la corbeille</button>
     </form>
     {% endif %}

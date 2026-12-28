@@ -834,15 +834,16 @@ pub(crate) async fn update_folder(
     payload: Result<Json<FolderChanges>, JsonRejection>,
 ) -> ApiResult<Json<FolderOut>> {
     let Json(changes) = payload?;
-    Ok(Json(folder_update(&state.db, &user, id, changes).await?))
+    Ok(Json(folder_update(&state, &user, id, changes).await?))
 }
 
 pub(crate) async fn folder_update(
-    db: &SqlitePool,
+    state: &AppState,
     user: &ApiUser,
     id: i64,
     changes: FolderChanges,
 ) -> ApiResult<FolderOut> {
+    let db = &state.db;
     let folder = folders::find(db, user.id, id)
         .await?
         .ok_or_else(|| ApiError::not_found("dossier"))?;

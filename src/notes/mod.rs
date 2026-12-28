@@ -1117,7 +1117,8 @@ pub async fn move_to_space(
     axum::Form(form): axum::Form<MoveForm>,
 ) -> AppResult<Response> {
     let folder = folders::parse_id(form.folder_id.as_deref())?;
-    let (target, folder, carried) = ranger(&ctx, &state, id, form.space_id, folder).await?;
+    let (target, folder, carried, restent) =
+        ranger(&ctx, &state, id, form.space_id, folder).await?;
     let mut message = match folder {
         Some(_) => format!(
             "Note rangée dans {}",
@@ -1130,6 +1131,10 @@ pub async fn move_to_space(
         1 => message.push_str(" · 1 image la suit"),
         n => message.push_str(&format!(" · {n} images la suivent")),
     }
+    if restent > 0 {
+        message.push_str(" · ");
+        message.push_str(&images_restees(restent));
+    }
     ctx.flash_ok(message).await?;
     Ok(see_other(match form.next.as_deref() {
         Some(next) => web::local_path(Some(next)),
@@ -1138,14 +1143,14 @@ pub async fn move_to_space(
 }
 
 /// Range la note dans un espace et un dossier de cet espace. Rend l'espace, le
-/// dossier et le nombre d'images qui l'ont suivie.
+/// dossier, le nombre d'images qui l'ont suivie et de celles restées faute de place.
 async fn ranger<'a>(
     ctx: &'a Ctx,
     state: &AppState,
     id: i64,
     space_id: i64,
     folder: Option<i64>,
-) -> AppResult<(&'a crate::spaces::Space, Option<i64>, usize)> {
+) -> AppResult<(&'a crate::spaces::Space, Option<i64>, usize, usize)> {
     // L'espace cible doit appartenir à l'utilisateur, le dossier à cet espace.
     let target = ctx.space_by_id(space_id).ok_or(AppError::NotFound)?;
     let mut tx = verrou::ecrire(&state.db, ctx.user.id, Element::Note(id)).await?;
@@ -1174,8 +1179,16 @@ async fn ranger<'a>(
         return Err(AppError::NotFound);
     }
     tx.commit().await?;
-    let carried = carry_images(state, ctx.user.id, id, from, target.id, folder).await?;
-    Ok((target, folder, carried))
+    let (carried, restent) = carry_images(state, ctx.user.id, id, from, target.id, folder).await?;
+    Ok((target, folder, carried, restent))
+}
+
+/// « 2 images sont restées dans l'ancien espace, faute de place »
+pub(crate) fn images_restees(n: usize) -> String {
+    match n {
+        1 => "1 image est restée dans l'ancien espace, faute de place".into(),
+        n => format!("{n} images sont restées dans l'ancien espace, faute de place"),
+    }
 }
 
 /// Les fichiers de dashu qu'une note affiche ou cite : les identifiants des
@@ -1207,7 +1220,7 @@ pub fn attachments(body: &str) -> Vec<i64> {
 /// qu'aucune autre note de cet espace ne l'affiche ; il va dans le dossier
 /// de la note. Le fichier d'un autre membre ne bouge pas, ni celui qui n'a pas
 /// la place d'arriver (la note, elle, se range toujours). Rend le nombre de
-/// fichiers déplacés.
+/// fichiers déplacés, puis de ceux restés faute de place.
 pub(crate) async fn carry_images(
     state: &AppState,
     user: i64,
@@ -1215,10 +1228,10 @@ pub(crate) async fn carry_images(
     from: i64,
     to: i64,
     folder: Option<i64>,
-) -> AppResult<usize> {
+) -> AppResult<(usize, usize)> {
     let db = &state.db;
     if from == to {
-        return Ok(0);
+        return Ok((0, 0));
     }
     let body = sqlx::query_scalar!("SELECT body_md FROM notes WHERE id = ?", note)
         .fetch_optional(db)
@@ -1227,7 +1240,7 @@ pub(crate) async fn carry_images(
     let body = cle::cle().texte(note, &body)?;
     let wanted = attachments(&body);
     if wanted.is_empty() {
-        return Ok(0);
+        return Ok((0, 0));
     }
     // Ce que les autres notes de l'espace de départ affichent reste.
     let mut kept = Vec::new();
@@ -1241,7 +1254,7 @@ pub(crate) async fn carry_images(
     {
         kept.extend(attachments(&cle::cle().texte(other.id, &other.body_md)?));
     }
-    let mut carried = 0;
+    let (mut carried, mut restent) = (0, 0);
     for id in wanted.into_iter().filter(|id| !kept.contains(id)) {
         let here = sqlx::query_scalar!(
             r#"SELECT id AS "id!" FROM files WHERE id = ? AND space_id = ? AND expires_at IS NULL"#,
@@ -1253,12 +1266,13 @@ pub(crate) async fn carry_images(
         if here.is_some() {
             match crate::files::move_into(state, user, id, to, folder).await {
                 Ok(_) => carried += 1,
-                Err(AppError::Protege(_) | AppError::TooLarge(_)) => {}
+                Err(AppError::Protege(_)) => {}
+                Err(AppError::TooLarge(_)) => restent += 1,
                 Err(error) => return Err(error),
             }
         }
     }
-    Ok(carried)
+    Ok((carried, restent))
 }
 
 /// Le sélecteur « Dossier » de l'éditeur, à côté des tags.
@@ -1375,7 +1389,12 @@ pub async fn set_folder(
     let folder = folders::parse_id(form.folder_id.as_deref())?;
     let (space, folder) = match form.space_id {
         Some(space) => {
-            let (space, folder, _) = ranger(&ctx, &state, id, space, folder).await?;
+            let (space, folder, _, restent) = ranger(&ctx, &state, id, space, folder).await?;
+            // raccourci : dit à la prochaine page, le sélecteur n'a pas où l'écrire.
+            if restent > 0 {
+                ctx.flash_error(format!("Note rangée · {}", images_restees(restent)))
+                    .await?;
+            }
             (space.id, folder)
         }
         None => file_in_folder(&state.db, ctx.user.id, id, folder).await?,
