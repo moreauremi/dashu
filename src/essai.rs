@@ -2,7 +2,7 @@
 //! lecture seule jusqu'à l'abonnement. **Tant que le paiement en ligne est
 //! fermé, l'essai ne finit pas** ([`termine`]) : Basic est gratuit (décision de
 //! Rémi du 28 déc. 2026). À l'ouverture, chacun reçoit au moins 30 jours
-//! (`abonnement::octroi_premier_allumage`).
+//! (`abonnement::prolonger_a_l_ouverture`).
 //!
 //! `users.essai_jusqu_au` : vide pour tout autre compte (ceux d'avant, ceux
 //! d'une école), qui ne sont donc jamais touchés. Passée cette date, **toute

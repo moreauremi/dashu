@@ -1318,19 +1318,35 @@ fn phrase_depart(n: i64, octets: i64, corbeille: i64) -> Option<String> {
         return None;
     }
     let taille = files::quota::size_label(octets);
+    // Tout est déjà dans la corbeille : son auteur peut encore l'y effacer.
+    if corbeille == n {
+        return Some(if n == 1 {
+            format!(
+                "Ton fichier ({taille}) est dans la corbeille du groupe et compte dans ta place jusqu'à son effacement. \
+                 Supprime-le définitivement dans la corbeille avant de partir si tu ne veux pas le laisser."
+            )
+        } else {
+            format!(
+                "Tes {n} fichiers ({taille}) sont dans la corbeille du groupe et comptent dans ta place jusqu'à leur effacement. \
+                 Supprime-les définitivement dans la corbeille avant de partir si tu ne veux pas les laisser."
+            )
+        });
+    }
     let dont = match corbeille {
         0 => String::new(),
         c => format!(", dont {c} dans la corbeille du groupe"),
     };
     Some(if n == 1 {
         format!(
-            "Ton fichier ({taille}{dont}) reste dans le groupe et compte toujours dans ta place. \
-             Supprime-le ou sors-le avant de partir si tu ne veux pas le laisser."
+            "Ton fichier ({taille}) reste dans le groupe et compte toujours dans ta place. \
+             Supprime-le ou sors-le avant de partir si tu ne veux pas le laisser. \
+             Supprimé, il compte jusqu'à ce que la corbeille du groupe soit vidée."
         )
     } else {
         format!(
             "Tes {n} fichiers ({taille}{dont}) restent dans le groupe et comptent toujours dans ta place. \
-             Supprime-les ou sors-les avant de partir si tu ne veux pas les laisser."
+             Supprime-les ou sors-les avant de partir si tu ne veux pas les laisser. \
+             Supprimés, ils comptent jusqu'à ce que la corbeille du groupe soit vidée."
         )
     })
 }

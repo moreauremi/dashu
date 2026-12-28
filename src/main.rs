@@ -133,6 +133,7 @@ async fn serve() -> anyhow::Result<()> {
     #[cfg(unix)]
     dashu::descripteurs::relever();
     let (config, pool) = Config::load(&env).await?;
+    dashu::abonnement::prolonger_a_l_ouverture(&pool, config.stripe.is_some()).await?;
     let bind_addr = config.bind_addr;
     if let Some(files) = &config.files {
         files::prepare_storage(files);

@@ -696,7 +696,8 @@ async fn confirmation_de_depart_dit_les_fichiers_du_membre() {
     fichier(&app, bob_id, space, "un.txt", 340 << 20).await;
     let un = bob.get(&page).await.body;
     assert!(
-        un.contains("Ton fichier (340 Mo) reste dans le groupe et compte toujours dans ta place.")
+        un.contains("Ton fichier (340 Mo) reste dans le groupe et compte toujours dans ta place. Supprime-le ou sors-le avant de partir si tu ne veux pas le laisser. Supprimé, il compte jusqu&#39;à ce que la corbeille du groupe soit vidée."),
+        "{un}"
     );
 
     // Trois fichiers dont un dans la corbeille du groupe : tous comptés, pas
@@ -707,7 +708,7 @@ async fn confirmation_de_depart_dit_les_fichiers_du_membre() {
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     let avec = bob.get(&page).await.body;
     assert!(
-        avec.contains("Tes 3 fichiers (342 Mo, dont 1 dans la corbeille du groupe) restent dans le groupe et comptent toujours dans ta place."),
+        avec.contains("Tes 3 fichiers (342 Mo, dont 1 dans la corbeille du groupe) restent dans le groupe et comptent toujours dans ta place. Supprime-les ou sors-les avant de partir si tu ne veux pas les laisser. Supprimés, ils comptent jusqu&#39;à ce que la corbeille du groupe soit vidée."),
         "{avec}"
     );
 
@@ -744,6 +745,44 @@ async fn confirmation_de_depart_dit_les_fichiers_du_membre() {
         .await
         .unwrap();
     assert_eq!(a.used, 5 << 20);
+}
+
+/// Tout est déjà dans la corbeille du groupe : la phrase dit de l'y effacer, et
+/// le membre le peut, même si c'est le propriétaire qui l'y a mis.
+#[tokio::test]
+async fn confirmation_de_depart_quand_tout_est_dans_la_corbeille() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let space = app.space_id(ALICE, "ecole").await;
+    let bob_id = app.user_id(BOB).await;
+    let page = format!("/settings/spaces/{space}/members");
+    let un = fichier(&app, bob_id, space, "un.txt", 1 << 20).await;
+    let deux = fichier(&app, bob_id, space, "deux.txt", 1 << 20).await;
+    alice.post(&format!("/files/{un}/delete"), &[]).await;
+    bob.post(&format!("/files/{deux}/delete"), &[]).await;
+    let corps = bob.get(&page).await.body;
+    assert!(
+        corps.contains("Tes 2 fichiers (2 Mo) sont dans la corbeille du groupe et comptent dans ta place jusqu&#39;à leur effacement. Supprime-les définitivement dans la corbeille avant de partir si tu ne veux pas les laisser."),
+        "{corps}"
+    );
+    let r = bob
+        .post(&format!("/settings/trash/fichier/{deux}/erase"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let corps = bob.get(&page).await.body;
+    assert!(
+        corps.contains("Ton fichier (1 Mo) est dans la corbeille du groupe et compte dans ta place jusqu&#39;à son effacement. Supprime-le définitivement dans la corbeille avant de partir si tu ne veux pas le laisser."),
+        "{corps}"
+    );
+    let r = bob
+        .post(&format!("/settings/trash/fichier/{un}/erase"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(!bob.get(&page).await.body.contains("dans ta place"));
+    let reste: i64 = scalar(&app, "SELECT count(*) FROM files").await;
+    assert_eq!(reste, 0);
 }
 
 #[tokio::test]

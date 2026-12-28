@@ -1308,10 +1308,10 @@ async fn octroi_api_au_premier_allumage_une_seule_fois() {
     );
 }
 
-/// Le même premier démarrage donne au moins 30 jours à chaque compte invité,
-/// une seule fois ; ni un compte sans essai ni un compte d'école ne change.
+/// Chaque ouverture du paiement donne au moins 30 jours à chaque compte invité ;
+/// ni un compte sans essai ni un compte d'école ne change.
 #[tokio::test]
-async fn trente_jours_au_moins_au_premier_allumage_une_seule_fois() {
+async fn trente_jours_au_moins_a_chaque_ouverture() {
     let (app, _) = banc().await;
     let mut ids = Vec::new();
     for nom in ["fini", "bientot", "loin", "sans", "eleve"] {
@@ -1335,14 +1335,17 @@ async fn trente_jours_au_moins_au_premier_allumage_une_seule_fois() {
             .await
             .unwrap()
     };
+    let demarrer = async |paiement: bool| {
+        dashu::abonnement::prolonger_a_l_ouverture(&app.state.db, paiement)
+            .await
+            .unwrap();
+    };
     let now = dashu::time::now();
     let loin = now + 40 * JOUR;
     poser(ids[0], Some(now - 100 * JOUR)).await;
     poser(ids[1], Some(now + JOUR)).await;
     poser(ids[2], Some(loin)).await;
-    dashu::abonnement::octroi_premier_allumage(&app.state.db)
-        .await
-        .unwrap();
+    demarrer(true).await;
     for id in &ids[..2] {
         let fin = lire(*id).await.unwrap();
         assert!((fin - now - 30 * JOUR).abs() < 60, "{fin} {now}");
@@ -1351,13 +1354,24 @@ async fn trente_jours_au_moins_au_premier_allumage_une_seule_fois() {
     assert_eq!(lire(ids[2]).await, Some(loin), "jamais raccourci");
     assert_eq!(lire(ids[3]).await, None);
     assert_eq!(lire(ids[4]).await, None);
-    // Au redémarrage suivant, rien : l'essai se termine comme avant.
+    // Redémarré paiement ouvert, rien : l'essai se termine comme avant.
     poser(ids[0], Some(now - 1)).await;
-    dashu::abonnement::octroi_premier_allumage(&app.state.db)
-        .await
-        .unwrap();
+    demarrer(true).await;
     assert_eq!(lire(ids[0]).await, Some(now - 1));
     assert!(lecture_seule(&app, ids[0]).await);
+    // Fermé (deux fois), puis rouvert : 30 jours de nouveau.
+    demarrer(false).await;
+    demarrer(false).await;
+    assert_eq!(
+        lire(ids[0]).await,
+        Some(now - 1),
+        "fermer ne touche aucune date"
+    );
+    demarrer(true).await;
+    let fin = lire(ids[0]).await.unwrap();
+    assert!((fin - now - 30 * JOUR).abs() < 60, "{fin} {now}");
+    assert!(!lecture_seule(&app, ids[0]).await);
+    assert_eq!(lire(ids[4]).await, None);
 }
 
 /// Un compte n'a jamais plus d'une page de paiement payable : la précédente

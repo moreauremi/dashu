@@ -62,7 +62,7 @@ STRIPE_PRIX_ULTRA_MOIS=
 STRIPE_PRIX_ULTRA_AN=
 ```
 
-`PAIEMENT_ACTIF=1` allume le bouton. Allumé, une variable manquante empêche le service de démarrer (message clair dans `journalctl -u dashu`) plutôt que de vendre un palier sans prix. Puis `systemctl restart dashu`.
+`PAIEMENT_ACTIF=1` allume le bouton. Sans `STRIPE_SECRET_KEY`, le paiement reste éteint et le service démarre, avec un avertissement dans `journalctl -u dashu`. Avec elle, une autre variable manquante empêche le service de démarrer (message clair au même endroit) plutôt que de vendre un palier sans prix. Puis `systemctl restart dashu`.
 
 ## 6. Tester avec la carte 4242
 
@@ -72,7 +72,7 @@ STRIPE_PRIX_ULTRA_AN=
 4. **Gérer mon abonnement** : changer de palier, annuler, voir les factures.
 5. **Me rétracter** (14 jours) : remboursement au prorata des jours non utilisés, abonnement arrêté tout de suite. Un seul remboursement, même en double clic. Si l'arrêt échoue après le remboursement, le bouton reste : un nouveau clic ne refait que l'arrêt.
 6. Carte refusée : `4000 0000 0000 0341` (s'enregistre, puis échoue au paiement) ; authentification 3-D Secure : `4000 0027 6000 3184`.
-7. Pour le support : `dashu abonnement etat <email>`.
+7. Pour le support : `dashu abonnement etat <email>`. « Lecture seule » y suit le paiement lu dans l'environnement de la commande, pas dans celui du serveur : sans les variables du § 5, elle dit « paiement fermé ».
 
 ## Comptes d'école
 
@@ -108,6 +108,6 @@ Les droits suivent l'abonnement actif (`abonnement::niveau`) : à la résiliatio
 
 Paiement allumé, l'administrateur garde tout, et l'octroi à la main reste : `dashu tools grant <email> api` (connecteur et API), `dashu tools grant <email> memoire`. Au **premier démarrage paiement allumé**, Survol pose `api` pour tous les comptes personnels existants sans essai : ils le gardent. C'est fait une seule fois (clé `paiement_api_octroye` dans `instance_settings`) ; les comptes créés ensuite sont Basic tant qu'ils ne sont pas abonnés. La mémoire « ouverte à tous » n'a plus d'interrupteur libre ; les autorisations déjà posées restent.
 
-**Comptes invités** : tant que le paiement est éteint, Basic est gratuit pour eux et leur essai ne finit pas. Au même premier démarrage paiement allumé, chacun reçoit au moins 30 jours à partir de ce jour (une seule fois), puis passe en lecture seule sans abonnement. Les textes leur promettent d'être prévenus au moins 30 jours avant : publier une annonce le jour de l'ouverture.
+**Comptes invités** : tant que le paiement est éteint, Basic est gratuit pour eux et leur essai ne finit pas. À chaque ouverture (démarrage paiement allumé après un démarrage paiement éteint, essai avec les clés de test compris), chacun a au moins 30 jours à partir de ce jour, puis passe en lecture seule sans abonnement ; un redémarrage paiement allumé ne redonne rien (clé `paiement_essais_prolonges`). Les textes leur promettent d'être prévenus au moins 30 jours avant : publier une annonce le jour de l'ouverture.
 
 Pas encore fait : un quota de conversions de fichiers par niveau (il n'existe aucun quota de conversion aujourd'hui).

@@ -173,9 +173,7 @@ const OCTROI_FAIT: &str = "paiement_api_octroye";
 /// Au premier démarrage paiement allumé (une seule fois, mémorisé) : les
 /// comptes personnels existants sans essai gardent le connecteur et l'API
 /// (`dashu tools grant <email> api`). Les comptes créés ensuite sont Basic
-/// tant qu'ils ne sont pas abonnés. Et chaque compte invité a au moins 30
-/// jours devant lui : paiement fermé, son essai ne finissait pas (`essai`).
-/// Rend le nombre de comptes autorisés.
+/// tant qu'ils ne sont pas abonnés. Rend le nombre de comptes autorisés.
 pub async fn octroi_premier_allumage(db: &SqlitePool) -> sqlx::Result<u64> {
     let now = time::now();
     let mut tx = db.begin().await?;
@@ -199,14 +197,42 @@ pub async fn octroi_premier_allumage(db: &SqlitePool) -> sqlx::Result<u64> {
     .execute(&mut *tx)
     .await?
     .rows_affected();
-    sqlx::query(
-        "UPDATE users SET essai_jusqu_au = ?1 WHERE organisation_id IS NULL AND essai_jusqu_au < ?1",
-    )
-    .bind(now + crate::essai::JOURS * 24 * 3600)
-    .execute(&mut *tx)
-    .await?;
     tx.commit().await?;
     Ok(n)
+}
+
+/// Clé de `instance_settings` : les 30 jours de cette ouverture sont donnés.
+const ESSAIS_PROLONGES: &str = "paiement_essais_prolonges";
+
+/// À chaque démarrage du serveur. Paiement fermé, aucun essai ne finissait
+/// (`essai`) : à chaque ouverture (fermé, puis ouvert), chaque compte invité a
+/// donc au moins 30 jours devant lui. Un redémarrage paiement ouvert ne donne
+/// rien. Pas dans `Config::load` : une commande de la console, lancée sans les
+/// variables du serveur, passerait pour une fermeture.
+pub async fn prolonger_a_l_ouverture(db: &SqlitePool, paiement: bool) -> sqlx::Result<()> {
+    if !paiement {
+        return crate::instance::remove(db, ESSAIS_PROLONGES).await;
+    }
+    let now = time::now();
+    let mut tx = db.begin().await?;
+    let ouverture = sqlx::query(
+        "INSERT OR IGNORE INTO instance_settings (key, value, updated_at) VALUES (?, '1', ?)",
+    )
+    .bind(ESSAIS_PROLONGES)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if ouverture {
+        sqlx::query(
+            "UPDATE users SET essai_jusqu_au = ?1 WHERE organisation_id IS NULL AND essai_jusqu_au < ?1",
+        )
+        .bind(now + crate::essai::JOURS * 24 * 3600)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
 }
 
 /// 404 sans [`api_permise`].

@@ -214,6 +214,11 @@ impl StripeConfig {
         let (Some(secret_key), Some("1")) =
             (get("STRIPE_SECRET_KEY"), get("PAIEMENT_ACTIF").as_deref())
         else {
+            if get("PAIEMENT_ACTIF").as_deref() == Some("1") {
+                tracing::warn!(
+                    "PAIEMENT_ACTIF=1 sans STRIPE_SECRET_KEY : le paiement reste éteint"
+                );
+            }
             return Ok(None);
         };
         let need = |name: &str| {

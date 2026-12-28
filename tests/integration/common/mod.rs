@@ -431,7 +431,7 @@ impl TestApp {
     }
 
     /// La même instance, relancée paiement allumé, octroi du premier
-    /// allumage compris : un essai peut alors finir (`essai::termine`). Un
+    /// allumage et 30 jours de l'ouverture compris : un essai peut alors finir (`essai::termine`). Un
     /// navigateur déjà ouvert suit avec [`Client::suivre`].
     pub async fn avec_paiement(mut self) -> Self {
         Arc::make_mut(&mut self.state.config).stripe = Some(faux_stripe("http://127.0.0.1:9"));
@@ -439,6 +439,9 @@ impl TestApp {
         dashu::abonnement::octroi_premier_allumage(&self.state.db)
             .await
             .expect("premier allumage");
+        dashu::abonnement::prolonger_a_l_ouverture(&self.state.db, true)
+            .await
+            .expect("ouverture");
         self
     }
 
