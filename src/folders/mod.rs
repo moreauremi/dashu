@@ -968,6 +968,8 @@ struct DestinationsFragment {
     /// L'élément est dans un espace partagé : le sortir le retire aux autres
     /// membres. Le nom de l'espace, pour l'avertissement.
     leaving_shared: Option<String>,
+    /// Changer d'espace efface l'historique des notes (migration 0092) : l'avertissement.
+    historique: Option<&'static str>,
     /// Rien à proposer : pourquoi.
     vide: Option<&'static str>,
 }
@@ -1017,6 +1019,7 @@ pub async fn picker(
             action: format!("/e/{}/1life/clients/dossier", ctx.active.slug),
             next: String::new(),
             leaving_shared: None,
+            historique: None,
             vide: None,
             items: destinations(
                 &ctx.spaces,
@@ -1044,6 +1047,7 @@ pub async fn picker(
             action: format!("/e/{}/1life/reglages/modeles", ctx.active.slug),
             next: String::new(),
             leaving_shared: None,
+            historique: None,
             vide: None,
             items: destinations(
                 &ctx.spaces,
@@ -1193,12 +1197,23 @@ pub async fn picker(
         .filter(|space| sort && shared.contains(space))
         .and_then(|space| ctx.space_by_id(space))
         .map(|space| space.name.clone());
+    let ailleurs = reach
+        .here
+        .is_some_and(|(space, _)| items.iter().any(|d| d.space_id != space));
+    let historique = match (query.note, query.fichier) {
+        (Some(_), _) if ailleurs => Some("Dans un autre espace, l'historique de la note s'efface."),
+        (None, None) if ailleurs => {
+            Some("Dans un autre espace, l'historique des notes du dossier s'efface.")
+        }
+        _ => None,
+    };
     Ok(web::html(DestinationsFragment {
         title,
         action,
         next,
         items,
         leaving_shared,
+        historique,
         vide,
     }))
 }

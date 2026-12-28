@@ -132,6 +132,72 @@ async fn une_rafale_de_claude_ne_chasse_pas_le_texte_d_avant() {
 }
 
 #[tokio::test]
+async fn ce_qu_une_personne_ecrit_au_milieu_d_une_rafale_reste() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let jeton = token(&app, ALICE, "Claude").await;
+    let note = note_in(&app, ALICE, "ecole", "Avant").await;
+    remplacer(&app, &jeton, note, "Claude commence").await;
+    ecrire(&mut alice, note, "Alice au milieu").await;
+    for i in 0..40 {
+        remplacer(&app, &jeton, note, &format!("Essai {i}")).await;
+    }
+    let gardes = textes(&app, note).await;
+    assert_eq!(gardes.len(), 30);
+    assert_eq!(gardes[..3], ["Avant", "Claude commence", "Alice au milieu"]);
+}
+
+#[tokio::test]
+async fn un_espace_plein_ne_vide_pas_les_autres() {
+    let app = TestApp::new().await;
+    let jeton = token(&app, ALICE, "Claude").await;
+    let perso = note_in(&app, ALICE, "perso", "À moi").await;
+    let ecole = note_in(&app, ALICE, "ecole", "Un").await;
+    remplacer(&app, &jeton, perso, "Suite").await;
+    remplacer(&app, &jeton, ecole, "Deux").await;
+    executer(&app, "UPDATE note_versions SET taille = 20000000").await;
+    remplacer(&app, &jeton, ecole, "Trois").await;
+    assert_eq!(textes(&app, perso).await, ["À moi"]);
+    assert_eq!(textes(&app, ecole).await, ["Deux"]);
+    // Tous les espaces du compte : 160 Mo, pris sur celui où l'on écrit.
+    executer(
+        &app,
+        &format!("UPDATE note_versions SET taille = 160000000 WHERE note_id = {perso}"),
+    )
+    .await;
+    remplacer(&app, &jeton, ecole, "Quatre").await;
+    assert_eq!(textes(&app, perso).await, ["À moi"]);
+    assert_eq!(textes(&app, ecole).await, ["Trois"]);
+}
+
+#[tokio::test]
+async fn la_remise_est_exacte_meme_tres_longue() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let jeton = token(&app, ALICE, "Claude").await;
+    let long = "é".repeat(200_001);
+    let note = note_in(&app, ALICE, "ecole", "Court").await;
+    ecrire(&mut alice, note, &long).await;
+    // Claude a lu la note ; ce qui a changé depuis ne se mêle pas à la version remise.
+    let lue = tool(&app, &jeton, "lire_note", json!({ "id": note })).await;
+    assert_eq!(lue["isError"], false);
+    remplacer(&app, &jeton, note, "Résumé").await;
+    ecrire(&mut alice, note, "Résumé, et une suite").await;
+    let v = versions(&app, note).await;
+    let (version, _) = v.iter().find(|v| v.1 == long).unwrap();
+    let r = alice
+        .post(&format!("/notes/{note}/historique/{version}"), &[])
+        .await;
+    assert_eq!(r.location(), format!("/notes/{note}"));
+    assert!(app.note_text(note).await.1 == long, "le texte exact");
+    // L'API garde sa limite.
+    let corps = Some(json!({ "body_md": format!("{long}é"), "remise": true }));
+    let chemin = format!("/api/v1/notes/{note}");
+    let (statut, _) = app.api(Method::PATCH, &chemin, corps, Some(&jeton)).await;
+    assert_eq!(statut, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn une_personne_qui_ecrit_laisse_le_texte_d_avant_sa_seance() {
     let app = TestApp::new().await;
     let (acces, _) = telephone(&app, ALICE).await;
@@ -252,6 +318,27 @@ async fn deplacee_jetee_copiee_supprimee() {
     alice.post(&format!("/notes/{note}/copier"), &[]).await;
     let toutes = "SELECT count(*) FROM note_versions";
     assert_eq!(nombre(&app, toutes).await, 1);
+
+    // La fenêtre « Déplacer » le dit avant ; un fichier n'a pas d'historique.
+    let fenetre = alice
+        .get_fragment(&format!("/destinations?note={note}"))
+        .await;
+    assert!(fenetre.body.contains("historique de la note s"));
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let dossier: i64 = sqlx::query_scalar(
+        "INSERT INTO folders (user_id, space_id, name, created_at)
+         SELECT user_id, id, 'Cours', 0 FROM spaces WHERE id = ? RETURNING id",
+    )
+    .bind(ecole)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    let fenetre = alice
+        .get_fragment(&format!("/destinations?dossier={dossier}"))
+        .await;
+    assert!(fenetre.body.contains("historique des notes du dossier"));
+    let page_suppr = page(&mut alice, &format!("/settings/spaces/{ecole}/delete")).await;
+    assert!(page_suppr.body.contains("l'historique des notes s'efface"));
 
     // Un autre espace, par le site puis par le connecteur : il n'en reste rien.
     let perso = app.space_id(ALICE, "perso").await.to_string();

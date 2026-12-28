@@ -46,7 +46,7 @@
       <li class="source trash-row">
         <div class="source-main"><strong>{{ v.quand }}</strong></div>
         <span class="muted">{{ v.avant }}</span>
-        <div class="trash-actions"><a class="btn" href="/notes/{{ id }}/historique/{{ v.id }}" aria-label="Voir la version, {{ v.quand }}">Voir</a></div>
+        <div class="trash-actions"><a class="btn" href="/notes/{{ id }}/historique/{{ v.id }}" aria-label="Voir la version {{ loop.index }} sur {{ versions.len() }}, {{ v.quand }}">Voir</a></div>
       </li>
       {% endfor %}
     </ul>

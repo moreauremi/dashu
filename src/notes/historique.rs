@@ -30,8 +30,12 @@ use crate::web::{self, AppError, AppResult, see_other};
 pub const VERSIONS: i64 = 30;
 /// Jours de garde.
 pub const JOURS: i64 = 30;
-/// Octets de versions au plus dans les espaces d'un compte. Hors de sa place.
-const TOTAL: i64 = 20_000_000;
+/// Octets de versions au plus dans un espace. Hors de la place de son propriétaire.
+/// Compté par espace : un membre ne chasse jamais l'historique d'un autre espace.
+const PAR_ESPACE: i64 = 20_000_000;
+/// Octets de versions au plus dans tous les espaces d'un compte, archivés et
+/// corbeilles compris : huit espaces pleins. Seul l'espace où l'on écrit se vide.
+const PAR_COMPTE: i64 = 8 * PAR_ESPACE;
 /// Une personne qui écrit laisse au plus une version par séance de dix minutes.
 const SEANCE: i64 = 600;
 
@@ -40,8 +44,11 @@ const SEANCE: i64 = 600;
 ///
 /// Au-delà des limites, partent d'abord les textes que Claude a lui-même écrits
 /// moins de dix minutes avant de les remplacer : une rafale ne chasse pas la
-/// version d'avant sa première écriture. Puis les plus anciennes. Jamais celle
-/// qui vient d'être rangée.
+/// version d'avant sa première écriture, ni ce qu'une personne a écrit au milieu.
+/// Puis les plus anciennes. Jamais celle qui vient d'être rangée.
+///
+/// raccourci : relit la taille de toutes les versions du compte sous le verrou
+/// d'écriture (0,2 s pour 30 000 versions, sur l'atelier), tenir un total par espace si une écriture de Claude traîne.
 pub(crate) async fn garder(
     conn: &mut SqliteConnection,
     note: i64,
@@ -73,24 +80,32 @@ pub(crate) async fn garder(
     sqlx::query(
         "WITH v AS (
            SELECT v.id, v.note_id, v.taille,
-                  coalesce(v.id != ?2 AND lag(v.via) OVER suite IS NOT NULL
+                  coalesce(v.id != ?2 AND v.via IS NOT NULL AND lag(v.via) OVER suite IS NOT NULL
                            AND v.created_at - lag(v.created_at) OVER suite < ?3, 0) AS rafale
-             FROM spaces s JOIN notes n ON n.space_id = s.id JOIN note_versions v ON v.note_id = n.id
-            WHERE s.user_id = (SELECT s.user_id FROM notes n JOIN spaces s ON s.id = n.space_id
-                                WHERE n.id = ?1)
+             FROM notes n JOIN note_versions v ON v.note_id = n.id
+            WHERE n.space_id = (SELECT space_id FROM notes WHERE id = ?1)
            WINDOW suite AS (PARTITION BY v.note_id ORDER BY v.id)),
          rang AS (
            SELECT id, row_number() OVER (PARTITION BY note_id ORDER BY rafale, id DESC) AS n,
                   sum(taille) OVER (ORDER BY rafale, id DESC) AS total
-             FROM v)
+             FROM v),
+         ailleurs AS (
+           SELECT coalesce(sum(v.taille), 0) AS total
+             FROM notes ici JOIN spaces s ON s.id = ici.space_id
+             JOIN spaces a ON a.user_id = s.user_id AND a.id != s.id
+             JOIN notes n ON n.space_id = a.id JOIN note_versions v ON v.note_id = n.id
+            WHERE ici.id = ?1)
          DELETE FROM note_versions
-          WHERE id != ?2 AND id IN (SELECT id FROM rang WHERE n > ?4 OR total > ?5)",
+          WHERE id != ?2 AND id IN (
+            SELECT id FROM rang
+             WHERE n > ?4 OR total > min(?5, ?6 - (SELECT total FROM ailleurs)))",
     )
     .bind(note)
     .bind(rangee.last_insert_rowid())
     .bind(SEANCE)
     .bind(VERSIONS)
-    .bind(TOTAL)
+    .bind(PAR_ESPACE)
+    .bind(PAR_COMPTE)
     .execute(conn)
     .await?;
     Ok(())
@@ -273,6 +288,7 @@ pub async fn remettre(
     let changes = NoteChanges {
         title: Some(titre),
         body_md: Some(texte),
+        remise: true,
         ..NoteChanges::default()
     };
     let ecrite = match ApiUser::charger(&state, ctx.user.id, VIA_SITE.into()).await {

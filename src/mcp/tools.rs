@@ -217,7 +217,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "deplacer_note",
         title: "Déplacer une note",
-        description: "Change une note d'espace ; elle arrive à la racine du nouvel espace. Sortie d'un espace partagé, elle n'est plus vue des autres membres.",
+        description: "Change une note d'espace ; elle arrive à la racine du nouvel espace, et son historique s'efface. Sortie d'un espace partagé, elle n'est plus vue des autres membres.",
         kind: Kind::Destructive,
         properties: || json!({ "id": id_prop("la note"), "space": space_prop("d'arrivée") }),
         required: &["id", "space"],
