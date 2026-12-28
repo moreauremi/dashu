@@ -227,7 +227,7 @@ jobs:
         run: |
           port=3900
           for t in editeur-app notes-ios accueil-ios verre-ios taches-ios agenda-ios fichiers-ios note-rapide depot-md \
-            lecture-seule historique reglages-ios recherche pages-ios messages-ios messages-ecran deconnexion ordinateur-partage rail formulaires ecrire-dater evenement-groupe claude-direct premiers-pas; do
+            lecture-seule historique reglages-ios recherche pages-ios messages-ios messages-ecran barre-messages deconnexion ordinateur-partage rail formulaires ecrire-dater evenement-groupe claude-direct premiers-pas; do
             echo "$t $((port += 5))"
           done | xargs -P 3 -n 2 bash -c '
             debut=$SECONDS code=0

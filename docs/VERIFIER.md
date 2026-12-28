@@ -102,7 +102,7 @@ Un essai vert ne dit pas que c'est beau. Regarder une capture de la vraie page, 
 
 - **Largeurs** : 320 et 390 px (téléphone) ; 860 et 861 px (la bascule) ; 1280, 1440 et 1920 px (le rail change à 1200 et 1440 ; le zoom, à 1680, 1920 et 2400).
 - **Clair et sombre**, toujours les deux ; pour un écran nouveau ou une couleur changée, dans les six thèmes (Réglages › Personnaliser).
-- **Taille « Très grande »** (Réglages › Personnaliser), surtout sur téléphone, où elle vaut 125 %.
+- **Tailles « Petite » et « Grande »** (Réglages › Personnaliser), surtout sur téléphone, où elles valent 90 et 112 %.
 - **L'Accueil tient dans la fenêtre** : 1366 × 650, 1440 × 780 et 1905 × 910 ; 390 × 844 au téléphone.
 - **Contenus difficiles** : titre très long, liste vide, compte neuf, journée chargée, Perso (qui réunit tous les espaces), espace partagé.
 - **Rail ouvert et replié**, mouvement réduit. Rien ne déborde, rien ne se touche, aucun texte n'est en double.

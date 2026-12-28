@@ -673,7 +673,7 @@ async fn profil<W: AsyncWrite + Unpin>(
                   u.palette AS "thème",
                   CASE u.theme WHEN 'light' THEN 'clair' WHEN 'dark' THEN 'sombre'
                        ELSE 'automatique' END AS "clair ou sombre",
-                  CASE u.ui_size WHEN 'normal' THEN 'grande' WHEN 'large' THEN 'très grande'
+                  CASE u.ui_size WHEN 'small' THEN 'petite' WHEN 'large' THEN 'grande'
                        ELSE 'normale' END AS "taille de l'interface",
                   iif(u.sidebar_floating, 'oui', 'non') AS "barre latérale détachée",
                   coalesce(u.mobile_tabs, 'par défaut') AS "raccourcis du téléphone",

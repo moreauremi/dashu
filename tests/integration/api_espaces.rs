@@ -627,7 +627,7 @@ async fn reglages_du_compte() {
     assert_eq!(status, StatusCode::OK, "{start}");
     assert_eq!(start["email"], ALICE);
     assert_eq!(start["theme"], "system");
-    assert_eq!(start["ui_size"], "small");
+    assert_eq!(start["ui_size"], "normal");
     assert_eq!(start["moment_space"], Value::Null);
 
     let (status, changed) = app

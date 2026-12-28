@@ -213,7 +213,7 @@ pub struct Shell {
     pub initials: String,
     pub avatar_color: String,
     pub avatar_url: Option<String>,
-    /// Taille de l'interface : `normal` (Grande), `large` (Très grande), ou vide (Normale).
+    /// Taille de l'interface : `small`, `large`, ou vide (normale).
     pub ui_size: String,
     /// Barre latérale détachée (cachée à gauche) plutôt qu'ancrée.
     pub sidebar_floating: bool,
@@ -323,13 +323,7 @@ impl Ctx {
             initials: self.user.initials(),
             avatar_color: self.user.avatar_color.clone(),
             avatar_url: self.user.avatar_url(),
-            // « small », écrit avant le 28 décembre 2026, est la taille de départ.
-            ui_size: self
-                .user
-                .ui_size
-                .clone()
-                .filter(|taille| taille != "small")
-                .unwrap_or_default(),
+            ui_size: self.user.ui_size.clone().unwrap_or_default(),
             sidebar_floating: self.user.sidebar_floating,
             theme: self.user.theme.clone().unwrap_or_default(),
             palette: Palette::du_compte(&self.user.palette),
@@ -340,13 +334,17 @@ impl Ctx {
             csrf: self.csrf.clone(),
             path: self.path.clone(),
             flash,
-            tabs: tabbar::du_site(self.user.mobile_tabs.as_deref(), fichiers)
-                .into_iter()
-                .filter(|tab| {
-                    registry::tool_of_tab(tab.key).is_none_or(|id| self.tools.is_shown(id))
-                        && tab.permis(self.messages.is_some())
-                })
-                .collect(),
+            tabs: tabbar::du_site(
+                self.user.mobile_tabs.as_deref(),
+                fichiers,
+                self.messages.is_some(),
+            )
+            .into_iter()
+            .filter(|tab| {
+                registry::tool_of_tab(tab.key).is_none_or(|id| self.tools.is_shown(id))
+                    && tab.permis(self.messages.is_some())
+            })
+            .collect(),
             tools: self.tools.visible().collect(),
             launch: self.launch && self.user.launch_screen && !self.user.reduce_motion,
             reduce_motion: self.user.reduce_motion,

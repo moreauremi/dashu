@@ -838,7 +838,7 @@ Lot 2 :
 | Sur un fichier : `/télécharger` ; sur un fichier de l'onglet Outils : `/garder <espace>` | Télécharger, garder |
 | `/ajouter espace <nom>` | Crée un espace (couleur et icône proposées, modifiables dans Réglages) |
 | `/ajouter agenda <url iCal> [@espace] [nom]` | Ajoute une source d'agenda |
-| `/thème sombre\|clair\|système`, `/taille normal\|grand\|très-grand`, `/barre` | Thème, taille de l'interface, barre latérale ancrée ou détachée |
+| `/thème sombre\|clair\|système`, `/taille petit\|normal\|grand`, `/barre` | Thème, taille de l'interface, barre latérale ancrée ou détachée |
 | `/rafraîchir` | Resynchronise l'agenda |
 | `/déconnexion` | Se déconnecter |
 
@@ -4549,6 +4549,8 @@ Import par fichier, rappel, suspension d'une fiche, widget, bouton « Fiche » d
 # Survol — Messagerie (22 décembre 2026)
 
 Conversations entre comptes d'une même école, ou entre comptes personnels qui partagent un espace (décision de Rémi, 23 décembre 2026). **Éteinte pour tout le serveur** tant que `MESSAGERIE_ACTIVE` et `SIGNALEMENT_ACTIF` ne sont pas tous les deux à `1` (la première seule : éteinte, avec une erreur dans le journal) : 404 partout, aucune entrée, seulement « Messages, bientôt » dans le réglage de la barre du bas. Allumée, elle s'ouvre aux comptes personnels qui l'acceptent ; une école l'ouvre en plus par `dashu organisation messagerie <n°> on` (fermée par défaut), après son avenant. Choix de Rémi du 20 décembre 2026.
+
+**Barre du bas du téléphone** (Rémi, 28 décembre 2026 : « je veux obligatoirement Plus et Messages »). Messagerie ouverte au compte : Messages est l'avant-dernier onglet, toujours là, avant « Plus » ; il reste trois raccourcis au choix (par défaut Accueil, Fichiers, Agenda ; Tâches passe dans Plus). Un compte qui avait quatre choix garde les trois premiers, le quatrième se retrouve dans Plus. Réglages › Barre du bas : trois au plus, Messages n'est plus une case, et le serveur refuse le quatrième. Sans messagerie : quatre choix et « Plus », comme avant. L'API (`mobile_tabs`, quatre au plus) et l'app iPhone ne changent pas ; enregistrer depuis le site n'écrit plus « messages », et un quatrième choix décoché est retiré de la valeur enregistrée.
 
 ## Fonctionnement
 
