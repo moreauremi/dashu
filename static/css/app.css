@@ -11590,13 +11590,23 @@ ol.setup-hint {
   --pill: light-dark(color-mix(in srgb, var(--text) 8%, transparent), color-mix(in srgb, var(--tel-bg) 75%, transparent));
 }
 
-@supports (font: -apple-system-body) {
+@media (max-width: 860px) {
+  @supports (font: -apple-system-body) {
+    :root {
+      --f-body: -apple-system-body;
+      --f-head: -apple-system-headline;
+      --f-sub: -apple-system-subheadline;
+      --f-foot: -apple-system-footnote;
+    }
+  }
+}
+
+/* Ordinateur : Inter partout, aussi dans ce qui est écrit d'abord pour le téléphone (Révisions, Messages). */
+@media (min-width: 861px) {
   :root {
-    --f-body: -apple-system-body;
-    --f-head: -apple-system-headline;
-    --f-sub: -apple-system-subheadline;
-    --f-foot: -apple-system-footnote;
-  }}
+    --font-sys: var(--font-ui);
+  }
+}
 
 /* Accent sur du verre : un peu plus soutenu que l'accent, pour rester lisible sur un fond chargé. */
 :root,
