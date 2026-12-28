@@ -1144,7 +1144,7 @@ try {
     await ordi.locator("li.msg-m", { hasText: "À corriger" }).last().waitFor();
     await attendre(1500);
     for (let i = 0; i < 6 && !(await actions.isVisible()); i++) {
-      await ordi.locator('.msg-plus[aria-label^="Actions sur ton message"]').last().click({ force: true });
+      await ordi.evaluate(() => [...document.querySelectorAll('.msg-plus[aria-label^="Actions sur ton message"]')].at(-1).click());
       await attendre(500);
     }
     if (!(await actions.isVisible())) {
