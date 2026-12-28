@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::api_contenu::tool;
 use crate::app_connexion::{remplir, routes};
-use crate::common::{ALICE, BOB, Client, TestApp, TestResponse, token};
+use crate::common::{ALICE, BOB, Client, TestApp, TestResponse, between, token};
 use crate::md_depose::deposer;
 use crate::messagerie::{API, compter, corps, ecoles, envoyer, groupe, ouvrir, repondre};
 use crate::messagerie_cartes::{Cas, cartes, cas, demander};
@@ -225,7 +225,10 @@ async fn l_acces_donne_ouvre_en_lecture_et_rien_de_plus_dans_la_page() {
     sans_trace(&page);
     assert!(page.body.contains("zqtexte") && page.body.contains("Projet"));
     assert!(page.body.contains("[Image non partagée]") && page.body.contains("le devis"));
-    assert!(!page.body.contains("/files/1/raw") && !page.body.contains("Entreprise"));
+    // Le contenu seulement : la barre porte les espaces de Caro, dont le sien, « Entreprise ».
+    let contenu = between(&page.body, "<main", "</main>").expect("contenu");
+    assert!(!contenu.contains("/files/1/raw"));
+    assert!(!contenu.contains("Entreprise"));
     assert!(
         !page.body.contains(&format!("\"/notes/{note}")),
         "aucune action de la page ordinaire"
@@ -241,7 +244,8 @@ async fn l_acces_donne_ouvre_en_lecture_et_rien_de_plus_dans_la_page() {
         page.body
             .contains(&format!("src=\"/messages/acces/files/{fichier}/raw\""))
     );
-    assert!(!page.body.contains("Entreprise"));
+    let contenu = between(&page.body, "<main", "</main>").expect("contenu");
+    assert!(!contenu.contains("Entreprise"));
     assert!(!page.body.contains(&format!("\"/files/{fichier}")));
     for (suite, genre, contenu) in [
         ("image", "image/jpeg", b"zqvignette".as_slice()),
