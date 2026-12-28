@@ -203,7 +203,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "remplacer_note",
         title: "Remplacer le texte d'une note",
-        description: "Remplace tout le texte d'une note par un nouveau texte Markdown. L'ancien texte reste jusqu'à 30 jours dans l'historique de la note, sur le site : la personne peut le remettre.",
+        description: "Remplace tout le texte d'une note par un nouveau texte Markdown. Ce que d'autres y ont écrit depuis ta lecture reste : relis le texte rendu. L'ancien texte reste jusqu'à 30 jours dans l'historique de la note, sur le site : la personne peut le remettre.",
         kind: Kind::Destructive,
         properties: || {
             json!({
@@ -1180,8 +1180,7 @@ async fn run(
         "chercher_notes" => to_value(api::notes_list(state, user, args(arguments)?).await?),
         "lire_note" => {
             let ById { id } = args(arguments)?;
-            state.live.doute(id);
-            to_value(api::fetch_note(&state.db, user, id).await?)
+            to_value(api::note_lue(state, user, id).await?)
         }
         "creer_note" => to_value(api::note_create(state, user, args(arguments)?).await?),
         "modifier_note" => {

@@ -10,6 +10,7 @@
 
 pub mod cle;
 pub mod export;
+pub(crate) mod fusion;
 pub mod historique;
 pub mod live;
 pub mod markdown;

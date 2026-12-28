@@ -1442,8 +1442,18 @@ pub(crate) async fn get_note(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<NoteOut>> {
+    Ok(Json(note_lue(&state, &user, id).await?))
+}
+
+/// La note complète, telle que l'appelant la lit : s'il en renvoie le texte
+/// modifié, seules ses modifications s'appliquent ([`note_ecrire`]).
+pub(crate) async fn note_lue(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<NoteOut> {
     state.live.doute(id);
-    Ok(Json(fetch_note(&state.db, &user, id).await?))
+    let note = fetch_note(&state.db, user, id).await?;
+    state
+        .live
+        .lue(id, user.id, &note.title, &note.body_md, false);
+    Ok(note)
 }
 
 #[derive(Deserialize)]
@@ -1517,13 +1527,14 @@ pub(crate) async fn note_create(
     for tag in &note.tags {
         notes::attach_tag(&state.db, user.id, id, tag).await?;
     }
-    fetch_note(&state.db, user, id).await
+    note_lue(state, user, id).await
 }
 
 #[derive(Deserialize, Default)]
 pub(crate) struct NoteChanges {
     pub(crate) title: Option<String>,
-    /// Remplace tout le texte.
+    /// Remplace tout le texte. Ce que d'autres y ont écrit depuis que l'appelant l'a
+    /// lu reste.
     pub(crate) body_md: Option<String>,
     /// Ajoute ce texte à la fin, après une ligne vide.
     pub(crate) append: Option<String>,
@@ -1540,6 +1551,10 @@ pub(crate) struct NoteChanges {
     /// `revision` lue avec la note : si elle a changé depuis, rien n'est écrit
     /// (409). Absente : la modification passe, comme avant.
     pub(crate) revision: Option<i64>,
+    /// Une version de l'historique, remise telle quelle ([`notes::historique::remettre`]) :
+    /// ni réunion avec une lecture, ni limite de longueur. Jamais lu d'une requête.
+    #[serde(skip)]
+    pub(crate) remise: bool,
 }
 
 /// `PATCH /api/v1/notes/{id}` (champs facultatifs : title, body_md ou append,
@@ -1552,6 +1567,17 @@ pub(crate) async fn update_note(
 ) -> ApiResult<Json<NoteOut>> {
     let Json(changes) = payload?;
     Ok(Json(note_update(&state, &user, id, changes).await?))
+}
+
+impl NoteChanges {
+    /// Le texte, le titre ou les étiquettes : ce que montre la page de la note.
+    fn touche_la_page(&self) -> bool {
+        self.title.is_some()
+            || self.body_md.is_some()
+            || self.append.is_some()
+            || !self.add_tags.is_empty()
+            || !self.remove_tags.is_empty()
+    }
 }
 
 fn note_conflict() -> ApiError {
@@ -1600,62 +1626,7 @@ pub(crate) async fn note_update(
     if changes.revision.is_some_and(|r| r != current.revision) {
         return Err(note_conflict());
     }
-    let (current_title, current_body) = (
-        cle().titre(id, &current.title)?,
-        cle().texte(id, &current.body_md)?,
-    );
-
-    let title = match changes.title.as_deref() {
-        Some(t) => clean_title(t, notes::TITLE_MAX_CHARS, "title")?,
-        None => current_title.clone(),
-    };
-    let body = match (changes.body_md.as_deref(), changes.append.as_deref()) {
-        (Some(body), _) => notes::normalize_newlines(body),
-        (None, Some(extra)) => {
-            let extra = notes::normalize_newlines(extra.trim_end());
-            let kept = current_body.trim_end();
-            if kept.is_empty() {
-                extra
-            } else {
-                format!("{kept}\n\n{extra}")
-            }
-        }
-        (None, None) => current_body.clone(),
-    };
-    check_body(&body)?;
-
-    if title != current_title || body != current_body {
-        let now = time::now();
-        let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
-        let touched = sqlx::query!(
-            "UPDATE notes SET updated_at = ?1, revision = revision + 1
-             WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)
-               AND (?4 IS NULL OR revision = ?4)",
-            now,
-            id,
-            user.id,
-            changes.revision
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        // Modifiée ailleurs depuis la lecture (la garde de l'UPDATE tient aussi
-        // face à deux écritures simultanées), supprimée ou sortie de ses
-        // espaces : rien à écrire.
-        if touched == 0 {
-            return Err(if changes.revision.is_some() {
-                note_conflict()
-            } else {
-                ApiError::not_found("note")
-            });
-        }
-        // L'app iPhone écrit pour la personne qui la tient ; un jeton, une
-        // application ou une remise laissent toujours une version.
-        let via = (!user.app).then_some(user.via.as_str());
-        notes::historique::garder(&mut tx, id, user.id, via, now).await?;
-        crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
-        tx.commit().await?;
-    }
+    note_ecrire(state, user, id, &changes).await?;
     if let Some(pinned) = changes.pinned {
         let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
         sqlx::query!(
@@ -1707,7 +1678,104 @@ pub(crate) async fn note_update(
             notes::detach_tag(&state.db, user.id, id, tag_id).await?;
         }
     }
-    fetch_note(&state.db, user, id).await
+    if changes.touche_la_page() {
+        // Ouverte quelque part, la note y change sans recharger. Le nom affiché n'est
+        // jamais celui d'un jeton, que son propriétaire a choisi pour lui.
+        let nom = user.via.starts_with("Claude").then_some("Claude");
+        state
+            .live
+            .ecrite_ailleurs(&state.db, user.id, id, nom)
+            .await;
+    }
+    if changes.remise {
+        // La personne remet une version : son Claude, lui, ne l'a pas lue.
+        return fetch_note(&state.db, user, id).await;
+    }
+    note_lue(state, user, id).await
+}
+
+/// Le titre et le texte de `changes`, lus et écrits sous le même verrou.
+async fn note_ecrire(
+    state: &AppState,
+    user: &ApiUser,
+    id: i64,
+    changes: &NoteChanges,
+) -> ApiResult<()> {
+    let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
+    let current = notes::live::load(&mut *tx, user.id, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("note"))?;
+    if changes.revision.is_some_and(|r| r != current.revision) {
+        return Err(note_conflict());
+    }
+    let mut title = match changes.title.as_deref() {
+        Some(t) => clean_title(t, notes::TITLE_MAX_CHARS, "title")?,
+        None => current.title.clone(),
+    };
+    let body = match (changes.body_md.as_deref(), changes.append.as_deref()) {
+        (Some(body), _) if changes.remise => notes::normalize_newlines(body),
+        (Some(body), _) => {
+            let body = notes::normalize_newlines(body);
+            check_body(&body)?;
+            match state.live.partie_de(id, user.id, &body) {
+                // Écrit d'après une lecture dépassée : ce que d'autres ont changé
+                // depuis reste, dans le texte comme dans le titre.
+                Some((lu_titre, lu)) if changes.revision.is_none() => {
+                    if title == lu_titre {
+                        title.clone_from(&current.title);
+                    }
+                    let reuni = notes::fusion::fusion(&lu, &current.body_md, &body);
+                    if reuni != body {
+                        state.live.lue(id, user.id, &title, &body, true);
+                    }
+                    reuni
+                }
+                _ => body,
+            }
+        }
+        (None, Some(extra)) => {
+            let extra = notes::normalize_newlines(extra.trim_end());
+            let kept = current.body_md.trim_end();
+            if kept.is_empty() {
+                extra
+            } else {
+                format!("{kept}\n\n{extra}")
+            }
+        }
+        (None, None) => current.body_md.clone(),
+    };
+    if !changes.remise {
+        check_body(&body)?;
+    }
+    if title == current.title && body == current.body_md {
+        return Ok(());
+    }
+    // Ici, et nulle part ailleurs pour l'API et le connecteur, `current` est encore le
+    // texte d'avant, et `tx` tient le verrou d'écriture.
+    let now = time::now();
+    let touched = sqlx::query!(
+        "UPDATE notes SET updated_at = ?1, revision = revision + 1
+             WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)
+               AND (?4 IS NULL OR revision = ?4)",
+        now,
+        id,
+        user.id,
+        changes.revision
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    // Supprimée ou sortie de ses espaces : rien à écrire.
+    if touched == 0 {
+        return Err(ApiError::not_found("note"));
+    }
+    // L'app iPhone écrit pour la personne qui la tient ; un jeton, une
+    // application ou une remise laissent toujours une version.
+    let via = (!user.app).then_some(user.via.as_str());
+    notes::historique::garder(&mut tx, id, user.id, via, now).await?;
+    crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// `DELETE /api/v1/notes/{id}` : dans la corbeille (30 jours pour la

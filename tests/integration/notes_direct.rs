@@ -26,7 +26,25 @@ pub(crate) async fn open(
     note: i64,
     origin: Option<&str>,
 ) -> Result<Ws, StatusCode> {
-    let mut request = format!("ws://{addr}/notes/{note}/live")
+    open_avec(addr, client, note, origin, "").await
+}
+
+/// La même, telle que l'ouvre la page d'aujourd'hui : elle sait mettre en place un
+/// texte écrit ailleurs.
+async fn open_page(addr: SocketAddr, client: &Client, note: i64) -> Ws {
+    open_avec(addr, client, note, None, "?photos=1&textes=1")
+        .await
+        .unwrap()
+}
+
+async fn open_avec(
+    addr: SocketAddr,
+    client: &Client,
+    note: i64,
+    origin: Option<&str>,
+    capacites: &str,
+) -> Result<Ws, StatusCode> {
+    let mut request = format!("ws://{addr}/notes/{note}/live{capacites}")
         .into_client_request()
         .unwrap();
     let headers = request.headers_mut();
@@ -351,38 +369,261 @@ async fn un_envoi_refait_ne_compte_qu_une_fois() {
     assert_eq!(note_row(&app, note).await.1, "Bonjour à deux");
 }
 
-#[tokio::test]
-async fn une_modification_exterieure_n_est_pas_ecrasee() {
-    let (app, addr, alice, _bob, note) = setup().await;
-    let mut a = open(addr, &alice, note, None).await.unwrap();
-    recv(&mut a).await;
-
-    // Hermès modifie la note par l'API pendant qu'Alice l'édite.
-    let (status, _) = app
+/// `PATCH /api/v1/notes/{id}`, comme l'appellent Hermès et le connecteur Claude.
+async fn ecrire(app: &TestApp, note: i64, corps: Value) -> Value {
+    let (status, rendu) = app
         .api(
             Method::PATCH,
             &format!("/api/v1/notes/{note}"),
-            Some(json!({ "body_md": "Écrit par Hermès" })),
+            Some(corps),
             Some(API_TOKEN),
         )
         .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{rendu}");
+    rendu
+}
 
+#[tokio::test]
+async fn un_texte_ecrit_ailleurs_est_mis_en_place_par_une_page() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = open_page(addr, &alice, note).await;
+    recv(&mut a).await;
+    let mut b = open_page(addr, &bob, note).await;
+    recv(&mut b).await;
+    // Alice donne signe de vie en dernier : c'est à elle que le texte est confié.
+    send(&mut a, json!({ "type": "cursor", "cursor": { "head": 1 } })).await;
+    recv_type(&mut b, "cursor").await;
+
+    let depart = std::time::Instant::now();
+    let pages = async {
+        let texte = recv_type(&mut a, "texte").await;
+        assert_eq!(
+            (&texte["version"], &texte["doc"]),
+            (&json!(0), &json!("Écrit par Hermès"))
+        );
+        // Bob tape au même moment : son étape attend, elle n'est ni acceptée ni perdue.
+        send(
+            &mut b,
+            json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "b" }),
+        )
+        .await;
+        send(&mut b, json!({ "type": "cursor", "cursor": { "head": 2 } })).await;
+        recv_type(&mut a, "cursor").await;
+        send(
+            &mut a,
+            json!({ "type": "steps", "relay": texte["id"], "version": 0, "steps": [step(7)], "clientID": "a" }),
+        )
+        .await;
+        let recues = recv_type(&mut b, "steps").await;
+        assert_eq!(recues["steps"], json!([step(7)]));
+        assert_eq!(
+            recues["clientIDs"],
+            json!([format!("ailleurs-{}", texte["id"])])
+        );
+        let saved = recv_type(&mut b, "saved").await;
+        assert_eq!(
+            (&saved["version"], &saved["revision"]),
+            (&json!(1), &json!(1))
+        );
+        // Recalée, l'étape de Bob passe.
+        send(
+            &mut b,
+            json!({ "type": "steps", "version": 1, "steps": [step(1)], "clientID": "b" }),
+        )
+        .await;
+        assert_eq!(recv_type(&mut b, "steps").await["from"], 1);
+        // Une seconde réponse au même texte ne compte pas.
+        send(
+            &mut a,
+            json!({ "type": "steps", "relay": texte["id"], "version": 2, "steps": [step(7)], "clientID": "a" }),
+        )
+        .await;
+        silent(&mut b).await;
+    };
+    let (rendu, ()) = tokio::join!(
+        async {
+            let rendu = ecrire(&app, note, json!({ "body_md": "Écrit par Hermès" })).await;
+            assert!(depart.elapsed() < Duration::from_millis(900));
+            rendu
+        },
+        pages
+    );
+    assert_eq!(
+        (&rendu["body_md"], &rendu["revision"]),
+        (&json!("Écrit par Hermès"), &json!(1))
+    );
+}
+
+#[tokio::test]
+async fn les_mots_pas_encore_enregistres_se_reunissent_avec_un_texte_ecrit_ailleurs() {
+    let (app, addr, alice, _bob, note) = setup().await;
+    let mut a = open_page(addr, &alice, note).await;
+    recv(&mut a).await;
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a" }),
+    )
+    .await;
+    recv_type(&mut a, "steps").await;
+
+    let page = async {
+        let texte = recv_type(&mut a, "texte").await;
+        assert_eq!(texte["version"], 0);
+        // Elle en est à la version 1 : elle enregistre d'abord, et reçoit le texte réuni.
+        send(
+            &mut a,
+            json!({ "type": "save", "version": 1, "doc": "Bonjour à tous", "title": "Projet" }),
+        )
+        .await;
+        // La révision annoncée reste celle d'avant : la page n'a pas encore ce texte.
+        assert_eq!(recv_type(&mut a, "saved").await["revision"], 0);
+        let texte = recv_type(&mut a, "texte").await;
+        assert_eq!(
+            (&texte["version"], &texte["doc"]),
+            (&json!(1), &json!("Bonjour à tous\n\nDe Hermès"))
+        );
+        send(
+            &mut a,
+            json!({ "type": "steps", "relay": texte["id"], "version": 1, "steps": [step(9)], "clientID": "a" }),
+        )
+        .await;
+        assert_eq!(recv_type(&mut a, "saved").await["revision"], 2);
+    };
+    let (rendu, ()) = tokio::join!(ecrire(&app, note, json!({ "append": "De Hermès" })), page);
+    assert_eq!(rendu["body_md"], "Bonjour à tous\n\nDe Hermès");
+    assert_eq!(rendu["revision"], 2);
+}
+
+/// Une page chargée avant la mise à jour ne sait pas mettre le texte en place : ses
+/// enregistrements se réunissent avec lui, et la page suivante le met en place.
+#[tokio::test]
+async fn une_modification_exterieure_n_est_pas_ecrasee() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    ecrire(&app, note, json!({ "append": "Écrit par Hermès" })).await;
+
+    for (version, texte) in [(0, "Bonjour Alice"), (1, "Bonjour Alice et Bob")] {
+        send(
+            &mut a,
+            json!({ "type": "steps", "version": version, "steps": [step(1)], "clientID": "a",
+                    "doc": texte, "title": "Projet" }),
+        )
+        .await;
+        let saved = recv_type(&mut a, "saved").await;
+        assert_eq!(
+            saved["revision"], 0,
+            "repliée sur le formulaire, elle n'écrase rien"
+        );
+        assert_eq!(
+            note_row(&app, note).await.1,
+            format!("{texte}\n\nÉcrit par Hermès")
+        );
+    }
+
+    let mut b = open_page(addr, &bob, note).await;
+    assert_eq!(recv(&mut b).await["version"], 2);
+    let texte = recv_type(&mut b, "texte").await;
+    assert_eq!(texte["doc"], "Bonjour Alice et Bob\n\nÉcrit par Hermès");
+    send(
+        &mut b,
+        json!({ "type": "steps", "relay": texte["id"], "version": 2, "steps": [step(9)], "clientID": "b" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut a, "steps").await["steps"], json!([step(9)]));
+    assert_eq!(recv_type(&mut a, "saved").await["revision"], 3);
+}
+
+/// Écrite en base par un autre chemin que l'API, au moment même d'un enregistrement.
+#[tokio::test]
+async fn un_enregistrement_relit_la_note_changee_en_base() {
+    let (app, addr, alice, _bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut tx = app.state.db.begin().await.unwrap();
+    sqlx::query("UPDATE notes SET body_md = 'Bonjour\n\nAilleurs', encrypted = 0, revision = 5 WHERE id = ?")
+        .bind(note)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    app.seal_plain_notes().await;
     send(
         &mut a,
         json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a",
-                "doc": "Écrit par Alice", "title": "Projet" }),
+                "doc": "Bonjour Alice", "title": "Projet" }),
     )
     .await;
-    assert_eq!(recv_type(&mut a, "conflict").await["type"], "conflict");
-    assert!(recv(&mut a).await.is_null(), "le canal se ferme");
-    assert_eq!(note_row(&app, note).await.1, "Écrit par Hermès");
+    assert_eq!(recv_type(&mut a, "saved").await["version"], 1);
+    assert_eq!(note_row(&app, note).await.1, "Bonjour Alice\n\nAilleurs");
+}
 
-    // La page suivante repart de la note telle qu'elle est en base.
-    let mut again = open(addr, &alice, note, None).await.unwrap();
-    let init = recv(&mut again).await;
-    assert_eq!(init["version"], 0);
-    assert_eq!(init["doc"], "Écrit par Hermès");
+#[tokio::test]
+async fn claude_remplace_d_apres_une_lecture_depassee() {
+    let (app, addr, alice, _bob, note) = setup().await;
+    let chemin = format!("/api/v1/notes/{note}");
+    let lire = || app.api(Method::GET, &chemin, None, Some(API_TOKEN));
+    let (_, lue) = lire().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a",
+                "doc": "Bonjour\n\nUn mot d'Alice", "title": "Projet d'Alice" }),
+    )
+    .await;
+    recv_type(&mut a, "saved").await;
+    drop(a);
+
+    // Avec la révision lue : refusé, comme avant. Sans : seul ce qu'il a changé s'applique,
+    // et le titre qu'il renvoie tel quel n'efface pas le nouveau.
+    let corps = json!({ "title": "Projet", "body_md": "Bonjour à tous" });
+    let mut avec = corps.clone();
+    avec["revision"] = lue["revision"].clone();
+    let (status, _) = app
+        .api(Method::PATCH, &chemin, Some(avec), Some(API_TOKEN))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let rendu = ecrire(&app, note, corps).await;
+    assert_eq!(rendu["body_md"], "Bonjour à tous\n\nUn mot d'Alice");
+    assert_eq!(rendu["title"], "Projet d'Alice");
+
+    // Il l'a vu et renvoie le même texte : le mot d'Alice est bien à enlever.
+    let rendu = ecrire(&app, note, json!({ "body_md": "Bonjour à tous" })).await;
+    assert_eq!(rendu["body_md"], "Bonjour à tous");
+    // Un texte tout neuf remplace le dernier qu'il a lu.
+    let rendu = ecrire(&app, note, json!({ "body_md": "Neuf" })).await;
+    assert_eq!(rendu["body_md"], "Neuf");
+}
+
+#[tokio::test]
+async fn le_titre_et_les_etiquettes_ecrits_ailleurs_suivent() {
+    let (app, addr, alice, _bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    ecrire(
+        &app,
+        note,
+        json!({ "title": "De Claude", "add_tags": ["compte-rendu"] }),
+    )
+    .await;
+    let titre = recv_type(&mut a, "title").await;
+    assert_eq!(
+        (&titre["title"], &titre["ailleurs"]),
+        (&json!("De Claude"), &json!(true))
+    );
+    assert_eq!(recv_type(&mut a, "tags").await["type"], "tags");
+    // Un enregistrement parti avec l'ancien titre ne le remet pas ; un titre tapé, si.
+    let enregistrer = |version: usize, titre: &str| {
+        json!({ "type": "steps", "version": version, "steps": [step(1)], "clientID": "a",
+                "doc": format!("Bonjour {version}"), "title": titre })
+    };
+    send(&mut a, enregistrer(0, "Projet")).await;
+    assert_eq!(recv_type(&mut a, "saved").await["title"], "De Claude");
+    send(&mut a, json!({ "type": "title", "title": "Projet" })).await;
+    send(&mut a, enregistrer(1, "Projet")).await;
+    assert_eq!(recv_type(&mut a, "saved").await["title"], "Projet");
+    assert_eq!(note_row(&app, note).await.0, "Projet");
 }
 
 #[tokio::test]

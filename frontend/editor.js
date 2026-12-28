@@ -453,6 +453,11 @@ function initEditor() {
       },
       readOnly: lectureSeule,
       relire: () => location.reload(),
+      // Pas sous les doigts de celui qui en ajoute une.
+      etiquettes() {
+        if (!window.htmx || !document.getElementById("note-tags") || document.getElementById("tag-new")?.value) return;
+        window.htmx.ajax("GET", location.pathname, { target: "#note-tags", select: "#note-tags", swap: "outerHTML" });
+      },
     });
   } else {
     createView(classicState(docOf(textarea.value)));

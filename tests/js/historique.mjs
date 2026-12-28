@@ -76,6 +76,27 @@ try {
   assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390, "rien ne dépasse");
   await Promise.all([t.waitForURL((u) => u.pathname.endsWith(`/notes/${note}`)), t.click("button:has-text('Remettre cette version')")]);
   assert.equal((await s.api("GET", `/notes/${note}`)).body_md, "Résumé, plus court.");
+  await t.context().close();
+
+  etape = "la note reste ouverte dans un second onglet pendant la remise";
+  const autre = (await s.api("POST", "/notes", { title: "À deux onglets", body_md: "Le bon texte.", space: "ecole" })).id;
+  await s.api("PATCH", `/notes/${autre}`, { body_md: "Remplacé par erreur." });
+  const o = await ouvrir(1440, `/e/ecole/notes/${autre}`);
+  await o.waitForSelector(".ProseMirror");
+  await o.waitForFunction(() => document.querySelector("#save-status")?.dataset.state === "saved", null, { timeout: 15000 });
+  const r = await o.context().newPage();
+  await r.goto(`${s.base}/notes/${autre}/historique`);
+  assert.match(await r.getAttribute(".trash-row:nth-child(1) .btn", "aria-label"), /^Voir la version 1 sur 1, /);
+  await r.click(".trash-row:nth-child(1) .btn");
+  await r.waitForSelector(".note-version");
+  await Promise.all([r.waitForURL((u) => u.pathname.endsWith(`/notes/${autre}`)), r.click("button:has-text('Remettre cette version')")]);
+  await o.waitForFunction(() => document.querySelector(".ProseMirror").innerText.trim() === "Le bon texte.", null, { timeout: 5000 });
+  await o.click(".ProseMirror p");
+  await o.keyboard.press("End");
+  await o.keyboard.type(" Et la suite.");
+  for (let i = 0; i < 40 && !(await s.api("GET", `/notes/${autre}`)).body_md.includes("suite."); i += 1) await o.waitForTimeout(250);
+  assert.equal((await s.api("GET", `/notes/${autre}`)).body_md, "Le bon texte. Et la suite.", "l'onglet ouvert continue sur la version remise");
+  assert.equal(await o.evaluate(() => document.querySelector("#save-status").dataset.state), "saved", "aucun mot à recopier");
   assert.deepEqual(erreurs, []);
   console.log("historique.mjs : ok");
 } catch (e) {
