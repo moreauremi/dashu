@@ -11,7 +11,12 @@
 </header>
 
 <div class="settings">
-  {% if annonces.is_empty() %}<p>Aucune annonce.</p>{% endif %}
+  {% if annonces.is_empty() %}
+  <div class="empty-state">
+    {{ crate::assets::icon("info")|safe }}
+    <p>Aucune annonce pour l'instant.</p>
+  </div>
+  {% endif %}
   {% for a in annonces %}
   <section class="card" aria-labelledby="annonce-{{ a.id }}">
     <header class="card-head"><h2 id="annonce-{{ a.id }}">{{ a.titre }}</h2></header>

@@ -119,7 +119,7 @@ async fn un_compte_qui_n_a_pas_active_le_module_recoit_404_partout() {
     )
     .unwrap();
     assert!(!form.contains("checked"), "{form}");
-    assert!(form.contains("Tes données restent"));
+    assert!(page.body.contains("Éteindre ne supprime rien"));
 
     // Sans session : le comportement d'une page de module ordinaire (Notes).
     let mut anonyme = app.client();

@@ -4,7 +4,8 @@
   <h2 id="aide-demarrer">Pour commencer</h2>
   <div data-u>
     <p>L'Accueil d'un compte neuf montre les premières étapes : ton agenda, ta première note, un espace à plusieurs, et le choix de ton thème (Réglages › Personnaliser : six thèmes, chacun en clair et en sombre). Chaque étape disparaît une fois faite, et la croix ferme le bloc pour de bon. Pour faire le tour de l'interface en une minute : <a href="/?visite=1">revoir la visite</a>.</p>
-    <p>Quelqu'un t'invite dans un espace ? L'invitation est en haut de ton Accueil. Tu es en alternance, ou tu en cherches une ? Allume Alternance dans Réglages › Outils : ton journal et tes candidatures y sont, dans deux onglets. Tu peux aussi ajouter un espace Entreprise dans Réglages › Espaces.</p>
+    <p>Quelqu'un t'invite dans un espace ? L'invitation est en haut de ton Accueil. Tu es en alternance, ou tu en cherches une ? Allume Alternance dans Réglages › Outils : ton journal et tes candidatures y sont, dans deux onglets. Tu peux aussi ajouter un espace Entreprise dans Réglages › Espaces.</p>
+    <p>Éteindre un outil dans Réglages › Outils le retire de tous tes espaces ; tout revient quand tu le rallumes. Pour le cacher dans un seul espace, va dans Réglages › Espaces.</p>
   </div>
 </section>
 
@@ -23,6 +24,7 @@
     <p><strong>iPhone</strong> : ouvre Survol dans Safari, touche le bouton Partager, puis « Sur l'écran d'accueil ».</p>
     <p><strong>Android</strong> : ouvre Survol dans Chrome, touche le menu (les trois points), puis « Installer l'application » ou « Ajouter à l'écran d'accueil ».</p>
     <p>Survol s'ouvre alors comme une appli, sans barre d'adresse.</p>
+    <p>Pour recevoir des rappels : Réglages › Notifications, « Activer sur cet appareil ». Sur iPhone, il faut cette appli de l'écran d'accueil et iOS 16.4 ou plus. Le téléphone demande la permission une fois ; tu peux la retirer dans ses réglages. Si tu n'ouvres pas Survol pendant {{ crate::auth::session::LOGGED_IN_DAYS }} jours, l'appareil est déconnecté et ses rappels s'arrêtent.</p>
   </details>
 
   <details data-u>
@@ -30,7 +32,7 @@
     <p>Survol lit le lien iCal de ton emploi du temps. Dans Hyperplanning (ou Pronote), cherche dans ton emploi du temps une option d'export ou d'abonnement au format iCal, et copie le lien. Le nom exact du bouton change d'une école à l'autre ; si tu ne le trouves pas, demande à ton école.</p>
     <p>Ensuite, dans Survol, ouvre <a href="/calendar/ajouter">Ajouter un agenda</a> et colle le lien. Un lien qui commence par <code>webcal://</code> est accepté.</p>
     <p><strong>Ne partage pas ce lien</strong> : il contient une clé personnelle qui donne accès à ton emploi du temps. Survol ne l'affiche jamais en entier.</p>
-    <p>Ensuite, touche un cours ou un rendez-vous, sur l'Accueil ou dans l'Agenda : sa page montre la dernière fois, ce qui est à faire et tes notes. « Prendre des notes » prépare la note avec la date et le lieu ; tu peux la renommer, elle reste liée. Une chose écrite dans « Pour la prochaine fois » devient une tâche, datée de la prochaine séance si Survol la connaît. Dans la note, choisis un texte sous « À faire », puis « Créer une tâche » : c'est pareil. Survol s'est trompé de matière ou de sujet ? Touche son nom sur cette page et choisis le bon : il s'en souvient. Une tâche qui a une date s'affiche aussi dans l'Agenda, en haut de son jour, avec sa case à cocher.</p>
+    <p>Ensuite, touche un cours ou un rendez-vous, sur l'Accueil ou dans l'Agenda : sa page montre la dernière fois, ce qui est à faire et tes notes. « Prendre des notes » prépare la note avec la date et le lieu ; tu peux la renommer, elle reste liée. Une chose écrite dans « Pour la prochaine fois » devient une tâche, datée de la prochaine séance si Survol la connaît. Dans la note, choisis un texte sous « À faire », puis « Créer une tâche » : c'est pareil. Survol s'est trompé de matière ou de sujet ? Touche son nom sur cette page et choisis le bon : il s'en souvient. Une tâche qui a une date s'affiche aussi dans l'Agenda, en haut de son jour, avec sa case à cocher. Une tâche qui se répète revient au prochain jour prévu quand tu la coches ; chaque mois, le 31 devient le dernier jour des mois courts.</p>
     <p>Pour un groupe (une classe, une association, une famille), une seule personne colle le lien de l'agenda commun dans la page « Membres et agenda » du groupe (le bouton « Agenda du groupe » de l'Agenda y mène), regarde ses dates, puis le partage. Tous les membres ont ces dates, y compris ceux qui rejoignent ensuite, et personne ne peut relire le lien. Il reste au groupe même si cette personne part ; elle et le propriétaire du groupe peuvent arrêter de le partager. Une note prise sur une de ces dates est rangée chez toi, dans École ou dans Perso : le groupe ne la voit pas.</p>
   </details>
 
@@ -39,7 +41,7 @@
     <p>Crée un espace pour ton groupe : sur ordinateur, le bouton +, en haut, à côté de tes espaces ; sur téléphone, touche la pastille de l'espace, en haut à droite, puis « Nouvel espace ».</p>
     <p>Dans cet espace, « Inviter » ajoute une personne par son @nom ou son adresse e-mail. Elle doit déjà avoir un compte Survol, et accepte depuis son Accueil. Vos notes, tâches et fichiers de cet espace sont alors communs. Ton espace Perso, lui, ne se partage pas.</p>
     <p>Pour réunir une classe, une seule personne crée l'espace, lui donne le nom de la classe (« BTS SIO 2 ») et colle dans « Inviter » la liste des @noms ou des adresses, une par ligne, 60 au plus à la fois. Chacun accepte depuis son Accueil, et retrouve l'espace avec le @nom de la personne qui l'a créé.</p>
-    <p>Tous les membres modifient les notes et les fichiers d'un espace, sauf si l'auteur choisit « Lecture seule pour les autres » dans les actions de la note ou du fichier (il le défait au même endroit). Les autres lisent alors, téléchargent et peuvent « Copier dans mes fichiers » ; seuls l'auteur et le propriétaire de l'espace modifient encore.</p>
+    <p>Tous les membres modifient les notes et les fichiers d'un espace, sauf si l'auteur choisit « Lecture seule pour les autres » dans les actions de la note ou du fichier (il le défait au même endroit). Les autres lisent alors, téléchargent et peuvent « Copier dans mes fichiers » ; seuls l'auteur et le propriétaire de l'espace modifient encore. Dans tous les cas, eux seuls peuvent supprimer la note ou le fichier.</p>
     <p>Dans Fichiers, le menu « … » d'une ligne propose « Partager… » : tu crées un lien valable 1 heure, 1 jour ou 7 jours, que tu peux couper quand tu veux. « Déplacer vers… » met le fichier dans un autre espace ou un autre dossier : pour l'envoyer à ton groupe, déplace-le dans un espace que vous partagez.</p>
   </details>
 
@@ -47,12 +49,14 @@
     <summary>Où sont passées mes notes ?</summary>
     <p>Dans <a href="/files?type=notes">Fichiers</a>, avec le reste : elles n'ont pas changé de dossier. Le filtre « Notes » ne montre qu'elles, et la recherche lit aussi leur texte. Un fichier .md envoyé depuis le site devient lui aussi une note, et l'original va dans la corbeille.</p>
     <p>Pour en écrire une, « Note rapide » : sur ordinateur, dans le menu ou avec la touche N ; sur téléphone, en bas à droite de l'Accueil, ou avec le bouton + de Fichiers.</p>
+    <p>Un modèle prépare une note à ta place (<a href="/notes/modeles">Modèles de notes</a>). Si sa première ligne commence par <code>#</code>, elle devient le titre de la note. Dans la barre de recherche, <code>/add note %cours</code> crée une note avec le modèle « cours ».</p>
   </details>
 
   <details data-u>
     <summary>Combien de place ai-je pour mes fichiers ?</summary>
     <p>Un compte d'école a 2 Go. La jauge est dans l'onglet Fichiers et dans Réglages › Données. Quand c'est plein, supprime des fichiers (ils restent dans la corbeille tant que tu ne l'as pas vidée) ou écris-moi.</p>
-    <p>Pour changer le format d'un fichier : dans Fichiers, le menu « … » de sa ligne, puis « Convertir ». L'original est gardé.</p>
+    <p>La corbeille garde chaque élément 30 jours, ou la durée choisie dans Réglages › Données, puis l'efface pour de bon, fichiers du serveur compris. Celle d'un espace partagé est commune à ses membres et suit la durée choisie par son propriétaire.</p>
+    <p>Pour changer le format d'un fichier : dans Fichiers, le menu « … » de sa ligne, puis « Convertir ». L'original est gardé. Un fichier déposé dans Convertir, lui, n'est dans aucun de tes espaces : il s'efface après 24 h, sauf si tu le gardes.</p>
   </details>
 
   <details data-u>

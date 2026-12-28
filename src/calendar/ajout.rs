@@ -11,7 +11,7 @@ use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{Datelike, Timelike};
+use chrono::Datelike;
 use governor::DefaultKeyedRateLimiter;
 use serde::Deserialize;
 use sqlx::SqlitePool;
@@ -279,11 +279,10 @@ fn quand(debut: i64, journee: bool, now: i64) -> String {
         2..=6 => time::weekday(jour.weekday()).to_string(),
         _ => time::weekday_day_month(jour),
     };
-    let heure = time::paris(debut);
-    match (journee, heure.minute()) {
-        (true, _) => nom,
-        (_, 0) => format!("{nom} à {}\u{a0}h", heure.hour()),
-        (_, minutes) => format!("{nom} à {}\u{a0}h\u{a0}{minutes:02}", heure.hour()),
+    if journee {
+        nom
+    } else {
+        format!("{nom} à {}", time::hm(debut))
     }
 }
 
@@ -622,18 +621,12 @@ mod tests {
         };
         // Mercredi 2 décembre 2026.
         let now = a(12, 2, 7, 0);
-        assert_eq!(
-            quand(a(12, 2, 8, 30), false, now),
-            "aujourd'hui à 8\u{a0}h\u{a0}30"
-        );
-        assert_eq!(quand(a(12, 3, 10, 0), false, now), "demain à 10\u{a0}h");
-        assert_eq!(
-            quand(a(12, 7, 8, 5), false, now),
-            "lundi à 8\u{a0}h\u{a0}05"
-        );
+        assert_eq!(quand(a(12, 2, 8, 30), false, now), "aujourd'hui à 08:30");
+        assert_eq!(quand(a(12, 3, 10, 0), false, now), "demain à 10:00");
+        assert_eq!(quand(a(12, 7, 8, 5), false, now), "lundi à 08:05");
         assert_eq!(
             quand(a(12, 14, 14, 0), false, now),
-            "lundi 14 décembre à 14\u{a0}h"
+            "lundi 14 décembre à 14:00"
         );
         assert_eq!(quand(a(12, 3, 0, 0), true, now), "demain");
     }

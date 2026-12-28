@@ -773,9 +773,7 @@ async fn la_recherche_de_fichiers_trouve_aussi_les_notes() {
     assert!(found.body.contains("Fiche VLAN"));
     assert!(!found.body.contains("VLAN du client"));
     assert!(
-        found
-            .body
-            .contains("1 résultat dans École / Math\u{a0}: 1 note"),
+        found.body.contains("1 note dans École / Math"),
         "{}",
         found.body
     );

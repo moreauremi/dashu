@@ -31,6 +31,12 @@ async fn la_page_aide_est_publique_et_accessible() {
         "Ordinateur partagé",
         "Lecture seule pour les autres",
         "Copier dans mes fichiers",
+        // Ce que les écrans ne disent plus qu'en une phrase.
+        "commune à ses membres et suit la durée",
+        "eux seuls peuvent supprimer",
+        "s'efface après 24\u{a0}h",
+        "iOS 16.4 ou plus",
+        "pendant 30 jours, l'appareil est déconnecté",
     ] {
         assert!(page.body.contains(sujet), "{sujet}");
     }

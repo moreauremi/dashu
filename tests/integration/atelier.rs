@@ -208,10 +208,15 @@ async fn les_fichiers_suivent_le_langage_atelier() {
 
     let trash = alice.get("/files?dossier=corbeille").await;
     assert!(trash.body.contains("class=\"card trash-card\""));
+    // Vide : pas de tête « Éléments 0 » au-dessus de l'état vide.
+    assert!(trash.body.contains("La corbeille est vide") && !trash.body.contains("trash-title"));
+    let note = crate::common::hx_location(&alice.command("/add note Essai", "/").await);
+    let supprimer = format!("{}/delete", note["path"].as_str().unwrap());
+    alice.post(&supprimer, &[]).await;
+    let trash = alice.get("/files?dossier=corbeille").await;
     assert!(trash.body.contains(
-        "<header class=\"card-head\"><h2 id=\"trash-title\">Éléments</h2><span class=\"chip-count\">0</span></header>"
+        "<header class=\"card-head\"><h2 id=\"trash-title\">Éléments</h2><span class=\"chip-count\">1</span></header>"
     ));
-    assert!(trash.body.contains("La corbeille est vide"));
 
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let row = between(&css, "\n.file-row {", "}").expect("ligne de fichier");

@@ -246,6 +246,8 @@ async fn gerer_l_ecole_est_le_nouveau_nom_de_la_page_de_l_administrateur() {
     let page = admin.get("/ecole").await.body;
     assert!(page.contains("<h1>Gérer l'école</h1>") && page.contains("<title>Gérer l'école"));
     assert!(!page.contains("<h1>Mon école</h1>"));
+    // Trop peu d'élèves pour toutes les semaines : dit une fois, pas quatre.
+    assert_eq!(page.matches("Pas montré").count(), 1);
     // Nombres seulement : aucun nom de l'annuaire, même ouvert.
     for nom in ["Bruno", "Émilie", "@bruno.deux", "Alice Un"] {
         assert!(!page.contains(nom), "{nom}");
@@ -416,7 +418,7 @@ async fn inviter_depuis_l_annuaire() {
     let mut eleve = app.logged_in(A1).await;
     // Un élève a l'espace « École » : le sélecteur le propose.
     let page = eleve.get("/mon-ecole").await.body;
-    assert!(page.contains("Inviter à un espace") && page.contains(r#"name="space""#));
+    assert!(page.contains(" à un espace\">Inviter</button>") && page.contains(r#"name="space""#));
     let espace = app.space_id(A1, "ecole").await;
     // Encore nommé « École » : la page Membres demande un nom, la personne
     // choisie reste dans le champ.

@@ -216,11 +216,7 @@ async fn l_autre_membre_voit_pourquoi_et_aucun_bouton_mort() {
     let mut c = cas().await;
     let (note, fichier) = (c.note, c.fichier);
     let html = page(&mut c.bob, &format!("/notes/{note}")).await;
-    assert!(
-        html.contains("Seul le propriétaire de l'espace (")
-            || html.contains("Seul le propriétaire de l&#39;espace ("),
-        "{html}"
-    );
+    assert!(html.contains("Modifiable seulement par "), "{html}");
     assert!(html.contains("Texte d"));
     for mort in ["delete", "pin", "tags", "lecture-seule"] {
         let mort = format!("/notes/{note}/{mort}");
@@ -672,7 +668,12 @@ async fn l_auteur_parti_ne_bloque_personne() {
     let mut eve = c.app.logged_in(EVE).await;
     let chemin = format!("/notes/{note}");
     let html = page(&mut eve, &chemin).await;
-    assert!(html.contains("Seul son auteur ("), "{html}");
+    let mention = |html: &str| {
+        crate::common::between(html, "Modifiable seulement par ", "</p>")
+            .unwrap()
+            .to_string()
+    };
+    assert!(mention(&html).contains(" ou "), "{html}");
 
     let quitter = format!("/settings/spaces/{}/leave", c.ecole);
     let r = c.bob.post(&quitter, &[]).await;
@@ -682,7 +683,7 @@ async fn l_auteur_parti_ne_bloque_personne() {
     let r = c.bob.post(&choix, &[("seule", "non")]).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let html = page(&mut eve, &chemin).await;
-    assert!(html.contains("Lecture seule") && !html.contains("Seul son auteur ("));
+    assert!(html.contains("Lecture seule") && !mention(&html).contains(" ou "));
     assert_eq!(ecrire(&mut eve, note, "Ève").await.status, FERME);
     regler(&mut c.alice, "notes", note, "non").await;
     assert_eq!(ecrire(&mut eve, note, "Ève").await.status, StatusCode::OK);

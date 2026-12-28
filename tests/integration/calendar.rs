@@ -269,6 +269,14 @@ async fn synchro_en_echec_le_cache_reste_affiche() {
     let page = alice.follow(refreshed).await;
     assert!(page.body.contains("pas pu relire tous tes agendas"));
     assert!(page.body.contains("<strong>RESEAUX</strong>"));
+
+    // Deux agendas en panne : un seul encadré.
+    let second = import_fixture(&app, "perso").await;
+    app.set_link(second, url).await;
+    assert!(sync::sync_source(&app.state, second, url).await.is_err());
+    let page = alice.get("/calendar?date=2026-11-10").await.body;
+    assert_eq!(page.matches("pas pu relire").count(), 1);
+    assert!(page.contains("pas pu relire tous tes agendas"));
 }
 
 #[tokio::test]

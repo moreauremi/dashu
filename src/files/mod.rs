@@ -928,16 +928,22 @@ pub async fn list(
         .collect();
     let compte = if (searching || filtre) && !elements.is_empty() {
         let n = elements.len();
-        format!(
-            "{n} {}{} dans {}\u{a0}: {}",
-            if searching { "résultat" } else { "élément" },
-            if n > 1 { "s" } else { "" },
-            match &view {
-                View::Root => "tous tes espaces".to_string(),
-                _ => folders::label(&space.name, &all, inside.flatten()),
-            },
-            compter(trouvees, n - trouvees),
-        )
+        let lieu = match &view {
+            View::Root => "tous tes espaces".to_string(),
+            _ => folders::label(&space.name, &all, inside.flatten()),
+        };
+        let detail = compter(trouvees, n - trouvees);
+        // Une seule sorte : le détail suffit, le nombre ne se dit pas deux fois.
+        if trouvees == 0 || trouvees == n {
+            format!("{detail} dans {lieu}")
+        } else {
+            let quoi = if searching {
+                "résultats"
+            } else {
+                "éléments"
+            };
+            format!("{n} {quoi} dans {lieu}\u{a0}: {detail}")
+        }
     } else {
         String::new()
     };
@@ -1216,7 +1222,10 @@ async fn root_rows(
     rows.push(FolderRow {
         id: None,
         // La durée est celle du code (`tools::TOOLS_KEEP_SECONDS`).
-        name: format!("Temporaire · {} h", crate::tools::TOOLS_KEEP_SECONDS / 3600),
+        name: format!(
+            "Temporaire · {}\u{a0}h",
+            crate::tools::TOOLS_KEEP_SECONDS / 3600
+        ),
         href: "/files?dossier=temporaire".into(),
         summary: if waiting == 0 {
             "Vide · les fichiers déposés dans Convertir, pas encore rangés".into()

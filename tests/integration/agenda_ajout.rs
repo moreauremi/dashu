@@ -80,11 +80,7 @@ async fn un_lien_qui_marche_donne_le_nombre_de_cours_et_le_prochain() {
     let page = alice.get(&chemin).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("3 dates trouvées"));
-    assert!(
-        page.body.contains("DROIT, demain à 12\u{a0}h"),
-        "{}",
-        page.body
-    );
+    assert!(page.body.contains("DROIT, demain à 12:00"), "{}", page.body);
     // Le nom se devine ; le bouton mène à l'agenda, au jour du prochain cours.
     assert!(page.body.contains("value=\"Pronote\""));
     let demain = time::paris_date(time::now()) + chrono::Duration::days(1);

@@ -225,7 +225,6 @@ async fn les_notifications_ne_restent_pas_sur_un_ordinateur_partage() {
     let appareil = device();
     let demande = subscription(&format!("{service}/a"), &appareil);
     let chemin = "/settings/notifications/abonnement";
-    const DUREE: &str = "pendant 30 jours, cet appareil est déconnecté";
 
     // Le même navigateur, abonné par une session ordinaire puis repris en
     // partagé sans déconnexion : l'abonnement part avec l'ancienne session.
@@ -233,7 +232,6 @@ async fn les_notifications_ne_restent_pas_sur_un_ordinateur_partage() {
     let reponse = c.post_json(chemin, &demande).await;
     assert_eq!(reponse.status, StatusCode::NO_CONTENT, "{}", reponse.body);
     assert_eq!(abonnes().await, 1);
-    assert!(c.get("/settings/notifications").await.body.contains(DUREE));
     let csrf = c.csrf.clone().unwrap();
     let reponse = c
         .post_without_csrf(
@@ -254,7 +252,6 @@ async fn les_notifications_ne_restent_pas_sur_un_ordinateur_partage() {
     let refus = c.post_json(chemin, &demande).await;
     assert_eq!(refus.status, StatusCode::BAD_REQUEST);
     assert_eq!(abonnes().await, 0);
-    assert!(!c.get("/settings/notifications").await.body.contains(DUREE));
 }
 
 #[tokio::test]

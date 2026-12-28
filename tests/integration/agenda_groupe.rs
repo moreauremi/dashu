@@ -532,7 +532,7 @@ async fn coller_pour_un_groupe_montre_les_dates_avant_de_partager() {
     assert_eq!(r.location(), apercu);
     let page = g.bob.web.get(&apercu).await.body;
     assert!(page.contains("1 date trouvée"));
-    assert!(page.contains("ZOOLOGIE - MARTIN, demain à 12\u{a0}h, Salle A03"));
+    assert!(page.contains("ZOOLOGIE - MARTIN, demain à 12:00, Salle A03"));
     assert!(page.contains("Partager avec l'autre personne"));
     assert!(page.contains("Le lien reste au groupe même si tu pars"));
     // Rien n'est partagé tant qu'on n'a pas dit oui.

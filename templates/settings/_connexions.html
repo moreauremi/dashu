@@ -5,7 +5,11 @@
 <section class="card" id="connexions" aria-labelledby="s-connexions">
   <header class="card-head"><h2 id="s-connexions">Connexions</h2></header>
   <div class="card-body">
-    <p class="hint">Les accès donnés à des programmes, avec tes droits : tes espaces et les espaces partagés que tu as rejoints. Pour claude.ai et l'app iPhone, ajoute un connecteur personnalisé à l'adresse <code>{{ mcp_url }}</code> : Claude te demandera de l'autoriser ici. Un jeton sert à Claude Code ou à un script.</p>
+    <p class="hint">Donne accès à tes espaces à un programme, comme Claude.</p>
+    <details>
+      <summary>Ce qu'il peut faire, et comment le brancher</summary>
+      <p class="hint">Il a tes droits : tes espaces et les espaces partagés que tu as rejoints. Pour claude.ai et l'app iPhone, ajoute un connecteur personnalisé à l'adresse <code>{{ mcp_url }}</code> : Claude te demandera de l'autoriser ici. Un jeton sert à Claude Code ou à un script.</p>
+    </details>
 
     {%- if let Some(token) = new_token %}
     <div class="share-new token-new" role="status">

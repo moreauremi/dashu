@@ -97,7 +97,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   };
   const heure = format({ hour: "2-digit", minute: "2-digit" });
   const jour = format({ weekday: "long", day: "numeric", month: "long" });
-  const court = format({ day: "2-digit", month: "2-digit" });
+  const court = format({ day: "numeric", month: "short" });
 
   // ------------------------------------------------------------ Liens de Survol
 
