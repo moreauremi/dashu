@@ -1298,6 +1298,8 @@ const CARTES: &str = "SELECT COUNT(*) FROM space_invitations";
 
 /// L'« École » d'Alice, renommée : un groupe où elle peut inviter.
 async fn asso(app: &TestApp) -> i64 {
+    // Les espaces d'un compte naissent à sa première connexion.
+    app.logged_in(ALICE).await;
     let id = app.space_id(ALICE, "ecole").await;
     sqlx::query("UPDATE spaces SET name = 'Asso du quartier' WHERE id = ?")
         .bind(id)
@@ -1349,7 +1351,8 @@ async fn le_groupe_choisi_attend_sur_le_premier_accueil_sans_membre_d_office() {
     let mut filleul = banc.app.client();
     let reponse = confirmer(&mut filleul, &jeton_du(&recu), &BONS).await;
     assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
-    let accueil = texte(&filleul.get("/").await);
+    // Les guillemets de la carte portent des espaces insécables.
+    let accueil = a_plat(&texte(&filleul.get("/").await));
     assert!(
         accueil.contains("Alice Martin t'invite dans « Asso du quartier »"),
         "{accueil}"
