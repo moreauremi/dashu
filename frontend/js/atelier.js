@@ -58,7 +58,7 @@
   const revealing = new Set();
   // Texte des compteurs avant un échange, pour faire rouler ce qui change.
   let counts = null;
-  // Ajout en cours : moment de l'envoi, lignes déjà là, rang du formulaire.
+  // Ajout en cours : formulaire, moment de l'envoi, lignes déjà là, rang du formulaire.
   let adding = null;
   // Une case vient d'être cochée (pas décochée).
   let checked = false;
@@ -235,7 +235,7 @@
   document.addEventListener("htmx:beforeRequest", (event) => {
     const form = event.detail.elt;
     if (!(form instanceof Element) || !form.matches("form.task-add")) return;
-    adding = { at: performance.now(), keys: rowKeys(), rank: addForms().indexOf(form), swapping: false };
+    adding = { form, at: performance.now(), keys: rowKeys(), rank: addForms().indexOf(form), swapping: false };
     if (!reducedMotion()) form.querySelector('input[name="title"]')?.setAttribute("data-dissolve", "");
   });
 
@@ -281,7 +281,8 @@
 
     // Une ligne ajoutée apparaît, le bouton + devient ✓ un instant. Rien de
     // nouveau (titre refusé) : pas de ✓.
-    if (!adding?.swapping) return;
+    // Un autre morceau de la page peut arriver entre la réponse et le remplacement : il ne compte pas.
+    if (!adding?.swapping || event.detail.requestConfig?.elt !== adding.form) return;
     const { keys, rank } = adding;
     adding = null;
     if (reducedMotion()) return;

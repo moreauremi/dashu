@@ -240,6 +240,12 @@ try {
   assert.ok(await b2.locator(".board-col[data-status=doing].is-drop-target").count(), "bureau : toute la colonne s'allume");
   await envoye(b2, STATUT, () => b2.mouse.up());
   assert.equal(await statut(ids.semaine3), "doing", "bureau : glisser à la souris");
+  // Un autre morceau arrive entre la réponse et le remplacement (le rail du jour, sur un appareil lent) : la carte se pose quand même.
+  await b2.evaluate(() => {
+    document.addEventListener("htmx:beforeSwap", (e) => {
+      if (e.detail.target === document.body) window.htmx.swap(document.body.appendChild(document.createElement("div")), "<p></p>", { swapStyle: "innerHTML" });
+    });
+  });
   // Deux ajouts de suite sans quitter le champ, dits au lecteur d'écran.
   await b2.click(".board-add input[name=title]");
   for (const titre of ["Relire le contrat", "Rendre la clé"]) {
