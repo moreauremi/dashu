@@ -1360,6 +1360,13 @@ html.app-android {
     font-size: 32px;
     letter-spacing: -0.022em;
     line-height: 38px;
+  }
+
+  /* Un nom de fichier n'a pas d'espaces où couper : une ligne. */
+  .page-head .file-view-title h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }}
 
 .page-head h1 + p {
@@ -1374,6 +1381,10 @@ html.app-android {
     align-items: baseline;
     gap: 0 16px;
     min-width: 0;
+  }
+
+  .journal-head .back-link {
+    margin-right: 100%; /* seul sur sa ligne, au-dessus du titre */
   }}
 
 /* Message flash : confirme une action après une redirection, puis s'efface (app.js). */
@@ -9849,7 +9860,13 @@ html:has(.cal-rendre) {
 }
 
 .tab-choice:has(input:disabled) {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-3);
   cursor: not-allowed;
+}
+
+.tab-choice:has(input:disabled) :is(.i, input) {
   opacity: 0.5;
 }
 
@@ -11950,7 +11967,7 @@ ol.setup-hint {
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   color: var(--text);
   font: 600 17px/22px var(--font-sys);
 }
@@ -15384,10 +15401,15 @@ ol.month-grid {
 }
 /* Mon école (src/annuaire.rs) : une ligne par personne, qui passe sur deux
    lignes sur téléphone. */
+.settings.annuaire { max-width: 960px; } /* une personne et ses boutons sur une ligne */
 .annuaire-recherche { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .annuaire-recherche .field { flex: 1 1 220px; }
 .annuaire-recherche .hint { flex-basis: 100%; }
 .annuaire-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; }
+@media (min-width: 861px) {
+  /* Sans place, « Signaler ou bloquer » passe dessous, à droite sous les autres boutons. */
+  .annuaire-ligne > a.btn { margin-left: auto; }
+}
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }
 .annuaire-inviter { display: flex; align-items: center; gap: 8px; }
@@ -16430,7 +16452,7 @@ html {
   }
 
   .tab-choice:has(input:disabled) {
-    opacity: 0.4;
+    color: var(--text-3);
   }
 
   .tab-choice > .i {
