@@ -1328,6 +1328,7 @@ async fn save(
             {
                 return Ok(None);
             }
+            super::historique::garder(&mut tx, note, who.user_id, None, now).await?;
             super::cle::ecrire(&mut tx, note, &title, &doc).await?;
             tx.commit().await?;
         }

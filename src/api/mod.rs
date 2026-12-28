@@ -470,8 +470,8 @@ impl ApiUser {
     }
 
     /// Sans le refus des écoles et des comptes Basic : seulement pour un compte
-    /// que `appli::garde` a vérifié.
-    async fn charger(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
+    /// que `appli::garde` ou une session du site a vérifié.
+    pub(crate) async fn charger(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
         let mut spaces = spaces::list(&state.db, id).await?;
         if spaces.is_empty() {
             // Compte créé en ligne de commande et jamais ouvert dans le navigateur.
@@ -1649,6 +1649,10 @@ pub(crate) async fn note_update(
                 ApiError::not_found("note")
             });
         }
+        // L'app iPhone écrit pour la personne qui la tient ; un jeton, une
+        // application ou une remise laissent toujours une version.
+        let via = (!user.app).then_some(user.via.as_str());
+        notes::historique::garder(&mut tx, id, user.id, via, now).await?;
         crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
         tx.commit().await?;
     }

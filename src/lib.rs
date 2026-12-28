@@ -518,6 +518,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/notes/{id}/download.md", get(notes::export::markdown))
         .route("/notes/{id}/download.pdf", get(notes::export::pdf))
         .route("/notes/{id}/download.docx", get(notes::export::docx))
+        .route("/notes/{id}/historique", get(notes::historique::liste))
+        .route(
+            "/notes/{id}/historique/{version}",
+            get(notes::historique::voir).post(notes::historique::remettre),
+        )
         .route("/notes/{id}/tags", post(notes::add_tag))
         .route("/notes/{id}/tags/{tag_id}", delete(notes::remove_tag))
         // Fichiers (un envoi lit le corps en continu, sans la limite de 2 Mo)

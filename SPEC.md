@@ -493,6 +493,15 @@ Un fichier envoyé est une donnée, jamais une page. Toute réponse qui sert un 
 - Sur le site, une note peut aussi afficher l'image d'un autre site (la CSP permet `https:`). La page de l'éditeur dans l'app iPhone les bloque (`img-src 'self' data:`).
 - Un fichier se lie à une note par un lien Markdown, proposé par la palette.
 
+#### Historique d'une note
+
+Ajouté le 28 décembre 2026, à la demande de Rémi (`src/notes/historique.rs`, migration 0092).
+
+- Une version est le titre et le texte juste avant une écriture, chiffrés comme la note. Elle est gardée dans la même transaction : toujours avant une écriture du connecteur, de l'API ou d'une remise ; au plus une toutes les dix minutes quand une personne écrit (site, direct, app iPhone). Rien si le texte ne change pas.
+- 30 versions par note, 30 jours, 20 Mo par propriétaire d'espace, hors de sa place. Au-delà partent d'abord les textes que Claude a écrits moins de dix minutes avant de les remplacer, puis les plus anciens : une rafale de Claude ne chasse pas la version d'avant sa première écriture.
+- Droits : qui lit la note lit ses versions, sauf celles remplacées avant son arrivée dans l'espace ; qui la modifie peut en remettre une. La remise passe par `api::note_update` et garde d'abord le texte actuel.
+- Changer d'espace efface les versions (déclencheur en base) ; la corbeille les garde avec la note. Une copie n'a pas d'historique, l'API et le connecteur n'y ont pas accès, l'export du compte le dit dans `LISEZMOI.txt`.
+
 ### Partage par lien
 
 - Durée au choix : 1 heure, 1 jour ou 7 jours. Révocable à tout moment depuis la page Fichiers.
@@ -1287,7 +1296,7 @@ Les premiers outils couvrent l'API d'aujourd'hui. Chaque lot de « API complète
 | `lire_note` | Une note complète, avec son Markdown | lecture seule |
 | `creer_note` | Titre, Markdown, espace, tags | écriture |
 | `modifier_note` | Titre, ajout à la fin du texte, épingle, ajout de tags | écriture |
-| `remplacer_note` | Remplace tout le texte d'une note | destructrice |
+| `remplacer_note` | Remplace tout le texte d'une note ; l'ancien reste dans son historique | destructrice |
 | `deplacer_note` | Change une note d'espace. Sortie d'un espace partagé, elle n'est plus vue des autres membres | destructrice |
 | `lire_agenda` | Événements entre deux dates, 62 jours au plus | lecture seule |
 | `rafraichir_agenda` | Resynchronise tout de suite les flux iCal | écriture |

@@ -784,7 +784,8 @@ fn readme(email: &str, now: i64) -> String {
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
-         propriétaire), la corbeille, Temporaire, les agendas iCal importés (Pronote),\r\n\
+         propriétaire), la corbeille, Temporaire, l'historique de tes notes (gardé 30 jours,\r\n\
+         à lire dans chaque note), les agendas iCal importés (Pronote),\r\n\
          les signalements, les blocages et une suspension, tes appareils, tes invitations,\r\n\
          les dates de ton compte (création, conditions acceptées), tes identifiants Google et\r\n\
          Microsoft, les réglages de chaque espace et de chaque outil, et les jetons. Pour les\r\n\

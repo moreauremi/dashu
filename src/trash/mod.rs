@@ -994,6 +994,7 @@ pub async fn purge(state: &AppState) -> AppResult<()> {
 /// [`purge`], à l'heure donnée (tests).
 pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     let db = &state.db;
+    crate::notes::historique::purger(db, now).await?;
     let mut keys = sqlx::query_scalar!(
         r#"DELETE FROM files WHERE trash_root = 1 AND deleted_at < ?1 - 86400 * (
                SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id

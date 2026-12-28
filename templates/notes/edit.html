@@ -94,6 +94,7 @@
       </div>
       {% endif %}
 
+      <a class="icon-btn" href="/notes/{{ id }}/historique" aria-label="Historique de la note" title="Historique">{{ crate::assets::icon("clock")|safe }}</a>
       {% if signalable %}
       <a class="icon-btn" href="/signaler/note/{{ id }}" aria-label="Signaler la note" title="Signaler la note">{{ crate::assets::icon("alert")|safe }}</a>
       {% endif %}
@@ -189,6 +190,7 @@
     {% if let Some(word) = word %}
     <a class="ios-row has-icon" href="{{ word }}" hx-boost="false" data-note-export data-sheet-close>{{ crate::assets::icon("file")|safe }}<span class="ios-t"><span class="ios-n">Exporter en Word</span></span></a>
     {% endif %}
+    <a class="ios-row has-icon" href="/notes/{{ id }}/historique" data-sheet-close>{{ crate::assets::icon("clock")|safe }}<span class="ios-t"><span class="ios-n">Historique</span></span></a>
     {% if signalable %}
     <a class="ios-row has-icon" href="/signaler/note/{{ id }}" data-sheet-close>{{ crate::assets::icon("alert")|safe }}<span class="ios-t"><span class="ios-n">Signaler la note</span></span></a>
     {% endif %}

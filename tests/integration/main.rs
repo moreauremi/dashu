@@ -53,6 +53,7 @@ mod fichiers_acces;
 mod fichiers_liste;
 mod fichiers_tags;
 mod files;
+mod historique;
 mod hublot;
 mod installation;
 mod instance;
