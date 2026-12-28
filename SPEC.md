@@ -4151,9 +4151,9 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 
 ## « Dernières notes », au téléphone
 
-- Sous « À faire » (28 décembre 2026, `src/dashboard/jour.rs`) : les trois dernières notes modifiées, et « Voir dans Fichiers ». Depuis Perso, celles de tous les espaces, avec le nom de l'espace ; dans un groupe, celles du groupe, avec l'auteur de chaque note d'un autre (jamais son adresse).
+- Sous « À faire » (28 décembre 2026, `src/dashboard/jour.rs`) : les trois dernières notes modifiées, et le lien « Fichiers ». Depuis Perso, celles de tous les espaces, avec le nom de l'espace ; dans un groupe, celles du groupe, avec l'auteur de chaque note d'un autre (jamais son adresse).
 - Absent sans note, ou si Notes est coupé. Jamais une note supprimée, d'un espace archivé, supprimé ou quitté, ni d'un espace dont on n'est pas membre.
-- L'Accueil tient dans l'écran : s'il déborde, `dashboard.js` n'en garde que deux, ou une.
+- L'Accueil tient dans l'écran : s'il déborde, chaque liste perd ses dernières lignes (« + 2 de plus »), jusqu'à une ; s'il déborde encore, les vides se resserrent, puis `dashboard.js` efface tout le bloc (l'onglet Fichiers mène aux notes), puis « Agenda mis à jour ».
 
 ## Invitation à un espace
 
