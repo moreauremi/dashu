@@ -50,7 +50,7 @@ async fn le_menu_ne_propose_que_le_possible() {
     let (pdf, _) = file_of(&app, "cours.pdf").await;
 
     let list = alice.get("/files?dossier=espace").await;
-    let row = crate::common::between(&list.body, "IMG_1.HEIC</span>", "</li>").unwrap();
+    let row = crate::common::between(&list.body, "IMG_<wbr>1.HEIC</span>", "</li>").unwrap();
     for label in ["Compresser", "En JPEG", "En PNG", "En WebP"] {
         assert!(row.contains(&format!(">{label}</button>")), "{label}");
     }

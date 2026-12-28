@@ -279,7 +279,7 @@ async fn un_pdf_se_lit_dans_la_page() {
 async fn une_photo_heic_attend_son_apercu() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let id = upload(&mut alice, "IMG_0001.heic", b"\0\0\0\x18ftypheic").await;
+    let id = upload(&mut alice, "photo.heic", b"\0\0\0\x18ftypheic").await;
     let page = alice.get(&format!("/files/{id}")).await.body;
     assert!(page.contains("Aperçu en préparation"));
     // Le HEIC n'est montré que par son grand aperçu en JPEG.
