@@ -86,7 +86,7 @@ export PLAYWRIGHT_CORE=/srv/atelier/cache/pw/node_modules/playwright-core
 | Note écrite par Claude pendant qu'on y tape | `claude-direct` (`FOIS=20` : vingt fois l'essai de perte) |
 | Note ouverte dans l'app iPhone | `editeur-app` (environ 4 minutes) |
 | Agenda, Tâches, Fichiers | `agenda-ios`, `taches-ios`, `fichiers-ios` |
-| Messages, Recherche | `messages-ios`, `recherche` |
+| Messages, Recherche | `messages-ios`, `messages-ecran`, `recherche` |
 | Réglages, Plus ; Mémoire, 1Life, Journal, Mon école, Aide | `reglages-ios` ; `pages-ios` |
 | Barre du bas, transitions, feuilles | `verre-ios`, `feuille` |
 | Connexion et déconnexion | `deconnexion`, `ordinateur-partage` |
