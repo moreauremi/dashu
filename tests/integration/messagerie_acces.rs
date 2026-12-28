@@ -548,6 +548,9 @@ async fn corbeille_rangement_effacement() {
             _ => lit_le_fichier(&mut p.c.caro, id).await,
         };
         assert!(!ouvert, "{genre}");
+        // « Tout retirer » n'est pas proposé pendant ce temps.
+        let nombre = format!("/messages/acces/{page}/{id}/messages");
+        assert_eq!(p.c.alice.get(&nombre).await.status, StatusCode::NOT_FOUND);
         p.c.alice
             .post(&format!("/settings/trash/{genre}/{id}/restore"), &[])
             .await;
@@ -693,6 +696,25 @@ async fn seuls_l_auteur_et_le_proprietaire_donnent() {
     assert!(lit_la_note(&mut c.caro, de_bob).await);
     assert!(!lit_la_note(&mut c.caro, c.note).await);
 
+    // Le propriétaire de l'espace retire à tous le don fait par Bob.
+    let (nombre, tout) = (
+        format!("/messages/acces/notes/{de_bob}/messages"),
+        format!("/messages/acces/notes/{de_bob}/retirer"),
+    );
+    assert_eq!(corps(&c.alice.get(&nombre).await), json!({ "count": 1 }));
+    let r = c.alice.post(&tout, &[]).await;
+    assert_eq!(
+        (r.status, r.location()),
+        (StatusCode::SEE_OTHER, de_bob_lien.as_str())
+    );
+    assert_eq!(lignes(&c.app).await, 0);
+    assert!(!lit_la_note(&mut c.caro, de_bob).await);
+    assert_eq!(
+        donner(&mut c.bob, m, &de_bob_lien).await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(lit_la_note(&mut c.caro, de_bob).await);
+
     // Bob sort de l'espace : ce qu'il a donné se ferme, sa note y reste.
     let bob = c.app.user_id(BOB).await;
     executer(
@@ -702,7 +724,7 @@ async fn seuls_l_auteur_et_le_proprietaire_donnent() {
     .await;
     assert!(!lit_la_note(&mut c.caro, de_bob).await);
 
-    // La propriétaire donne la note d'un autre, et la retire à tous.
+    // Le propriétaire donne la note d'un autre.
     let m = ecrire(&mut c.alice, c.groupe, &texte).await;
     assert_eq!(
         donner(&mut c.alice, m, &de_bob_lien).await,
