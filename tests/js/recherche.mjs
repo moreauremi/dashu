@@ -11,10 +11,11 @@ try {
   await s.api("POST", "/notes", { space: "ecole", title: "SQL : les jointures", body_md: "INNER JOIN garde les lignes des deux côtés. <b>jointure</b>" });
   await s.api("POST", "/tasks", { space: "perso", title: "Rendre le TP (jointures)" });
   const erreurs = [];
-  const ouvrir = async (largeur) => {
+  const ouvrir = async (largeur, avant) => {
     const ctx = await s.nav.newContext({ viewport: { width: largeur, height: 844 }, storageState: s.etat, bypassCSP: true, hasTouch: largeur < 600, isMobile: largeur < 600 });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => erreurs.push(String(e)));
+    await avant?.(p);
     await p.goto(`${s.base}/e/perso/tasks`);
     await p.addStyleTag({ content: ".splash { display: none !important; }" });
     return p;
@@ -212,9 +213,9 @@ try {
   await p.close();
 
   // ---- Sans réseau : la fenêtre le dit, avec « Réessayer »
-  p = await ouvrir(1200);
+  // La coupure est posée avant l'ouverture : sur une page déjà là, elle met un instant à prendre et laissait passer /aide.
   let coupe = true;
-  await p.route("**/aide", (r) => (coupe ? r.abort() : r.continue()));
+  p = await ouvrir(1200, (page) => page.route("**/aide", (r) => (coupe ? r.abort() : r.continue())));
   await p.keyboard.press("?");
   await p.locator("#aide-echec").waitFor();
   assert.match(await p.locator("#aide-echec").innerText(), /ne s'est pas chargée/);
