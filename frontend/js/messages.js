@@ -65,6 +65,7 @@ import { mentions } from "./mentions.js";
     if (!reponse.ok || !json) {
       throw Object.assign(new Error(json?.error || "Le serveur n'a pas répondu."), {
         refus: reponse.status >= 400 && reponse.status < 500,
+        statut: reponse.status,
       });
     }
     return json;
@@ -141,7 +142,12 @@ import { mentions } from "./mentions.js";
   const cartes = new Map();
   /** Un appel qui a échoué (429, 404, hors ligne) : on ne réessaie pas ce lien avant cette date. */
   const cartesRefusees = new Map();
+  /** Les liens dont la carte est à redemander (le message a été rediffusé : un accès a été donné ou retiré). */
+  const aRefaire = new Set();
   let cartesEnCours = false;
+
+  /** Où une carte peut mener : une page de Survol, ou la lecture d'un accès donné. Autre chose : on garde le lien du message. */
+  const ADRESSE_CARTE = /^\/(?:messages\/acces|notes|files|tasks|calendar\/events|spaces)\/[a-z0-9/-]+$/;
 
   /** Une carte lue du serveur, ou une erreur si elle n'a pas la forme promise. */
   function carteSure(c) {
@@ -155,6 +161,7 @@ import { mentions } from "./mentions.js";
       space: texte(c.space),
       size: nombre(c.size),
       thumb: c.thumb === true,
+      href: typeof c.href === "string" && ADRESSE_CARTE.test(c.href) ? c.href : null,
       done: c.done === true,
       due: texte(c.due),
       at: nombre(c.at),
@@ -167,7 +174,7 @@ import { mentions } from "./mentions.js";
   async function chargerCartes() {
     if (cartesEnCours) return;
     const voulus = [...new Set(conv.messages.filter((m) => !m.deleted && !m.event).flatMap((m) => liensDe(m.text).map((l) => l.href)))].filter(
-      (h) => !cartes.has(h) && !(cartesRefusees.get(h) > Date.now()),
+      (h) => aRefaire.has(h) || (!cartes.has(h) && !(cartesRefusees.get(h) > Date.now())),
     );
     if (!voulus.length) return;
     cartesEnCours = true;
@@ -178,15 +185,23 @@ import { mentions } from "./mentions.js";
         const r = await api("GET", `/cards?${new URLSearchParams({ links: lot.join(" ") })}`);
         if (!Array.isArray(r.cards) || r.cards.length !== lot.length) throw new Error("Cartes inattendues");
         const lues = r.cards.map(carteSure);
-        lot.forEach((h, j) => cartes.set(h, lues[j]));
-        neuf = true;
+        lot.forEach((h, j) => {
+          if (!cartes.has(h) || JSON.stringify(cartes.get(h)) !== JSON.stringify(lues[j])) neuf = true;
+          cartes.set(h, lues[j]);
+        });
       } catch {
         for (const h of lot) cartesRefusees.set(h, Date.now() + 60000);
       }
+      for (const h of lot) aRefaire.delete(h);
     }
     cartesEnCours = false;
-    if (fin.signal.aborted || !neuf) return;
-    // Qui lisait le bas y reste ; sinon le message qu'on lisait garde sa place à l'écran quand des cartes au-dessus grandissent.
+    if (fin.signal.aborted) return;
+    if (aRefaire.size) chargerCartes();
+    if (neuf) rendreEnGardantLaPlace();
+  }
+
+  /** Le fil redessiné : qui lisait le bas y reste ; sinon le message qu'on lisait garde sa place à l'écran quand ce qui est au-dessus grandit. */
+  function rendreEnGardantLaPlace() {
     const suit = enBas();
     const lu = !suit && [...ol.children].find((li) => li.id && li.getBoundingClientRect().bottom > defile.getBoundingClientRect().top);
     const avant = lu && lu.getBoundingClientRect().top;
@@ -196,6 +211,11 @@ import { mentions } from "./mentions.js";
       const n = document.getElementById(lu.id);
       if (n) defile.scrollTop += n.getBoundingClientRect().top - avant;
     }
+  }
+  /** Les cartes des liens de ce texte sont à redemander : l'accès d'un de ces liens a changé. */
+  function oublierCartes(texte) {
+    for (const l of liensDe(texte)) aRefaire.add(l.href);
+    chargerCartes();
   }
 
   /** 1 234 567 → « 1,2 Mo ». */
@@ -218,15 +238,20 @@ import { mentions } from "./mentions.js";
 
   /** Le lien d'un message : une carte (ouverte ou refusée) si l'écran la connaît, sinon le lien simple. Une image
       s'aperçoit dans le fil (place réservée, vignette de Survol) ; sans vignette, le nom, le type et la taille. */
-  function maillon(s) {
+  function noeudLien(s) {
     if (s.origine) return el("a", { class: "msg-lien", href: s.origine }, s.nom);
     if (!cartes.has(s.href)) return el("a", { class: "msg-lien", href: s.href }, s.nom);
     const c = cartes.get(s.href);
     if (!c) return el("span", { class: "msg-carte msg-carte-refus" }, `Tu ne peux pas ouvrir ${s.ce}`);
-    const voir = c.kind === "file" && c.thumb && el("img", { class: "msg-carte-image", src: `${s.href}/thumb`, alt: c.title, width: 240, height: 180, loading: "lazy" });
+    // Un accès donné s'ouvre par la page de lecture de Messages, et son image par sa vignette à lui : jamais l'original, jamais la vignette d'un espace.
+    const adresse = c.href || s.href;
+    const voir =
+      c.kind === "file" &&
+      c.thumb &&
+      el("img", { class: "msg-carte-image", src: adresse.startsWith("/messages/acces/files/") ? `${adresse}/image` : `${s.href}/thumb`, alt: c.title, width: 240, height: 180, loading: "lazy" });
     const carte = el(
       "a",
-      { class: `msg-carte msg-carte-${c.kind}${c.done ? " faite" : ""}`, href: s.href },
+      { class: `msg-carte msg-carte-${c.kind}${c.done ? " faite" : ""}`, href: adresse },
       voir,
       el("span", { class: "msg-carte-genre" }, c.kind === "space" && c.color ? el("i", { class: "msg-pastille", "data-accent": c.color, "aria-hidden": "true" }) : null, KINDS[c.kind]),
       el("b", { class: "msg-carte-titre" }, c.title || s.nom),
@@ -238,9 +263,53 @@ import { mentions } from "./mentions.js";
     return carte;
   }
 
+  /** Mon accès donné par ce message, pour ce lien (la liste vient du serveur, jamais de ce que l'écran croit avoir fait). */
+  let donnes = new Map();
+  let accesLu = "";
+  let versionAcces = 0;
+  /** Le lien d'un message, avec « Accès donné · Retirer » dessous quand c'est mon message et que j'y ai donné l'accès. */
+  function maillon(s, m) {
+    const noeud = noeudLien(s);
+    if (!m || s.origine || m.author?.id !== moi || !donnes.get(m.id)?.has(s.href)) return noeud;
+    const retirer = el("button", { class: "msg-acces-retirer", type: "button", "aria-label": `Retirer l'accès à ${s.ce}`, onclick: (e) => retirerAcces(m, s, e.currentTarget) }, "Retirer");
+    return el("span", { class: "msg-acces-bloc" }, noeud, el("span", { class: "msg-acces" }, "Accès donné · ", retirer));
+  }
+
+  /** Les accès que j'ai donnés dans cette conversation : à l'ouverture, après chaque don, retrait ou modification. */
+  async function relireAcces() {
+    if (!conv || !ouverte || !conv.messages.some((m) => m.author?.id === moi && !m.deleted && !m.event && liensDe(m.text).length)) return;
+    const version = ++versionAcces;
+    try {
+      const r = await api("GET", `/conversations/${ouverte}/access`);
+      if (version !== versionAcces || !Array.isArray(r?.given)) return;
+      const lus = r.given.filter((g) => Number.isInteger(g?.message) && Array.isArray(g.links));
+      const cle = JSON.stringify(lus);
+      if (cle === accesLu) return;
+      accesLu = cle;
+      donnes = new Map(lus.map((g) => [g.message, new Set(g.links.filter((l) => typeof l === "string"))]));
+      rendreEnGardantLaPlace();
+    } catch {
+      // Pas de réponse : la ligne reste comme elle était ; le prochain geste la relit.
+    }
+  }
+
+  async function retirerAcces(m, s, bouton) {
+    bouton.disabled = true;
+    const fait = await tenter(async () => {
+      await api("POST", `/messages/${m.id}/access/remove`, { link: s.href });
+      return true;
+    });
+    if (!fait) {
+      bouton.disabled = false;
+      return;
+    }
+    oublierCartes(m.text);
+    relireAcces();
+  }
+
   /** Seul un lien vers une note, une tâche, un fichier ou un rendez-vous de Survol se touche ; une autre
       adresse reste du texte (pas de faux lien). L'accès est celui de Survol. */
-  function corps(texte) {
+  function corps(texte, m) {
     const p = el("p", { class: "msg-texte" });
     const cites = texte.includes("@") && conv.kind === "groupe" ? mentions(texte, nomsCites().noms, true) : [];
     // Le texte entre deux liens, avec les noms cités en couleur (textContent : le nom reste du texte).
@@ -257,7 +326,7 @@ import { mentions } from "./mentions.js";
       const survol = lienSurvol(trouve[0]);
       if (!survol) continue;
       ajouter(debut, trouve.index);
-      p.append(maillon(survol));
+      p.append(maillon(survol, m));
       debut = trouve.index + trouve[0].length;
     }
     ajouter(debut, texte.length);
@@ -508,6 +577,77 @@ import { mentions } from "./mentions.js";
     garder();
   }
 
+  /** Les accès à donner, un par lien, une fois le message parti : `etat` vaut `attend`, `envoi` ou `echec` (`refus` : le serveur a dit non). */
+  const RESERVE_DONS = `survol-messages-dons-${moi}`;
+  let dons = [];
+  try {
+    dons = (JSON.parse(sessionStorage.getItem(RESERVE_DONS)) || []).filter((d) => Number.isInteger(d?.message) && Number.isInteger(d.conversation) && typeof d.link === "string");
+    for (const d of dons) if (!d.refus) d.etat = "attend";
+  } catch {
+    dons = [];
+  }
+  function garderDons() {
+    try {
+      if (dons.length) sessionStorage.setItem(RESERVE_DONS, JSON.stringify(dons));
+      else sessionStorage.removeItem(RESERVE_DONS);
+    } catch {
+      // Stockage refusé : les accès à donner vivent le temps de la page.
+    }
+  }
+  let donEnCours = false;
+  /** Un accès après l'autre : « Accès donné » ne s'écrit jamais ici, il vient de la liste du serveur. */
+  async function donnerLiens() {
+    if (donEnCours) return;
+    donEnCours = true;
+    let d;
+    let donne = false;
+    while (!fin.signal.aborted && (d = dons.find((x) => x.etat === "attend"))) {
+      d.etat = "envoi";
+      try {
+        await api("POST", `/messages/${d.message}/access`, { link: d.link });
+        dons = dons.filter((x) => x !== d);
+        donne = true;
+      } catch (erreur) {
+        if (fin.signal.aborted) break;
+        d.etat = "echec";
+        // 400 dit sa raison ; 404, 403 : rien de plus à dire.
+        d.refus = erreur.refus ? (erreur.statut === 400 ? erreur.message : "refus") : null;
+      }
+      garderDons();
+      if (conv) rendreMessages();
+    }
+    donEnCours = false;
+    if (donne) relireAcces();
+  }
+  /** Sous mon message : l'accès en route, ou ce qui n'a pas pu se faire, avec « Réessayer ». */
+  function etatsDons(m) {
+    return dons
+      .filter((d) => d.message === m.id)
+      .map((d) => {
+        const ce = GENRES[/^\/([a-z/]+)\/\d+$/.exec(d.link)?.[1]]?.ce || "ce lien";
+        if (d.etat !== "echec") return el("p", { class: "msg-etat" }, `Accès à ${ce} en cours…`);
+        const raison = d.refus && d.refus !== "refus" ? d.refus : d.refus ? `L'accès à ${ce} n'a pas pu être donné.` : `Pas de réseau : l'accès à ${ce} n'est pas donné.`;
+        const reessayer = () => {
+          d.etat = "attend";
+          d.refus = null;
+          garderDons();
+          rendreMessages();
+          donnerLiens();
+        };
+        const laisser = () => {
+          dons = dons.filter((x) => x !== d);
+          garderDons();
+          rendreMessages();
+        };
+        return el(
+          "div",
+          { class: "msg-donfait" },
+          el("p", { class: "msg-etat msg-erreur", role: "alert" }, raison),
+          el("p", { class: "msg-boutons" }, el("button", { class: "btn", type: "button", onclick: reessayer }, "Réessayer"), el("button", { class: "btn", type: "button", onclick: laisser }, "Laisser")),
+        );
+      });
+  }
+
   let envoiEnCours = false;
   let echecs = 0;
   let nouvelEssai;
@@ -527,7 +667,13 @@ import { mentions } from "./mentions.js";
         });
         echecs = 0;
         oublier(e.key);
+        // Le message est parti : les accès se donnent maintenant, un par lien, et se disent sur lui s'ils échouent.
+        if (e.acces?.length) {
+          for (const link of e.acces) dons.push({ message: m.id, conversation: e.conversation, link, etat: "attend" });
+          garderDons();
+        }
         if (e.conversation === ouverte) recevoir(m);
+        if (e.acces?.length) donnerLiens();
         relireListe();
       } catch (erreur) {
         if (fin.signal.aborted) break;
@@ -551,7 +697,9 @@ import { mentions } from "./mentions.js";
   /** Tout ce que le serveur n'a pas refusé repart, dans l'ordre. */
   function relancer() {
     for (const e of attente) if (e.etat === "echec" && !e.refus) e.etat = "attend";
+    for (const d of dons) if (d.etat === "echec" && !d.refus) d.etat = "attend";
     vider();
+    donnerLiens();
   }
 
   // ------------------------------------------------------------ La conversation
@@ -630,6 +778,7 @@ import { mentions } from "./mentions.js";
         { class: "msg-bloc" },
         !suite && el("p", { class: "msg-nom" }, el("b", { class: (mien || conv.kind !== "groupe") && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
         el("div", { class: "msg-rang" }, bulle(m), !m.deleted && outils(m, mien ? "ton message" : `le message de ${nom}`)),
+        mien && !m.deleted && etatsDons(m),
         m.reactions.length > 0 && el("div", { class: "msg-reactions" }, ...m.reactions.map((r) => reaction(m, r))),
       ),
     );
@@ -640,7 +789,7 @@ import { mentions } from "./mentions.js";
       "div",
       { class: "msg-bulle" },
       m.reply_to && !m.deleted && citation(m.reply_to),
-      m.deleted ? el("p", { class: "msg-texte muted" }, "Message supprimé") : corps(m.text),
+      m.deleted ? el("p", { class: "msg-texte muted" }, "Message supprimé") : corps(m.text, m),
       m.edited && !m.deleted && el("small", {}, "modifié"),
     );
     if (!m.deleted) appuiLong(b, () => actions(m));
@@ -752,6 +901,7 @@ import { mentions } from "./mentions.js";
     const reprendre = () => {
       oublier(e.key);
       champ.value = champ.value ? `${champ.value}\n${e.text}` : e.text;
+      for (const h of e.acces || []) accesChoisis.add(h);
       grandir();
       memoriser();
       verifierChamp();
@@ -838,6 +988,11 @@ import { mentions } from "./mentions.js";
       if (!mien && !m.event) $("[data-annonce]").textContent = `${m.author?.name} : ${enLigne(m.text)}`;
     }
     if (mien && m.key) oublier(m.key);
+    if (i >= 0 && !m.deleted && liensDe(m.text).length) {
+      // Rediffusé : un accès a pu être donné ou retiré. Les cartes de ses liens sont redemandées.
+      for (const l of liensDe(m.text)) aRefaire.add(l.href);
+      if (mien) relireAcces();
+    }
     if (m.author) finEcrit(m.author.id);
     rendreMessages();
     if (suivait || (i < 0 && mien)) descendre();
@@ -946,8 +1101,32 @@ import { mentions } from "./mentions.js";
     const prenoms = ids.map((id) => conv.members.find((m) => m.id === id)).filter(Boolean).map((m) => prenom(m.name));
     return { prenoms, liste: prenoms.length > 1 ? `${prenoms.slice(0, -1).join(", ")} et ${prenoms.at(-1)}` : prenoms[0] };
   };
+  /** Ce que la dernière vérification a trouvé, par lien : la phrase, et si l'auteur peut donner l'accès. */
+  let avertis = [];
+  /** Les liens dont « Donner accès à cette conversation » est touché : le brouillon les porte jusqu'à l'envoi ; un second toucher les retire. */
+  const accesChoisis = new Set();
+  function rendreAvertir() {
+    const basculer = (href) => () => {
+      if (!accesChoisis.delete(href)) accesChoisis.add(href);
+      rendreAvertir();
+    };
+    avertir.replaceChildren(
+      ...avertis.flatMap((a) => [
+        el("span", { class: "msg-avertir-ligne" }, a.ligne),
+        a.donnable &&
+          el(
+            "span",
+            { class: "msg-donner" },
+            el("button", { class: "btn msg-donner-bouton", type: "button", "aria-pressed": String(accesChoisis.has(a.href)), onclick: basculer(a.href) }, "Donner accès à cette conversation"),
+            el("span", { class: "msg-donner-dit" }, `Chaque membre pourra le lire et le télécharger, avec ses changements à venir.${a.href.startsWith("/notes/") ? " Ses images et ses fichiers ne seront pas montrés." : ""}`),
+          ),
+      ]),
+    );
+    avertir.hidden = !avertis.length;
+  }
   /** Une ligne au-dessus du champ quand il contient un lien que des membres ne pourront pas ouvrir ; l'envoi reste permis.
-      Rien ne s'affiche si la liste est vide : le serveur ne dit pas que « tout le monde peut l'ouvrir ». */
+      Rien ne s'affiche si la liste est vide : le serveur ne dit pas que « tout le monde peut l'ouvrir ». Sous la ligne,
+      « Donner accès à cette conversation » si le serveur dit que l'auteur peut le donner : rien n'est donné sans ce geste. */
   function verifierChamp() {
     clearTimeout(minuterie);
     const liens = [...new Map(liensDe(champ.value).map((l) => [l.href, l])).values()].slice(0, 10);
@@ -956,8 +1135,10 @@ import { mentions } from "./mentions.js";
     // Les liens ont changé : l'ancien avertissement tombe tout de suite, et une réponse en retard est jetée.
     cleChamp = cle;
     cleAvertie = "";
-    avertir.hidden = true;
-    avertir.replaceChildren();
+    avertis = [];
+    // Un lien retiré du champ emporte son choix.
+    for (const h of accesChoisis) if (!liens.some((l) => l.href === h)) accesChoisis.delete(h);
+    rendreAvertir();
     if (!liens.length) return;
     minuterie = setTimeout(async () => {
       cleAvertie = cle;
@@ -965,12 +1146,15 @@ import { mentions } from "./mentions.js";
         const r = await api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: liens.map((l) => l.href).join(" ") })}`);
         if (!Array.isArray(r.cards) || r.cards.length !== liens.length) throw new Error("Cartes inattendues");
         if (cleChamp !== cle) return;
-        const lignes = r.cards.flatMap((c, i) => {
+        avertis = r.cards.flatMap((c, i) => {
           const { prenoms, liste } = noms(Array.isArray(c?.cannot_open) ? c.cannot_open : []);
-          return prenoms.length ? [`${liste} ${prenoms.length > 1 ? "ne peuvent" : "ne peut"} pas ouvrir ${liens[i].ce}`] : [];
+          return prenoms.length
+            ? [{ href: liens[i].href, ligne: `${liste} ${prenoms.length > 1 ? "ne peuvent" : "ne peut"} pas ouvrir ${liens[i].ce}`, donnable: c.can_give === true }]
+            : [];
         });
-        avertir.replaceChildren(...lignes.map((l) => el("span", { class: "msg-avertir-ligne" }, l)));
-        avertir.hidden = !lignes.length;
+        // Le serveur ne laisse plus donner celui-là : son choix tombe.
+        for (const h of accesChoisis) if (!avertis.some((a) => a.href === h && a.donnable)) accesChoisis.delete(h);
+        rendreAvertir();
       } catch {
         // 429, hors ligne : pas d'avertissement ; le prochain changement du champ réessaie.
         if (cleChamp === cle) cleChamp = "";
@@ -1278,7 +1462,9 @@ import { mentions } from "./mentions.js";
       recevoir(m);
       return;
     }
-    attente.push({ conversation: ouverte, text, key: cle(), reply_to: repond, etat: "attend" });
+    const acces = [...accesChoisis].filter((h) => liensDe(text).some((l) => l.href === h));
+    accesChoisis.clear();
+    attente.push({ conversation: ouverte, text, key: cle(), reply_to: repond, etat: "attend", acces: acces.length ? acces : undefined });
     garder();
     champ.value = "";
     verifierChamp();
@@ -1861,6 +2047,7 @@ import { mentions } from "./mentions.js";
     chercherTrait();
     rendreTete();
     rendreMessages();
+    relireAcces();
     const trait = document.getElementById("nouveaux");
     if (trait) {
       // Le trait en tête de ce qui est chargé : tout en haut, pour que « Messages plus anciens » se voie.

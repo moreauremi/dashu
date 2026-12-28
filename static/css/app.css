@@ -19633,6 +19633,78 @@ a.msg-carte:hover {
   display: block;
 }
 
+/* « Donner accès à cette conversation » : sous la ligne qui dit qui ne peut pas ouvrir le lien. Touché, il est marqué ; un second toucher le retire. */
+.msg-donner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+
+.msg-donner-bouton[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 14%, var(--surface));
+}
+
+.msg-donner-bouton[aria-pressed="true"]::before {
+  content: "\2713\00a0";
+}
+
+.msg-donner-dit {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Sous la carte de mon message : « Accès donné · Retirer ». */
+.msg-acces-bloc {
+  display: block;
+}
+
+.msg-acces {
+  display: block;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.msg-acces-retirer,
+.acces-ouvert button {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .msg-acces-retirer,
+  .acces-ouvert button {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+}
+
+/* « Accès donné dans N messages · Tout retirer », sur la page d'une note ou d'un fichier (caché tant que le nombre n'est pas connu). */
+.acces-ouvert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.acces-ouvert[hidden] {
+  display: none;
+}
+
 .msg-joindre {
   flex: none;
   width: var(--control);
