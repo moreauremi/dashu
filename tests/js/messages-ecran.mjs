@@ -575,7 +575,8 @@ try {
   const avertir = ordi.locator(".msg-avertir");
   await champ.fill(`Regarde ${adresseNote}`);
   await avertir.waitFor({ state: "visible" });
-  assert.equal(await avertir.innerText(), "Bruno ne peut pas ouvrir cette note");
+  assert.equal(await avertir.locator(".msg-avertir-ligne").innerText(), "Bruno ne peut pas ouvrir cette note");
+  assert.equal(await avertir.getByRole("button", { name: "Donner accès à cette conversation" }).count(), 1, "sa note, qu'elle peut donner : le bouton");
   await vue(ordi, "avertissement");
   await champ.fill("");
   await avertir.waitFor({ state: "hidden" });
