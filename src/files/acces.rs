@@ -5,6 +5,7 @@
 //! ailleurs) : ouvrir un fichier sans passer par une des portes de ce module ne
 //! compile pas. Les portes :
 //! * [`voir`] : pour un compte, la règle complète. C'est la porte normale ;
+//! * [`par_message`] : un accès donné dans un message, en lecture seulement ;
 //! * [`par_lien`] : un lien de partage, sans compte ;
 //! * [`pour_export`] : l'export d'un compte, tous ses fichiers en une requête ;
 //! * [`pour_vignette`] : le service de conversion, à l'arrivée d'un fichier ;
@@ -18,8 +19,11 @@ use std::path::PathBuf;
 
 use sqlx::{SqliteExecutor, SqlitePool};
 
+use crate::AppState;
 use crate::config::FilesConfig;
-use crate::web;
+use crate::messagerie::partage;
+use crate::verrou::Element;
+use crate::web::{self, AppResult};
 
 /// La règle, en SQL : rangé dans un espace que le compte voit, ou le sien dans
 /// Temporaire. `?1` est le compte ; à écrire dans une requête où `expires_at`,
@@ -128,6 +132,42 @@ pub(crate) async fn voir(
         expires_at: l.expires_at,
         from_link: l.from_link,
         contenu: Contenu(l.storage_key),
+    }))
+}
+
+/// Un fichier atteint par un message : ni son espace, ni son dossier.
+pub(crate) struct Donne {
+    pub(crate) name: String,
+    pub(crate) mime: String,
+    pub(crate) size: i64,
+    /// Sa vignette est prête.
+    pub(crate) thumb: bool,
+    pub(crate) contenu: Contenu,
+}
+
+/// Porte des accès donnés dans Messages : la règle est [`partage::regle`]. Pour
+/// les cartes et `/messages/acces/…`, jamais à la place de [`voir`].
+pub(crate) async fn par_message(
+    state: &AppState,
+    lecteur: i64,
+    id: i64,
+) -> AppResult<Option<Donne>> {
+    let Some(regle) = partage::regle(state, lecteur, Element::Fichier(id)).await? else {
+        return Ok(None);
+    };
+    let ligne: Option<(String, String, i64, i64, String)> = sqlx::query_as(&format!(
+        "SELECT e.name, e.mime, e.size, e.thumb, e.storage_key FROM files e WHERE e.id = ?2 AND {regle}"
+    ))
+    .bind(lecteur)
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(ligne.map(|(name, mime, size, thumb, cle)| Donne {
+        name,
+        mime,
+        size,
+        thumb: thumb == 1,
+        contenu: Contenu(cle),
     }))
 }
 

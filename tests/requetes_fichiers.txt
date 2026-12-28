@@ -24,6 +24,7 @@ src/dashboard/mod.rs 53cee3430133 : nombre et taille seulement ; la règle compl
 src/dashboard/jour/moment.rs 96758c2d0769 : page d'un moment : nom des fichiers cités par la note du compte, dans un espace auquel il a accès (space_access)
 src/export/mod.rs a3ddcb02656b : export : fichiers marqués par une étiquette du compte, dans les espaces dont il est propriétaire, comme pour_export
 src/files/acces.rs 0ff378c7194a : voir : le contrôle unique (fichier_visible!)
+src/files/acces.rs fe2474ebc3d8 : par_message : la règle des accès donnés dans un message (messagerie::partage::regle) ; ni l'espace ni le dossier ne sortent
 src/files/acces.rs 29a33a6b75f4 : par_lien : le jeton du lien tient lieu de compte ; son auteur doit encore voir l'espace
 src/files/acces.rs fb1f06bdac36 : pour_export : espaces dont le compte est propriétaire
 src/files/acces.rs 7f93cc9dcdf5 : pour_vignette : service de conversion, rien n'est rendu à un compte
@@ -121,3 +122,4 @@ src/verrou.rs 9db6d12d8565 : dossiers des espaces rejoints par le compte (space_
 src/verrou.rs e6fb81d91930 : corbeilles que le compte voit (trash_access) : numéros d'opération et un booléen
 src/verrou.rs c5a5adada3c5 : état de fichiers que l'appelant vient de lire pour ce compte : numéro et deux booléens, aucun nom
 src/verrou.rs fbfc4e500374 : qui peut modifier un fichier que la page vient de lire par files::voir : auteur et propriétaire encore dans l'espace (space_access), jamais l'adresse
+src/messagerie/partage.rs 459f258eabdf : un booléen pour le compte connecté : le fichier est à lui ou dans son espace, et il le voit encore (a_lui, donnable)

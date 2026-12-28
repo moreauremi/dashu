@@ -21,7 +21,8 @@ pub mod share;
 pub mod tags;
 
 pub(crate) use acces::{
-    Contenu, Fichier, fichier_visible, pour_export, pour_vignette, remove_stored, voir,
+    Contenu, Donne, Fichier, fichier_visible, par_message, pour_export, pour_vignette,
+    remove_stored, voir,
 };
 
 use std::collections::{BTreeMap, HashSet};
@@ -2543,11 +2544,15 @@ struct ViewPage {
 /// Types que le navigateur affiche tels quels : images bitmap, vidéos, sons.
 /// Jamais le HTML, le SVG ni le PDF, qui peuvent contenir du code.
 fn inline_safe(mime: &str) -> bool {
+    image_sure(mime) || mime.starts_with("video/") || mime.starts_with("audio/")
+}
+
+/// Les images que le navigateur affiche telles quelles, sans code dedans.
+pub(crate) fn image_sure(mime: &str) -> bool {
     matches!(
         mime,
         "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-    ) || mime.starts_with("video/")
-        || mime.starts_with("audio/")
+    )
 }
 
 /// Comment `/files/{id}/raw` sert un type : `Content-Type` et
@@ -2918,8 +2923,29 @@ pub async fn raw(
     let row = voir(&state.db, ctx.user.id, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let (content_type, disposition_kind) = raw_kind(&row.mime).ok_or(AppError::NotFound)?;
-    let total = row.size as u64;
+    raw_response(
+        files,
+        &headers,
+        &row.name,
+        &row.mime,
+        row.size,
+        &row.contenu,
+    )
+    .await
+}
+
+/// Le fichier tel quel (voir [`raw`]), une fois l'accès décidé : aussi pour
+/// l'image d'un accès donné dans Messages.
+pub(crate) async fn raw_response(
+    files: &FilesConfig,
+    headers: &HeaderMap,
+    name: &str,
+    mime: &str,
+    size: i64,
+    contenu: &Contenu,
+) -> AppResult<Response> {
+    let (content_type, disposition_kind) = raw_kind(mime).ok_or(AppError::NotFound)?;
+    let total = size as u64;
     let wanted = parse_range(
         headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
         total,
@@ -2936,7 +2962,7 @@ pub async fn raw(
         }
     };
 
-    let path = row.contenu.chemin(files);
+    let path = contenu.chemin(files);
     let mut response = (status, file_body(&path, start, len).await?).into_response();
     let h = response.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(content_type)?);
@@ -2948,7 +2974,7 @@ pub async fn raw(
     }
     h.insert(
         header::CONTENT_DISPOSITION,
-        disposition(disposition_kind, &row.name),
+        disposition(disposition_kind, name),
     );
     h.insert(
         header::CONTENT_SECURITY_POLICY,
@@ -3063,11 +3089,16 @@ pub(crate) async fn derived_image(
     } else {
         row.contenu.vignette(files)
     };
-    let len = tokio::fs::metadata(&path)
+    jpeg_response(&path).await
+}
+
+/// Une vignette ou un grand aperçu du disque, une fois l'accès décidé.
+pub(crate) async fn jpeg_response(path: &FsPath) -> AppResult<Response> {
+    let len = tokio::fs::metadata(path)
         .await
         .context("aperçu absent du disque")?
         .len();
-    let mut response = file_body(&path, 0, len).await?.into_response();
+    let mut response = file_body(path, 0, len).await?.into_response();
     let h = response.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));

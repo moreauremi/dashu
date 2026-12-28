@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block title %}{{ nom }} · Messages · {{ crate::assets::APP_NAME }}{% endblock %}
+
+{% block content %}
+{#- Une note ou un fichier ouvert par un message (src/messagerie/partage.rs) :
+    lire et télécharger, rien d'autre. Ni l'espace, ni l'auteur, ni une action
+    de la page ordinaire, que la personne n'a pas. -#}
+{% let ios_back_href = "/messages" %}
+{% let ios_back_label = "Retour à Messages" %}
+{% let ios_title = nom.as_str() %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head file-view-head">
+  <div class="file-view-title">
+    <a class="back-link" href="/messages" data-retour>{{ crate::assets::icon("arrow-left")|safe }}<span>Messages</span></a>
+    <h1 title="{{ nom }}">{{ nom }}</h1>
+    {% if !detail.is_empty() %}<p class="muted">{{ detail }}</p>{% endif %}
+  </div>
+  {% if !fichier.is_empty() %}
+  <div class="file-view-actions">
+    <a class="btn btn-primary" href="{{ fichier }}/download" download hx-boost="false">{{ crate::assets::icon("download")|safe }}<span>Télécharger</span></a>
+  </div>
+  {% endif %}
+</header>
+{% if image %}
+<section class="file-preview is-image" aria-label="Aperçu"><img src="{{ fichier }}/raw" alt="{{ nom }}"></section>
+{% else if fichier.is_empty() %}
+<article class="file-preview-doc prose">{{ texte_html|safe }}</article>
+{% endif %}
+{% endblock %}

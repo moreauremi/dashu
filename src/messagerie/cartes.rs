@@ -13,10 +13,12 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use super::partage;
 use crate::AppState;
 use crate::api::{ApiError, ApiResult};
 use crate::auth::ratelimit;
 use crate::auth::session::Ctx;
+use crate::verrou::Element;
 use crate::web::{AppError, AppResult, see_other};
 use crate::{calendar, files, notes, registry, spaces, tasks};
 
@@ -25,7 +27,7 @@ const LIENS_MAX: usize = 50;
 const LIENS_ENVOI_MAX: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Cible {
+pub(super) enum Cible {
     Note(i64),
     Fichier(i64),
     Tache(i64),
@@ -37,7 +39,7 @@ enum Cible {
 impl Cible {
     /// `https://<survol>/e/<espace>/notes/12?…`, ou son chemin seul. Une autre
     /// adresse n'est jamais visitée.
-    fn lire(lien: &str, base: &str) -> Option<Self> {
+    pub(super) fn lire(lien: &str, base: &str) -> Option<Self> {
         let chemin = lien.strip_prefix(base).unwrap_or(lien);
         let chemin = chemin.split(['?', '#']).next()?;
         let chemin = spaces::url::split(chemin).map_or(chemin, |(_, reste)| reste);
@@ -63,6 +65,15 @@ impl Cible {
             Self::Tache(id) => format!("/tasks/{id}"),
             Self::Evenement(id) => format!("/calendar/events/{id}"),
             Self::Espace(id) => format!("/spaces/{id}"),
+        }
+    }
+
+    /// Ce qui se donne dans une conversation : une note ou un fichier.
+    pub(super) fn element(self) -> Option<Element> {
+        match self {
+            Self::Note(id) => Some(Element::Note(id)),
+            Self::Fichier(id) => Some(Element::Fichier(id)),
+            _ => None,
         }
     }
 
@@ -171,6 +182,9 @@ pub(super) struct Carte {
     /// veut pas dire que tous peuvent ouvrir (outil éteint, suspension).
     #[serde(skip_serializing_if = "Option::is_none")]
     cannot_open: Option<Vec<i64>>,
+    /// Avant l'envoi seulement : l'auteur peut y donner accès (`partage`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_give: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -240,7 +254,18 @@ async fn carte(
         _ => cible.voir(state, ctx.user.id).await?,
     };
     let Some((title, espace, plus)) = vu else {
-        return Ok(None);
+        // Avant l'envoi, ce qu'un autre a donné ne se donne pas plus loin.
+        return match membres {
+            None => donnee(state, ctx.user.id, cible).await,
+            Some(_) => Ok(None),
+        };
+    };
+    let can_give = match (membres, cible.element()) {
+        (None, _) => None,
+        (Some(_), None) => Some(false),
+        (Some(_), Some(element)) => {
+            Some(partage::peut_donner(&state.db, ctx.user.id, element).await?)
+        }
     };
     let cannot_open = match membres {
         None => None,
@@ -269,6 +294,37 @@ async fn carte(
         href,
         plus,
         cannot_open,
+        can_give,
+    }))
+}
+
+/// La carte d'un élément que le lecteur n'ouvre que par un message : l'adresse
+/// de l'accès donné, et rien de l'espace.
+async fn donnee(state: &AppState, lecteur: i64, cible: Cible) -> AppResult<Option<Carte>> {
+    let vu = match cible {
+        Cible::Note(id) => notes::par_message(state, lecteur, id)
+            .await?
+            .map(|n| (n.nom, Plus::default())),
+        Cible::Fichier(_) if state.config.files.is_none() => None,
+        Cible::Fichier(id) => files::par_message(state, lecteur, id).await?.map(|f| {
+            let plus = Plus {
+                mime: Some(f.mime),
+                size: Some(f.size),
+                thumb: Some(f.thumb),
+                ..Plus::default()
+            };
+            (f.name, plus)
+        }),
+        _ => None,
+    };
+    Ok(vu.map(|(title, plus)| Carte {
+        kind: cible.genre(),
+        title,
+        space: None,
+        href: format!("/messages/acces{}", cible.href()),
+        plus,
+        cannot_open: None,
+        can_give: None,
     }))
 }
 

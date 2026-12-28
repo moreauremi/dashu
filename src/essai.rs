@@ -64,7 +64,8 @@ pub fn termine(paiement: bool, fin: Option<i64>, now: i64) -> bool {
 /// Les écritures qu'un compte en lecture seule garde (par chemin, sans le
 /// préfixe d'espace) : changer d'espace affiché, la visite, le profil, la
 /// photo, le mot de passe, les appareils, l'app iPhone, l'apparence, ne plus
-/// montrer un événement à son groupe ou le supprimer, et supprimer son compte.
+/// montrer un événement à son groupe ou le supprimer, retirer un accès donné
+/// dans Messages (jamais le donner), et supprimer son compte.
 /// Tout le reste d'une écriture est refusé.
 pub fn ecriture_permise(chemin: &str) -> bool {
     const EXACT: &[&str] = &[
@@ -117,7 +118,20 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         .is_some_and(|(id, geste)| {
             id.parse::<i64>().is_ok() && matches!(geste, "prive" | "delete")
         });
-    evenement || EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
+    // Retirer un accès donné (`messagerie::partage` vérifie à qui il est).
+    let acces = [
+        ("/messages/api/messages/", "access/remove"),
+        ("/messages/acces/files/", "retirer"),
+        ("/messages/acces/notes/", "retirer"),
+    ]
+    .iter()
+    .any(|(debut, geste)| {
+        chemin
+            .strip_prefix(debut)
+            .and_then(|reste| reste.split_once('/'))
+            .is_some_and(|(id, fin)| id.parse::<i64>().is_ok() && fin == *geste)
+    });
+    evenement || acces || EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
 }
 
 #[cfg(test)]
@@ -151,6 +165,9 @@ mod tests {
             "/app/connexion",
             "/calendar/events/3/prive",
             "/calendar/events/3/delete",
+            "/messages/api/messages/3/access/remove",
+            "/messages/acces/files/3/retirer",
+            "/messages/acces/notes/3/retirer",
         ] {
             assert!(ecriture_permise(ok), "{ok}");
         }
@@ -172,6 +189,10 @@ mod tests {
             "/calendar/events/3",
             "/calendar/events/3/autre",
             "/calendar/events/x/delete",
+            "/messages/api/messages/3/access",
+            "/messages/api/messages/3",
+            "/messages/api/messages/x/access/remove",
+            "/messages/acces/files/3",
         ] {
             assert!(!ecriture_permise(non), "{non}");
         }

@@ -498,11 +498,16 @@ async fn write<W: AsyncWrite + Unpin>(
     // Messagerie : ce que le compte a écrit, jamais ce que les autres ont écrit.
     let messages = crate::messagerie::ecrits(db, user).await?;
     if !messages.is_empty() {
-        let mut csv = String::from("\u{feff}conversation;date;message\r\n");
-        for (conversation, at, texte) in &messages {
+        let mut csv = String::from("\u{feff}conversation;date;message;accès donné\r\n");
+        for (conversation, at, texte, donnes) in &messages {
             let date = time::paris(*at).format("%Y-%m-%d %H:%M").to_string();
-            let row = [conversation, &date, texte];
-            csv.push_str(&row.map(|v| csv_field(v)).join(";"));
+            let row = [
+                conversation,
+                &date,
+                texte,
+                donnes.as_deref().unwrap_or_default(),
+            ];
+            csv.push_str(&row.map(csv_field).join(";"));
             csv.push_str("\r\n");
         }
         zip.add_bytes("messages.csv", stamp, csv.as_bytes()).await?;
@@ -772,7 +777,7 @@ fn readme(email: &str, now: i64) -> String {
          agenda.ics  les événements que tu as créés dans {app}, à importer dans un agenda\r\n\
          moments.csv  tes notes et tes tâches rattachées à un événement, et les sujets que tu as corrigés, s'il y en a\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même outil éteint)\r\n\
-         messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
+         messages.csv  les messages que tu as écrits, et les notes ou fichiers que tu y as ouverts, si tu en as ; pas ceux des autres\r\n\
          messages-reactions.csv  tes réactions, avec la conversation, si tu en as ; pas les messages des autres\r\n\
          annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
          messages-demandes.csv  tes demandes par @nom, envoyées et reçues, et ton réglage, s'il y en a\r\n\

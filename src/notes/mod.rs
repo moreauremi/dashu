@@ -855,6 +855,41 @@ pub(crate) async fn voir(db: &SqlitePool, compte: i64, id: i64) -> AppResult<Opt
     Ok(Some(note))
 }
 
+/// Une note atteinte par un message : son nom et son texte, rien d'autre.
+pub(crate) struct Donnee {
+    pub(crate) nom: String,
+    pub(crate) body_md: String,
+}
+
+/// Porte des accès donnés dans Messages (`messagerie::partage::regle`) : pour
+/// les cartes et `/messages/acces/…`, jamais à la place de [`voir`].
+pub(crate) async fn par_message(
+    state: &AppState,
+    lecteur: i64,
+    id: i64,
+) -> AppResult<Option<Donnee>> {
+    use crate::messagerie::partage;
+    let Some(regle) = partage::regle(state, lecteur, Element::Note(id)).await? else {
+        return Ok(None);
+    };
+    let ligne: Option<(String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT e.title, e.body_md, e.created_at FROM notes e WHERE e.id = ?2 AND {regle}"
+    ))
+    .bind(lecteur)
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((titre, texte, creee)) = ligne else {
+        return Ok(None);
+    };
+    let titre = cle::cle().titre(id, &titre)?;
+    let body_md = cle::cle().texte(id, &texte)?;
+    Ok(Some(Donnee {
+        nom: nom(&titre, &body_md, creee),
+        body_md,
+    }))
+}
+
 /// `GET /notes/{id}`
 pub async fn edit_page(
     ctx: Ctx,

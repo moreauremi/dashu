@@ -18,6 +18,7 @@ pub(crate) use cartes::espace;
 pub mod demandes;
 pub mod live;
 mod mentions;
+pub(crate) mod partage;
 
 use askama::Template;
 use axum::Router;
@@ -1128,20 +1129,23 @@ pub async fn modifier(state: &AppState, user: i64, id: i64, texte: &str) -> AppR
     if !ecriture_ouverte(&state.db, state, user, conversation, &a).await? {
         return Err(refus(REFUS));
     }
+    let mut tx = state.db.begin().await?;
     let fait = sqlx::query(
         "UPDATE messages SET corps = ?, modifie_at = ?
           WHERE id = ? AND auteur_id = ? AND supprime_at IS NULL",
     )
-    .bind(texte)
+    .bind(&texte)
     .bind(time::now())
     .bind(id)
     .bind(user)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if fait == 0 {
         return Err(AppError::NotFound);
     }
+    partage::garder_les_liens(&mut tx, id, &texte, &state.config.base_url).await?;
+    tx.commit().await?;
     change(state, conversation, id, a.depuis_id).await
 }
 
@@ -1160,6 +1164,7 @@ async fn effacer(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    partage::effacer(&mut tx, id).await?;
     tx.commit().await?;
     Ok(fait == 1)
 }
@@ -1720,12 +1725,16 @@ pub async fn conversation_signalee(state: &AppState, user: i64, id: i64) -> AppR
 }
 
 /// Les messages écrits par le compte, pour son export : conversation, date,
-/// texte. Ceux des autres n'y sont pas.
-pub async fn ecrits(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<(String, i64, String)>> {
+/// texte, accès donnés (`/notes/12 /files/3`). Ceux des autres n'y sont pas.
+pub async fn ecrits(
+    db: &SqlitePool,
+    user: i64,
+) -> sqlx::Result<Vec<(String, i64, String, Option<String>)>> {
     sqlx::query_as(&format!(
-        "SELECT {NOM_EXPORTE}, m.created_at, m.corps
+        "SELECT {NOM_EXPORTE}, m.created_at, m.corps, {donnes}
            FROM messages m JOIN conversations c ON c.id = m.conversation_id
           WHERE m.auteur_id = ?1 AND m.evenement IS NULL AND m.supprime_at IS NULL ORDER BY m.id",
+        donnes = partage::DONNES,
     ))
     .bind(user)
     .fetch_all(db)
@@ -1802,6 +1811,9 @@ pub fn routes() -> Router<AppState> {
         .route("/conversations/{id}/members/{user}", delete(remove::<Ctx>))
         .route("/messages/{id}", patch(edit::<Ctx>).delete(erase::<Ctx>))
         .route("/messages/{id}/reaction", put(react::<Ctx>))
+        .route("/messages/{id}/access", post(partage::donner))
+        .route("/messages/{id}/access/remove", post(partage::retirer))
+        .route("/conversations/{id}/access", get(partage::donnes))
         .route("/cards", get(cartes::lire))
         .route("/conversations/{id}/cards", get(cartes::avant_envoi))
         .route("/people", get(people::<Ctx>))

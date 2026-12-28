@@ -32,16 +32,31 @@ const HL_PREFIX: &str = "hl-";
 /// Grammaires de coloration, chargées à la première note contenant du code.
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 
-static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[], false));
+static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[], Images::Toutes));
 
 /// Le nettoyage des notes de la mémoire : le même, plus les deux classes des
 /// liens wiki (sur `<a>` et `<span>`, et nulle part ailleurs).
 static WIKI_SANITIZER: LazyLock<Builder<'static>> =
-    LazyLock::new(|| sanitizer(&["wiki-lien", "wiki-manquant"], true));
+    LazyLock::new(|| sanitizer(&["wiki-lien", "wiki-manquant"], Images::Locales));
 
 /// Le nettoyage des rapports de run : celui des notes, sans classe de lien
 /// wiki, mais comme la mémoire sans image distante.
-static RUN_SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[], true));
+static RUN_SANITIZER: LazyLock<Builder<'static>> =
+    LazyLock::new(|| sanitizer(&[], Images::Locales));
+
+/// Le nettoyage d'une note donnée dans Messages : aucune image.
+static DONNEE_SANITIZER: LazyLock<Builder<'static>> =
+    LazyLock::new(|| sanitizer(&[], Images::Aucune));
+
+/// Les images qu'un rendu garde.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Images {
+    Toutes,
+    /// Celles de dashu seulement.
+    Locales,
+    /// Aucune : un `<img>` reste, sans un seul attribut.
+    Aucune,
+}
 
 /// Une adresse d'image qui sort de dashu : avec un schéma (`http:`,
 /// `https:`, `data:`…) ou protocole relatif (`//hôte/…`). Seule une adresse
@@ -57,12 +72,12 @@ fn est_distante(src: &str) -> bool {
 
 /// Le nettoyeur ammonia. `classes` : les seules classes, hors coloration du
 /// code, qu'une note peut garder (des noms exacts, pas un motif).
-/// `sans_images_distantes` : l'`src` d'un `<img>` qui sort de dashu est
+/// `Images::Locales` : l'`src` d'un `<img>` qui sort de dashu est
 /// retiré. Une image distante se chargerait toute seule à l'ouverture de la
 /// page : elle révélerait l'adresse de Rémi et le moment de sa lecture à
 /// celui qui a écrit la note (ou le rapport), et pourrait porter des données
 /// dans l'adresse.
-fn sanitizer(classes: &'static [&'static str], sans_images_distantes: bool) -> Builder<'static> {
+fn sanitizer(classes: &'static [&'static str], images: Images) -> Builder<'static> {
     let mut builder = Builder::default();
     builder
         // Cases à cocher des listes de tâches : `- [ ] à faire`. Le type et
@@ -77,7 +92,8 @@ fn sanitizer(classes: &'static [&'static str], sans_images_distantes: bool) -> B
         .add_tag_attributes("code", ["class"])
         .add_tag_attributes("pre", ["class"])
         .attribute_filter(move |element, attribute, value| match attribute {
-            "src" if sans_images_distantes && element == "img" && est_distante(value) => None,
+            _ if images == Images::Aucune && element == "img" => None,
+            "src" if images == Images::Locales && element == "img" && est_distante(value) => None,
             "class" => {
                 let kept: Vec<&str> = value
                     .split_whitespace()
@@ -120,6 +136,17 @@ pub fn render_run(markdown: &str) -> String {
     RUN_SANITIZER
         .clean(&unsafe_html(markdown, options(), None, true))
         .to_string()
+}
+
+/// Rend une note donnée dans Messages : comme [`render_run`], et aucune image de
+/// Survol non plus, en Markdown ou en HTML. L'accès porte sur la note, pas sur
+/// ce qu'elle montre. Un lien garde son texte et son adresse ordinaire.
+pub fn render_donnee(markdown: &str) -> String {
+    DONNEE_SANITIZER
+        .clean(&unsafe_html(markdown, options(), None, true))
+        .to_string()
+        // Sans attribut, toute image restante s'écrit exactement ainsi.
+        .replace("<img>", "[Image non partagée]")
 }
 
 /// Rend une note de la mémoire de Claude (`src/memoire`) : comme [`render`],
@@ -769,6 +796,31 @@ mod tests {
         assert!(
             render("![l](https://exemple.test/p.png)")
                 .contains(r#"<img src="https://exemple.test/p.png""#)
+        );
+    }
+
+    #[test]
+    fn une_note_donnee_ne_montre_aucune_image() {
+        let html = render_donnee(
+            "# Plan\n\n![tableau](/files/12/raw#1600x1200 \"Titre\") et ![x](https://exemple.test/p.png)\n\n\
+             <img src=\"/files/13/raw\" alt=\"a>b\" title='<img>' width=3> <IMG src=/files/14/thumb>\n\n\
+             `<img>` [le devis](/files/15)",
+        );
+        for banni in ["<img", "/files/12", "/files/13", "/files/14", "src="] {
+            assert!(!html.contains(banni), "{banni} : {html}");
+        }
+        assert_eq!(html.matches("[Image non partagée]").count(), 3, "{html}");
+        assert!(
+            html.contains(r#"<a href="https://exemple.test/p.png""#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a href="/files/15""#) && html.contains("le devis</a>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("&lt;img&gt;") && html.contains("<h1>Plan</h1>"),
+            "{html}"
         );
     }
 
