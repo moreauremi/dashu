@@ -192,12 +192,9 @@ try {
   const tete = () => p.evaluate(() => [".page-head h1", ".searchbar", ".files-actions"].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.left, d: r.right, y: r.top, b: r.bottom }; }));
   let [titreH, rech, boutons] = await tete();
   assert.ok(rech.x >= titreH.d && rech.d <= boutons.x && rech.y < titreH.b, `une ligne : ${JSON.stringify([titreH, rech, boutons])}`);
-  // À 85 %, 870 px d'écran montrent 1 023 px de page : la place ne manque qu'en Grande (100 %).
   await p.setViewportSize({ width: 870, height: 800 });
-  await p.evaluate(() => document.querySelector("#app").setAttribute("data-size", "large"));
   [titreH, rech, boutons] = await tete();
   assert.ok(rech.y >= boutons.b && Math.abs(rech.x - titreH.x) < 1, `dessous : ${JSON.stringify([titreH, rech, boutons])}`);
-  await p.evaluate(() => document.querySelector("#app").removeAttribute("data-size"));
   await p.setViewportSize({ width: 1280, height: 800 });
 
   // Le nombre d'une tuile est au bord ; le menu prend sa place sans bouger le nom.

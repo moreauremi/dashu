@@ -128,7 +128,7 @@ La limite est à **861 px**, une seule. Au-dessous, une app de téléphone ; au-
 
 **Ordinateur** : le clavier va partout, et la largeur sert à montrer la suite, pas à étirer le texte.
 
-- **Très grands écrans : un zoom par palier de largeur** (`--zoom` dans `app.css`, section 4) : rien avant 1 920 px, ×1,05 dès 1 920, ×1,25 dès 2 400 (Rémi, 28 décembre 2026 : l'agrandissement d'avant, ×1,1, ×1,15 et ×1,5, était trop fort). La taille d'interface de l'utilisateur s'y applique (75, 85 et 100 % sur ordinateur) ; `--zoom` reste un nombre, `tasks.js` le lit. À 85 %, la page montre plus de pixels de mise en page qu'avant (1 680 px d'écran : 1 976) : les largeurs maximales du projet (note à 76 signes, cartes) tiennent la ligne.
+- **Très grands écrans : un zoom par palier de largeur** (`--zoom` dans `app.css`, section 4) : ×1,1 dès 1 680 px, ×1,15 dès 1 920, ×1,5 dès 2 400 ; la mise en page garde toujours 1 527 px de large au moins (1 600 px en référence), donc rien d'autre ne change (note à 76 signes, rail, grilles). La taille d'interface de l'utilisateur multiplie encore (90 % et 112 %) ; `--zoom` reste un nombre, `tasks.js` le lit.
 - Sous 1 680 px, rien ne change. Au-dessus de 3 200 px (4K sans mise à l'échelle) : pas de palier, à ajouter si on le demande.
 - **L'Agenda a Jour, Semaine et Mois** (Rémi, 27 décembre 2026). Le Mois de l'ordinateur (`src/calendar/mois.rs`, `templates/calendar/_mois.html`) n'est pas celui du téléphone étiré : des semaines entières qui tiennent dans l'écran, l'heure et le nom dans chaque jour, puis « + 3 autres », qui mène au Jour. Dans un jour, l'ordre de la Semaine : ce qui prend la journée, les tâches à faire, les heures.
 - **Un formulaire long se remplit sur deux colonnes** (événement, détail d'une tâche), dans l'ordre du clavier, sur une seule quand la carte fait moins de 560 px. « Enregistrer » se voit sans défiler, et une erreur s'écrit sous son champ.
@@ -143,7 +143,7 @@ Un mouvement dit d'où vient une chose et où elle va. Une seule courbe (`--ease
 - Tout se fait au clavier, le focus se voit, Échap ferme et rend le focus au bouton d'origine.
 - **Une touche se montre** dans sa capsule (`kbd`) à droite de la ligne du menu, cachée au lecteur d'écran ; « ? » ouvre l'Aide en fenêtre (feuille sur téléphone), qui liste les commandes du compte, les touches et les questions, avec un champ pour chercher. Une nouvelle touche va aux deux endroits : le menu et `_aide_touches.html`. La fenêtre n'ouvre jamais une commande : elle l'écrit dans la barre.
 - Une couleur ou l'aile ne porte jamais seule une information : le texte la dit aussi.
-- **Trois tailles d'interface : Petite, Normale, Grande** (Rémi, 28 décembre 2026 : un cran plus petites, puis « la petite fait trop gros »). Ordinateur : 75, 85 et 100 % (Normale au départ). Téléphone et tablette : 90, 100 et 112 %, sans jamais passer sous 44 px sous le doigt (`--cible`) ni 16 px dans un champ (`--champ`, sinon iOS zoome). Une largeur en `vw` se divise par `var(--zoom, 1)`.
+- **Trois tailles d'interface : Petite, Normale, Grande** (Normale au départ) : 90, 100 et 112 %, partout. Réduites un jour sur ordinateur, puis remises (Rémi, 28 décembre 2026). Téléphone et tablette : sans jamais passer sous 44 px sous le doigt (`--cible`) ni 16 px dans un champ (`--champ`, sinon iOS zoome). Une largeur en `vw` se divise par `var(--zoom, 1)`.
 
 ## Ce que Rémi a refusé
 
