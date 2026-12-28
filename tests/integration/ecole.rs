@@ -337,7 +337,7 @@ async fn les_eleves_venus_trois_jours_se_comptent_dans_une_meme_semaine() {
     sqlx::query(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 37)
          INSERT INTO users (id, email, first_name, last_name, username, created_at, organisation_id)
-         SELECT 900000 + i, 'e' || i || '@ecole-a.test', 'E', 'E', 'e' || i, 0, ? FROM n",
+         SELECT 900000 + i, 'e' || i || '@ecole-a.test', 'E', 'E', 'eleve' || i, 0, ? FROM n",
     )
     .bind(a)
     .execute(db)

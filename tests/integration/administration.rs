@@ -4,7 +4,7 @@
 use axum::http::StatusCode;
 
 use crate::common::{ALICE, BOB, TestApp};
-use crate::notes_direct::{open, recv};
+use crate::notes_direct::{note_in, open, recv};
 use crate::organisations::{A1, ADMIN_A, deux_ecoles};
 
 const PAGE: &str = "/administration";
@@ -250,29 +250,24 @@ async fn l_usage_d_une_ecole_ne_change_aucun_nombre() {
 
     // Une note ouverte en direct, des sessions, l'app et trente jours d'activité.
     let eleve = app.logged_in(A1).await;
-    let espace = "(SELECT min(s.id) FROM spaces s JOIN users u ON u.id = s.user_id WHERE u.id = ";
-    let a1 = app.user_id(A1).await;
+    let note = note_in(&app, A1, "ecole", "Bonjour").await;
     executer(
         &app,
-        &format!(
-            "INSERT INTO notes (id, user_id, space_id, title, body_md, encrypted, created_at, updated_at)
-             VALUES (900100, {a1}, {espace}{a1}), 'Projet', 'Bonjour', 0, 0, 0);
-             INSERT INTO app_autorisations
-                 (user_id, nom, cree_le, vu_le, connecte_le, session_epoch, par_microsoft)
-             SELECT id, 'iPhone', 0, unixepoch(), 0, 0, 0 FROM users WHERE organisation_id IS NOT NULL;
-             WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 29)
-             INSERT OR IGNORE INTO activite_jour (user_id, jour)
-             SELECT id, unixepoch() / 86400 - i FROM users, n WHERE organisation_id IS NOT NULL"
-        ),
+        "INSERT INTO app_autorisations
+             (user_id, nom, cree_le, vu_le, connecte_le, session_epoch, par_microsoft)
+         SELECT id, 'iPhone', 0, unixepoch(), 0, 0, 0 FROM users WHERE organisation_id IS NOT NULL;
+         WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 29)
+         INSERT OR IGNORE INTO activite_jour (user_id, jour)
+         SELECT id, unixepoch() / 86400 - i FROM users, n WHERE organisation_id IS NOT NULL",
     )
     .await;
     for email in [ADMIN_A, A1] {
         session(&app, app.user_id(email).await, MAC, 60, "+1 day").await;
     }
     let adresse = app.serve().await;
-    let mut canal = open(adresse, &eleve, 900_100, None).await.unwrap();
+    let mut canal = open(adresse, &eleve, note, None).await.unwrap();
     recv(&mut canal).await;
-    assert_eq!(app.state.live.open_rooms(), [900_100]);
+    assert_eq!(app.state.live.open_rooms(), [note]);
     assert_eq!(nombres().await, avant);
 
     // Neuf comptes hors école, et ceux des écoles : pas de détail.
