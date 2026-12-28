@@ -1084,7 +1084,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       }
       if (statut !== 303 && !(statut >= 200 && statut < 300)) {
         erreur.textContent =
-          statut === 401
+          statut === 401 || statut === 403
             ? "Ta session est terminée : reconnecte-toi."
             : statut === 400 || statut === 422
               ? tache

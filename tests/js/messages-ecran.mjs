@@ -457,7 +457,9 @@ try {
   await fini.locator("dialog[data-actions]").getByRole("button", { name: "En faire une tâche" }).click();
   await fini.context().clearCookies();
   await fini.locator("dialog[data-actions]").getByRole("button", { name: "Ajouter" }).click();
-  await fini.locator("dialog[data-actions]").getByRole("alert").filter({ hasText: "Ta session est terminée" }).waitFor();
+  const alerte = fini.locator("dialog[data-actions] [role=alert]");
+  await alerte.filter({ hasText: /\S/ }).waitFor();
+  assert.match(await alerte.innerText(), /^Ta session est terminée/);
   assert.equal(await fini.getByText("Tâche ajoutée.").count(), 0, "pas de faux succès");
   await fini.context().close();
   await ordi.goto(`${s.base}/tasks`);
