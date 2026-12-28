@@ -822,6 +822,39 @@ struct EditPage {
     word: Option<String>,
 }
 
+/// Une note que le compte a le droit d'ouvrir (voir [`voir`]), déchiffrée.
+pub(crate) struct Lue {
+    pub(crate) space_id: i64,
+    folder_id: Option<i64>,
+    pub(crate) title: String,
+    pub(crate) body_md: String,
+    pinned: bool,
+    updated_at: i64,
+    revision: i64,
+    pub(crate) created_at: i64,
+}
+
+/// La note `id`, si `compte` a le droit de l'ouvrir ; `None` sinon, qu'elle
+/// existe ou non. Pour sa page et pour sa carte dans Messages.
+pub(crate) async fn voir(db: &SqlitePool, compte: i64, id: i64) -> AppResult<Option<Lue>> {
+    let note = sqlx::query_as!(
+        Lue,
+        r#"SELECT space_id, folder_id, title, body_md, pinned AS "pinned!: bool", updated_at,
+                  revision AS "revision!: i64", created_at
+           FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
+        id,
+        compte
+    )
+    .fetch_optional(db)
+    .await?;
+    let Some(mut note) = note else {
+        return Ok(None);
+    };
+    note.title = cle::cle().titre(id, &note.title)?;
+    note.body_md = cle::cle().texte(id, &note.body_md)?;
+    Ok(Some(note))
+}
+
 /// `GET /notes/{id}`
 pub async fn edit_page(
     ctx: Ctx,
@@ -830,20 +863,10 @@ pub async fn edit_page(
     Query(query): Query<crate::files::ViewQuery>,
 ) -> AppResult<Response> {
     let depuis = crate::files::valid_origin(query.depuis.as_deref());
-    let note = sqlx::query!(
-        r#"SELECT space_id, folder_id, title, body_md, pinned AS "pinned!: bool", updated_at,
-                  revision AS "revision!: i64", created_at
-           FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
-        id,
-        ctx.user.id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let (title, body_md) = (
-        cle::cle().titre(id, &note.title)?,
-        cle::cle().texte(id, &note.body_md)?,
-    );
+    let note = voir(&state.db, ctx.user.id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let (title, body_md) = (note.title, note.body_md);
 
     // Note d'un autre espace (recherche globale, lien) : elle s'ouvre dans
     // le sien, par l'adresse de cet espace. Depuis Perso, la vue d'ensemble,

@@ -13,11 +13,11 @@ use crate::common::{ALICE, BOB, Client, TestApp, between};
 use crate::messagerie::{API, a_deux, compter, corps, dire, envoyer, lire, liste, repondre};
 use crate::organisations::{A1, A2, deux_ecoles};
 
-const CARO: &str = "caro@example.test";
+pub(crate) const CARO: &str = "caro@example.test";
 
 /// Alice (administratrice de Survol), Bob et Caro, personnels ; Alice partage
 /// un espace avec Bob, un autre avec Caro. L'accord vaut pour tous.
-async fn personnels() -> TestApp {
+pub(crate) async fn personnels() -> TestApp {
     let app = TestApp::with_emails(&[CARO]).await;
     app.add_user(CARO).await;
     for (email, prenom) in [(ALICE, "Alice"), (BOB, "Bob"), (CARO, "Caro")] {
@@ -49,11 +49,11 @@ async fn sans_reponse(mut app: TestApp, le: i64) -> TestApp {
 /// Une date qui n'est pas encore venue.
 const PLUS_TARD: i64 = 4_000_000_000;
 
-async fn executer(app: &TestApp, sql: &str) {
+pub(crate) async fn executer(app: &TestApp, sql: &str) {
     sqlx::query(sql).execute(&app.state.db).await.unwrap();
 }
 
-async fn navigateur(app: &TestApp, email: &str) -> Client {
+pub(crate) async fn navigateur(app: &TestApp, email: &str) -> Client {
     let mut client = app.logged_in(email).await;
     client.get("/settings/compte").await;
     client

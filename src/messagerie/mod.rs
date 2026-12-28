@@ -13,6 +13,7 @@
 //!     accepté Messages » ([`accord`]).
 
 pub mod accord;
+mod cartes;
 pub mod demandes;
 pub mod live;
 
@@ -1709,6 +1710,8 @@ pub fn routes() -> Router<AppState> {
         .route("/conversations/{id}/members/{user}", delete(remove::<Ctx>))
         .route("/messages/{id}", patch(edit::<Ctx>).delete(erase::<Ctx>))
         .route("/messages/{id}/reaction", put(react::<Ctx>))
+        .route("/cards", get(cartes::lire))
+        .route("/conversations/{id}/cards", get(cartes::avant_envoi))
         .route("/people", get(people::<Ctx>))
         .route("/requests", post(request::<Ctx>))
         .route("/requests/{id}/answer", post(answer_request::<Ctx>))
