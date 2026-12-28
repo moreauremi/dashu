@@ -435,14 +435,7 @@ async fn jamais_deux_invitations_a_la_meme_adresse_en_14_jours() {
     attendre(&banc.faux, 1).await;
     pas_plus_de(&banc.faux, 1).await;
     // Une seule vraie adresse ; les deux autres demandes ont laissé un leurre.
-    assert_eq!(
-        nombre(
-            &banc.app,
-            "SELECT COUNT(*) FROM invitations WHERE email != ''"
-        )
-        .await,
-        1
-    );
+    une_seule_valable(&banc.app).await;
     assert_eq!(
         nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
         3
@@ -460,6 +453,99 @@ async fn jamais_deux_invitations_a_la_meme_adresse_en_14_jours() {
         .unwrap();
     assert!(inviter(&mut bob, NOUVEAU).await.body.contains(NEUTRE));
     attendre(&banc.faux, 2).await;
+}
+
+/// Attend que les envois en tâche de fond aient laissé une seule invitation valable.
+async fn une_seule_valable(app: &TestApp) {
+    for _ in 0..100 {
+        if nombre(app, "SELECT COUNT(*) FROM invitations WHERE email != ''").await == 1 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("il reste plusieurs invitations valables, ou aucune");
+}
+
+/// Les dix minutes entre deux courriels à la même adresse sont passées.
+async fn dix_minutes_plus_tard(app: &TestApp) {
+    sqlx::query("UPDATE courrier_envois SET envoye_le = envoye_le - 601")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+}
+
+async fn statut_du_lien(app: &TestApp, jeton: &str) -> StatusCode {
+    app.client()
+        .get(&format!("/invitation/confirmer?t={jeton}"))
+        .await
+        .status
+}
+
+#[tokio::test]
+async fn reinviter_la_meme_adresse_remplace_l_ancien_lien() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter(&mut alice, NOUVEAU).await;
+    let ancien = jeton_du(&attendre(&banc.faux, 1).await[0]);
+
+    dix_minutes_plus_tard(&banc.app).await;
+    assert!(inviter(&mut alice, NOUVEAU).await.body.contains(NEUTRE));
+    let nouveau = jeton_du(&attendre(&banc.faux, 2).await[1]);
+    une_seule_valable(&banc.app).await;
+    assert_eq!(
+        statut_du_lien(&banc.app, &ancien).await,
+        StatusCode::NOT_FOUND
+    );
+    // Le renvoi compte comme une invitation.
+    assert_eq!(
+        nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
+        2
+    );
+
+    // Une autre personne qui invite cette adresse ne remplace rien.
+    dix_minutes_plus_tard(&banc.app).await;
+    let mut bob = banc.app.logged_in(BOB).await;
+    assert!(inviter(&mut bob, NOUVEAU).await.body.contains(NEUTRE));
+    pas_plus_de(&banc.faux, 2).await;
+
+    let mut filleul = banc.app.client();
+    let reponse = confirmer(&mut filleul, &nouveau, &BONS).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+}
+
+#[tokio::test]
+async fn un_renvoi_qui_ne_part_pas_garde_l_ancien_lien_et_compte_quand_meme() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter(&mut alice, NOUVEAU).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    // Moins de dix minutes après : le courrier refuse, la réponse ne le dit pas.
+    for _ in 2..=5 {
+        assert!(inviter(&mut alice, NOUVEAU).await.body.contains(NEUTRE));
+    }
+    let page = inviter(&mut alice, NOUVEAU).await;
+    assert!(texte(&page).contains("Tu as déjà lancé 5 invitations aujourd'hui"));
+    pas_plus_de(&banc.faux, 1).await;
+    une_seule_valable(&banc.app).await;
+    assert_eq!(statut_du_lien(&banc.app, &jeton).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn deux_renvois_simultanes_ne_laissent_qu_un_lien_celui_du_courriel() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let mut ailleurs = banc.app.logged_in(ALICE).await;
+    inviter(&mut alice, NOUVEAU).await;
+    attendre(&banc.faux, 1).await;
+    dix_minutes_plus_tard(&banc.app).await;
+    tokio::join!(
+        inviter(&mut alice, NOUVEAU),
+        inviter(&mut ailleurs, NOUVEAU)
+    );
+    let recu = jeton_du(&attendre(&banc.faux, 2).await[1]);
+    pas_plus_de(&banc.faux, 2).await;
+    une_seule_valable(&banc.app).await;
+    assert_eq!(statut_du_lien(&banc.app, &recu).await, StatusCode::OK);
 }
 
 #[tokio::test]
