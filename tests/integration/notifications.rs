@@ -260,6 +260,9 @@ async fn un_rappel_part_une_seule_fois() {
 #[tokio::test]
 async fn un_evenement_n_est_rappele_qu_a_son_auteur() {
     let app = TestApp::new().await;
+    // Les espaces d'un compte naissent à sa première connexion.
+    app.logged_in(ALICE).await;
+    app.logged_in(BOB).await;
     app.share_space(ALICE, "ecole", BOB).await;
     let ecole = app.space_id(ALICE, "ecole").await;
     let (origin, got) = fake_service(&app).await;
