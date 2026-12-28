@@ -250,6 +250,31 @@ try {
   await bruno.getByRole("button", { name: "Accepter" }).first().click();
   await bruno.locator("details.msg-attend").waitFor({ state: "detached" }); // une seule invitation : plus de pli
 
+  // Étape B, 1 : la question de « Toucher encore pour… » est annoncée ; les liens de Signaler et Bloquer portent le numéro de la conversation ;
+  // la zone à toucher d'une réaction fait 44 px au doigt.
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await ouvrirActions("le message de");
+  assert.match(await actions.getByRole("link", { name: /Signaler ce message/ }).getAttribute("href"), new RegExp(`^/signaler/message/\\d+\\?conversation=${id}$`));
+  await actions.getByRole("button", { name: "Fermer" }).click();
+  await ouvrirActions("ton message");
+  await actions.getByRole("button", { name: /Supprimer pour tout le monde/ }).click();
+  assert.match(await actions.locator("[role=status]").innerText(), /Toucher encore pour supprimer/);
+  await actions.getByRole("button", { name: "Fermer" }).click();
+  const doigt = await entrer(ALINE, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await doigt.goto(`${s.base}/messages/${id}`);
+  const zone = await doigt.locator(".msg-reactions .chip").first().evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const touche = (y) => e.contains(document.elementFromPoint(x, y));
+    // Le plus haut et le plus bas des points qui touchent la puce (dessin et ::after).
+    let haut = r.top, bas = r.bottom;
+    while (touche(haut - 1)) haut--;
+    while (touche(bas + 1)) bas++;
+    return bas - haut;
+  });
+  assert.ok(zone >= 44, `zone tactile d'une réaction : ${zone} px`);
+  await doigt.context().close();
+
   // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
   await ordi.goto(`${s.base}/bloquer/${bruno2.id}`);
   await ordi.getByRole("button", { name: "Bloquer", exact: true }).click();

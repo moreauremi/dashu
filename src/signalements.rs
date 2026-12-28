@@ -14,7 +14,7 @@
 //! `blocages_mutuels` ; la suspension par `AppState::is_allowed`.
 
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
@@ -297,6 +297,8 @@ struct Cible {
     /// Dans un groupe : tous ses autres membres et les auteurs de l'extrait.
     /// Vide ailleurs : c'est `vise`.
     groupe: Vec<i64>,
+    /// Messagerie, un message : sa première ligne, que la personne qui signale a le droit de lire.
+    citation: Option<String>,
 }
 
 impl Cible {
@@ -331,6 +333,7 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 corps: cle().texte(id, &corps)?,
                 extrait: None,
                 groupe: Vec::new(),
+                citation: None,
             })
         }
         // Un membre signale l'espace ; son propriétaire, lui, en retire les
@@ -352,6 +355,7 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 corps: String::new(),
                 extrait: None,
                 groupe: Vec::new(),
+                citation: None,
             })
         }
         // L'agenda partagé d'un groupe, géré par un autre. Son lien est un secret :
@@ -387,6 +391,7 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 corps: String::new(),
                 extrait: None,
                 groupe: Vec::new(),
+                citation: None,
             })
         }
         // L'événement qu'un autre montre au groupe ; le sien ou un privé : 404.
@@ -407,6 +412,7 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 corps: String::new(),
                 extrait: None,
                 groupe: Vec::new(),
+                citation: None,
             })
         }
         "profil" if visible(db, moi, id).await? => Ok(Cible {
@@ -416,6 +422,7 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
             corps: String::new(),
             extrait: None,
             groupe: Vec::new(),
+            citation: None,
         }),
         "message" | "conversation" => {
             let signale = if genre == "message" {
@@ -430,6 +437,7 @@ async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Ci
                 corps: String::new(),
                 extrait: Some(signale.extrait),
                 groupe: signale.groupe,
+                citation: signale.citation,
             })
         }
         _ => Err(AppError::NotFound),
@@ -668,6 +676,30 @@ struct SignalerPage {
     membres: Option<i64>,
     motifs: &'static [(&'static str, &'static str)],
     max: usize,
+    /// Le message signalé : sa première ligne.
+    citation: Option<String>,
+    /// Où mènent la flèche et « Annuler » : la conversation d'où l'on vient, sinon le suivi.
+    retour: String,
+    retour_nom: &'static str,
+}
+
+/// `?conversation=12` : d'où l'on vient. Seul un numéro de conversation est lu, jamais une adresse.
+#[derive(Deserialize)]
+pub struct Retour {
+    conversation: Option<String>,
+}
+
+impl Retour {
+    fn vers(&self) -> (String, &'static str) {
+        match self
+            .conversation
+            .as_deref()
+            .and_then(|n| n.parse::<i64>().ok())
+        {
+            Some(n) if n > 0 => (format!("/messages/{n}"), "Retour à la conversation"),
+            _ => (SUIVI.to_string(), "Retour aux signalements"),
+        }
+    }
 }
 
 /// `GET /signaler/{genre}/{id}`
@@ -675,11 +707,16 @@ pub async fn signaler_page(
     ctx: Ctx,
     State(state): State<AppState>,
     Path((genre, id)): Path<(String, i64)>,
+    Query(retour): Query<Retour>,
 ) -> AppResult<Response> {
     let cible = cible(&state, ctx.user.id, &genre, id).await?;
     let pour = destinataire(&state.db, ctx.user.id, &cible).await?;
     let sa_note = genre == "note" && cible.vise.is_none();
+    let (retour, retour_nom) = retour.vers();
     Ok(web::html(SignalerPage {
+        retour,
+        retour_nom,
+        citation: cible.citation,
         referent: matches!(pour, Destinataire::Referent(_)),
         recours: if sa_note {
             Some(SA_NOTE)
@@ -851,6 +888,8 @@ struct BloquerPage {
     id: i64,
     nom: String,
     communs: Communs,
+    retour: String,
+    retour_nom: &'static str,
 }
 
 /// `GET /bloquer/{id}` : ce que le blocage va changer, avant de confirmer.
@@ -858,9 +897,13 @@ pub async fn bloquer_page(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(retour): Query<Retour>,
 ) -> AppResult<Response> {
     let (nom, communs) = avant_blocage(&state.db, ctx.user.id, id).await?;
+    let (retour, retour_nom) = retour.vers();
     Ok(web::html(BloquerPage {
+        retour,
+        retour_nom,
         id,
         nom,
         communs,

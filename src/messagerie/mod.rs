@@ -1515,6 +1515,8 @@ pub struct Signale {
     /// Dans un groupe : ses autres membres, invités compris, et les auteurs
     /// de l'extrait. Vide à deux.
     pub groupe: Vec<i64>,
+    /// Un message : sa première ligne (140 signes au plus), pour la page du signalement.
+    pub citation: Option<String>,
 }
 
 const EXTRAIT_AVANT: i64 = 3;
@@ -1582,6 +1584,18 @@ pub async fn message_signale(state: &AppState, user: i64, id: i64) -> AppResult<
     if auteur.as_ref().is_some_and(|p| p.id == user) {
         return Err(AppError::NotFound);
     }
+    let citation = messages
+        .last()
+        .map(|m| {
+            m.text
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(140)
+                .collect::<String>()
+        })
+        .filter(|c| !c.is_empty());
     let suivants: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id LIMIT ?",
     )
@@ -1601,6 +1615,7 @@ pub async fn message_signale(state: &AppState, user: i64, id: i64) -> AppResult<
         ),
         extrait: transcrire(&messages, Some(id)),
         groupe: concernes(&state.db, user, conversation, &a, &messages).await?,
+        citation,
     })
 }
 
@@ -1623,6 +1638,7 @@ pub async fn conversation_signalee(state: &AppState, user: i64, id: i64) -> AppR
         },
         extrait: transcrire(&messages[debut..], None),
         groupe: concernes(&state.db, user, id, &a, &messages[debut..]).await?,
+        citation: None,
     })
 }
 

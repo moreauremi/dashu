@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% block title %}Signaler · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{% let ios_back_href = "/settings/signalements" %}
-{% let ios_back_label = "Retour aux signalements" %}
+{% let ios_back_href = retour %}
+{% let ios_back_label = retour_nom %}
 {% let ios_title = "Signaler" %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
@@ -13,6 +13,7 @@
 <section class="card" aria-labelledby="sig-cible">
   <header class="card-head"><h2 id="sig-cible">{% if genre == "note" %}La note{% else if genre == "espace" %}L'espace{% else if genre == "agenda" %}L'agenda{% else if genre == "evenement" %}L'événement{% endif %} « {{ libelle }} »</h2></header>
   <div class="card-body stack">
+    {% if let Some(texte) = citation %}<p class="msg-signale">« {{ texte }} »</p>{% endif %}
     <div class="alert alert-warn">
       {{ crate::assets::icon("alert")|safe }}
       <p><strong>Danger immédiat ?</strong> Appelle le <a href="tel:17">17</a> ou le <a href="tel:112">112</a>. Harcèlement en ligne : le <a href="tel:3018">3018</a>, gratuit et confidentiel.</p>

@@ -10480,6 +10480,15 @@ ol.setup-hint {
   box-sizing: border-box;
 }
 
+/* Le message signalé, cité sur la page du signalement. */
+.msg-signale {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .msg-cgu {
   margin: 0 0 16px;
 }
@@ -19806,6 +19815,11 @@ li > .msg-boutons {
 
   .msg-reactions .chip {
     min-height: 32px;
+  }
+
+  /* Zone à toucher de 44 pt autour d'une puce de 32 : le dessin ne change pas. */
+  .msg-reactions .chip::after {
+    inset: -6px -4px;
   }
 
   .app:has(.msg-fil) > :is(.tabbar, .minibar) {

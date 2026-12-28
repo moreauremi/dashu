@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% block title %}Bloquer {{ nom }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{% let ios_back_href = "/settings/signalements" %}
-{% let ios_back_label = "Retour aux signalements" %}
+{% let ios_back_href = retour %}
+{% let ios_back_label = retour_nom %}
 {% let ios_title = "Bloquer" %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
@@ -33,7 +33,7 @@
     <form method="post" action="/bloquer/{{ id }}">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <div class="space-actions">
-        <a class="btn" href="/settings/signalements">Annuler</a>
+        <a class="btn" href="{{ retour }}">Annuler</a>
         <button class="btn btn-danger" type="submit">Bloquer</button>
       </div>
     </form>

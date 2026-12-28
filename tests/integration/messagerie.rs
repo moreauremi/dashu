@@ -1646,3 +1646,56 @@ async fn sur_un_ordinateur_partage_le_canal_finit_avec_la_session() {
     finir_dans(&app, &bruno, -1).await;
     assert!(!preuve.valable(&app.state, id_bruno).await);
 }
+
+#[tokio::test]
+async fn bloquer_et_signaler_reviennent_a_la_conversation_et_citent_le_message() {
+    let app = ecoles().await;
+    let (mut aline, mut bruno) = (ouvrir(&app, A1).await, ouvrir(&app, A2).await);
+    let c = a_deux(&app, &mut aline, A2).await;
+    let m = dire(&mut aline, c, "première ligne\nseconde ligne").await;
+    let id_aline = app.user_id(A1).await;
+    let retour = format!("href=\"/messages/{c}\"");
+
+    // Le message signalé est cité par sa première ligne seulement, et le retour mène à la conversation.
+    let page = bruno
+        .get(&format!("/signaler/message/{m}?conversation={c}"))
+        .await
+        .body;
+    assert!(page.contains("« première ligne »"));
+    assert!(!page.contains("seconde ligne"));
+    assert!(page.contains(&retour));
+    let page = bruno
+        .get(&format!("/bloquer/{id_aline}?conversation={c}"))
+        .await
+        .body;
+    assert!(page.contains(&retour));
+
+    // Seul un numéro est lu : jamais une adresse. Sans paramètre, le suivi comme avant.
+    for mauvais in [
+        "https://autre.invalid/",
+        "//autre.invalid",
+        "-3",
+        "0",
+        "12x",
+    ] {
+        let page = bruno
+            .get(&format!("/signaler/message/{m}?conversation={mauvais}"))
+            .await
+            .body;
+        assert!(!page.contains("autre.invalid"), "{mauvais}");
+        assert!(
+            page.contains("href=\"/settings/signalements\""),
+            "{mauvais}"
+        );
+    }
+    let page = bruno.get(&format!("/bloquer/{id_aline}")).await.body;
+    assert!(page.contains("href=\"/settings/signalements\""));
+
+    // Qui ne peut pas lire le message n'en lit rien : même page introuvable, pas de citation.
+    let mut intrus = ouvrir(&app, A3).await;
+    let r = intrus
+        .get(&format!("/signaler/message/{m}?conversation={c}"))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(!r.body.contains("première ligne"));
+}
