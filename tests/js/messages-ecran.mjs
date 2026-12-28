@@ -327,19 +327,19 @@ try {
   const filtre = ordi.locator(".msg-filtre");
   await filtre.waitFor({ state: "visible" });
   const lignes = () => ordi.locator(".msg-liste [data-conversations] a.ios-row").count();
-  const toutes = await optionsDe();
+  const toutes = await lignes();
   assert.ok(toutes >= 10, `${toutes} conversations`);
   await filtre.fill("equipe 3");
-  assert.equal(await optionsDe(), 1, "sans accent ni casse : une seule");
+  assert.equal(await lignes(), 1, "sans accent ni casse : une seule");
   await filtre.fill("ÉQUIPE");
-  assert.equal(await optionsDe(), 8);
+  assert.equal(await lignes(), 8);
   await vue(ordi, "filtre");
   await filtre.fill("zzz");
-  assert.equal(await optionsDe(), 0);
+  assert.equal(await lignes(), 0);
   await ordi.getByText("Aucune conversation à ce nom.").waitFor();
   assert.ok(await filtre.evaluate((e) => e === document.activeElement), "le champ garde le curseur");
   await filtre.fill("");
-  assert.equal(await optionsDe(), toutes);
+  assert.equal(await lignes(), toutes);
 
   // Étape B, 4 : à la souris, répondre et réagir sont contre la bulle (au survol et au focus) et la feuille s'ouvre là ; au doigt, rien ne change.
   luApres(0);
