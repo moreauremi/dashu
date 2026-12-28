@@ -869,7 +869,8 @@ pub async fn list(
                 },
                 auteur: auteurs_fichiers.remove(&row.id),
                 verrou: verrous_fichiers.get(&row.id).copied().unwrap_or_default(),
-                name_html: marque(&row.name),
+                // Une coupure possible après « _ », une fois le nom échappé.
+                name_html: marque(&row.name).replace('_', "_<wbr>"),
                 name: row.name.clone(),
                 updated: time::ago(row.updated_at, now),
             })
