@@ -37,6 +37,9 @@ const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
 /// effacer lui-même.
 const SORTI: &str = "Tu es déconnecté de Survol. Déconnecte-toi aussi de Google ou Microsoft si tu es passé par là. L'historique, tes téléchargements et un mot de passe gardé par le navigateur restent sur cet ordinateur.";
 
+/// L'adresse de l'instance publique, celle dont survol.dev reçoit les demandes d'invitation.
+const INSTANCE_PUBLIQUE: &str = "https://app.survol.dev";
+
 #[derive(Template)]
 #[template(path = "login.html")]
 struct LoginPage<'a> {
@@ -52,6 +55,9 @@ struct LoginPage<'a> {
     oauth_client: Option<String>,
     /// L'app iPhone attend la connexion : la page le dit.
     app: bool,
+    /// Le lien « Demander une invitation » vers survol.dev : l'instance publique
+    /// seulement, et jamais dans l'app iPhone.
+    demande_invitation: bool,
     /// « Ordinateur partagé » reste coché après un mot de passe refusé, un retour
     /// raté de Google ou Microsoft, ou « Se reconnecter ».
     partage: bool,
@@ -222,6 +228,7 @@ async fn render_login(
         microsoft_enabled,
         oauth_client,
         app: canal.is_some(),
+        demande_invitation: canal.is_none() && state.config.base_url == INSTANCE_PUBLIQUE,
         partage,
     };
     let mut response = web::html(page);
