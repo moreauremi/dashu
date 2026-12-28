@@ -1682,7 +1682,9 @@ async fn bloquer_et_signaler_reviennent_a_la_conversation_et_citent_le_message()
             .get(&format!("/signaler/message/{m}?conversation={mauvais}"))
             .await
             .body;
-        assert!(!page.contains("autre.invalid"), "{mauvais}");
+        // L'adresse tapée peut se lire ailleurs (le champ « next » de l'île des espaces la porte déjà) : aucun lien n'y mène.
+        assert!(!page.contains("href=\"https://autre"), "{mauvais}");
+        assert!(!page.contains("href=\"//autre"), "{mauvais}");
         assert!(
             page.contains("href=\"/settings/signalements\""),
             "{mauvais}"
