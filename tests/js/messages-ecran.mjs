@@ -803,7 +803,10 @@ try {
   const image = carteFichier.locator("img.msg-carte-image");
   await image.waitFor();
   await ordi.waitForFunction(() => document.querySelector('a[href="/files/5"] img').complete);
-  assert.deepEqual(await image.evaluate((e) => [e.getAttribute("alt"), e.getAttribute("loading"), e.getBoundingClientRect().width, e.getBoundingClientRect().height, e.getAttribute("src")]), ["plan.png", "lazy", 240, 180, "/files/5/thumb"], "image : place réservée, texte alternatif, vignette de Survol");
+  const [alt, chargement, imgL, imgH, src] = await image.evaluate((e) => [e.getAttribute("alt"), e.getAttribute("loading"), e.getBoundingClientRect().width, e.getBoundingClientRect().height, e.getAttribute("src")]);
+  assert.deepEqual([alt, chargement, src], ["plan.png", "lazy", "/files/5/thumb"], "image : texte alternatif, chargement différé, vignette de Survol");
+  // La place est réservée en 4:3 (l'image d'essai ne fait qu'un pixel) ; la taille d'interface (zoom) change les pixels, pas la forme.
+  assert.ok(imgL > 150 && imgL <= 240 && Math.abs(imgL / imgH - 4 / 3) < 0.02, `place de l'image : ${imgL} x ${imgH}`);
   const texteCarte = async (chemin) => (await ordi.locator(`a.msg-carte[href="${chemin}"]`).innerText()).replace(/\s+/g, " ").trim();
   assert.equal(await texteCarte("/files/6"), "Fichier budget.pdf PDF · 1,2 Mo Perso");
   assert.equal(await ordi.locator('a.msg-carte[href="/files/6"] img').count(), 0, "sans vignette : le nom, le type, la taille");
