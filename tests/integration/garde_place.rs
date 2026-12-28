@@ -73,6 +73,7 @@ async fn ranger(client: &mut Client, quoi: &str, id: i64, vers: i64) {
 /// Alice (plafond 10 000 octets) partage École avec Bob et Claire.
 async fn groupe() -> (TestApp, Client, Client, i64) {
     let app = TestApp::with_emails(&[CLAIRE]).await;
+    app.add_user(CLAIRE).await;
     let alice = app.logged_in(ALICE).await;
     let bob = app.logged_in(BOB).await;
     app.logged_in(CLAIRE).await;
