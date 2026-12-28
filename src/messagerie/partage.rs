@@ -192,7 +192,7 @@ pub(super) async fn effacer(tx: &mut Transaction<'_, Sqlite>, message: i64) -> s
 /// Les accès donnés dans le message `m`, en SQL : leurs chemins courts, séparés
 /// par une espace ; `NULL` s'il n'y en a pas.
 pub(super) const DONNES: &str = "(SELECT group_concat(
-        CASE WHEN x.note_id IS NULL THEN '/files/' || x.file_id ELSE '/notes/' || x.note_id END, ' ')
+        CASE WHEN x.note_id IS NULL THEN '/files/' || x.file_id ELSE '/notes/' || x.note_id END, ' ' ORDER BY x.id)
        FROM message_acces x WHERE x.message_id = m.id)";
 
 // ---------------------------------------------------------------------

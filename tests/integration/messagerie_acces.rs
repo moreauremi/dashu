@@ -338,13 +338,9 @@ async fn les_adresses_ordinaires_restent_introuvables() {
     }
     assert!(vues > 25, "{vues}");
     // Les plus parlantes, avec un vrai corps.
-    let perso = p.c.app.space_id(CARO, "perso").await.to_string();
     for (adresse, corps) in [
         (format!("/files/{}/share", p.fichier), vec![("duree", "24")]),
-        (
-            format!("/files/{}/copy", p.fichier),
-            vec![("space", perso.as_str())],
-        ),
+        (format!("/files/{}/copier", p.fichier), vec![]),
         (
             format!("/files/{}/rename", p.fichier),
             vec![("name", "a.png")],
@@ -831,7 +827,7 @@ async fn voir_et_retirer_ses_acces_meme_en_lecture_seule() {
     )
     .await;
     let refus = donner(&mut alice, m, &lien_note).await;
-    assert!(refus.is_client_error() || refus.is_redirection(), "{refus}");
+    assert_eq!(refus, StatusCode::FORBIDDEN);
     assert_eq!(
         retirer(&mut alice, m, &lien_note).await,
         StatusCode::NO_CONTENT
