@@ -19179,6 +19179,12 @@ form[action$="/lecture-seule"] .ios-n,
   font: var(--f-sub);
 }
 
+/* Conversation silencieuse : le compteur du menu ne la compte pas, sa pastille est grise. */
+.msg-liste .nav-n.muet {
+  background: var(--text-2);
+  color: var(--bg);
+}
+
 .msg-boutons {
   display: flex;
   flex-wrap: wrap;

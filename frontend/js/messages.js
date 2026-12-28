@@ -139,8 +139,10 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     if (!c.preview) return "";
     const texte = enLigne(c.preview);
     if (c.from_me) return `Toi : ${texte}`;
-    return c.kind === "groupe" ? `${c.from || "Compte supprimé"} : ${texte}` : texte;
+    return c.kind === "groupe" ? `${prenom(c.from)} : ${texte}` : texte;
   }
+  /** Le prénom seul dans la liste : le nom complet mangeait l'aperçu. « @nom » et « Un compte » restent entiers. */
+  const prenom = (nom) => (!nom ? "Compte supprimé" : /^@|^Un compte$/.test(nom) ? nom : nom.split(" ")[0]);
 
   const initiales = (nom) =>
     nom
@@ -163,7 +165,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         "span",
         { class: "ios-d" },
         el("time", {}, quand),
-        c.unread > 0 && el("b", { class: "nav-n" }, String(c.unread), el("span", { class: "sr-only" }, " à lire")),
+        c.unread > 0 && el("b", { class: c.muted ? "nav-n muet" : "nav-n" }, String(c.unread), el("span", { class: "sr-only" }, " à lire")),
       ),
     ];
     if (c.state !== "invite") {

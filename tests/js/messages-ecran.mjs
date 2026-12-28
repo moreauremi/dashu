@@ -9,23 +9,23 @@ import { sql } from "./graines.mjs";
 
 const [bin, port = "3995"] = process.argv.slice(2);
 const MDP = "mot-de-passe-de-test-12";
-const [ALINE, BRUNO] = ["aline@ecole.test", "bruno@ecole.test"];
+const [ALINE, BRUNO, CARLA] = ["aline@ecole.test", "bruno@ecole.test", "carla@ecole.test"];
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const s = await demarrer({
   bin,
   port: Number(port),
   staticDir: new URL("../../static", import.meta.url).pathname,
-  env: { MESSAGERIE_ACTIVE: "1", SIGNALEMENT_ACTIF: "1", ALLOWED_EMAILS: `camille@demo.invalid,${ALINE},${BRUNO}` },
+  env: { MESSAGERIE_ACTIVE: "1", SIGNALEMENT_ACTIF: "1", ALLOWED_EMAILS: `camille@demo.invalid,${ALINE},${BRUNO},${CARLA}` },
   preparer: ({ cli, dir, env }) => {
     cli(["allowed-emails", "from-env"]);
     delete env.ALLOWED_EMAILS;
     cli(["organisation", "creer", "École d'essai", "ecole.test", "direction@ecole.test"]);
     cli(["organisation", "annuaire", "1", "on"]);
     cli(["organisation", "messagerie", "1", "on"]);
-    for (const email of [ALINE, BRUNO]) cli(["set-password", email], `${MDP}\n`);
-    for (const [email, prenom] of [[ALINE, "Aline"], [BRUNO, "Bruno"]])
-      sql(dir, `UPDATE users SET organisation_id = 1, first_name = '${prenom}', last_name = 'Essai', username = '${prenom.toLowerCase()}.essai', launch_screen = 0, visite_vue_le = 1 WHERE email = '${email}';`);
+    for (const email of [ALINE, BRUNO, CARLA]) cli(["set-password", email], `${MDP}\n`);
+    for (const [email, prenom] of [[ALINE, "Aline"], [BRUNO, "Bruno"], [CARLA, "Carla"]])
+      sql(dir, `UPDATE users SET organisation_id = 1, first_name = '${prenom}', last_name = 'Kouassi-Delacroix', username = '${prenom.toLowerCase()}.essai', launch_screen = 0, visite_vue_le = 1, messages_accord_le = 1766500000, messages_accord_version = '2026-12-23' WHERE email = '${email}';`);
   },
 });
 
@@ -208,6 +208,23 @@ try {
   await tel.locator(".msg-saisie textarea").waitFor();
   assert.ok(!(await tel.locator(".msg-saisie textarea").evaluate((e) => e === document.activeElement)), "doigt : champ pas actif");
   await tel.context().close();
+
+  // Défauts 15 et 16 : dans un groupe, la liste dit « Bruno : … » (le prénom seul) ; une conversation silencieuse a une pastille grise.
+  const [bruno2, carla] = [(await api(ordi, "GET", "/people")).find((p) => p.name.startsWith("Bruno")), (await api(ordi, "GET", "/people")).find((p) => p.name.startsWith("Carla"))];
+  const groupe = await api(ordi, "POST", "/groups", { title: "Repas du 31", users: [bruno2.id, carla.id] });
+  await api(bruno, "POST", `/conversations/${groupe.id}/answer`, { accept: true });
+  await api(ordi, "POST", `/conversations/${groupe.id}/mute`, { muted: true });
+  await ecrire(bruno, "Je prends le dessert", groupe.id);
+  await ecrire(bruno, "Et une pastille non silencieuse"); // dans la conversation à deux
+  await ordi.goto(`${s.base}/messages`);
+  const ligneGroupe = ordi.locator(`.msg-liste a[href="/messages/${groupe.id}"]`);
+  await ligneGroupe.waitFor();
+  assert.match(await ligneGroupe.locator(".ios-s").innerText(), /^Silencieux · Bruno : Je prends le dessert$/, "le prénom seul, sans le nom");
+  const couleurs = await ordi.evaluate(([g, d]) => {
+    const c = (href) => getComputedStyle(document.querySelector(`.msg-liste a[href="${href}"] .nav-n`)).backgroundColor;
+    return [c(`/messages/${g}`), c(`/messages/${d}`)];
+  }, [groupe.id, id]);
+  assert.ok(couleurs[0] !== couleurs[1], `la pastille silencieuse a la couleur des autres : ${couleurs}`);
 
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
