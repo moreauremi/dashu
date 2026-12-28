@@ -1,10 +1,7 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>{{ objet }}</title></head>
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a;">
-<p>{% for ligne in texte.lines() %}{{ ligne }}<br>
+{% extends "courrier/_base.html" %}
+{% block apercu %}{{ texte|truncate(110) }}{% endblock %}
+{% block titre %}{{ objet }}{% endblock %}
+{% block corps %}<p>{% for ligne in texte.lines() %}{{ ligne }}<br>
 {% endfor %}</p>
-{% if let Some(lien) = lien %}<p><a href="{{ lien }}">{{ lien }}</a></p>
-{% endif %}<p style="color:#666666;font-size:14px;">Survol : tu reçois ce message de service parce que tu as un compte Survol.</p>
-</body>
-</html>
+{% if let Some(lien) = lien %}{% let bouton = "Ouvrir dans Survol" %}{% include "courrier/_bouton.html" %}{% endif %}{% endblock %}
+{% block pied %}<p style="margin:0 0 12px;">Tu reçois ce message de service parce que tu as un compte Survol.{% if lien.is_some() %} Le bouton passe d'abord par Brevo, notre service d'envoi&nbsp;: si tu as un doute, copie plutôt le lien.{% endif %}</p>{% endblock %}

@@ -1,7 +1,11 @@
-//! Les messages : texte brut et HTML simple (une seule feuille de style en
-//! ligne, aucune image, aucun pixel de suivi). Askama échappe le HTML ; le
-//! texte brut n'échappe rien, d'où [`nettoyer`] pour tout ce qu'un tiers a
-//! écrit (nom de l'école, nom d'une personne).
+//! Les messages : texte brut et HTML (`courrier/_base.html`, styles en ligne).
+//! Deux images au plus : l'icône de Survol et, dans l'invitation seulement, la
+//! signature de Rémi (teinte moyenne, lisible en clair et en sombre). Des PNG
+//! (Gmail et Outlook ne rendent ni SVG ni `data:`, Brevo n'accepte pas d'image
+//! jointe), à la même adresse pour tous, sans empreinte (un vieux message garde
+//! ses images) ni paramètre (aucun suivi). Askama échappe le HTML ; le texte
+//! brut n'échappe rien, d'où [`nettoyer`] pour tout ce qu'un tiers a écrit
+//! (nom de l'école, nom d'une personne).
 
 use askama::Template;
 
@@ -153,7 +157,7 @@ struct ReinitHtml<'a> {
 /// Le courriel « mot de passe oublié » : le lien (`lien`, qui porte le jeton)
 /// et sa date d'expiration. Rien de ce qu'un tiers a écrit n'y figure.
 pub fn reinit(base: &str, lien: &str, expire_le: i64) -> Rendu {
-    let objet = "Change ton mot de passe Survol".to_string();
+    let objet = "Ton lien pour changer de mot de passe".to_string();
     let jusqu_au = quand(expire_le);
     let texte = ReinitTexte {
         lien,
@@ -185,6 +189,7 @@ struct ActiveTexte<'a> {
 #[template(path = "courrier/active.html")]
 struct ActiveHtml<'a> {
     objet: &'a str,
+    base: &'a str,
     salut: &'a str,
     quand: &'a str,
     ecole: &'a str,
@@ -193,7 +198,7 @@ struct ActiveHtml<'a> {
 /// « Ton compte Survol a été activé le … » : envoyé à l'adresse du compte
 /// quand son mot de passe est choisi. Si la personne ne l'a pas fait, elle le
 /// voit. Court, sans aucun lien de connexion.
-pub fn compte_active(nom: Option<&str>, ecole: &str, active_le: i64) -> Rendu {
+pub fn compte_active(base: &str, nom: Option<&str>, ecole: &str, active_le: i64) -> Rendu {
     let nom = nom.map(nettoyer).filter(|n| !n.is_empty());
     let salut = match &nom {
         Some(nom) => format!("Bonjour {nom},"),
@@ -211,6 +216,7 @@ pub fn compte_active(nom: Option<&str>, ecole: &str, active_le: i64) -> Rendu {
     .expect("gabarit « compte activé » (texte)");
     let html = ActiveHtml {
         objet: &objet,
+        base,
         salut: &salut,
         quand: &quand,
         ecole: &ecole,
@@ -231,16 +237,18 @@ struct AnnonceTexte<'a> {
 #[template(path = "courrier/annonce.html")]
 struct AnnonceHtml<'a> {
     objet: &'a str,
+    base: &'a str,
     texte: &'a str,
     lien: Option<&'a str>,
 }
 
 /// Une annonce de l'administrateur (`crate::annonces`), texte brut : le HTML
 /// n'en garde que les retours à la ligne. `lien` est une adresse complète.
-pub fn annonce(titre: &str, texte: &str, lien: Option<&str>) -> Rendu {
+pub fn annonce(base: &str, titre: &str, texte: &str, lien: Option<&str>) -> Rendu {
     let objet = nettoyer(titre);
     let html = AnnonceHtml {
         objet: &objet,
+        base,
         texte,
         lien,
     }
@@ -336,6 +344,63 @@ mod tests {
         assert!(!rendu.html.contains("<script>"));
         assert!(rendu.texte.contains("<script>alert(1)</script>"));
         assert!(!rendu.texte.contains("&#60;"));
+    }
+
+    #[test]
+    fn chaque_message_a_son_logo_sa_signature_et_son_lien_en_clair() {
+        const BASE: &str = "https://app.survol.test";
+        let lien = format!("{BASE}/x?t={}", "a".repeat(64));
+        let lien = lien.as_str();
+        for (rendu, signature, lien) in [
+            (
+                invitation(BASE, "Sarah (@sarah)", None, "@sarah", lien, 0, false),
+                "Rémi, fondateur de Survol",
+                Some(lien),
+            ),
+            (verification(BASE, None, lien, 0), "Survol", Some(lien)),
+            (reinit(BASE, lien, 0), "Survol", Some(lien)),
+            (compte_active(BASE, None, "École", 0), "Survol", None),
+            (
+                annonce(BASE, "Titre", "Un\nDeux", Some(lien)),
+                "Survol",
+                Some(lien),
+            ),
+        ] {
+            let Rendu { objet, texte, html } = rendu;
+            // Le logo, et la signature de Rémi dans la seule invitation :
+            // des images à la même adresse pour tous.
+            let signe = signature != "Survol";
+            assert_eq!(
+                html.matches("<img").count(),
+                1 + usize::from(signe),
+                "{objet}"
+            );
+            let logo = format!(r#"<img src="{BASE}/static/icons/icon-192.png" width="36""#);
+            assert!(html.contains(&logo), "{objet}");
+            let signee = format!(r#"<img src="{BASE}/static/courrier/signature.png""#);
+            assert_eq!(html.contains(&signee), signe, "{objet}");
+            assert!(html.contains(&format!("<strong>{signature}</strong>")));
+            // Aucun message ne dit de ne pas répondre (voir `Reply-To`, `courrier`).
+            for corps in [&html, &texte] {
+                assert!(!corps.contains("ne pas y répondre"), "{objet}");
+            }
+            assert!(
+                texte.contains(&format!("\n\n{signature}\nUne question ?")),
+                "{texte}"
+            );
+            assert!(html.contains("mailto:support@survol.dev"));
+            // Le lien se lit hors du bouton, et le texte brut le porte aussi.
+            if let Some(lien) = lien {
+                assert!(html.contains(&format!(">{lien}</span>")), "{html}");
+                assert!(texte.contains(&format!("\n{lien}\n")), "{texte}");
+            }
+            // L'aperçu se lit dans la liste des messages : aucun nom d'un tiers.
+            let apercu = html.split("mso-hide:all;\">").nth(1).unwrap();
+            let apercu = apercu.split("</div>").next().unwrap();
+            assert!(!apercu.is_empty() && !apercu.contains("Sarah"), "{apercu}");
+            // Gmail coupe un message à 102 Ko.
+            assert!(html.len() < 20_000, "{objet} : {}", html.len());
+        }
     }
 }
 

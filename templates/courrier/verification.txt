@@ -1,16 +1,18 @@
-Bonjour,
-
 {{ intro }}
 
-Pour confirmer ton adresse et choisir ton mot de passe :
+Confirme ton adresse, puis choisis ton mot de passe :
 {{ lien }}
 
-Ce lien est personnel et ne fonctionne qu'une fois, jusqu'au {{ jusqu_au }}
-(24 heures). Il commence toujours par {{ base }}/ . Survol ne te
+Ce lien est personnel. Il marche une seule fois, jusqu'au
+{{ jusqu_au }} (24 heures).
+
+Ce n'est pas toi ? Ignore ce message.
+
+Survol
+Une question ? Écris à support@survol.dev
+
+---
+Le lien commence toujours par {{ base }}/ . Survol ne te
 demandera jamais ton mot de passe par e-mail.
 
-Si tu n'es pas à l'origine de cette demande, ignore ce message.
-
 Qui peut accéder à quoi dans ton compte : {{ base }}/confidentialite
-
-Survol : message automatique, merci de ne pas répondre.

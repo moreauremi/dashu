@@ -16,6 +16,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::Ctx;
+use crate::courrier::Echec;
 use crate::instance;
 use crate::web::{AppError, AppResult, see_other};
 
@@ -291,6 +292,39 @@ pub async fn remove_email(
     instance::disallow(&state.db, &email).await?;
     tracing::info!("instance : adresse autorisée retirée");
     restart(&state, &ctx).await
+}
+
+/// `POST /settings/instance/exemple-invitation` : l'invitation, envoyée pour
+/// que l'administrateur la voie dans sa messagerie. Elle part à l'adresse de
+/// son compte seulement : le formulaire n'a aucun champ.
+pub async fn exemple_invitation(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    require_admin(&state, &ctx).await?;
+    let email = &ctx.user.email;
+    match crate::parrainage::envoyer_exemple(&state, crate::time::now(), email).await {
+        Ok(()) => {
+            ctx.flash_ok(format!("Invitation en exemple envoyée à {email}."))
+                .await?;
+        }
+        Err(echec) => {
+            tracing::warn!(
+                code = echec.code(),
+                "instance : invitation en exemple non envoyée"
+            );
+            let raison = match &echec {
+                Echec::NonConfigure | Echec::Plafond(_) => echec.to_string(),
+                Echec::Arrete(_) => {
+                    "l'envoi est arrêté (clé SMTP ou quota du relais) : regarde les journaux."
+                        .into()
+                }
+                Echec::Refuse(_) => "le relais a refusé ton adresse.".into(),
+                Echec::Temporaire(_) => "le relais n'a pas répondu.".into(),
+                Echec::Invalide | Echec::PlafondLien | Echec::Base(_) => "erreur interne.".into(),
+            };
+            ctx.flash_error(format!("L'envoi a échoué : {raison}"))
+                .await?;
+        }
+    }
+    Ok(see_other(BACK))
 }
 
 #[derive(Deserialize)]

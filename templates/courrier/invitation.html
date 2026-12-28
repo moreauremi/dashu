@@ -1,16 +1,18 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>{{ objet }}</title></head>
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a;">
+{% extends "courrier/_base.html" %}
+{# Pas de nom dans l'aperçu : comme l'objet, il se lit dans la liste des messages. #}
+{% block apercu %}Crée ton compte : tes notes, tes tâches et tes cours au même endroit. Le lien marche 14 jours.{% endblock %}
+{% block titre %}Une invitation pour toi{% endblock %}
+{% block corps %}
 <p>Bonjour,</p>
 <p>{{ invitant }} t'invite sur Survol{% if let Some(groupe) = groupe %}, dans {{ groupe }}. Survol est{% else %},{% endif %} un espace de travail tout-en-un : tes notes, tes tâches, ton emploi du temps et tes fichiers au même endroit.</p>
 <p>{% if paiement %}Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.{% else %}{{ crate::essai::GRATUIT }}{% endif %}</p>
-<p>Pour créer ton compte :</p>
-<p><a href="{{ lien }}" style="display:inline-block;padding:10px 18px;background:#1a1a1a;color:#ffffff;text-decoration:none;border-radius:6px;">Créer mon compte</a></p>
-<p>Si le bouton ne marche pas, copie ce lien dans ton navigateur :<br>{{ lien }}</p>
-<p>Ce lien est personnel et ne fonctionne qu'une fois, jusqu'au {{ jusqu_au }} (14 jours). Le bouton passe d'abord par Brevo, notre service d'envoi. Si tu as un doute, copie plutôt le lien ci-dessus : il commence toujours par {{ base }}/ . Survol ne te demandera jamais ton mot de passe par e-mail.</p>
-<p>Tu reçois ce message parce que {{ court }} a saisi ton adresse. Sans réponse, elle est effacée dans 14 jours.</p>
-<p>Qui peut accéder à quoi dans ton compte : <a href="{{ base }}/confidentialite">{{ base }}/confidentialite</a></p>
-<p style="color:#666666;font-size:14px;">Survol : message automatique, merci de ne pas répondre.</p>
-</body>
-</html>
+{% let bouton = "Créer mon compte" %}{% include "courrier/_bouton.html" %}
+<p>Ce lien est personnel. Il marche une seule fois, jusqu'au {{ jusqu_au }} (14&nbsp;jours).</p>
+<p>Tu ne veux pas de compte&nbsp;? Ignore ce message.</p>{% endblock %}
+{% block signature %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="carte" style="margin:32px 0 0;border:1px solid #e2dfd8;border-radius:12px;border-collapse:separate;"><tr>
+<td valign="middle" class="texte" style="padding:12px 12px 12px 18px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#141413;"><strong>Rémi, fondateur de Survol</strong><br><span class="doux" style="font-size:13px;color:#5f5b55;">Une question&nbsp;? <a href="mailto:support@survol.dev" class="doux" style="color:#5f5b55;">support@survol.dev</a></span></td>
+<td width="64" align="right" valign="middle" style="padding:12px 18px 12px 0;"><img src="{{ base }}/static/courrier/signature.png" width="64" height="45" alt="" style="display:block;border:0;"></td>
+</tr></table>{% endblock %}
+{% block pied %}<p style="margin:0 0 12px;">Tu reçois ce message parce que {{ court }} a saisi ton adresse. Sans réponse, elle est effacée dans 14 jours.</p>
+{% include "courrier/_pied_lien.html" %}
+<p style="margin:0 0 12px;">Qui peut accéder à quoi dans ton compte&nbsp;: <a href="{{ base }}/confidentialite" class="doux" style="color:#5f5b55;">{{ base }}/confidentialite</a></p>{% endblock %}
