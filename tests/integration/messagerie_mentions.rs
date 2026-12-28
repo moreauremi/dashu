@@ -38,11 +38,12 @@ async fn abonner(app: &TestApp, origine: &str, email: &str, nom: &'static str) -
 
 impl Abonne {
     /// Les textes reçus (le premier est lu ; les suivants, comptés).
-    fn recus(&mut self, recus: &Got) -> (usize, Option<Value>) {
+    fn recus(&mut self, recus: &Got, depuis: usize) -> (usize, Option<Value>) {
         let envois: Vec<_> = recus
             .lock()
             .unwrap()
             .iter()
+            .skip(depuis)
             .filter(|e| e.0 == format!("/{}", self.nom))
             .cloned()
             .collect();
@@ -61,6 +62,13 @@ async fn couper(client: &mut crate::common::Client, conversation: i64) {
         )
         .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+}
+
+/// Ce qui est déjà arrivé (les invitations du groupe) ne compte pas : le repère
+/// est pris une fois les invitations parties.
+async fn repere(recus: &Got) -> usize {
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    recus.lock().unwrap().len()
 }
 
 /// Attend le délai de `notifier` et la fin des envois.
@@ -88,6 +96,7 @@ async fn une_personne_nommee_est_prevenue_meme_si_elle_a_coupe_la_conversation()
     let mut zoe_abonne = abonner(&app, &origine, B1, "zoe").await;
     let (mut aline, mut bruno, g) = trio(&app).await;
     couper(&mut bruno, g).await;
+    let depart = repere(&recus).await;
 
     dire(&mut aline, g, "vous venez ?").await;
     dire(&mut aline, g, &format!("@{BRUNO} réponds-moi")).await;
@@ -111,7 +120,7 @@ async fn une_personne_nommee_est_prevenue_meme_si_elle_a_coupe_la_conversation()
     attendre().await;
 
     // Bruno (coupé) : une seule, la mention, sans le texte ni le nom du groupe.
-    let (n, charge) = bruno_abonne.recus(&recus);
+    let (n, charge) = bruno_abonne.recus(&recus, depart);
     assert_eq!(n, 1, "une mention, rien d'autre");
     let charge = charge.unwrap().to_string();
     assert!(
@@ -124,7 +133,7 @@ async fn une_personne_nommee_est_prevenue_meme_si_elle_a_coupe_la_conversation()
         "{charge}"
     );
     // Emile (pas coupé) : la règle d'avant, une par minute.
-    let (n, charge) = emile_abonne.recus(&recus);
+    let (n, charge) = emile_abonne.recus(&recus, depart);
     assert_eq!(n, 1);
     assert!(
         charge
@@ -132,7 +141,7 @@ async fn une_personne_nommee_est_prevenue_meme_si_elle_a_coupe_la_conversation()
             .to_string()
             .contains("a écrit dans un groupe")
     );
-    assert_eq!(zoe_abonne.recus(&recus).0, 0);
+    assert_eq!(zoe_abonne.recus(&recus, depart).0, 0);
 }
 
 #[tokio::test]
@@ -143,10 +152,11 @@ async fn tous_ne_passe_pas_outre_une_conversation_coupee() {
     let mut emile_abonne = abonner(&app, &origine, A3, "emile").await;
     let (mut aline, mut bruno, g) = trio(&app).await;
     couper(&mut bruno, g).await;
+    let depart = repere(&recus).await;
     dire(&mut aline, g, "@tous à table").await;
     attendre().await;
-    assert_eq!(bruno_abonne.recus(&recus).0, 0);
-    let (n, charge) = emile_abonne.recus(&recus);
+    assert_eq!(bruno_abonne.recus(&recus, depart).0, 0);
+    let (n, charge) = emile_abonne.recus(&recus, depart);
     assert_eq!(n, 1);
     assert!(
         charge
@@ -163,11 +173,16 @@ async fn la_quatrieme_mention_est_muette() {
     let mut bruno_abonne = abonner(&app, &origine, A2, "bruno").await;
     let (mut aline, mut bruno, g) = trio(&app).await;
     couper(&mut bruno, g).await;
+    let depart = repere(&recus).await;
     for i in 1..=4 {
         dire(&mut aline, g, &format!("@{BRUNO} numéro {i}")).await;
     }
     attendre().await;
-    assert_eq!(bruno_abonne.recus(&recus).0, 3, "3 d'un coup, puis plus");
+    assert_eq!(
+        bruno_abonne.recus(&recus, depart).0,
+        3,
+        "3 d'un coup, puis plus"
+    );
 }
 
 #[tokio::test]
@@ -201,6 +216,7 @@ async fn bloque_suspendu_ou_tout_coupe_ne_recoit_pas_la_mention() {
         .execute(&app.state.db)
         .await
         .unwrap();
+    let depart = repere(&recus).await;
     dire(
         &mut aline,
         g,
@@ -209,7 +225,7 @@ async fn bloque_suspendu_ou_tout_coupe_ne_recoit_pas_la_mention() {
     .await;
     attendre().await;
     for abonne in [&mut bruno_abonne, &mut emile_abonne, &mut helene_abonnee] {
-        assert_eq!(abonne.recus(&recus).0, 0, "{}", abonne.nom);
+        assert_eq!(abonne.recus(&recus, depart).0, 0, "{}", abonne.nom);
     }
 }
 
@@ -233,6 +249,7 @@ async fn invite_ou_parti_ne_recoit_pas_la_mention_et_un_message_modifie_ne_previ
         .post_json(&format!("{API}/conversations/{g}/leave"), &json!(null))
         .await;
     assert!(r.status.is_success(), "{} {}", r.status, r.body);
+    let depart = repere(&recus).await;
     let a_modifier = dire(&mut aline, g, "bonjour").await;
     // Un message modifié pour y ajouter un nom ne prévient personne.
     let r = aline
@@ -247,8 +264,8 @@ async fn invite_ou_parti_ne_recoit_pas_la_mention_et_un_message_modifie_ne_previ
     dire(&mut aline, g, &format!("@{BRUNO} et @{EMILE}")).await;
     attendre().await;
     for abonne in [&mut bruno_abonne, &mut emile_abonne] {
-        assert_eq!(abonne.recus(&recus).0, 0, "{}", abonne.nom);
+        assert_eq!(abonne.recus(&recus, depart).0, 0, "{}", abonne.nom);
     }
     // Hélène, coupée : la seule mention est celle du dernier message, qui ne la nomme pas.
-    assert_eq!(helene_abonnee.recus(&recus).0, 0);
+    assert_eq!(helene_abonnee.recus(&recus, depart).0, 0);
 }
