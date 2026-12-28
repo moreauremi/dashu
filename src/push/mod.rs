@@ -469,11 +469,12 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             }
         }
 
-        // Les événements de dashu, quelques minutes avant.
+        // Les événements de dashu, quelques minutes avant : à leur auteur seul,
+        // même dans un espace partagé (comme `agenda_items`).
         if user.remind_events > 0 && !cut.contains(&"calendar") {
             let events = sqlx::query!(
                 r#"SELECT id AS "id!", title, location, starts_at FROM events
-                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                   WHERE user_id = ?1
                      AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
                      AND all_day = 0 AND starts_at > ?2 AND starts_at <= ?2 + ?3 * 60
                    ORDER BY starts_at"#,

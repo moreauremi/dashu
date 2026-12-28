@@ -255,6 +255,48 @@ async fn un_rappel_part_une_seule_fois() {
     assert_eq!(paths().len(), 3);
 }
 
+/// Dans un espace partagé, le rappel d'un événement ne part qu'à son auteur,
+/// membre ou propriétaire.
+#[tokio::test]
+async fn un_evenement_n_est_rappele_qu_a_son_auteur() {
+    let app = TestApp::new().await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let (origin, got) = fake_service(&app).await;
+    let now = time::now();
+    let (mut chez_alice, mut chez_bob) = (device(), device());
+    for (qui, chemin, appareil, titre) in [
+        (ALICE, "alice", &chez_alice, "Dentiste"),
+        (BOB, "bob", &chez_bob, "Entretien"),
+    ] {
+        let mut client = app.logged_in(qui).await;
+        subscribe(&mut client, &format!("{origin}/{chemin}"), appareil).await;
+        sqlx::query(
+            "INSERT INTO events (user_id, space_id, title, starts_at, ends_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 0, 0)",
+        )
+        .bind(app.user_id(qui).await)
+        .bind(ecole)
+        .bind(titre)
+        .bind(now + 600)
+        .bind(now + 4200)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
+
+    dashu::push::remind(&app.state, now).await.unwrap();
+    let recus = got.lock().unwrap().clone();
+    let de = |chemin: &str| -> Vec<Vec<u8>> {
+        let siens = recus.iter().filter(|(p, _, _)| p == chemin);
+        siens.map(|(_, _, corps)| corps.clone()).collect()
+    };
+    let (alice, bob) = (de("/alice"), de("/bob"));
+    assert_eq!((alice.len(), bob.len()), (1, 1), "un rappel chacun");
+    assert_eq!(decrypt(&mut chez_alice, &alice[0])["title"], "Dentiste");
+    assert_eq!(decrypt(&mut chez_bob, &bob[0])["title"], "Entretien");
+}
+
 #[tokio::test]
 async fn le_recapitulatif_du_matin_compte_les_retards() {
     let app = TestApp::new().await;
