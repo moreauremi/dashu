@@ -5419,10 +5419,9 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   }}
 
 /* Ce que fait la répétition se lit quand il y en a une. */
-@media (min-width: 861px) {
-  .task-repeat:has(option[value=""]:checked) > .hint {
-    display: none;
-  }}
+.task-repeat:has(option[value=""]:checked) > .hint {
+  display: none;
+}
 
 .note-links a {
   display: flex;
@@ -15413,7 +15412,7 @@ ol.month-grid {
 }
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }
-.annuaire-inviter { display: flex; align-items: center; gap: 8px; }
+.annuaire-inviter { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .annuaire-inviter select { min-height: 44px; width: 170px; min-width: 0; }
 @media (max-width: 560px) {
   .annuaire-inviter { flex: 1 1 100%; }
@@ -19155,6 +19154,11 @@ li > .msg-boutons {
 .msg-fil .card-head b {
   color: var(--text);
   font: 500 14px/1.3 var(--font-ui);
+}
+
+.msg-fil .card-head [data-sous-titre] {
+  margin-left: 8px;
+  font-weight: 400;
 }
 
 .msg-defile {
