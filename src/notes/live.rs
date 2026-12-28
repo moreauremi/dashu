@@ -128,13 +128,45 @@ pub struct Live {
 /// Une note telle que l'API ou le connecteur l'a donnée à un compte : ce qu'il en
 /// renvoie se compare à elle, pas à ce que d'autres y ont écrit depuis.
 struct Lue {
-    note: i64,
-    user: i64,
+    suivi: Suivi,
     titre: String,
     texte: String,
+    /// Pas une lecture : il vient d'écrire ce titre et ce texte à la place.
+    apres: Option<(String, String)>,
     quand: Instant,
     /// Pas une lecture : un texte envoyé, auquel les mots d'autres ont été ajoutés.
     complete: bool,
+}
+
+impl Lue {
+    fn lecture(&self) -> bool {
+        self.apres.is_none() && !self.complete
+    }
+
+    fn taille(&self) -> usize {
+        let apres = self.apres.as_ref().map_or(0, |(t, x)| t.len() + x.len());
+        size_of::<Self>() + self.titre.len() + self.texte.len() + apres
+    }
+}
+
+/// Qui suit quelle note par l'API. `creee` distingue une note effacée de celle qui
+/// reprend son numéro ; `app`, ce qu'une personne écrit dans l'app iPhone de ce que
+/// Claude écrit pour elle.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Suivi {
+    pub(crate) note: i64,
+    pub(crate) creee: String,
+    pub(crate) user: i64,
+    pub(crate) app: bool,
+}
+
+/// Ce dont un texte envoyé est parti ([`Live::partie_de`]).
+pub(crate) struct Partie {
+    pub(crate) titre_lu: String,
+    /// Le titre et le texte lus, avec ce que le même compte a écrit depuis : ce qui
+    /// les sépare de la note vient d'autres personnes.
+    pub(crate) titre: String,
+    pub(crate) texte: String,
 }
 
 /// Un texte écrit hors de la session, que les pages n'ont pas encore.
@@ -694,7 +726,7 @@ pub(crate) struct Loaded {
     pub(crate) body_md: String,
     pub(crate) revision: i64,
     /// Distingue une note effacée de celle qui reprend son numéro.
-    created_at: i64,
+    pub(crate) created_at: i64,
 }
 
 /// Messages envoyés par l'éditeur.
@@ -830,7 +862,7 @@ impl Live {
         // ailleurs depuis, elle continue (`rattraper`) : une page coupée y revient.
         if room.peers.is_empty()
             && (room.created_at != loaded.created_at
-                || room.revision > loaded.revision && room.en_base() != loaded.body_md)
+                || room.revision >= loaded.revision && room.en_base() != loaded.body_md)
         {
             *room = Room::new(loaded);
         }
@@ -974,54 +1006,90 @@ impl Live {
         self.lues.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// L'API ou le connecteur vient de donner ce texte de la note au compte `user` ;
-    /// ou, `complete`, le compte vient de l'envoyer et n'a pas été écrit tel quel.
-    pub(crate) fn lue(&self, note: i64, user: i64, titre: &str, texte: &str, complete: bool) {
+    fn retenir(&self, lue: Lue) {
         let mut lues = self.lues();
-        lues.retain(|l| (l.note, l.user) != (note, user) || l.texte != texte);
-        lues.push_back(Lue {
-            note,
-            user,
-            titre: titre.to_string(),
-            texte: texte.to_string(),
-            quand: Instant::now(),
-            complete,
-        });
-        let mut total: usize = lues.iter().map(|l| l.texte.len()).sum();
+        lues.push_back(lue);
+        let mut total: usize = lues.iter().map(Lue::taille).sum();
+        // Les plus anciennes d'abord : une lecture ne survit jamais aux écritures qui la suivent.
         while total > MAX_LUES
             && let Some(lue) = lues.pop_front()
         {
-            total -= lue.texte.len();
+            total -= lue.taille();
         }
     }
 
-    /// Le titre et le texte dont le compte est parti pour écrire `envoi` : de ce
-    /// qu'il a lu de la note, le plus proche. Deux conversations de Claude peuvent
-    /// l'avoir lue à deux moments. S'il renvoie un texte déjà complété par les mots
-    /// d'autres, il les a vus et n'en veut pas : c'est sa dernière lecture.
-    pub(crate) fn partie_de(&self, note: i64, user: i64, envoi: &str) -> Option<(String, String)> {
+    /// L'API ou le connecteur vient de donner ce texte de la note à `suivi` ; ou,
+    /// `complete`, il vient de l'envoyer et n'a pas été écrit tel quel.
+    pub(crate) fn lue(&self, suivi: Suivi, titre: &str, texte: &str, complete: bool) {
+        self.lues()
+            .retain(|l| l.suivi != suivi || l.apres.is_some() || l.texte != texte);
+        self.retenir(Lue {
+            suivi,
+            titre: titre.to_string(),
+            texte: texte.to_string(),
+            apres: None,
+            quand: Instant::now(),
+            complete,
+        });
+    }
+
+    /// `suivi` écrit la note, de `avant` à `apres` (titre, texte). À dire sous le
+    /// verrou d'écriture de la base : les écritures se suivent ici dans le même ordre.
+    pub(crate) fn ecrite(&self, suivi: Suivi, avant: (&str, &str), apres: (&str, &str)) {
+        // Rien lu avant : rien à comparer plus tard.
+        if !self.lues().iter().any(|l| l.suivi == suivi) {
+            return;
+        }
+        self.retenir(Lue {
+            suivi,
+            titre: avant.0.to_string(),
+            texte: avant.1.to_string(),
+            apres: Some((apres.0.to_string(), apres.1.to_string())),
+            quand: Instant::now(),
+            complete: false,
+        });
+    }
+
+    /// Ce dont `suivi` est parti pour écrire `envoi` : de ce qu'il a lu de la note,
+    /// le plus proche. Deux conversations de Claude peuvent l'avoir lue à deux
+    /// moments. S'il renvoie un texte déjà complété par les mots d'autres, il les a
+    /// vus et n'en veut pas : c'est sa dernière lecture.
+    pub(crate) fn partie_de(&self, suivi: &Suivi, envoi: &str) -> Option<Partie> {
         let lues = self.lues();
-        let siennes = || {
-            let siennes = lues
-                .iter()
-                .filter(move |l| (l.note, l.user) == (note, user));
-            siennes.rev()
-        };
-        let derniere = siennes().find(|l| !l.complete)?;
-        let insiste = siennes().any(|l| l.complete && l.texte == envoi);
+        let siennes: Vec<&Lue> = lues.iter().filter(|l| l.suivi == *suivi).collect();
+        let derniere = siennes.iter().rposition(|l| l.lecture())?;
+        let insiste = siennes.iter().any(|l| l.complete && l.texte == envoi);
         // Renvoyer une ancienne lecture telle quelle, c'est vouloir y revenir ; et un
         // texte tout neuf ne part d'aucune en particulier.
-        let avant = siennes().filter(|l| {
+        let avant = (0..derniere).rev().filter(|&i| {
+            let l = siennes[i];
             !insiste
-                && !l.complete
+                && l.lecture()
                 && l.texte != envoi
                 && l.quand.elapsed() < LUE_RECENTE
                 && reprend(&l.texte, envoi)
         });
-        std::iter::once(derniere)
+        let choisie = std::iter::once(derniere)
             .chain(avant)
-            .min_by_key(|l| distance(&l.texte, envoi))
-            .map(|l| (l.titre.clone(), l.texte.clone()))
+            .min_by_key(|&i| distance(&siennes[i].texte, envoi))?;
+        let lue = siennes[choisie];
+        let (mut titre, mut texte) = (lue.titre.clone(), lue.texte.clone());
+        // Ce qu'il a écrit lui-même depuis, `envoi` le remplace : la lecture en tient
+        // compte, et il ne lui manque que ce que d'autres ont changé.
+        for ecrite in &siennes[choisie + 1..] {
+            let Some((apres_titre, apres_texte)) = &ecrite.apres else {
+                continue;
+            };
+            if titre == ecrite.titre || ecrite.titre != *apres_titre {
+                titre.clone_from(apres_titre);
+            }
+            texte = fusion(&ecrite.texte, apres_texte, &texte);
+        }
+        Some(Partie {
+            titre_lu: lue.titre.clone(),
+            titre,
+            texte,
+        })
     }
 
     /// La note vient de changer en base hors de sa session (Claude, l'API) : si elle
@@ -1127,7 +1195,7 @@ impl Live {
         }
     }
 
-    /// Le compte `user` vient de perdre l'accès à un espace (retiré, parti) : ses pages ouvertes sur une note qu'il ne
+    /// Le compte `user` vient de perdre l'accès à un espace (retiré, parti, bloqué) ou d'être suspendu : ses pages ouvertes sur une note qu'il ne
     /// peut plus lire sont prévenues tout de suite (`gone`) et sorties de la session. Sans cela, il garderait la note,
     /// et les mots des autres, jusqu'à son prochain envoi ou au battement de 30 secondes (`run`). Ce qu'il avait envoyé
     /// en partant (`depart`) n'est pas confié à une autre page.

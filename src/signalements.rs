@@ -773,7 +773,8 @@ pub(crate) async fn avant_blocage(
 /// Pose le blocage, retire les invitations en attente entre les deux comptes
 /// et sort chacun des espaces de l'autre. Se rejoue sans dommage : le blocage
 /// est posé d'abord, plus rien ne peut se partager ensuite. Aussi pour l'API.
-pub(crate) async fn bloquer(db: &SqlitePool, moi: i64, autre: i64) -> AppResult<()> {
+pub(crate) async fn bloquer(state: &AppState, moi: i64, autre: i64) -> AppResult<()> {
+    let db = &state.db;
     if !visible(db, moi, autre).await? {
         return Err(AppError::NotFound);
     }
@@ -804,6 +805,9 @@ pub(crate) async fn bloquer(db: &SqlitePool, moi: i64, autre: i64) -> AppResult<
     .await?;
     for (space, membre) in sorties {
         remove_member(db, space, membre).await?;
+    }
+    for user in [moi, autre] {
+        state.live.acces_perdu(db, user).await;
     }
     Ok(())
 }
@@ -870,7 +874,7 @@ pub async fn bloquer_envoi(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    bloquer(&state.db, ctx.user.id, id).await?;
+    bloquer(&state, ctx.user.id, id).await?;
     ctx.flash_ok("Personne bloquée. Elle n'en est pas prévenue.")
         .await?;
     Ok(see_other(SUIVI))
@@ -1363,6 +1367,7 @@ async fn appliquer(
             if let Some(vise) = vise {
                 crate::appli::jetons::retirer_tout(&mut *db.acquire().await?, vise).await?;
                 crate::push::oublier(db, vise).await?;
+                state.live.acces_perdu(db, vise).await;
             }
         }
         _ => return Err(AppError::NotFound),

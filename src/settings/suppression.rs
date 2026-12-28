@@ -329,6 +329,8 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()>
             ));
         }
     };
+    // Ses pages ouvertes, et celles des membres de ses espaces, sortent des notes.
+    state.live.acces_revus(&state.db).await;
     // 3. Après le commit seulement : la permission Google (au mieux, un échec
     // est journalisé), le disque, le ménage des tags.
     if let Some(token) = google_token {

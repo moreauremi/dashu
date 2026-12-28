@@ -27,12 +27,20 @@ pub(crate) fn fusion(base: &str, ici: &str, ailleurs: &str) -> String {
 }
 
 /// Combien de signes séparent `a` de `b` (pour reconnaître le texte qu'une
-/// personne ou Claude a lu avant d'écrire `b`).
+/// personne ou Claude a lu avant d'écrire `b`). Mot par mot dans les lignes
+/// changées : une phrase qui s'allonge reste proche d'elle-même.
 pub(crate) fn distance(a: &str, b: &str) -> usize {
     let [a, b] = [a, b].map(|t| t.split('\n').collect::<Vec<_>>());
     ecarts(&a, &b)
         .into_iter()
-        .map(|(ote, mis)| signes(&a[ote]) + signes(&b[mis]))
+        .map(|(ote, mis)| {
+            let (a, b) = (a[ote].join("\n"), b[mis].join("\n"));
+            let (a, b) = (mots(&a), mots(&b));
+            ecarts(&a, &b)
+                .into_iter()
+                .map(|(ote, mis)| signes(&a[ote]) + signes(&b[mis]))
+                .sum::<usize>()
+        })
         .sum()
 }
 
@@ -462,6 +470,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Claude ajoute une ligne à ce qu'il vient de lire : cette lecture est plus proche que
+    /// la précédente, même si une phrase s'est allongée entre les deux.
+    #[test]
+    fn la_lecture_la_plus_proche_se_compare_par_mots() {
+        let avant = "Camille :\n\nFin.";
+        let lu = "Camille : un deux trois quatre\n\nFin.\n\nPoint 1.";
+        let envoi = "Avis de Camille : un deux trois quatre\n\nFin.\n\nPoint 1.\n\nPoint 2.";
+        assert!(distance(lu, envoi) < distance(avant, envoi));
+        assert_eq!(distance(lu, lu), 0);
     }
 
     #[test]
