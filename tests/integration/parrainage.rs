@@ -131,6 +131,79 @@ async fn l_envoi_part_vers_la_bonne_adresse_avec_le_lien() {
 }
 
 #[tokio::test]
+async fn l_invitation_en_exemple_ne_part_qu_a_l_administrateur_et_ne_cree_rien() {
+    const EXEMPLE: &str = "/settings/instance/exemple-invitation";
+    let banc = banc().await;
+
+    // Un compte ordinaire : 404, rien ne part.
+    let mut bob = banc.app.logged_in(BOB).await;
+    assert_eq!(bob.post(EXEMPLE, &[]).await.status, StatusCode::NOT_FOUND);
+    assert!(banc.faux.messages().is_empty());
+
+    // Sans jeton CSRF (un autre site) : refusé, rien ne part.
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let page = alice.get("/settings/instance").await;
+    assert!(page.body.contains("M'envoyer l'invitation en exemple"));
+    let sans = alice.post_without_csrf(EXEMPLE, &[]).await;
+    assert_eq!(sans.status, StatusCode::FORBIDDEN);
+    assert!(banc.faux.messages().is_empty());
+
+    // L'administratrice : le message part à son adresse, jamais à celle
+    // qu'une requête ajouterait.
+    let envoi = alice
+        .post(EXEMPLE, &[("email", "autre@example.test")])
+        .await;
+    assert_eq!(envoi.status, StatusCode::SEE_OTHER);
+    assert_eq!(envoi.location(), "/settings/instance");
+    let page = alice.get("/settings/instance").await;
+    assert!(
+        page.body
+            .contains(&format!("Invitation en exemple envoyée à {ALICE}.")),
+        "{}",
+        page.body
+    );
+    let messages = banc.faux.messages();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].a, vec![ALICE.to_string()]);
+    assert_eq!(
+        messages[0].entete("reply-to").as_deref(),
+        Some("support@survol.dev")
+    );
+    let corps = a_plat(&messages[0].corps());
+    let base = &banc.app.state.config.base_url;
+    assert!(corps.contains("Camille Durand (@camille.d) t'invite sur Survol"));
+    assert!(corps.contains("Rémi, fondateur de Survol"));
+    assert!(corps.contains(&format!("{base}/static/courrier/signature.png")));
+    assert!(!corps.contains("ne pas y répondre"));
+    // Le lien ne mène nulle part, et aucune invitation n'a été créée.
+    let lien = format!("{base}/invitation/confirmer?t=exemple");
+    assert!(corps.contains(&lien), "{corps}");
+    assert_eq!(
+        banc.app
+            .client()
+            .get("/invitation/confirmer?t=exemple")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
+        0
+    );
+
+    // Un second geste tout de suite : les plafonds des autres courriels
+    // valent aussi ici, et la raison s'affiche.
+    alice.post(EXEMPLE, &[]).await;
+    let page = alice.get("/settings/instance").await;
+    assert!(
+        texte(&page).contains("L'envoi a échoué : un courriel vient déjà d'être envoyé"),
+        "{}",
+        page.body
+    );
+    assert_eq!(banc.faux.messages().len(), 1);
+}
+
+#[tokio::test]
 async fn les_invitations_laissent_une_part_aux_mots_de_passe_oublies() {
     let banc = banc().await;
     let mut alice = banc.app.logged_in(ALICE).await;
@@ -1126,7 +1199,7 @@ async fn le_courriel_et_la_page_disent_gratuit_tant_que_le_paiement_est_ferme() 
             .client()
             .get(&format!("/invitation/confirmer?t={jeton}"))
             .await;
-        let rendu = dashu::courrier::gabarits::invitation("b", "i", "c", "l", 0, paiement);
+        let rendu = dashu::courrier::gabarits::invitation("b", "i", None, "c", "l", 0, paiement);
         for corps in [&page.body, &rendu.texte, &rendu.html] {
             assert_eq!(corps.contains(dashu::essai::GRATUIT), !paiement, "{corps}");
             assert_eq!(corps.contains("Essai gratuit de 30"), paiement, "{corps}");

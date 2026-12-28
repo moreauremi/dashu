@@ -1109,6 +1109,10 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/instance/emails/remove",
             post(settings::instance::remove_email),
         )
+        .route(
+            "/settings/instance/exemple-invitation",
+            post(settings::instance::exemple_invitation),
+        )
         .route("/settings/tabs", post(settings::set_tabs))
         // Abonnement (src/abonnement.rs) : vers Stripe Checkout et le portail.
         .route("/settings/abonnement/payer", post(abonnement::payer))

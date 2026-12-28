@@ -4683,3 +4683,20 @@ Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à 
 - [ ] Deux passages du ménage : une seule ligne par école et par semaine.
 - [ ] Trois semaines d'arrêt sont rattrapées ; les deux changements d'heure ne décalent aucune semaine.
 - [ ] École fermée ou effacée : plus aucune ligne ; celles des autres écoles restent.
+
+# Survol — Courriels : signature, réponses, exemple (28 décembre 2026)
+
+Décisions de Rémi du 28 décembre. `src/courrier/`, `templates/courrier/`.
+
+- **Signature de l'invitation** : un rectangle en largeur, « Rémi, fondateur de Survol » et l'adresse d'aide à gauche, sa signature manuscrite à droite (`static/courrier/signature.png`, teinte moyenne, lisible en clair et en sombre), à la place du paragraphe de signature. Les quatre autres courriels restent signés « Survol ». Version texte : « Rémi, fondateur de Survol ».
+- **Images** : le logo et la signature sont des PNG à une adresse fixe de Survol (`/static/…`, servie sans connexion), la même pour tous, sans empreinte ni paramètre : aucun suivi, et un vieux message garde ses images.
+- **Réponses** : chaque courriel porte `Reply-To: support@survol.dev` (`courrier::SUPPORT`). « Message automatique, merci de ne pas y répondre » disparaît des cinq messages.
+- **Courriel d'exemple** : Réglages › Instance › « M'envoyer l'invitation en exemple », pour l'administrateur seulement (404 pour un autre compte). Le message, invitant « Camille Durand (@camille.d) », part **à l'adresse du compte connecté, jamais à une adresse saisie** (le formulaire n'a aucun champ). Le lien n'a aucun jeton valable et rien n'est écrit dans `invitations`. Mêmes plafonds et même journal des envois qu'une invitation (une par 10 minutes pour l'adresse) ; la page dit « envoyée », ou la raison de l'échec, sans texte du relais.
+
+## Critères d'acceptation
+
+- [x] Chaque courriel porte l'adresse de réponse de l'aide ; aucun ne dit de ne pas répondre (HTML et texte).
+- [x] Seule l'invitation a la signature en image ; les autres n'ont que le logo.
+- [x] Le logo et la signature se chargent sans connexion.
+- [x] Compte ordinaire : 404 ; sans jeton CSRF : 403 ; l'exemple part au seul administrateur et aucune invitation n'est créée ; un second clic tout de suite est refusé par le plafond de 10 minutes.
+- [ ] Non vu dans de vraies messageries (Gmail, Apple Mail, Outlook) : à regarder avec l'exemple.

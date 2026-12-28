@@ -1485,3 +1485,12 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Très grands écrans : ×1,1 dès 1680 px, ×1,15 dès 1920, ×1,5 dès 2400 ; rien ne change en dessous.
 - [ ] Non essayé sur un vrai iPhone : clavier à l'arrivée dans la note, étape iPhone.
 - [ ] Polices du tableau blanc : cache long écarté, leur nom ne suit pas leur contenu.
+
+## Courriels : signature, réponses, exemple (28 décembre 2026)
+
+- [x] Invitation signée « Rémi, fondateur de Survol » avec sa signature en image (`static/courrier/signature.png`) ; les autres courriels restent signés « Survol ».
+- [x] Réponse à `support@survol.dev` sur tous les courriels ; « ne pas y répondre » retiré.
+- [x] Réglages › Instance › « M'envoyer l'invitation en exemple » : à l'adresse de l'administrateur seulement, rien dans `invitations`.
+- [x] Confidentialité : une phrase sur le logo et la signature (Brevo), mise à jour du 28 décembre.
+- [ ] Non vu dans de vraies messageries (Gmail, Apple Mail, Outlook, mode sombre) : lancer l'exemple après la mise en ligne.
+- [ ] Relecture des textes juridiques du 26 janvier : la phrase ajoutée à `confidentialite.html` (point Brevo) est à relire.

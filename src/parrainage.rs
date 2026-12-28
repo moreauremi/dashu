@@ -273,6 +273,26 @@ async fn envoyer(
     resultat
 }
 
+/// L'invitation en exemple (Réglages › Instance) : le vrai message, envoyé à
+/// `email` seul. Le lien n'a aucun jeton valable et rien n'est écrit dans
+/// `invitations` ; les plafonds et le journal des envois sont ceux des autres.
+pub async fn envoyer_exemple(state: &AppState, now: i64, email: &str) -> Result<(), Echec> {
+    let base = &state.config.base_url;
+    let rendu = gabarits::invitation(
+        base,
+        "Camille Durand (@camille.d)",
+        None,
+        "@camille.d",
+        &format!("{base}/invitation/confirmer?t=exemple"),
+        now + VALIDITE,
+        state.config.stripe.is_some(),
+    );
+    state
+        .courrier
+        .envoyer(&state.db, now, email, Rang::Invitation, rendu)
+        .await
+}
+
 /// Pendant le pilote, un compte d'école n'invite personne sur Survol. Les autres
 /// invitations ne passent pas ici et ne changent pas : la personne référente
 /// invite les classes (« Gérer l'école »), chacun invite dans ses espaces.
