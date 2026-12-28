@@ -6,7 +6,7 @@
 <section class="card" id="modules-compte" aria-labelledby="s-modules-compte">
   <header class="card-head"><h2 id="s-modules-compte">Outils</h2></header>
   <div class="card-body">
-    <p class="hint">Allume les outils que tu veux utiliser. Éteindre un outil le retire de tous tes espaces ; rien n'est supprimé, tout revient quand tu le rallumes. Pour le cacher dans un seul espace, va dans <a href="/settings/espaces">Réglages › Espaces</a>. L'Accueil reste toujours affiché.</p>
+    <p class="hint">Allume ce que tu utilises. Éteindre ne supprime rien.</p>
     <div class="tool-switches">
       {% for l in lignes %}
       {% if crate::registry::onglet_alternance(l.tool) %}
@@ -19,7 +19,7 @@
           {{ crate::assets::icon("work")|safe }}
           <span>Alternance</span>
         </label>
-        <p class="hint">Ton journal et tes candidatures, réunis. Pour qui est en alternance ou en stage, ou en cherche un. Tes données restent, outil éteint ou non ; elles sont à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
+        <p class="hint">Ton journal et tes candidatures. <a href="/confidentialite">Confidentialité</a></p>
       </form>
       {% endif %}
       {% if crate::settings::modules::alternance(lignes) %}
