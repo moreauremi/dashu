@@ -1126,7 +1126,7 @@ async fn le_courriel_et_la_page_disent_gratuit_tant_que_le_paiement_est_ferme() 
             .client()
             .get(&format!("/invitation/confirmer?t={jeton}"))
             .await;
-        let rendu = dashu::courrier::gabarits::invitation("b", "i", "c", "l", 0, paiement);
+        let rendu = dashu::courrier::gabarits::invitation("b", "i", None, "c", "l", 0, paiement);
         for corps in [&page.body, &rendu.texte, &rendu.html] {
             assert_eq!(corps.contains(dashu::essai::GRATUIT), !paiement, "{corps}");
             assert_eq!(corps.contains("Essai gratuit de 30"), paiement, "{corps}");
