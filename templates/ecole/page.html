@@ -32,11 +32,11 @@
         <div>
           <dt>Inactifs depuis {{ inactif_jours }} jours</dt>
           <dd>
-            {% if let Some(n) = inactifs %}environ <strong>{{ n }}</strong> sur {{ anciens }}{% else %}<strong>—</strong>{% endif %}
+            {% if let Some(n) = inactifs %}environ <strong>{{ n }}</strong>{% else %}<strong>—</strong>{% endif %}
           </dd>
         </div>
       </dl>
-      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Les totaux sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes : ils ne désignent aucun élève.</p>
+      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Sauf le nombre de comptes, les totaux de cette page sont calculés une fois par semaine, dans la nuit du dimanche au lundi. Ils sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes : ils ne désignent aucun élève.</p>
     </div>
   </section>
 

@@ -1349,7 +1349,7 @@ SPEC : « Annonces ». Migration 0072, `src/annonces.rs`.
 
 - [ ] « Gérer l'école » et `dashu organisation totaux` donnent les élèves venus au moins un jour, et au moins trois jours, par semaine finie (jours UTC), masqués et arrondis comme les autres totaux (`ecole::masquer`). La semaine en cours n'est pas montrée : relue chaque jour, elle dirait qui vient d'ouvrir Survol. Test `les_actifs_par_semaine_sont_des_totaux_de_semaines_finies`.
 - [ ] Semaines figées (28 décembre 2026, migration 0096) : le ménage de toutes les heures écrit chaque semaine finie une seule fois, dans `semaines_ecole`, telle qu'elle s'affiche. Un compte supprimé ensuite ne la change plus. Rattrapage de quatre semaines, effacement à 90 jours et à la fermeture de l'école. Tests écrits dans `tests/integration/ecole.rs`, pas encore lancés.
-- [ ] Même écart encore ouvert : « Inactifs depuis 30 jours » et le nombre de comptes Microsoft sont recalculés à chaque visite.
+- [ ] « Inactifs depuis 30 jours » (sans « sur N ») et les comptes Microsoft sont figés dans la même ligne : la page montre ceux de la dernière semaine finie.
 
 ## Tableaux : avancement (22 décembre 2026)
 
