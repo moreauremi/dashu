@@ -4671,6 +4671,7 @@ Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à 
 ## Fonctionnement
 
 - Le ménage de toutes les heures écrit chaque semaine finie **une seule fois** dans `semaines_ecole` : l'école, le lundi, les deux nombres **tels qu'affichés** (arrondis à 5, ou vides : « pas montré »). Jamais un nombre exact ni un compte. La semaine n'est plus recalculée ensuite.
+- La même ligne garde les élèves inactifs depuis 30 jours (parmi les comptes ouverts depuis 30 jours ou plus) et les comptes reliés à Microsoft, masqués pareil. La page montre ceux de la dernière semaine finie, sans le nombre de comptes concernés.
 - Un jour d'activité est un jour UTC : la semaine se fige donc le lundi, entre 1 h et 2 h à Paris en hiver, entre 2 h et 3 h en été.
 - Après un arrêt du serveur, le premier passage rattrape les quatre dernières semaines, avec les comptes présents à ce moment-là.
 - La semaine en cours n'est jamais montrée. La page montre les quatre dernières semaines, la console toutes celles gardées.
@@ -4682,7 +4683,3 @@ Page d'un sujet, photo d'un moment, tâche tapée dans Tâches et rattachée à 
 - [ ] Deux passages du ménage : une seule ligne par école et par semaine.
 - [ ] Trois semaines d'arrêt sont rattrapées ; les deux changements d'heure ne décalent aucune semaine.
 - [ ] École fermée ou effacée : plus aucune ligne ; celles des autres écoles restent.
-
-## Hors de ce lot
-
-« Inactifs depuis 30 jours » et le nombre de comptes Microsoft, encore recalculés à chaque visite.

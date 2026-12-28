@@ -119,27 +119,66 @@ async fn l_inactivite_est_arrondie_et_masquee() {
         .execute(&app.state.db)
         .await
         .unwrap();
-    // 15 élèves anciens ; 5 actifs hier : 10 sans activité, arrondis à 10, sur 15.
-    let hier = dashu::time::now() / 86_400 - 1;
+    // 15 élèves anciens ; 5 actifs le dernier dimanche : 10 inactifs. 8 comptes
+    // reliés à Microsoft (les numéros 4 à 11) : environ 10.
+    let now = dashu::time::now();
+    let jour = now / 86_400;
+    let dimanche = jour - (jour + 3) % 7 - 1;
+    organisations::microsoft(&app.state.db, a, TID_A)
+        .await
+        .unwrap();
+    for n in 4..12 {
+        sqlx::query("UPDATE users SET entra_tid = ?, entra_oid = 'oid-' || id WHERE email = ?")
+            .bind(TID_A)
+            .bind(format!("autre{n}@ecole-a.test"))
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
     for email in [A1, A2, A3, "autre0@ecole-a.test", "autre1@ecole-a.test"] {
         sqlx::query(
             "INSERT INTO activite_jour (user_id, jour) SELECT id, ? FROM users WHERE email = ?",
         )
-        .bind(hier)
+        .bind(dimanche)
         .bind(email)
         .execute(&app.state.db)
         .await
         .unwrap();
     }
+    dashu::ecole::figer_semaines(&app.state.db, now)
+        .await
+        .unwrap();
     let mut admin = app.logged_in(ADMIN_A).await;
-    let page = admin.get("/ecole").await.body;
-    assert!(
-        page.contains("environ <strong>10</strong> sur 15"),
-        "{page}"
-    );
+    let avant = admin.get("/ecole").await.body;
+    // Trois élèves inactifs et reliés à Microsoft partent entre deux visites :
+    // recalculés, les deux nombres tomberaient à 5.
+    sqlx::query(
+        "DELETE FROM users WHERE email IN
+             ('autre9@ecole-a.test', 'autre10@ecole-a.test', 'autre11@ecole-a.test')",
+    )
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    dashu::ecole::figer_semaines(&app.state.db, now)
+        .await
+        .unwrap();
+    let apres = admin.get("/ecole").await.body;
+    for page in [avant, apres] {
+        assert!(page.contains("environ <strong>10</strong>"), "{page}");
+        assert!(!page.contains("<strong>10</strong> sur"), "{page}");
+        assert!(
+            page.contains("Environ 10 comptes connectés par Microsoft."),
+            "{page}"
+        );
+    }
     // Tous inactifs : masqué (0 ou tous ne se montrent pas).
-    sqlx::query("DELETE FROM activite_jour")
-        .execute(&app.state.db)
+    for table in ["activite_jour", "semaines_ecole"] {
+        sqlx::query(&format!("DELETE FROM {table}"))
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    dashu::ecole::figer_semaines(&app.state.db, now)
         .await
         .unwrap();
     let page = admin.get("/ecole").await.body;
@@ -270,6 +309,8 @@ async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
         dates: dates.into(),
         actifs,
         reguliers: None,
+        inactifs: None,
+        microsoft: None,
     });
     assert_eq!(semaines, attendu);
 

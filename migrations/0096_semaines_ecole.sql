@@ -8,5 +8,9 @@ CREATE TABLE semaines_ecole (
     -- Élèves venus au moins un jour, et au moins trois jours.
     actifs          INTEGER,
     reguliers       INTEGER,
+    -- À la fin de la semaine : élèves inactifs depuis 30 jours, et comptes
+    -- reliés à Microsoft.
+    inactifs        INTEGER,
+    microsoft       INTEGER,
     PRIMARY KEY (organisation_id, lundi)
 ) WITHOUT ROWID;

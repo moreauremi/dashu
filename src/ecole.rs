@@ -64,12 +64,16 @@ pub struct Semaine {
     pub actifs: Option<i64>,
     /// Élèves venus au moins [`JOURS_REGULIERS`] jours.
     pub reguliers: Option<i64>,
+    /// Élèves sans activité depuis [`INACTIF_JOURS`] jours à la fin de la semaine.
+    pub inactifs: Option<i64>,
+    /// Élèves dont le compte est relié à Microsoft.
+    pub microsoft: Option<i64>,
 }
 
 /// Fige les dernières semaines finies de chaque école ouverte (ménage de toutes
-/// les heures) : les élèves venus au moins un jour, et au moins trois jours,
-/// parmi les comptes ouverts avant la fin de la semaine, masqués comme les
-/// autres nombres. Une semaine déjà écrite ne change plus : recalculée, elle
+/// les heures) : les nombres de [`Semaine`], parmi les comptes ouverts avant la
+/// fin de la semaine (pour les inactifs, depuis [`INACTIF_JOURS`] jours ou
+/// plus), masqués. Une semaine déjà écrite ne change plus : recalculée, elle
 /// dirait d'une visite à l'autre si un élève parti entre-temps venait souvent.
 ///
 /// Une semaine va du lundi au dimanche en jours UTC (`activite_jour`) : elle se
@@ -86,10 +90,23 @@ pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()>
     for ecole in ecoles {
         for n in 1..=SEMAINES {
             let debut = lundi - 7 * n;
-            let (eleves, actifs, reguliers): (i64, i64, i64) = sqlx::query_as(
-                "SELECT count(*), coalesce(sum(jours >= 1), 0), coalesce(sum(jours >= ?3), 0)
+            let (eleves, actifs, reguliers, anciens, inactifs, microsoft): (
+                i64,
+                i64,
+                i64,
+                i64,
+                i64,
+                i64,
+            ) = sqlx::query_as(
+                "SELECT count(*), coalesce(sum(jours >= 1), 0), coalesce(sum(jours >= ?3), 0),
+                        coalesce(sum(ancien), 0), coalesce(sum(ancien AND NOT vu), 0),
+                        coalesce(sum(relie), 0)
                    FROM (SELECT (SELECT count(*) FROM activite_jour a
-                                  WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6) AS jours
+                                  WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6) AS jours,
+                                u.created_at <= (?1 + 7 - ?4) * 86400 AS ancien,
+                                EXISTS (SELECT 1 FROM activite_jour a WHERE a.user_id = u.id
+                                           AND a.jour BETWEEN ?1 + 7 - ?4 AND ?1 + 6) AS vu,
+                                u.entra_oid IS NOT NULL AS relie
                            FROM users u
                           WHERE u.organisation_id = ?2 AND u.org_admin = 0
                             AND u.created_at < (?1 + 7) * 86400)",
@@ -97,17 +114,21 @@ pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()>
             .bind(debut)
             .bind(ecole)
             .bind(JOURS_REGULIERS)
+            .bind(INACTIF_JOURS)
             .fetch_one(db)
             .await?;
             let (actifs, reguliers) = masquer_les_deux(actifs, reguliers, eleves);
             sqlx::query(
-                "INSERT OR IGNORE INTO semaines_ecole (organisation_id, lundi, actifs, reguliers)
-                 VALUES (?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO semaines_ecole
+                     (organisation_id, lundi, actifs, reguliers, inactifs, microsoft)
+                 VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(ecole)
             .bind(debut)
             .bind(actifs)
             .bind(reguliers)
+            .bind(masquer(inactifs, anciens))
+            .bind(masquer(microsoft, eleves))
             .execute(db)
             .await?;
         }
@@ -124,8 +145,9 @@ pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()>
 /// Les semaines figées d'une école, la plus récente d'abord. La semaine en cours
 /// n'y est pas : relue chaque jour, elle dirait qui vient d'ouvrir Survol.
 pub async fn actifs_par_semaine(db: &sqlx::SqlitePool, ecole: i64) -> sqlx::Result<Vec<Semaine>> {
-    let lignes: Vec<(i64, Option<i64>, Option<i64>)> = sqlx::query_as(
-        "SELECT lundi, actifs, reguliers FROM semaines_ecole
+    type Ligne = (i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+    let lignes: Vec<Ligne> = sqlx::query_as(
+        "SELECT lundi, actifs, reguliers, inactifs, microsoft FROM semaines_ecole
           WHERE organisation_id = ? ORDER BY lundi DESC",
     )
     .bind(ecole)
@@ -134,10 +156,12 @@ pub async fn actifs_par_semaine(db: &sqlx::SqlitePool, ecole: i64) -> sqlx::Resu
     let date = |jour: i64| crate::time::day_month(crate::time::paris_date(jour * 86_400));
     Ok(lignes
         .into_iter()
-        .map(|(lundi, actifs, reguliers)| Semaine {
+        .map(|(lundi, actifs, reguliers, inactifs, microsoft)| Semaine {
             dates: format!("du {} au {}", date(lundi), date(lundi + 6)),
             actifs,
             reguliers,
+            inactifs,
+            microsoft,
         })
         .collect())
 }
@@ -160,8 +184,6 @@ struct EcolePage {
     microsoft_seul: bool,
     comptes_microsoft: Option<i64>,
     liens: Vec<LienActif>,
-    /// Comptes ouverts depuis [`INACTIF_JOURS`] jours ou plus.
-    anciens: i64,
     inactifs: Option<i64>,
     inactif_jours: i64,
     semaines: Vec<Semaine>,
@@ -174,23 +196,10 @@ struct EcolePage {
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     let ecole = require_org_admin(&ctx)?;
     let now = crate::time::now();
-    let limite = now - INACTIF_JOURS * 86_400;
     let (pris, max) = crate::organisations::places(&state.db, ecole).await?;
     let (nom, microsoft, microsoft_seul): (String, bool, bool) = sqlx::query_as(
         "SELECT nom, entra_tid IS NOT NULL, microsoft_seul FROM organisations WHERE id = ?",
     )
-    .bind(ecole)
-    .fetch_one(&state.db)
-    .await?;
-    let (eleves, comptes_microsoft, anciens, sans_activite): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*),
-                coalesce(sum(entra_oid IS NOT NULL), 0),
-                coalesce(sum(created_at <= ?1), 0),
-                coalesce(sum(created_at <= ?1 AND NOT EXISTS
-                    (SELECT 1 FROM activite_jour a WHERE a.user_id = u.id AND a.jour >= ?1 / 86400)), 0)
-           FROM users u WHERE u.organisation_id = ?2 AND u.org_admin = 0",
-    )
-    .bind(limite)
     .bind(ecole)
     .fetch_one(&state.db)
     .await?;
@@ -219,10 +228,9 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         max,
         microsoft,
         microsoft_seul,
-        comptes_microsoft: masquer(comptes_microsoft, eleves),
+        comptes_microsoft: semaines.first().and_then(|s| s.microsoft),
         liens,
-        anciens,
-        inactifs: masquer(sans_activite, anciens),
+        inactifs: semaines.first().and_then(|s| s.inactifs),
         inactif_jours: INACTIF_JOURS,
         semaines_cachees: semaines.iter().all(|s| s.actifs.is_none()),
         semaines,
