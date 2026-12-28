@@ -252,6 +252,27 @@ async fn soixante_personnes_au_plus_et_chacune_compte() {
     assert_eq!(invitations(&app).await, 0);
 }
 
+/// Un compte invité n'invite pas sur Survol : on ne lui conseille pas de le faire.
+#[tokio::test]
+async fn un_compte_invite_est_envoye_vers_le_support() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    sqlx::query("UPDATE users SET essai_jusqu_au = 1 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let r = inviter(&mut alice, ecole, &[("membre", "p1@example.test"), NOM]).await;
+    let seule = alice.follow(r).await.body;
+    let deux = [("membre", "p1@example.test\np2@example.test"), NOM];
+    let liste = inviter(&mut alice, ecole, &deux).await.body;
+    for page in [seule, liste] {
+        assert!(page.contains("demander une invitation à support@survol.dev"));
+        assert!(!page.contains("Réglages › Inviter sur Survol"), "{page}");
+    }
+}
+
 #[tokio::test]
 async fn une_adresse_seule_compte_aussi_comme_une_recherche() {
     let app = TestApp::new().await;

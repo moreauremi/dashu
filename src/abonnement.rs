@@ -11,7 +11,8 @@
 //! * Un abonnement actif lève la lecture seule de fin d'essai (`essai::fin`) et
 //!   pose le quota du palier. Fini, le compte revient à son état d'avant :
 //!   quota par défaut (2 Go), lecture seule seulement pour un compte invité
-//!   dont l'essai est fini. Rien n'est jamais supprimé.
+//!   dont l'essai est fini. Rien n'est jamais supprimé. Paiement éteint,
+//!   aucun compte n'est en lecture seule (`essai::termine`).
 //! * Supprimer un compte arrête d'abord son abonnement chez Stripe
 //!   ([`arreter_avant_suppression`]). Stripe ne connaît le compte que par un
 //!   jeton aléatoire (`abonnement_demandes.jeton`), jamais par son numéro.
@@ -172,7 +173,9 @@ const OCTROI_FAIT: &str = "paiement_api_octroye";
 /// Au premier démarrage paiement allumé (une seule fois, mémorisé) : les
 /// comptes personnels existants sans essai gardent le connecteur et l'API
 /// (`dashu tools grant <email> api`). Les comptes créés ensuite sont Basic
-/// tant qu'ils ne sont pas abonnés. Rend le nombre de comptes autorisés.
+/// tant qu'ils ne sont pas abonnés. Et chaque compte invité a au moins 30
+/// jours devant lui : paiement fermé, son essai ne finissait pas (`essai`).
+/// Rend le nombre de comptes autorisés.
 pub async fn octroi_premier_allumage(db: &SqlitePool) -> sqlx::Result<u64> {
     let now = time::now();
     let mut tx = db.begin().await?;
@@ -196,6 +199,12 @@ pub async fn octroi_premier_allumage(db: &SqlitePool) -> sqlx::Result<u64> {
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    sqlx::query(
+        "UPDATE users SET essai_jusqu_au = ?1 WHERE organisation_id IS NULL AND essai_jusqu_au < ?1",
+    )
+    .bind(now + crate::essai::JOURS * 24 * 3600)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(n)
 }
@@ -1562,7 +1571,7 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
         .unwrap_or_else(|| "sqlite://dashu.db".into());
     let db = crate::db::connect(&url).await?;
     let texte = match args {
-        ["etat", email] => etat(&db, email).await,
+        ["etat", email] => etat(&db, email, StripeConfig::from_env(&env)?.is_some()).await,
         _ => orphelins(&db).await,
     };
     db.close().await;
@@ -1572,7 +1581,7 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
 
 /// Le texte de `dashu abonnement etat` : ce que le support doit savoir, sans
 /// rien de la carte (Stripe la garde).
-pub async fn etat(db: &SqlitePool, email: &str) -> anyhow::Result<String> {
+pub async fn etat(db: &SqlitePool, email: &str, paiement: bool) -> anyhow::Result<String> {
     use std::fmt::Write;
     let ligne: Option<(i64, Option<i64>)> =
         sqlx::query_as("SELECT id, organisation_id FROM users WHERE email = ? COLLATE NOCASE")
@@ -1594,8 +1603,10 @@ pub async fn etat(db: &SqlitePool, email: &str) -> anyhow::Result<String> {
         (Some(o), Ecole::Fermee) => format!("école n° {o}, sans options Premium"),
         (Some(o), _) => format!("école n° {o}, options Premium ouvertes"),
     };
-    let lecture_seule = if crate::essai::termine(essai, time::now()) {
+    let lecture_seule = if crate::essai::termine(paiement, essai, time::now()) {
         format!("oui (depuis le {})", iso(essai))
+    } else if essai.is_some() && !paiement {
+        "non (compte invité, paiement fermé)".into()
     } else if essai.is_some() {
         format!("non (essai jusqu'au {})", iso(essai))
     } else {

@@ -44,6 +44,18 @@ pub const STRIPE_WEBHOOK_SECRET: &str = "whsec_test_faux";
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
+/// Paiement allumé vers `api`, avec des prix inventés.
+fn faux_stripe(api: &str) -> dashu::config::StripeConfig {
+    dashu::config::StripeConfig {
+        secret_key: "sk_test_faux".into(),
+        webhook_secret: STRIPE_WEBHOOK_SECRET.into(),
+        prix: ["pm", "pa", "um", "ua"]
+            .map(|p| format!("price_{p}"))
+            .to_vec(),
+        api: api.into(),
+    }
+}
+
 pub struct TestApp {
     pub state: AppState,
     pub router: Router,
@@ -168,14 +180,7 @@ impl TestApp {
     /// Comme [`TestApp::new`], avec le paiement Stripe allumé vers `api` : un
     /// faux Stripe local (tests/integration/abonnement.rs).
     pub async fn with_stripe(api: &str) -> Self {
-        let stripe = dashu::config::StripeConfig {
-            secret_key: "sk_test_faux".into(),
-            webhook_secret: STRIPE_WEBHOOK_SECRET.into(),
-            prix: ["pm", "pa", "um", "ua"]
-                .map(|p| format!("price_{p}"))
-                .to_vec(),
-            api: api.into(),
-        };
+        let stripe = faux_stripe(api);
         let app = Self::build_with(
             Some(ApiConfig {
                 token: API_TOKEN.into(),
@@ -422,6 +427,18 @@ impl TestApp {
         config.signalement = true;
         self.state = AppState::new(config, self.state.db.clone()).expect("état de test");
         self.router = build_router(self.state.clone());
+        self
+    }
+
+    /// La même instance, relancée paiement allumé, octroi du premier
+    /// allumage compris : un essai peut alors finir (`essai::termine`). Un
+    /// navigateur déjà ouvert suit avec [`Client::suivre`].
+    pub async fn avec_paiement(mut self) -> Self {
+        Arc::make_mut(&mut self.state.config).stripe = Some(faux_stripe("http://127.0.0.1:9"));
+        self.refaire_le_routeur();
+        dashu::abonnement::octroi_premier_allumage(&self.state.db)
+            .await
+            .expect("premier allumage");
         self
     }
 
@@ -947,6 +964,11 @@ impl TestResponse {
 }
 
 impl Client {
+    /// Le même navigateur (cookies gardés) devant l'instance relancée.
+    pub fn suivre(&mut self, app: &TestApp) {
+        self.router = app.router.clone();
+    }
+
     pub async fn get(&mut self, path: &str) -> TestResponse {
         self.send(Method::GET, path, None, CsrfMode::Header, false)
             .await

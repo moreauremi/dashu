@@ -781,7 +781,7 @@ async fn se_reconnecter_ramene_a_la_page_de_depart() {
 #[tokio::test]
 async fn se_reconnecter_reste_permis_a_un_compte_ferme() {
     for etat in ["suspended_at = 1", "essai_jusqu_au = 1"] {
-        let app = TestApp::new().await;
+        let app = TestApp::new().await.avec_paiement().await;
         let mut bob = app.logged_in(BOB).await;
         executer(
             &app,

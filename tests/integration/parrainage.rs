@@ -836,6 +836,17 @@ async fn filleul(banc: &Banc) -> (Client, String) {
     (filleul, api)
 }
 
+/// Le serveur redémarre paiement allumé ; le filleul garde son connecteur
+/// (autorisé à la main), pour essayer l'API en lecture seule.
+async fn allumer_le_paiement(mut banc: Banc, filleul: &mut Client) -> Banc {
+    banc.app = banc.app.avec_paiement().await;
+    filleul.suivre(&banc.app);
+    dashu::registry::grant(&banc.app.state.db, NOUVEAU, "api")
+        .await
+        .unwrap();
+    banc
+}
+
 async fn finir_l_essai(banc: &Banc) {
     sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE email = ?")
         .bind(dashu::time::now() - 1)
@@ -877,22 +888,22 @@ async fn l_essai_dure_30_jours_et_ne_touche_que_les_comptes_invites() {
 
 #[tokio::test]
 async fn un_compte_en_essai_n_invite_pas_et_la_reponse_ne_depend_pas_de_l_adresse() {
-    let banc = banc().await;
+    let mut banc = banc().await;
     let (mut filleul, _) = filleul(&banc).await;
-    let page = filleul.get("/inviter").await;
-    assert!(
-        texte(&page).contains("Tu pourras inviter quelqu'un une fois abonné."),
-        "{}",
-        page.body
-    );
-    assert!(!page.body.contains("Envoyer l'invitation"));
-    // Inscrite ou libre : le même refus, rien n'est écrit, rien ne part.
-    for adresse in [ALICE, "libre@perso.test"] {
-        let page = inviter(&mut filleul, adresse).await;
-        assert!(
-            texte(&page).contains("Tu pourras inviter quelqu'un une fois abonné."),
-            "{adresse}"
-        );
+    for refus in [
+        "Pour inviter quelqu'un sur Survol, écris à support@survol.dev",
+        "Tu pourras inviter quelqu'un une fois abonné.",
+    ] {
+        let page = filleul.get("/inviter").await;
+        assert!(texte(&page).contains(refus), "{}", page.body);
+        assert!(!page.body.contains("Envoyer l'invitation"));
+        // Inscrite ou libre : le même refus, rien n'est écrit, rien ne part.
+        for adresse in [ALICE, "libre@perso.test"] {
+            let page = inviter(&mut filleul, adresse).await;
+            assert!(texte(&page).contains(refus), "{adresse}");
+        }
+        // Le second refus : paiement allumé.
+        banc = allumer_le_paiement(banc, &mut filleul).await;
     }
     assert_eq!(
         nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
@@ -914,6 +925,7 @@ async fn l_essai_fini_le_compte_est_en_lecture_seule_mais_l_export_reste() {
         filleul.post("/tasks", &[("title", "Avant")]).await.status,
         StatusCode::OK
     );
+    let banc = allumer_le_paiement(banc, &mut filleul).await;
     finir_l_essai(&banc).await;
 
     // Le bandeau, sur toute page.
@@ -1025,6 +1037,118 @@ async fn l_essai_fini_le_compte_est_en_lecture_seule_mais_l_export_reste() {
         .await,
         1
     );
+}
+
+/// Paiement fermé : 31 jours après, la personne invitée écrit encore partout,
+/// et rien ne lui parle d'essai. À l'ouverture, elle a 30 jours.
+#[tokio::test]
+async fn paiement_ferme_l_essai_ne_finit_pas_et_l_ouverture_donne_30_jours() {
+    let banc = banc().await;
+    let (mut filleul, api) = filleul(&banc).await;
+    sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE email = ?")
+        .bind(dashu::time::now() - 86_400)
+        .bind(NOUVEAU)
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        filleul.post("/notes", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+    let (statut, corps) = banc
+        .app
+        .api(
+            axum::http::Method::POST,
+            "/api/v1/tasks",
+            Some(serde_json::json!({"title": "Par l'API", "space": "perso"})),
+            Some(&api),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::CREATED, "{corps}");
+    let (_, moi) = banc
+        .app
+        .api(axum::http::Method::GET, "/api/v1/moi", None, Some(&api))
+        .await;
+    assert_eq!(moi["lecture_seule"], false, "{moi}");
+    assert_eq!(moi["message"], serde_json::Value::Null, "{moi}");
+    let outil = crate::mcp::call(
+        &banc.app,
+        &api,
+        "creer_tache",
+        serde_json::json!({"title": "Par le connecteur", "space": "perso"}),
+    )
+    .await;
+    assert_eq!(outil["isError"], false, "{outil}");
+    assert_ne!(
+        filleul
+            .get("/settings/google-calendar/connect")
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let accueil = filleul.get("/").await.body;
+    assert!(!accueil.contains("ro-banner"), "{accueil}");
+    let page = filleul.get("/settings/abonnement").await.body;
+    assert!(page.contains(dashu::essai::GRATUIT), "{page}");
+    assert!(!page.contains("Essai gratuit") && !page.contains("lecture seule"));
+
+    // Le paiement s'ouvre : au moins 30 jours, dits à la personne.
+    let banc = allumer_le_paiement(banc, &mut filleul).await;
+    let fin = dashu::time::now() + 30 * 86_400;
+    let ecart = nombre(
+        &banc.app,
+        &format!("SELECT abs(essai_jusqu_au - {fin}) FROM users WHERE email = '{NOUVEAU}'"),
+    )
+    .await;
+    assert!(ecart < 60, "{ecart}");
+    assert_eq!(
+        filleul.post("/notes", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+    let page = filleul.get("/settings/abonnement").await.body;
+    assert!(page.contains("Essai gratuit") && !page.contains(dashu::essai::GRATUIT));
+}
+
+/// Le courriel (texte et HTML) et la page du lien : ni 30 jours d'essai ni
+/// lecture seule paiement fermé ; les phrases d'avant paiement allumé.
+#[tokio::test]
+async fn le_courriel_et_la_page_disent_gratuit_tant_que_le_paiement_est_ferme() {
+    for paiement in [false, true] {
+        let mut banc = banc().await;
+        if paiement {
+            banc.app = banc.app.avec_paiement().await;
+        }
+        let mut alice = banc.app.logged_in(ALICE).await;
+        inviter(&mut alice, NOUVEAU).await;
+        let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+        let page = banc
+            .app
+            .client()
+            .get(&format!("/invitation/confirmer?t={jeton}"))
+            .await;
+        let rendu = dashu::courrier::gabarits::invitation("b", "i", "c", "l", 0, paiement);
+        for corps in [&page.body, &rendu.texte, &rendu.html] {
+            assert_eq!(corps.contains(dashu::essai::GRATUIT), !paiement, "{corps}");
+            assert_eq!(corps.contains("Essai gratuit de 30"), paiement, "{corps}");
+            assert_eq!(corps.contains("puis lecture seule"), paiement, "{corps}");
+        }
+        // Le courriel parti suit la même règle.
+        let parti = a_plat(&attendre(&banc.faux, 1).await[0].corps());
+        assert_eq!(parti.contains("puis lecture seule"), paiement, "{parti}");
+        // La phrase garde ses lignes vides autour, dans le texte brut.
+        let phrase = if paiement {
+            "tant que tu ne t'abonnes pas."
+        } else {
+            dashu::essai::GRATUIT
+        };
+        assert!(
+            rendu
+                .texte
+                .contains(&format!("{phrase}\n\nPour créer ton compte")),
+            "{}",
+            rendu.texte
+        );
+    }
 }
 
 #[tokio::test]

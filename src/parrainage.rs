@@ -155,7 +155,8 @@ pub async fn demander(
     })
 }
 
-/// Un compte né d'une invitation a 30 jours d'essai gratuit (`essai`).
+/// Un compte né d'une invitation a 30 jours d'essai gratuit (`essai`), qui ne
+/// finissent que paiement ouvert.
 fn fin_d_essai(now: i64) -> i64 {
     now + crate::essai::JOURS * 24 * 3600
 }
@@ -190,7 +191,14 @@ async fn envoyer(
 ) -> Result<(), Echec> {
     let base = &state.config.base_url;
     let lien = format!("{base}/invitation/confirmer?t={clair}");
-    let rendu = gabarits::invitation(base, invitant, court, &lien, now + VALIDITE);
+    let rendu = gabarits::invitation(
+        base,
+        invitant,
+        court,
+        &lien,
+        now + VALIDITE,
+        state.config.stripe.is_some(),
+    );
     let resultat = match state
         .courrier
         .reserver(&state.db, now, email, Rang::Invitation)
@@ -233,7 +241,7 @@ struct InviterPage {
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     pilote_ecole(&ctx)?;
     let ferme = if ctx.essai.is_some() {
-        Some(crate::essai::SANS_INVITATION)
+        Some(crate::essai::sans_invitation(state.config.stripe.is_some()))
     } else if state.config.from_env.allowed_emails {
         Some(FERME)
     } else if !state.courrier.configure() {
@@ -273,7 +281,8 @@ pub async fn inviter(
     // Un compte en essai n'invite pas (pas de chaîne de comptes gratuits) :
     // le refus ne dépend pas de l'adresse, donc ne dit rien d'elle.
     if ctx.essai.is_some() {
-        ctx.flash_error(crate::essai::SANS_INVITATION).await?;
+        ctx.flash_error(crate::essai::sans_invitation(state.config.stripe.is_some()))
+            .await?;
         return Ok(retour());
     }
     if state.config.from_env.allowed_emails || !state.courrier.configure() {
@@ -325,6 +334,8 @@ struct ConfirmerPage<'a> {
     jeton: &'a str,
     username: &'a str,
     google: bool,
+    /// Paiement ouvert : l'essai a une fin (`essai`).
+    paiement: bool,
     error: Option<&'a str>,
     partage: bool,
 }
@@ -371,6 +382,7 @@ pub async fn confirmer_page(
             jeton: &query.t,
             username: &username,
             google: state.google.is_some(),
+            paiement: state.config.stripe.is_some(),
             error: None,
             partage: false,
         }),
@@ -433,6 +445,7 @@ pub async fn confirmer(
                 jeton: &form.t,
                 username: &form.username,
                 google: state.google.is_some(),
+                paiement: state.config.stripe.is_some(),
                 error: Some(erreur),
                 partage: form.partage.is_some(),
             }),
@@ -555,6 +568,7 @@ pub async fn google(
                 jeton: &form.t,
                 username: &form.username,
                 google: true,
+                paiement: state.config.stripe.is_some(),
                 error: Some("Coche les deux cases pour continuer."),
                 partage: form.partage.is_some(),
             }),

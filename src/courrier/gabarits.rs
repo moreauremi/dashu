@@ -276,6 +276,7 @@ struct InvitationTexte<'a> {
     lien: &'a str,
     base: &'a str,
     jusqu_au: &'a str,
+    paiement: bool,
 }
 
 #[derive(Template)]
@@ -287,12 +288,20 @@ struct InvitationHtml<'a> {
     lien: &'a str,
     base: &'a str,
     jusqu_au: &'a str,
+    paiement: bool,
 }
 
 /// Le courriel d'invitation : qui invite (`invitant`, déjà nettoyé : voir
 /// `parrainage::presentation`), comment il se nomme en bref (`court`), le lien
-/// et sa date d'expiration (14 jours).
-pub fn invitation(base: &str, invitant: &str, court: &str, lien: &str, expire_le: i64) -> Rendu {
+/// et sa date d'expiration (14 jours). `paiement` : l'essai a une fin (`essai`).
+pub fn invitation(
+    base: &str,
+    invitant: &str,
+    court: &str,
+    lien: &str,
+    expire_le: i64,
+    paiement: bool,
+) -> Rendu {
     // Objet fixe : le nom de l'invitant est un texte libre d'un tiers, qui
     // ne doit pas servir à écrire un message d'hameçonnage dans l'objet.
     let objet = "Une invitation à rejoindre Survol".to_string();
@@ -303,6 +312,7 @@ pub fn invitation(base: &str, invitant: &str, court: &str, lien: &str, expire_le
         lien,
         base,
         jusqu_au: &jusqu_au,
+        paiement,
     }
     .render()
     .expect("gabarit d'invitation (texte)");
@@ -313,6 +323,7 @@ pub fn invitation(base: &str, invitant: &str, court: &str, lien: &str, expire_le
         lien,
         base,
         jusqu_au: &jusqu_au,
+        paiement,
     }
     .render()
     .expect("gabarit d'invitation (HTML)");

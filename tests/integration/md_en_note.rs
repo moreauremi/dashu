@@ -169,7 +169,7 @@ async fn un_autre_compte_ne_voit_ni_le_fichier_ni_la_note() {
 
 #[tokio::test]
 async fn un_compte_en_lecture_seule_ne_change_rien() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let t = jeton(&app, ALICE).await;
     let fichier = envoyer(&app, &t, "lu.md", b"# Lu", json!({ "space": "perso" })).await;
     let id = fichier["id"].as_i64().unwrap();

@@ -1401,7 +1401,7 @@ async fn t13_se_deconnecter_marche_avec_tout_jeton_connu() {
 /// N° 13 : lecture seule, module coupé, débit par compte.
 #[tokio::test]
 async fn t13_les_regles_de_l_api_valent_pour_l_app() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let mut bob = app.logged_in(BOB).await;
     let note = note_in(&app, BOB, "perso", "Bonjour").await;
     let (acces, _) = connecter(&app, &mut bob).await;
