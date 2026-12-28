@@ -1098,6 +1098,7 @@ import { mentions } from "./mentions.js";
     let jeton = null;
     let numero = 0;
     let attente;
+    let choisi = false;
 
     const fermer = () => {
       clearTimeout(attente);
@@ -1150,7 +1151,10 @@ import { mentions } from "./mentions.js";
       if ([...apres].length > champ.maxLength) return dire("Ton message serait trop long.");
       champ.setRangeText(c.texte, jeton.debut, jeton.fin, "end");
       fermer();
+      // Le champ a changé (brouillon, hauteur, avertissement) ; la liste ne se rouvre pas sur le nom qu'on vient de poser.
+      choisi = true;
       champ.dispatchEvent(new Event("input"));
+      choisi = false;
       champ.focus({ preventScroll: true });
     };
 
@@ -1178,6 +1182,7 @@ import { mentions } from "./mentions.js";
       return [...gens, ...lieux];
     }
     async function actualiser() {
+      if (choisi) return;
       const avant = champ.value.slice(0, champ.selectionStart);
       const m = champ.selectionStart === champ.selectionEnd && /(?:^|[^\p{L}\p{N}])@([^@\n]{0,30})$/u.exec(avant);
       if (!m || /^\s/.test(m[1]) || m[1].split(/\s+/).length > 3) return fermer();
