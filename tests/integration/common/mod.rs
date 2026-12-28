@@ -46,7 +46,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 pub struct TestApp {
     pub state: AppState,
-    router: Router,
+    pub router: Router,
     db_path: PathBuf,
     /// Dossier des fichiers envoyés (FILES_DIR), propre à ce test.
     pub files_dir: PathBuf,

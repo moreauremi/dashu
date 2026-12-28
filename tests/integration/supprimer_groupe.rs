@@ -8,8 +8,10 @@ use crate::common::{ALICE, BOB, Client, TestApp, token};
 use crate::md_depose::{bilan, deposer, question};
 use crate::notes_direct::note_in;
 use crate::tableaux::{creer, ouvrir};
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
 use serde_json::json;
+use tower::ServiceExt;
 
 const EVE: &str = "eve@example.test";
 const DAN: &str = "dan@example.test";
@@ -999,4 +1001,92 @@ async fn decocher_garde_la_suivante_qu_un_autre_a_touchee() {
         }
     }
     assert!(perdues.is_empty(), "{perdues:#?}");
+}
+
+/// Le dossier s'en va pendant qu'un membre y envoie un fichier d'un seul
+/// morceau : le fichier arrive quand même dans le groupe. Retiré du groupe
+/// entre-temps, le membre n'y range plus rien.
+#[tokio::test]
+async fn un_envoi_d_un_seul_morceau_suit_ce_que_devient_le_dossier() {
+    let mut vus = Vec::new();
+    for geste in ["", "sorti", "supprimé", "retiré"] {
+        let mut c = cas().await;
+        let (bob, eve) = (c.app.user_id(BOB).await, c.app.user_id(EVE).await);
+        let ecole = c.ecole;
+        executer(
+            &c.app,
+            &format!(
+                "INSERT INTO folders (id, user_id, space_id, name, created_at)
+                   VALUES (910, {eve}, {ecole}, 'Ève', 0)"
+            ),
+        )
+        .await;
+        let t = token(&c.app, BOB, "Essai").await;
+        let demande = json!({ "name": "envoi.pdf", "size": 12, "folder": 910 });
+        let route = "/api/v1/files/uploads";
+        let (statut, corps) = c
+            .app
+            .api(Method::POST, route, Some(demande), Some(&t))
+            .await;
+        assert_eq!(statut, StatusCode::CREATED, "{corps}");
+        // Le corps attend : le geste passe pendant sa réception.
+        let (commence, recu) = tokio::sync::oneshot::channel::<()>();
+        let (finir, suite) = tokio::sync::oneshot::channel::<()>();
+        let morceau = futures_util::stream::once(async move {
+            let _ = commence.send(());
+            let _ = suite.await;
+            Ok::<_, std::io::Error>(b"%PDF-1.4 fin".to_vec())
+        });
+        let envoi = Request::builder()
+            .method(Method::PUT)
+            .uri(format!(
+                "{route}/{}?offset=0",
+                corps["upload"].as_str().unwrap()
+            ))
+            .header("authorization", format!("Bearer {t}"))
+            .header("content-type", "application/octet-stream")
+            .body(Body::from_stream(morceau))
+            .unwrap();
+        let envoi = tokio::spawn(c.app.router.clone().oneshot(envoi));
+        recu.await.unwrap();
+        let perso = c.app.space_id(EVE, "perso").await.to_string();
+        let r = match geste {
+            "sorti" => {
+                let ou = [("space_id", perso.as_str())];
+                c.eve.post("/folders/910/move", &ou).await
+            }
+            "supprimé" => {
+                let contenu = [("contenu", "remonter")];
+                c.eve.post("/folders/910/delete", &contenu).await
+            }
+            "retiré" => {
+                let retirer = format!("/settings/spaces/{ecole}/members/{bob}/remove");
+                c.alice.post(&retirer, &[]).await
+            }
+            _ => c.eve.get("/files").await,
+        };
+        assert!(!r.status.is_client_error(), "{geste} : {}", r.body);
+        finir.send(()).unwrap();
+        let statut = envoi.await.unwrap().unwrap().status().as_u16();
+        let compte = |ou: &str| {
+            format!("SELECT count(*) FROM files WHERE name = 'envoi.pdf' AND user_id = {bob} {ou}")
+        };
+        let dossier = if geste.is_empty() { "= 910" } else { "IS NULL" };
+        let ici = compte(&format!("AND space_id = {ecole} AND folder_id {dossier}"));
+        vus.push((
+            geste,
+            statut,
+            nombre(&c.app, &compte("")).await,
+            nombre(&c.app, &ici).await,
+        ));
+    }
+    assert_eq!(
+        vus,
+        [
+            ("", 201, 1, 1),
+            ("sorti", 201, 1, 1),
+            ("supprimé", 201, 1, 1),
+            ("retiré", 404, 0, 0)
+        ]
+    );
 }
