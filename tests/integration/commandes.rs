@@ -607,7 +607,13 @@ async fn la_note_au_clavier() {
     // Tags : ajouter, puis retirer par un début de nom.
     let back = hx_location(&alice.command("/tag Cours", &note).await);
     assert_eq!(back["path"], note);
-    assert!(alice.get(&note).await.body.contains("Étiquette « cours » ajoutée"));
+    assert!(
+        alice
+            .get(&note)
+            .await
+            .body
+            .contains("Étiquette « cours » ajoutée")
+    );
     let tree = alice.catalogue(&note).await;
     assert_eq!(arg_values(command_node(&tree, &["untag"])), ["cours"]);
     hx_location(&alice.command("/untag co", &note).await);

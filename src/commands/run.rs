@@ -357,8 +357,13 @@ async fn note(
         }
         Action::Untag => {
             let tags = notes::tags_of(db, user, id).await?;
-            let tag = find_by_title(&tags, |t| t.name.as_str(), arg, "Aucune étiquette de cette note")
-                .map_err(refuse)?;
+            let tag = find_by_title(
+                &tags,
+                |t| t.name.as_str(),
+                arg,
+                "Aucune étiquette de cette note",
+            )
+            .map_err(refuse)?;
             notes::detach_tag(db, user, id, tag.id).await?;
             format!("Étiquette « {} » retirée", tag.name)
         }
