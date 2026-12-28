@@ -3,12 +3,12 @@
 {#- Une candidature (src/candidatures) : la fiche, ses fichiers joints (pris dans
     Fichiers), la tâche de relance et l'événement d'entretien. -#}
 {% block content %}
-{#- Téléphone : « OK » dans l'en-tête enregistre, comme la fiche d'une tâche. -#}
+{#- Téléphone : « Enregistrer » dans l'en-tête, comme la fiche d'une tâche. -#}
 <div class="ios-head">
   <header class="mnav" data-mini data-rond>
     <div class="mnav-l"><a class="gbtn glass" href="/candidatures" data-retour aria-label="Retour aux candidatures">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
     <div class="mnav-t" data-fixe><h1>Candidature</h1></div>
-    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="cand-form">OK</button></div>
+    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="cand-form">Enregistrer</button></div>
   </header>
   <i class="mnav-s" aria-hidden="true"></i>
 </div>

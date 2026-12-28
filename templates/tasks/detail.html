@@ -1,13 +1,13 @@
 {% extends "layout.html" %}
 {% block title %}{{ title }} · Tâches · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{#- Téléphone : « < », « Détails » et « OK » (enregistre, comme « Enregistrer »)
+{#- Téléphone : « < », « Détails » et « Enregistrer »
     dans l'en-tête de verre ; le titre et les boutons du bureau sont cachés. -#}
 <div class="ios-head">
   <header class="mnav">
     <div class="mnav-l"><a class="gbtn glass" href="{{ back }}" data-retour aria-label="Retour aux tâches">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
     <div class="mnav-t" data-fixe><h1>Détails</h1></div>
-    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="tache-form">OK</button></div>
+    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="tache-form">Enregistrer</button></div>
   </header>
   <i class="mnav-s" aria-hidden="true"></i>
 </div>

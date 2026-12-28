@@ -206,7 +206,7 @@ try {
   await p.tap(".board-tabs a >> nth=0");
   await p.waitForSelector(".board-card:has-text('Appeler la banque') >> visible=true");
 
-  // ---- Une tâche ouverte : « Détails », OK enregistre
+  // ---- Une tâche ouverte : « Détails », Enregistrer enregistre
   await p.tap(".board-card:has-text('Appeler la banque') .board-card-title");
   await p.waitForSelector(".task-detail");
   assert.equal(await p.locator(".mnav-t h1").innerText(), "Détails");
@@ -216,7 +216,7 @@ try {
   await p.fill("#tache-form input[name=title]", "Appeler la banque demain");
   await envoye(p, /\/tasks\/\d+$/, () => p.tap(".mnav-r button[form=tache-form]"));
   const tout = await s.api("GET", "/tasks");
-  assert.ok(JSON.stringify(tout).includes("Appeler la banque demain"), "OK enregistre le titre");
+  assert.ok(JSON.stringify(tout).includes("Appeler la banque demain"), "Enregistrer enregistre le titre");
   await p.goto(`${s.base}/e/perso/`);
   await p.waitForSelector("#jour-taches .task");
   assert.deepEqual(await visage(p, "#jour-taches .task:not(.is-done)"), ici, "le même visage que sur l'Accueil");

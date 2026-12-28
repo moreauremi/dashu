@@ -4,12 +4,12 @@
 {#- [data-dash] porte le mode édition (classe .editing, posée par
     frontend/js/dashboard.js) : la grille, rechargée après un ajout, le garde. -#}
 <div class="dash" data-dash>
-  {#- Téléphone : en-tête de verre. « Modifier l'Accueil », en bas de page, entre dans le mode d'édition, « OK »
+  {#- Téléphone : en-tête de verre. « Modifier l'Accueil », en bas de page, entre dans le mode d'édition, « Terminé »
       en sort (les mêmes attributs que les boutons du bureau, que dashboard.js écoute) ; « + » rond, en bas, ouvre le catalogue. -#}
   <div class="ios-head">
     <header class="mnav" data-mini>
       <div class="mnav-l">
-        <button class="gbtn gbtn-txt gbtn-prom glass dash-ios-done" type="button" data-dash-done>OK</button>
+        <button class="gbtn gbtn-txt gbtn-prom glass dash-ios-done" type="button" data-dash-done>Terminé</button>
       </div>
       {#- La date en grand est le titre de la page, juste dessous ; ce rappel la relaie après le défilement. -#}
       <div class="mnav-t" aria-hidden="true"><span class="cap-first">{{ date_short }}</span></div>

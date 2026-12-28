@@ -12445,6 +12445,21 @@ ol.setup-hint {
     opacity: 1;
   }
 
+  /* Un bouton à mot (« Enregistrer ») à droite est trop large pour un titre centré à 320 px :
+     le titre prend la place qui reste entre les deux boutons, et s'abrège s'il le faut. */
+  .mnav:has(.mnav-r .gbtn-txt) .mnav-t {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    margin: 2px 8px 0;
+    transform: none;
+  }
+
+  .mnav-r .gbtn-txt {
+    padding: 0 13px;
+  }
+
   /* Sentinelle : 1 px au haut de la page ; quand elle sort de l'écran, la page a défilé. */
   .mnav-s {
     position: absolute;
@@ -16946,6 +16961,11 @@ html {
 
   .dash.editing .dash-ios-done {
     display: inline-flex;
+  }
+
+  /* « Terminé » est plus large que la date relayée en haut : elle lui laisse la place. */
+  .dash.editing .mnav-t {
+    visibility: hidden;
   }
 
   .dash-ios-done {
