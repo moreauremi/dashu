@@ -268,6 +268,8 @@ async fn une_adresse_seule_compte_aussi_comme_une_recherche() {
     let r = inviter(&mut alice, ecole, &[("membre", "p1@example.test"), NOM]).await;
     let page = alice.follow(r).await.body;
     assert!(page.contains("Aucun compte ne porte l&#39;adresse p1@example.test"));
+    // Elle dit quoi faire.
+    assert!(page.contains("Inviter sur Survol") && page.contains("support@survol.dev"));
     assert_eq!(comptees().await, 1);
     // La liste ne compte pas deux fois la même personne.
     inviter(

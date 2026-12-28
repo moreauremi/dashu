@@ -1639,7 +1639,7 @@ pub(crate) async fn invite_to(
     };
     let unknown = || {
         reponse(Refus::Autre(format!(
-            "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord se connecter une fois."
+            "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord créer le sien. Invite-la depuis Réglages › Inviter sur Survol, ou dis-lui de demander une invitation à support@survol.dev."
         )))
     };
     // Un compte, c'est quelqu'un qui s'est déjà connecté une fois ; son
@@ -1828,7 +1828,7 @@ async fn inviter_liste(
             Err(Refus::Deja(_)) => deja += 1,
             Err(Refus::Autre(_)) => a_corriger.push((
                 qui.clone(),
-                "aucun compte à cette adresse : la personne doit d'abord se connecter une fois"
+                "aucun compte à cette adresse : invite d'abord la personne (Réglages › Inviter sur Survol)"
                     .into(),
             )),
             Err(Refus::Epuise(raison)) => {
