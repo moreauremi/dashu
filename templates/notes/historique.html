@@ -3,20 +3,20 @@
 {% block content %}
 {#- Historique d'une note (src/notes/historique.rs) : ses versions d'avant, ou
     l'une d'elles, à lire et à remettre. -#}
-{% let ios_back_href %}{% let ios_back_label %}{% let ios_title %}{% let ios_sub %}
 {% if let Some(v) = lue %}
 {% let ios_back_href = format!("/notes/{}/historique", self.id) %}{% let ios_back_label = "Retour à l'historique" %}{% let ios_title = v.ligne.quand.as_str() %}{% let ios_sub = nom.as_str() %}
+{% include "_ios_en_tete.html" %}
 {% else %}
 {% let ios_back_href = format!("/notes/{}", self.id) %}{% let ios_back_label = "Retour à la note" %}{% let ios_title = "Historique" %}{% let ios_sub = nom.as_str() %}
-{% endif %}
 {% include "_ios_en_tete.html" %}
+{% endif %}
 <header class="page-head">
   <div>
     <nav class="crumbs" aria-label="Emplacement">
       <a class="crumb" href="/notes/{{ id }}">{{ nom }}</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
       {% if lue.is_some() %}<a class="crumb" href="/notes/{{ id }}/historique">Historique</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>{% endif %}
     </nav>
-    <h1>{{ ios_title }}</h1>
+    <h1>{% if let Some(v) = lue %}{{ v.ligne.quand }}{% else %}Historique{% endif %}</h1>
   </div>
 </header>
 
