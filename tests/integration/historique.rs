@@ -175,7 +175,11 @@ async fn qui_lit_et_qui_remet() {
     remplacer(&app, &jeton, note, "Quand Bob est là").await;
     app.share_space(ALICE, "ecole", BOB).await;
     // La première version est remplacée avant son arrivée, la seconde après.
-    executer(&app, "UPDATE note_versions SET created_at = created_at - 60").await;
+    executer(
+        &app,
+        "UPDATE note_versions SET created_at = created_at - 60",
+    )
+    .await;
     executer(
         &app,
         &format!(
