@@ -4,6 +4,7 @@
 // Rien ne se perd : longue frappe hors ligne, page quittée pendant qu'un envoi est en route, enregistrement sans réponse.
 import assert from "node:assert/strict";
 import { mock } from "node:test";
+import { Fragment } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 import { collab } from "prosemirror-collab";
@@ -637,6 +638,24 @@ for (const vieux of TEXTES) {
   assert.deepEqual(tr.doc.toJSON().content.map((n) => n.content?.[0].text ?? ""), ["Titre.", "", "Bonjour à vous tous.", "Fin."]);
   const apres = tr.mapping.map(3 + "Bonjour à tous".length);
   assert.equal(tr.doc.textBetween(apres - 4, apres), "tous");
+}
+
+{
+  // L'espace qui vient d'être tapée au bout d'un paragraphe ne s'écrit pas en Markdown : le texte de Claude ne l'emporte pas.
+  const tapee = (md, i) => {
+    const doc = docDe(md);
+    return doc.copy(doc.content.replaceChild(i, doc.child(i).copy(doc.child(i).content.append(Fragment.from(schema.text(" "))))));
+  };
+  for (const [md, i, neuf, attendu] of [
+    ["Camille : un deux\n\nFin.", 0, "Avis de Camille : un deux\n\nFin.\n\nPoint 1.", "Avis de Camille : un deux "],
+    ["Intro.\n\nSacha : un deux", 1, "Intro revue.\n\nSacha : un deux", "Sacha : un deux "],
+    ["Sacha : un deux\n\nFin.", 0, "Sacha : un deux trois\n\nFin.", "Sacha : un deux trois"],
+  ]) {
+    const tr = rejoindre(EditorState.create({ doc: tapee(md, i) }), docDe(neuf));
+    assert.equal(tr.doc.child(i).textContent, attendu);
+    assert.equal(toMarkdown(docDe(toMarkdown(tr.doc))), toMarkdown(docDe(neuf)));
+    assert.ok(tr.steps.every((s) => s.to - s.from < tr.before.content.size), "par retouches, pas tout d'un coup");
+  }
 }
 
 /** Le serveur confie `md` à la page, comme `Room::confier`, et pose sa réponse, comme `Room::poser`. */

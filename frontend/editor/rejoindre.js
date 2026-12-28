@@ -72,6 +72,12 @@ function proches(a, b) {
   return deux * 2 >= court.size;
 }
 
+/** La longueur du blanc au bout d'un paragraphe : une espace tapée avant le mot suivant, que le Markdown n'écrit pas. */
+function blancFinal(node) {
+  const texte = (!node.type.spec.code && node.lastChild?.text) || "";
+  return texte.length - texte.trimEnd().length;
+}
+
 /** Ajoute à `etapes` ([de, a, Fragment], ou [pos, attributs]) ce qui change de `vieux` à `neuf`, dont le contenu commence en `pos`. */
 function comparer(vieux, neuf, pos, etapes) {
   if (vieux.inlineContent) {
@@ -80,7 +86,9 @@ function comparer(vieux, neuf, pos, etapes) {
     for (const [x, y] of [...communs(a, b, (p, q) => p.node.eq(q.node)), [a.length, b.length]]) {
       const de = a[i]?.de ?? vieux.content.size;
       const vers = a[x]?.de ?? vieux.content.size;
-      if (x > i || y > j) etapes.push([pos + de, pos + vers, neuf.content.cut(b[j]?.de ?? neuf.content.size, b[y]?.de ?? neuf.content.size)]);
+      // Le blanc final manque au texte venu d'ailleurs : personne ne l'a retiré, il reste.
+      const blanc = y === j && x === a.length && vers - de === blancFinal(vieux);
+      if ((x > i || y > j) && !blanc) etapes.push([pos + de, pos + vers, neuf.content.cut(b[j]?.de ?? neuf.content.size, b[y]?.de ?? neuf.content.size)]);
       [i, j] = [x + 1, y + 1];
     }
     return;
@@ -117,9 +125,13 @@ function comparer(vieux, neuf, pos, etapes) {
   }
 }
 
-const sansVides = (doc) => doc.copy(Fragment.from(enfants(doc).filter((node) => !vide(node))));
+const sansBlanc = (node) => {
+  if (node.inlineContent) return node.cut(0, node.content.size - blancFinal(node));
+  return node.copy(Fragment.from(enfants(node).map(sansBlanc)));
+};
+const sansVides = (doc) => doc.copy(Fragment.from(enfants(sansBlanc(doc)).filter((node) => !vide(node))));
 
-/** La transaction qui fait du document de `state` le document `cible`, aux lignes vides près. */
+/** La transaction qui fait du document de `state` le document `cible`, aux lignes vides et aux blancs finaux près. */
 export function rejoindre(state, cible) {
   const etapes = [];
   comparer(state.doc, cible, 0, etapes);
