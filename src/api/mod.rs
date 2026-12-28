@@ -1626,7 +1626,12 @@ pub(crate) async fn note_update(
     if changes.revision.is_some_and(|r| r != current.revision) {
         return Err(note_conflict());
     }
-    note_ecrire(state, user, id, &changes).await?;
+    note_ecrire(state, user, id, &changes, target_space.as_ref()).await?;
+    if let Some(space) = target_space {
+        state.live.lecture_seule(&state.db, id).await;
+        // Ses images la suivent, comme sur le site.
+        notes::carry_images(state, user.id, id, current.space_id, space.id, None).await?;
+    }
     if let Some(pinned) = changes.pinned {
         let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
         sqlx::query!(
@@ -1638,25 +1643,6 @@ pub(crate) async fn note_update(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-    }
-    if let Some(space) = target_space {
-        // Un dossier appartient à un espace : une note qui change d'espace va
-        // à la racine du nouveau (SPEC, « Dossiers »).
-        let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
-        verrou::retirer(&mut *tx, user.id, Sorte::Note, id, Some(space.id)).await?;
-        crate::folders::target(&mut *tx, user.id, space.id, None).await?;
-        sqlx::query!(
-            "UPDATE notes SET folder_id = CASE WHEN space_id = ?1 THEN folder_id END, space_id = ?1
-             WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
-            space.id,
-            id,
-            user.id
-        )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        // Ses images la suivent, comme sur le site.
-        notes::carry_images(state, user.id, id, current.space_id, space.id, None).await?;
     }
     if let Some(folder) = changes.folder {
         notes::file_in_folder(&state.db, user.id, id, folder).await?;
@@ -1694,12 +1680,14 @@ pub(crate) async fn note_update(
     note_lue(state, user, id).await
 }
 
-/// Le titre et le texte de `changes`, lus et écrits sous le même verrou.
+/// Le titre et le texte de `changes`, lus et écrits sous le même verrou, après le
+/// passage dans l'espace `vers`.
 async fn note_ecrire(
     state: &AppState,
     user: &ApiUser,
     id: i64,
     changes: &NoteChanges,
+    vers: Option<&Space>,
 ) -> ApiResult<()> {
     let mut tx = verrou::ecrire(&state.db, user.id, Element::Note(id)).await?;
     let current = notes::live::load(&mut *tx, user.id, id)
@@ -1747,7 +1735,37 @@ async fn note_ecrire(
     if !changes.remise {
         check_body(&body)?;
     }
+    // Avant d'écrire : l'historique s'efface en changeant d'espace, et garde ensuite
+    // le texte remplacé ici. Sauf si l'espace a d'autres lecteurs : ils ne voient
+    // jamais un texte d'avant (SPEC, « Historique d'une note »).
+    let mut garder = true;
+    if let Some(space) = vers {
+        garder = sqlx::query_scalar(
+            "SELECT NOT EXISTS (
+               SELECT 1 FROM space_access n WHERE n.space_id = ?1 AND n.user_id NOT IN (
+                 SELECT a.user_id FROM space_access a JOIN notes ON notes.space_id = a.space_id
+                  WHERE notes.id = ?2))",
+        )
+        .bind(space.id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        // Un dossier appartient à un espace : une note qui change d'espace va
+        // à la racine du nouveau (SPEC, « Dossiers »).
+        verrou::retirer(&mut *tx, user.id, Sorte::Note, id, Some(space.id)).await?;
+        crate::folders::target(&mut *tx, user.id, space.id, None).await?;
+        sqlx::query!(
+            "UPDATE notes SET folder_id = CASE WHEN space_id = ?1 THEN folder_id END, space_id = ?1
+             WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)",
+            space.id,
+            id,
+            user.id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     if title == current.title && body == current.body_md {
+        tx.commit().await?;
         return Ok(());
     }
     // Ici, et nulle part ailleurs pour l'API et le connecteur, `current` est encore le
@@ -1772,7 +1790,9 @@ async fn note_ecrire(
     // L'app iPhone écrit pour la personne qui la tient ; un jeton, une
     // application ou une remise laissent toujours une version.
     let via = (!user.app).then_some(user.via.as_str());
-    notes::historique::garder(&mut tx, id, user.id, via, now).await?;
+    if garder {
+        notes::historique::garder(&mut tx, id, user.id, via, now).await?;
+    }
     crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
     tx.commit().await?;
     Ok(())

@@ -3,7 +3,7 @@
 
 use crate::api_contenu::tool;
 use crate::app_connexion::{executer, nombre, telephone};
-use crate::common::{ALICE, BOB, Client, TestApp, TestResponse, token};
+use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp, TestResponse, token};
 use crate::notes_direct::note_in;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -295,6 +295,39 @@ async fn qui_lit_et_qui_remet() {
         assert_eq!(c.post(&chemin(1), &[]).await.status, StatusCode::NOT_FOUND);
     }
     assert_eq!(app.note_text(note).await.1, "Quand Bob est là");
+}
+
+/// Déplacée et réécrite d'un même envoi : le texte remplacé est gardé, sauf devant de nouveaux lecteurs.
+#[tokio::test]
+async fn deplacee_et_reecrite_d_un_meme_envoi() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    app.logged_in(BOB).await;
+    let note = note_in(&app, ALICE, "ecole", "Un").await;
+    app.share_space(ALICE, "entreprise", BOB).await;
+    for (espace, texte, gardes) in [
+        ("perso", "Deux", vec!["Un"]),
+        ("perso", "Trois", vec!["Un", "Deux"]),
+        ("entreprise", "Quatre", vec![]),
+        ("ecole", "Cinq", vec!["Quatre"]),
+        // Sans rien réécrire, elle change quand même d'espace.
+        ("perso", "Cinq", vec![]),
+    ] {
+        let (status, rendu) = app
+            .api(
+                Method::PATCH,
+                &format!("/api/v1/notes/{note}"),
+                Some(json!({ "space": espace, "body_md": texte })),
+                Some(API_TOKEN),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{rendu}");
+        assert_eq!(
+            (&rendu["space"], &rendu["body_md"]),
+            (&json!(espace), &json!(texte))
+        );
+        assert_eq!(textes(&app, note).await, gardes, "{espace} : {texte}");
+    }
 }
 
 #[tokio::test]

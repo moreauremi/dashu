@@ -306,7 +306,7 @@ pub(crate) async fn space_delete(
             ));
         }
     };
-    spaces::delete_space(&state.db, user.who(), &user.spaces, space, content, target)
+    spaces::delete_space(state, user.who(), &user.spaces, space, content, target)
         .await?
         .map_err(ApiError::bad_request)?;
     Ok(())

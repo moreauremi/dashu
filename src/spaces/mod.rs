@@ -1028,13 +1028,14 @@ async fn transfer_content(db: &SqlitePool, user_id: i64, id: i64, target: i64) -
 /// avec lui dans la corbeille. Rend ce qu'il faut dire, ou le refus. Aussi
 /// pour l'API.
 pub(crate) async fn delete_space(
-    db: &SqlitePool,
+    state: &AppState,
     who: crate::trash::Who<'_>,
     spaces: &[Space],
     space: &Space,
     content: &str,
     target: Option<i64>,
 ) -> AppResult<Result<Removed, String>> {
+    let db = &state.db;
     owner_only(space)?;
     if space.is_overview() {
         return Ok(Err(format!(
@@ -1068,6 +1069,7 @@ pub(crate) async fn delete_space(
     // Les membres s'en vont d'abord : leurs agendas rentrent dans leur Perso
     // et leurs liens de partage vers l'espace sont révoqués.
     vider(db, id).await?;
+    state.live.acces_revus(db).await;
 
     Ok(Ok(match target {
         Some(target) => {
@@ -1108,14 +1110,13 @@ pub async fn delete(
     let space = ctx.space_by_id(id).cloned().ok_or(AppError::NotFound)?;
     let who = crate::trash::Who::site(ctx.user.id);
     let all = ctx.all_spaces();
-    let removed =
-        match delete_space(&state.db, who, &all, &space, &form.content, form.target).await? {
-            Ok(removed) => removed,
-            Err(message) => {
-                ctx.flash_error(message).await?;
-                return Ok(see_other(BACK));
-            }
-        };
+    let removed = match delete_space(&state, who, &all, &space, &form.content, form.target).await? {
+        Ok(removed) => removed,
+        Err(message) => {
+            ctx.flash_error(message).await?;
+            return Ok(see_other(BACK));
+        }
+    };
 
     // L'espace actif vient de disparaître : on passe à celui qui a reçu le
     // contenu, ou au premier.
