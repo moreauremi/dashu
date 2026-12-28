@@ -5,9 +5,9 @@
 //! départ qui laisse des fichiers prévient le créateur.
 
 use crate::common::{
-    ALICE, BOB, Client, TestApp, decrypt, device, fake_service, subscription, token,
+    ALICE, BOB, Client, TestApp, annonce, decrypt, device, fake_service, subscription, token,
 };
-use crate::tableaux::creer;
+use crate::tableaux::{creer, ouvrir};
 use axum::http::{Method, StatusCode};
 use dashu::files::quota;
 use dashu::tools::{self, worker};
@@ -143,12 +143,13 @@ async fn un_groupe_dont_le_createur_deborde_ne_recoit_plus_de_fichier() {
     )
     .await;
     let r = bob.put_chunk(&en_route.body, 0, &[1; 10], true).await;
+    let au_membre_html = AU_MEMBRE.replace('\'', "&#39;");
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert!(r.body.contains(AU_MEMBRE), "{}", r.body);
+    assert!(r.body.contains(&au_membre_html), "{}", r.body);
     assert_eq!(nombre(&app, "SELECT count(*) FROM uploads").await, 0);
     let r = bob.start_upload_in("non.txt", 1, ecole).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert!(r.body.contains(AU_MEMBRE), "{}", r.body);
+    assert!(r.body.contains(&au_membre_html), "{}", r.body);
     let r = alice.start_upload_in("non.txt", 1, ecole).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(r.body.contains("Tu dépasses ta place"), "{}", r.body);
@@ -379,6 +380,7 @@ async fn vider_efface_ce_qu_un_ancien_membre_a_jete_jamais_ce_qu_un_membre_a_jet
         "{page}"
     );
     assert!(page.contains("2 autres éléments restent."), "{page}");
+    let ancienne = annonce(&page);
 
     bob.post(&format!("/settings/spaces/{ecole}/leave"), &[])
         .await;
@@ -392,28 +394,41 @@ async fn vider_efface_ce_qu_un_ancien_membre_a_jete_jamais_ce_qu_un_membre_a_jet
     // Un membre ne vide que ce qu'il a jeté : rien de Bob ni d'Alice.
     let reste = "SELECT count(*) FROM files";
     let slug = "/settings/trash/empty";
-    claire
-        .with_header("x-espace", "perso")
-        .post(slug, &[("annonce", "1")])
-        .await;
+    claire.vider().await;
     assert_eq!(nombre(&app, reste).await, 2);
 
-    // La page d'Alice, ouverte avant le départ de Bob, annonçait 1 : rien ne part.
-    assert!(page.contains(r#"name="annonce" value="2""#), "{page}");
-    for avant in [&[("annonce", "1")][..], &[]] {
+    // La page d'Alice, ouverte avant le départ de Bob, n'annonçait que son fichier :
+    // rien ne part, même quand, le sien restauré, le nombre redevient le même.
+    for (restaurer, avant) in [
+        (false, ancienne.as_str()),
+        (false, ""),
+        (true, ancienne.as_str()),
+    ] {
+        if restaurer {
+            alice
+                .post(&format!("/settings/trash/fichier/{d_alice}/restore"), &[])
+                .await;
+            let page = alice.get(corbeille).await.body;
+            assert!(
+                page.contains("1 élément supprimé par un ancien membre sera effacé"),
+                "{page}"
+            );
+        }
         let r = alice
             .with_header("x-espace", "ecole")
-            .post(slug, avant)
+            .post(slug, &[("annonce", avant)])
             .await;
         assert_eq!(nombre(&app, reste).await, 2);
         let page = alice.follow(r).await.body;
         assert!(page.contains("la corbeille a changé"), "{page}");
     }
+    alice.post(&format!("/files/{d_alice}/delete"), &[]).await;
     let encore = fichier(&app, CLAIRE, ecole, "claire2.txt", 10, false).await;
     claire.post(&format!("/files/{encore}/delete"), &[]).await;
+    let page = alice.get(corbeille).await.body;
     alice
         .with_header("x-espace", "ecole")
-        .post(slug, &[("annonce", "2")])
+        .post(slug, &[("annonce", &annonce(&page))])
         .await;
     let garde: Vec<i64> = sqlx::query_scalar("SELECT id FROM files")
         .fetch_all(&app.state.db)
@@ -426,8 +441,10 @@ async fn vider_efface_ce_qu_un_ancien_membre_a_jete_jamais_ce_qu_un_membre_a_jet
 /// mélangé : « Vider » le laisse.
 #[tokio::test]
 async fn vider_laisse_ce_qui_est_a_un_membre_present() {
-    let (app, mut alice, mut bob, ecole) = groupe().await;
-    let mut claire = app.logged_in(CLAIRE).await;
+    let (app, _, mut bob, ecole) = groupe().await;
+    // L'outil Tableaux, éteint au départ.
+    let mut alice = ouvrir(&app, ALICE).await;
+    let mut claire = ouvrir(&app, CLAIRE).await;
     let (bob_id, claire_id) = (app.user_id(BOB).await, app.user_id(CLAIRE).await);
     sql(
         &app,
@@ -490,7 +507,7 @@ async fn vider_laisse_ce_qui_est_a_un_membre_present() {
     assert!(page.contains("5 autres éléments restent."), "{page}");
     alice
         .with_header("x-espace", "ecole")
-        .post("/settings/trash/empty", &[("annonce", "3")])
+        .post("/settings/trash/empty", &[("annonce", &annonce(&page))])
         .await;
     for (requete, attendu) in [
         (

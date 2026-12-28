@@ -2,7 +2,7 @@
 //! change vraiment l'onglet d'espace, un espace archivé garde ses fragments
 //! et ses écritures, un onglet sur un espace disparu n'écrit nulle part.
 
-use crate::common::{ALICE, BOB, TestApp, hx_location};
+use crate::common::{ALICE, BOB, TestApp, annonce, hx_location};
 use axum::http::StatusCode;
 
 /// Tâches d'un espace, par titre.
@@ -614,7 +614,10 @@ async fn vider_ne_touche_pas_aux_suppressions_des_autres() {
     let emptied = alice
         .post(
             "/settings/trash/empty",
-            &[("next", "/files?dossier=corbeille"), ("annonce", "1")],
+            &[
+                ("next", "/files?dossier=corbeille"),
+                ("annonce", &annonce(&page.body)),
+            ],
         )
         .await;
     let page = alice.follow(emptied).await;

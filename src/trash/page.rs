@@ -327,6 +327,7 @@ struct TrashPage {
     mine: usize,
     anciens: usize,
     others: usize,
+    annonce: String,
     keep_days: i64,
 }
 
@@ -338,6 +339,7 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
     let visible = visible(&ctx, &state.db).await?;
     let mine = visible.iter().filter(|e| e.a_vider(ctx.user.id)).count();
     let others = visible.len() - mine;
+    let annonce = empreinte(&visible, ctx.user.id);
     let anciens = visible
         .iter()
         .filter(|e| e.ancien && e.a_vider(ctx.user.id))
@@ -410,6 +412,7 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
         mine,
         anciens,
         others,
+        annonce,
         keep_days: ctx.user.trash_days,
         shell: ctx.shell("files").await?,
     };
@@ -437,8 +440,20 @@ fn kind_of(key: &str) -> AppResult<Kind> {
 pub struct BackForm {
     /// Page où revenir (la corbeille, filtre compris).
     next: Option<String>,
-    /// « Vider » : le nombre d'éléments annoncé par la confirmation.
-    annonce: Option<usize>,
+    /// « Vider » : l'empreinte ([`empreinte`]) de ce que la confirmation annonçait.
+    annonce: Option<String>,
+}
+
+/// Ce que « Vider » effacerait, sorte et numéro de chaque élément, en une
+/// empreinte : le même nombre d'autres éléments en donne une autre.
+fn empreinte(entries: &[Entry], user: i64) -> String {
+    let mut cles: Vec<String> = entries
+        .iter()
+        .filter(|e| e.a_vider(user))
+        .map(|e| format!("{}:{}", e.kind_key(), e.id))
+        .collect();
+    cles.sort();
+    crate::auth::tokens::hash(&cles.join(" "))
 }
 
 fn back(form: &BackForm) -> &str {
@@ -521,10 +536,11 @@ pub async fn empty(
     // Ce que montre la corbeille ouverte (l'espace de l'onglet, ou tout
     // depuis Perso), et seulement ce que « Vider » efface.
     let mut a_vider = visible(&ctx, &state.db).await?;
+    let annonce = empreinte(&a_vider, ctx.user.id);
     a_vider.retain(|entry| entry.a_vider(ctx.user.id));
     let count = a_vider.len();
-    // Un départ ou une autre page ouverte a pu changer le nombre confirmé.
-    if count > 0 && form.annonce != Some(count) {
+    // Un départ ou une autre page ouverte a pu changer ce qui a été confirmé.
+    if count > 0 && form.annonce.as_deref() != Some(annonce.as_str()) {
         ctx.flash_error("Rien n'a été effacé : la corbeille a changé depuis que tu l'as ouverte. Relis ce qu'elle contient, puis recommence.")
             .await?;
         return Ok(see_other(back(&form)));
