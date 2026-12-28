@@ -1637,9 +1637,15 @@ pub(crate) async fn invite_to(
         (false, Some(_)) => Refus::Neutre(INVITATION_NEUTRE),
         (false, None) => precis,
     };
+    // Un compte invité n'invite pas sur Survol (`parrainage`).
+    let conseil = if crate::essai::fin(&state.db, user_id).await?.is_some() {
+        "Dis-lui"
+    } else {
+        "Invite-la depuis Réglages › Inviter sur Survol, ou dis-lui"
+    };
     let unknown = || {
         reponse(Refus::Autre(format!(
-            "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord créer le sien. Invite-la depuis Réglages › Inviter sur Survol, ou dis-lui de demander une invitation à support@survol.dev."
+            "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord créer le sien. {conseil} de demander une invitation à support@survol.dev."
         )))
     };
     // Un compte, c'est quelqu'un qui s'est déjà connecté une fois ; son
@@ -1828,8 +1834,12 @@ async fn inviter_liste(
             Err(Refus::Deja(_)) => deja += 1,
             Err(Refus::Autre(_)) => a_corriger.push((
                 qui.clone(),
-                "aucun compte à cette adresse : invite d'abord la personne (Réglages › Inviter sur Survol)"
-                    .into(),
+                if ctx.essai.is_some() {
+                    "aucun compte à cette adresse : la personne peut demander une invitation à support@survol.dev"
+                } else {
+                    "aucun compte à cette adresse : invite d'abord la personne (Réglages › Inviter sur Survol)"
+                }
+                .into(),
             )),
             Err(Refus::Epuise(raison)) => {
                 arret = Some((raison, &liste[rang..]));

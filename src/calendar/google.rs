@@ -206,7 +206,7 @@ pub async fn finish_link(
     }
     // Le retour de Google est un GET : l'essai a pu finir pendant la connexion.
     let essai = crate::essai::fin(&state.db, flow.user_id).await?;
-    if crate::essai::termine(essai, crate::time::now()) {
+    if crate::essai::termine(state.config.stripe.is_some(), essai, crate::time::now()) {
         return Err(AppError::LectureSeule);
     }
     let Some(code) = code else {

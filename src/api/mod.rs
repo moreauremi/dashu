@@ -479,8 +479,11 @@ impl ApiUser {
             spaces = spaces::list(&state.db, id).await?;
         }
         let cut = registry::cut(&state.db, id).await?;
-        let lecture_seule =
-            crate::essai::termine(crate::essai::fin(&state.db, id).await?, crate::time::now());
+        let lecture_seule = crate::essai::termine(
+            state.config.stripe.is_some(),
+            crate::essai::fin(&state.db, id).await?,
+            crate::time::now(),
+        );
         Ok(Self {
             id,
             spaces,

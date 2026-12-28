@@ -305,7 +305,7 @@ async fn essai_fini(app: &TestApp, id: i64) {
 
 async fn lecture_seule(app: &TestApp, id: i64) -> bool {
     let fin = dashu::essai::fin(&app.state.db, id).await.unwrap();
-    dashu::essai::termine(fin, dashu::time::now())
+    dashu::essai::termine(app.state.config.stripe.is_some(), fin, dashu::time::now())
 }
 
 /// Le compte rejoint une école, options Premium ouvertes ou non.
@@ -580,10 +580,16 @@ async fn compte_invite_abonne_puis_fin_lecture_seule_et_quota_par_defaut() {
     );
 
     // Console du support.
-    let texte = dashu::abonnement::etat(&app.state.db, ALICE).await.unwrap();
+    let texte = dashu::abonnement::etat(&app.state.db, ALICE, true)
+        .await
+        .unwrap();
     assert!(texte.contains("Client Stripe : cus_1"), "{texte}");
     assert!(texte.contains("État : canceled"), "{texte}");
     assert!(texte.contains("Lecture seule : oui"), "{texte}");
+    let texte = dashu::abonnement::etat(&app.state.db, ALICE, false)
+        .await
+        .unwrap();
+    assert!(texte.contains("Lecture seule : non"), "{texte}");
 }
 
 #[tokio::test]
@@ -1300,6 +1306,58 @@ async fn octroi_api_au_premier_allumage_une_seule_fois() {
             .await
             .unwrap()
     );
+}
+
+/// Le même premier démarrage donne au moins 30 jours à chaque compte invité,
+/// une seule fois ; ni un compte sans essai ni un compte d'école ne change.
+#[tokio::test]
+async fn trente_jours_au_moins_au_premier_allumage_une_seule_fois() {
+    let (app, _) = banc().await;
+    let mut ids = Vec::new();
+    for nom in ["fini", "bientot", "loin", "sans", "eleve"] {
+        let email = format!("{nom}@example.test");
+        app.add_user(&email).await;
+        ids.push(app.user_id(&email).await);
+    }
+    ecole(&app, ids[4], false).await;
+    let poser = async |id: i64, fin: Option<i64>| {
+        sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE id = ?")
+            .bind(fin)
+            .bind(id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    };
+    let lire = async |id: i64| -> Option<i64> {
+        sqlx::query_scalar("SELECT essai_jusqu_au FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    let now = dashu::time::now();
+    let loin = now + 40 * JOUR;
+    poser(ids[0], Some(now - 100 * JOUR)).await;
+    poser(ids[1], Some(now + JOUR)).await;
+    poser(ids[2], Some(loin)).await;
+    dashu::abonnement::octroi_premier_allumage(&app.state.db)
+        .await
+        .unwrap();
+    for id in &ids[..2] {
+        let fin = lire(*id).await.unwrap();
+        assert!((fin - now - 30 * JOUR).abs() < 60, "{fin} {now}");
+        assert!(!lecture_seule(&app, *id).await);
+    }
+    assert_eq!(lire(ids[2]).await, Some(loin), "jamais raccourci");
+    assert_eq!(lire(ids[3]).await, None);
+    assert_eq!(lire(ids[4]).await, None);
+    // Au redémarrage suivant, rien : l'essai se termine comme avant.
+    poser(ids[0], Some(now - 1)).await;
+    dashu::abonnement::octroi_premier_allumage(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(lire(ids[0]).await, Some(now - 1));
+    assert!(lecture_seule(&app, ids[0]).await);
 }
 
 /// Un compte n'a jamais plus d'une page de paiement payable : la précédente

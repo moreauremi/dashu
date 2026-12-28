@@ -185,7 +185,7 @@ async fn chaque_retrait_ferme_la_vue_web() {
 
 #[tokio::test]
 async fn en_lecture_seule_le_tableau_se_lit() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let acces = allume(&app, ALICE).await;
     let id = creer(&app, &acces, "Plan").await;
     executer(&app, "UPDATE users SET essai_jusqu_au = 1").await;

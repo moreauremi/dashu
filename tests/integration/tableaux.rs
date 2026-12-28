@@ -643,6 +643,8 @@ async fn un_depart_et_une_suspension_coupent_l_ecriture() {
 #[tokio::test]
 async fn en_lecture_seule_on_regarde_sans_ecrire() {
     let (app, alice, mut bob, id) = a_deux().await;
+    let app = app.avec_paiement().await;
+    bob.suivre(&app);
     let addr = app.serve().await;
     let (mut a, _) = canal(addr, &alice, id).await;
     enregistrer(&mut a, 1, vec![objet("1", 1, 1)]).await;

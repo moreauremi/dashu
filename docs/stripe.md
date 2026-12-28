@@ -108,4 +108,6 @@ Les droits suivent l'abonnement actif (`abonnement::niveau`) : à la résiliatio
 
 Paiement allumé, l'administrateur garde tout, et l'octroi à la main reste : `dashu tools grant <email> api` (connecteur et API), `dashu tools grant <email> memoire`. Au **premier démarrage paiement allumé**, Survol pose `api` pour tous les comptes personnels existants sans essai : ils le gardent. C'est fait une seule fois (clé `paiement_api_octroye` dans `instance_settings`) ; les comptes créés ensuite sont Basic tant qu'ils ne sont pas abonnés. La mémoire « ouverte à tous » n'a plus d'interrupteur libre ; les autorisations déjà posées restent.
 
+**Comptes invités** : tant que le paiement est éteint, Basic est gratuit pour eux et leur essai ne finit pas. Au même premier démarrage paiement allumé, chacun reçoit au moins 30 jours à partir de ce jour (une seule fois), puis passe en lecture seule sans abonnement. Les textes leur promettent d'être prévenus au moins 30 jours avant : publier une annonce le jour de l'ouverture.
+
 Pas encore fait : un quota de conversions de fichiers par niveau (il n'existe aucun quota de conversion aujourd'hui).

@@ -402,6 +402,8 @@ async fn seuls_la_personne_qui_l_a_colle_et_le_proprietaire_le_retirent() {
 async fn partager_demande_d_etre_dans_l_espace_et_d_avoir_l_agenda() {
     let app = TestApp::with_emails(&[CLAIRE, DAVID]).await;
     let (espace, mut g) = groupe(&app).await;
+    let app = app.avec_paiement().await;
+    g.bob.web.suivre(&app);
     let (perso, chez_david) = (
         app.space_id(BOB, "perso").await,
         app.space_id(DAVID, "ecole").await,

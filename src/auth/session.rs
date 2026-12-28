@@ -724,7 +724,8 @@ impl FromRequestParts<AppState> for Ctx {
         let essai = crate::essai::fin(&state.db, user.id)
             .await
             .map_err(|e| internal(e.into()))?;
-        let lecture_seule = crate::essai::termine(essai, crate::time::now());
+        let lecture_seule =
+            crate::essai::termine(state.config.stripe.is_some(), essai, crate::time::now());
         if lecture_seule
             && !matches!(parts.method, Method::GET | Method::HEAD)
             && !crate::essai::ecriture_permise(parts.uri.path())

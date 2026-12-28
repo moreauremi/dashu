@@ -427,7 +427,8 @@ async fn moi_dit_qui_est_connecte() {
         "journal activé : plus coupé"
     );
 
-    // Essai fini : lecture seule, avec la raison.
+    // Essai fini, paiement allumé : lecture seule, avec la raison.
+    let app = app.avec_paiement().await;
     sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE id = ?")
         .bind(time::now() - 86_400)
         .bind(app.user_id(ALICE).await)

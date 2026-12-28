@@ -110,7 +110,7 @@ async fn ni_un_compte_cree_apres_ni_une_annonce_finie() {
 
 #[tokio::test]
 async fn un_compte_en_lecture_seule_ou_suspendu_lit_et_repond() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let id = publier(&app, "Texte", "").await.to_string();
     executer(
         &app,
@@ -170,7 +170,7 @@ async fn seul_l_administrateur_publie_et_envoie() {
 
 #[tokio::test]
 async fn l_app_lit_et_acquitte_meme_en_lecture_seule() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let (acces, _) = telephone(&app, BOB).await;
     let id = publier(&app, "Texte", JAMAIS).await;
     executer(

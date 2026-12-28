@@ -378,7 +378,7 @@ async fn supprimer_son_compte_avec_son_mot_de_passe() {
 /// Essai fini : le compte se règle et se supprime encore, rien d'autre.
 #[tokio::test]
 async fn en_lecture_seule_le_compte_se_regle_encore() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let id = app.user_id(BOB).await;
     let (acces, _) = telephone(&app, BOB).await;
     executer(

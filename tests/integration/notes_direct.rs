@@ -559,7 +559,7 @@ async fn les_presents_ne_voient_jamais_l_adresse_d_un_autre() {
 /// GET) : refusé à l'ouverture (403), et la note ne change pas.
 #[tokio::test]
 async fn essai_fini_le_canal_en_direct_est_refuse() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_paiement().await;
     let alice = app.logged_in(ALICE).await;
     let note = note_in(&app, ALICE, "perso", "Bonjour").await;
     let addr = app.serve().await;

@@ -1,5 +1,8 @@
 //! L'essai d'un compte né d'une invitation (`parrainage`) : 30 jours, puis
-//! lecture seule jusqu'à l'abonnement (le paiement n'existe pas encore).
+//! lecture seule jusqu'à l'abonnement. **Tant que le paiement en ligne est
+//! fermé, l'essai ne finit pas** ([`termine`]) : Basic est gratuit (décision de
+//! Rémi du 28 déc. 2026). À l'ouverture, chacun reçoit au moins 30 jours
+//! (`abonnement::octroi_premier_allumage`).
 //!
 //! `users.essai_jusqu_au` : vide pour tout autre compte (ceux d'avant, ceux
 //! d'une école), qui ne sont donc jamais touchés. Passée cette date, **toute
@@ -18,14 +21,25 @@ pub const JOURS: i64 = 30;
 /// Ce que dit le refus, et le bandeau.
 pub const MESSAGE: &str =
     "Ton essai est terminé : ton compte est en lecture seule. Tu peux exporter tes données.";
+/// Ce que lit une personne invitée tant que le paiement est fermé.
+pub const GRATUIT: &str =
+    "Basic est gratuit pour toi. Si cela change, on te prévient au moins 30 jours avant.";
+
 /// Ce que dit un compte en essai qui tente d'inviter.
-pub const SANS_INVITATION: &str = "Tu pourras inviter quelqu'un une fois abonné.";
+pub fn sans_invitation(paiement: bool) -> &'static str {
+    if paiement {
+        "Tu pourras inviter quelqu'un une fois abonné."
+    } else {
+        "Pour inviter quelqu'un sur Survol, écris à support@survol.dev avec les adresses e-mail des personnes."
+    }
+}
 
 /// La fin de l'essai du compte, ou `None` (compte sans essai). Un abonnement
 /// Stripe (`abonnement`) la lève tant qu'il est actif ; terminé, le compte
 /// revient à son état d'avant : un compte sans essai reste sans fin, un
 /// compte invité repasse en lecture seule à la fin de l'abonnement (jamais
-/// avant celle de l'essai). Un compte d'école n'est jamais touché.
+/// avant celle de l'essai). Un compte d'école n'est jamais touché. La date
+/// reste rendue paiement fermé : elle dit aussi qu'un compte est invité.
 pub async fn fin(db: &SqlitePool, user: i64) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
         "SELECT CASE
@@ -41,9 +55,10 @@ pub async fn fin(db: &SqlitePool, user: i64) -> sqlx::Result<Option<i64>> {
     .await
 }
 
-/// L'essai est fini à cet instant.
-pub fn termine(fin: Option<i64>, now: i64) -> bool {
-    fin.is_some_and(|fin| fin <= now)
+/// L'essai est fini à cet instant : le compte est en lecture seule. Jamais
+/// tant que le paiement (`config.stripe`) est fermé.
+pub fn termine(paiement: bool, fin: Option<i64>, now: i64) -> bool {
+    paiement && fin.is_some_and(|fin| fin <= now)
 }
 
 /// Les écritures qu'un compte en lecture seule garde (par chemin, sans le
@@ -103,10 +118,12 @@ mod tests {
 
     #[test]
     fn l_essai_est_fini_a_la_date_exacte_et_jamais_sans_date() {
-        assert!(!termine(None, 10));
-        assert!(!termine(Some(11), 10));
-        assert!(termine(Some(10), 10));
-        assert!(termine(Some(1), 10));
+        assert!(!termine(true, None, 10));
+        assert!(!termine(true, Some(11), 10));
+        assert!(termine(true, Some(10), 10));
+        assert!(termine(true, Some(1), 10));
+        // Paiement fermé : jamais.
+        assert!(!termine(false, Some(1), 10));
     }
 
     #[test]

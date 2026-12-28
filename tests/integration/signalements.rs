@@ -1205,7 +1205,7 @@ async fn l_app_signale_et_bloque_dans_les_memes_limites() {
         assert_eq!(statut, StatusCode::NOT_FOUND, "{methode} {chemin}");
     }
 
-    let app = app.avec_signalement();
+    let app = app.avec_signalement().avec_paiement().await;
     sqlx::query("UPDATE users SET essai_jusqu_au = 1 WHERE email = ?")
         .bind(ALICE)
         .execute(&app.state.db)

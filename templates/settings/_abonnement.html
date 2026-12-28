@@ -9,13 +9,15 @@
     {% if actif %}
     <p><strong>Abonné</strong>{% if let Some(palier) = palier %} : {{ palier }}{% endif %}.</p>
     {% if let Some(fin) = fin_periode %}
-    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton compte revient à Basic : 2 Go, sans connecteur ni Mémoire (un compte créé par invitation passe en lecture seule). Rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
+    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton compte revient à Basic : 2 Go, sans connecteur ni Mémoire{% if paiement %} (un compte créé par invitation passe en lecture seule){% endif %}. Rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
     {% endif %}
     {% if paiement_refuse %}
     <p class="ro-banner" role="status">Le dernier paiement a été refusé : mets à jour ta carte dans « Gérer mon abonnement ».</p>
     {% endif %}
     {% else if lecture_seule %}
     <p><strong>Lecture seule.</strong> Tu peux tout lire et exporter tes données ; abonne-toi pour écrire de nouveau. Rien n'a été supprimé.</p>
+    {% else if essai.is_some() && !paiement %}
+    <p>{{ crate::essai::GRATUIT }}</p>
     {% else if let Some(fin) = essai %}
     <p><strong>Essai gratuit</strong> jusqu'au {{ fin }}. Ensuite, ton compte passe en lecture seule tant que tu n'es pas abonné : rien n'est supprimé.</p>
     {% else if ecole %}

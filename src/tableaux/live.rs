@@ -635,7 +635,8 @@ async fn verifier(state: &AppState, qui: &Qui, tableau: i64) -> Result<(), Coupu
         let essai = crate::essai::fin(&state.db, qui.user).await?;
         super::trouver(&state.db, qui.user, tableau).await?;
         AppResult::Ok(
-            !coupes.contains(&"tableaux") && !crate::essai::termine(essai, crate::time::now()),
+            !coupes.contains(&"tableaux")
+                && !crate::essai::termine(state.config.stripe.is_some(), essai, crate::time::now()),
         )
     };
     match permis.await {

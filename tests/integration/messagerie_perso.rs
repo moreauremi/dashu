@@ -445,7 +445,10 @@ async fn retirer_son_accord_quitte_les_groupes_et_ferme_les_conversations() {
 
 #[tokio::test]
 async fn l_app_demande_l_accord_meme_en_lecture_seule() {
-    let app = sans_reponse(personnels().await, PLUS_TARD).await;
+    let app = sans_reponse(personnels().await, PLUS_TARD)
+        .await
+        .avec_paiement()
+        .await;
     let (acces, _) = telephone(&app, BOB).await;
     executer(
         &app,
