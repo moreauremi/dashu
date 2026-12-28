@@ -358,6 +358,12 @@ async fn acces(state: &AppState, user: i64, conversation: i64) -> AppResult<Acce
     .ok_or(AppError::NotFound)
 }
 
+/// La personne est-elle encore dans cette conversation (membre actif) ? Pour un lien « Retour » : après avoir quitté
+/// un groupe, la conversation ne s'ouvre plus.
+pub async fn est_membre(state: &AppState, user: i64, conversation: i64) -> bool {
+    acces(state, user, conversation).await.is_ok()
+}
+
 /// Peut-on écrire ici ? Toujours dans un groupe ; à deux, si l'autre est
 /// encore là, pas suspendu, a toujours donné son accord ([`accord`]), et
 /// qu'aucun des deux n'a bloqué l'autre. Vaut

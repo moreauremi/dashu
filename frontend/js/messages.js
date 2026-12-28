@@ -577,11 +577,11 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   function outils(m, quoi) {
     const plus = el(
       "button",
-      { class: "icon-btn msg-plus", type: "button", "aria-haspopup": "dialog", "aria-label": `Actions sur ${quoi}, ${heure(m.at)}`, onclick: (e) => actions(m, e.currentTarget) },
+      { class: "icon-btn msg-plus", type: "button", "data-outil": "plus", "data-message": m.id, "aria-haspopup": "dialog", "aria-label": `Actions sur ${quoi}, ${heure(m.at)}`, onclick: (e) => actions(m, e.currentTarget) },
       $('[data-ic="more"]').content.cloneNode(true),
     );
     const geste = (texte, faire, haspopup) =>
-      el("button", { class: "msg-outil", type: "button", "aria-haspopup": haspopup, "aria-label": `${texte}, ${quoi}`, onclick: faire }, texte);
+      el("button", { class: "msg-outil", type: "button", tabindex: -1, "data-outil": texte, "data-message": m.id, "aria-haspopup": haspopup, "aria-label": `${texte}, ${quoi}`, onclick: faire }, texte);
     return el(
       "div",
       { class: "msg-outils" },
@@ -629,9 +629,11 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** Le premier message pas lu à l'ouverture : le trait « Nouveaux messages » est posé avant lui, jusqu'à la sortie.
       Lu avant de marquer lu. Plus de non lus que de messages chargés : avant le plus ancien chargé, « Messages plus anciens » donne la suite. */
   let traitAvant = 0;
+  /** Ce que j'avais lu à l'ouverture : le trait se recalcule avec lui quand des messages plus anciens arrivent. */
+  const luOuverture = conv?.members.find((m) => m.id === moi)?.read ?? 0;
   function chercherTrait() {
-    const lu = conv.members.find((m) => m.id === moi)?.read ?? 0;
-    const premier = conv.messages.find((m) => m.id > lu && m.author?.id !== moi && !m.event);
+    const lu = luOuverture;
+    const premier = conv.messages.find((m) => m.id > lu && m.author?.id !== moi && !m.event && !m.deleted);
     // Rien de lu avant lui : le trait ne dirait rien.
     const avant = premier && (conv.more || conv.messages.some((m) => m.id < premier.id && !m.event));
     traitAvant = avant ? premier.id : 0;
@@ -639,7 +641,9 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   function rendreMessages() {
     // Le fil est redessiné : au clavier, le focus retrouve son message.
-    const foyer = ol.contains(document.activeElement) && document.activeElement.closest("li[id]")?.id;
+    const actif = document.activeElement;
+    const foyer = ol.contains(actif) && actif.closest("li[id]")?.id;
+    const outilActif = actif?.dataset?.outil;
     const noeuds = [];
     let avant = null;
     for (const m of conv.messages) {
@@ -654,7 +658,13 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     rendreAttente();
     rendreLu();
     chargerCartes();
-    if (foyer) document.getElementById(foyer)?.querySelector(".msg-plus")?.focus({ preventScroll: true });
+    if (foyer) document.getElementById(foyer)?.querySelector(outilActif ? `[data-outil="${outilActif}"]` : ".msg-plus")?.focus({ preventScroll: true });
+    // Une feuille ouverte sur un bouton qui vient d'être redessiné : elle se repose contre le nouveau.
+    const ouverte_ = $("[data-actions]");
+    if (ouverte_.open && ancreFeuille?.dataset.outil) {
+      ancreFeuille = boutonDe(ancreFeuille) || ancreFeuille;
+      placer(ouverte_, ancreFeuille);
+    }
   }
 
   function ligneAttente(e) {
@@ -803,6 +813,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const depuisLeBas = defile.scrollHeight - defile.scrollTop;
     conv.messages = [...page.messages, ...conv.messages];
     conv.more = page.more;
+    chercherTrait();
     rendreMessages();
     defile.scrollTop = defile.scrollHeight - depuisLeBas;
   }
@@ -892,6 +903,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** « + » dans le champ : on cherche une note, une tâche ou un fichier ; son lien simple s'ajoute au message (qui reste du texte). */
   function joindre(ancre) {
     const d = $("[data-actions]");
+    d.setAttribute("aria-label", "Joindre une note, une tâche ou un fichier");
     const q = el("input", { type: "search", name: "q", autocomplete: "off", spellcheck: "false", placeholder: "Titre d'une note, d'une tâche, d'un fichier", "aria-label": "Chercher ce qu'il faut joindre" });
     const etat = el("p", { class: "msg-note", role: "status" });
     const resultats = el("div", { class: "msg-gens", role: "group", "aria-label": "Résultats" });
@@ -1004,16 +1016,19 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   const espaces = () => [...($("template[data-espaces]")?.content.children ?? [])];
 
   /** Un POST de formulaire sur une route du site : le texte part dans le corps, jamais dans l'adresse.
-      Un succès est une redirection (non suivie) ; le reste vaut refus. */
+      Rend le code : 303 (redirection non suivie) ou 2xx est un succès ; 401, session finie. */
   async function posterFormulaire(chemin, champs) {
     const r = await fetch(chemin, {
       method: "POST",
-      headers: { ...entetes, "Content-Type": "application/x-www-form-urlencoded" },
+      // HX-Request : une session finie répond 401, pas une redirection qu'on prendrait pour un succès.
+      // X-Message-Local : l'écran dit lui-même « ajouté » ; le serveur ne garde pas le même message pour la page suivante.
+      headers: { ...entetes, "Content-Type": "application/x-www-form-urlencoded", "HX-Request": "true", "X-Message-Local": "1" },
       body: new URLSearchParams(champs),
       redirect: "manual",
       signal: fin.signal,
     });
-    return r.type === "opaqueredirect" || r.ok;
+    // Le code reçu ; une redirection (non suivie) est le succès de ces formulaires.
+    return r.type === "opaqueredirect" ? 303 : r.status;
   }
 
   /** La feuille « En faire une tâche » / « Mettre à l'agenda » : le texte du message (copié : il reste si le message est effacé), modifiable, une date, un espace.
@@ -1027,32 +1042,62 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const espace = el("select", { name: "space_id" }, ...espaces().map((o) => o.cloneNode(true)));
     const erreur = el("p", { class: "msg-erreur", role: "alert" });
     const ligneChamp = (nom, champ) => el("label", { class: "ios-row" }, el("span", { class: "ios-n" }, nom), champ);
+    const ajouter = el("button", { class: "ios-row ios-centre", type: "submit" }, "Ajouter");
+    // Un espace autre que Perso : ce que les autres en verront.
+    const perso = espace.value;
+    const visible = el("p", { class: "msg-note", role: "status" });
+    const direVisible = () => {
+      visible.textContent = espace.value === perso ? "" : tache ? "Les membres de cet espace la verront." : "Seul toi le verras.";
+    };
+    espace.addEventListener("change", direVisible);
     const envoyer = async (e) => {
       e.preventDefault();
       erreur.textContent = "";
-      const commun = { title: titre.value, space_id: espace.value };
+      const intitule = titre.value.trim();
+      if (!intitule) {
+        erreur.textContent = "Écris un texte.";
+        titre.focus();
+        return;
+      }
+      const commun = { title: intitule, space_id: espace.value };
       let champs = { ...commun, due_date: date.value, next: `/messages/${ouverte}` };
       if (!tache) {
         // Une heure donnée : une heure de durée (au plus jusqu'à 23 h 59) ; sinon toute la journée.
         const [h, min] = heure.value.split(":").map(Number);
+        if (heure.value && h * 60 + min >= 23 * 60 + 59) {
+          erreur.textContent = "Choisis une heure avant 23 h 59.";
+          return;
+        }
         const finMin = Math.min(h * 60 + min + 60, 23 * 60 + 59);
         const finHeure = `${String(Math.floor(finMin / 60)).padStart(2, "0")}:${String(finMin % 60).padStart(2, "0")}`;
         champs = { ...commun, date: date.value, ...(heure.value ? { start: heure.value, end: finHeure } : { all_day: "1" }) };
       }
-      let ok;
+      // Un second toucher ne crée pas un doublon ; le bouton revient si ça n'a pas marché.
+      ajouter.disabled = true;
+      let statut;
       try {
-        ok = await posterFormulaire(tache ? "/tasks/quick" : "/calendar/events", champs);
+        statut = await posterFormulaire(tache ? "/tasks/quick" : "/calendar/events", champs);
       } catch {
         if (!fin.signal.aborted) erreur.textContent = "Pas de réseau : réessaie.";
+        ajouter.disabled = false;
         return;
       }
-      if (!ok) {
-        erreur.textContent = tache ? "Revois la date." : "Revois le jour et l'heure.";
+      if (statut !== 303 && !(statut >= 200 && statut < 300)) {
+        erreur.textContent =
+          statut === 401
+            ? "Ta session est terminée : reconnecte-toi."
+            : statut === 400 || statut === 422
+              ? tache
+                ? "Revois la date."
+                : "Revois le jour et l'heure."
+              : "Ça n'a pas marché : réessaie.";
+        ajouter.disabled = false;
         return;
       }
       d.close();
       dire(tache ? "Tâche ajoutée." : "Ajouté à l'agenda.", "ok");
     };
+    d.setAttribute("aria-label", tache ? "En faire une tâche" : "Mettre à l'agenda");
     feuille(
       d,
       ancre,
@@ -1064,10 +1109,12 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         ligneChamp(tache ? "Pour le (facultatif)" : "Le", date),
         !tache && ligneChamp("À (facultatif)", heure),
         ligneChamp("Espace", espace),
+        visible,
         erreur,
-        el("button", { class: "ios-row ios-centre", type: "submit" }, "Ajouter"),
+        ajouter,
       ),
     );
+    titre.focus({ preventScroll: true });
   }
 
   const rangee = (texte, faire, danger) =>
@@ -1105,7 +1152,11 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     dialog.style.left = `${Math.max(8, Math.min(r.left, innerWidth - taille.width - 8)) / zoom}px`;
   }
 
+  /** Le bouton qui a ouvert la feuille d'un message ; retrouvé par son message (#m<id>) si le fil a été redessiné depuis. */
+  let ancreFeuille = null;
+  const boutonDe = (a) => (!a?.dataset.outil || a.isConnected ? a : document.querySelector(`#m${a.dataset.message} [data-outil="${a.dataset.outil}"]`));
   function feuille(dialog, ancre, ...groupes) {
+    ancreFeuille = ancre;
     dialog.removeAttribute("style");
     const fermer = el("button", { class: "ios-row sheet-cancel", type: "button", onclick: () => dialog.close() }, "Fermer");
     dialog.replaceChildren(...groupes.filter(Boolean), groupe(fermer));
@@ -1117,6 +1168,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** `reactions` : seulement les six réactions (le bouton « Réagir »). */
   function actions(m, ancre, reactions) {
     const d = $("[data-actions]");
+    d.setAttribute("aria-label", "Actions sur le message");
     const mien = m.author?.id === moi;
     const ouvert = conv.state === "open";
     const puis = (faire) => () => {
@@ -1225,6 +1277,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     modeGroupe = true;
     reglerFeuille();
     chercher();
+    choix.elements.q.focus();
   });
   /** Titre, aide, ligne « Créer un groupe » et « Continuer » selon le mode. */
   function reglerFeuille() {
@@ -1294,7 +1347,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** Quand la demande est la seule suite : ni liste vide, ni « Continuer » qui refuserait. */
   function continuerOuDemander() {
     const seule = demandeSeule(coches.size, !$("[data-demander]").hidden);
-    $("[data-gens]").hidden = seule && !$("[data-gens] input");
+    $("[data-gens]").hidden = seule && !$("[data-gens] :is(input, button)");
     choix.querySelector("[type=submit]").hidden = seule || !modeGroupe;
   }
   ecouter($("[data-demander-envoi]"), "click", async () => {
@@ -1316,12 +1369,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const users = [...coches.keys()];
     const erreur = $("[data-choix-erreur]");
     if (demandeSeule(users.length, !$("[data-demander]").hidden)) return $("[data-demander-envoi]").click();
-    // Entrée dans le champ : s'il ne reste qu'une personne, c'est elle.
-    if (!modeGroupe) {
-      const seules = choix.querySelectorAll("[data-gens] button");
-      if (seules.length === 1) seules[0].click();
-      return;
-    }
+    // Une personne se touche : Entrée n'ouvre rien tout seul (ce pourrait être la mauvaise).
+    if (!modeGroupe) return;
     if (!users.length) {
       erreur.textContent = "Choisis au moins une personne.";
       return;
@@ -1462,6 +1511,10 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     }
     for (const b of tous("[data-infos]")) ecouter(b, "click", options);
     ecouter($("[data-anciens]"), "click", plusAnciens);
+    // Le fil a été redessiné pendant que la feuille était ouverte : à sa fermeture, le focus retrouve le bouton d'origine.
+    ecouter($("[data-actions]"), "close", () => {
+      if (document.activeElement === document.body) boutonDe(ancreFeuille)?.focus({ preventScroll: true });
+    });
     ecouter($("[data-bas]"), "click", descendre);
     ecouter($("[data-cite-fermer]"), "click", () => preparer(null));
     // Le fil rétrécit quand la citation s'ouvre ou que le champ grandit : qui lisait le bas y reste.

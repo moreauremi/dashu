@@ -10,7 +10,7 @@
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::{Duration, NaiveDate, NaiveTime, Timelike};
 use serde::Deserialize;
@@ -298,6 +298,7 @@ async fn invalid(
 pub async fn create(
     ctx: Ctx,
     State(state): State<AppState>,
+    headers: HeaderMap,
     axum::Form(form): axum::Form<EventForm>,
 ) -> AppResult<Response> {
     let valid = match validate(&ctx, &form) {
@@ -305,8 +306,11 @@ pub async fn create(
         Err(refus) => return invalid(ctx, &state, None, form, refus).await,
     };
     insert(&state, ctx.user.id, &valid, form.google.is_some()).await?;
-    ctx.flash_ok(format!("Événement « {} » ajouté", valid.title))
-        .await?;
+    // L'écran de Messages dit lui-même « ajouté » : le message gardé en session ressortirait en double à la page suivante.
+    if !headers.contains_key("x-message-local") {
+        ctx.flash_ok(format!("Événement « {} » ajouté", valid.title))
+            .await?;
+    }
     Ok(see_other(&calendar_url(&ctx, valid.space_id, valid.date)))
 }
 

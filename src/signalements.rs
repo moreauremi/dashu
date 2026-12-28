@@ -690,13 +690,17 @@ pub struct Retour {
 }
 
 impl Retour {
-    fn vers(&self) -> (String, &'static str) {
-        match self
+    /// La conversation d'où l'on vient si on en est encore membre (on a pu la quitter depuis) ; sinon, le suivi.
+    async fn vers(&self, state: &AppState, user: i64) -> (String, &'static str) {
+        let numero = self
             .conversation
             .as_deref()
             .and_then(|n| n.parse::<i64>().ok())
-        {
-            Some(n) if n > 0 => (format!("/messages/{n}"), "Retour à la conversation"),
+            .filter(|n| *n > 0);
+        match numero {
+            Some(n) if crate::messagerie::est_membre(state, user, n).await => {
+                (format!("/messages/{n}"), "Retour à la conversation")
+            }
             _ => (SUIVI.to_string(), "Retour aux signalements"),
         }
     }
@@ -712,7 +716,7 @@ pub async fn signaler_page(
     let cible = cible(&state, ctx.user.id, &genre, id).await?;
     let pour = destinataire(&state.db, ctx.user.id, &cible).await?;
     let sa_note = genre == "note" && cible.vise.is_none();
-    let (retour, retour_nom) = retour.vers();
+    let (retour, retour_nom) = retour.vers(&state, ctx.user.id).await;
     Ok(web::html(SignalerPage {
         retour,
         retour_nom,
@@ -900,7 +904,7 @@ pub async fn bloquer_page(
     Query(retour): Query<Retour>,
 ) -> AppResult<Response> {
     let (nom, communs) = avant_blocage(&state.db, ctx.user.id, id).await?;
-    let (retour, retour_nom) = retour.vers();
+    let (retour, retour_nom) = retour.vers(&state, ctx.user.id).await;
     Ok(web::html(BloquerPage {
         retour,
         retour_nom,
