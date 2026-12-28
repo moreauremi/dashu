@@ -429,27 +429,31 @@ pub(crate) async fn page(
         return Ok((etat, String::new()));
     }
     // L'auteur parti de l'espace n'y peut plus rien : on ne le nomme pas.
-    let (sql, la) = match element {
-        Element::Note(_) => (
+    let sql = match element {
+        Element::Note(_) => {
             "SELECT u.id, u.first_name, u.last_name, u.id = s.user_id
                FROM notes t JOIN spaces s ON s.id = t.space_id
                JOIN users u ON u.id IN (t.user_id, s.user_id)
-              WHERE t.id = ? AND u.id IN (SELECT user_id FROM space_access WHERE space_id = s.id)",
-            "la",
-        ),
-        Element::Fichier(_) => (
+              WHERE t.id = ? AND u.id IN (SELECT user_id FROM space_access WHERE space_id = s.id)"
+        }
+        Element::Fichier(_) => {
             "SELECT u.id, u.first_name, u.last_name, u.id = s.user_id
                FROM files t JOIN spaces s ON s.id = t.space_id
                JOIN users u ON u.id IN (t.user_id, s.user_id)
-              WHERE t.id = ? AND u.id IN (SELECT user_id FROM space_access WHERE space_id = s.id)",
-            "le",
-        ),
+              WHERE t.id = ? AND u.id IN (SELECT user_id FROM space_access WHERE space_id = s.id)"
+        }
     };
     let personnes: Vec<(i64, String, String, bool)> =
         sqlx::query_as(sql).bind(element.id()).fetch_all(db).await?;
+    // Le prénom suffit ; le nom entier si l'auteur et le propriétaire ont le même.
+    let meme = personnes.len() == 2 && personnes[0].1 == personnes[1].1;
     let (mut auteur, mut proprietaire) = (None, String::new());
     for (id, prenom, nom, chez_lui) in personnes {
-        let nom = nom_du_compte(db, id, &prenom, &nom).await?;
+        let nom = if prenom.is_empty() || meme {
+            nom_du_compte(db, id, &prenom, &nom).await?
+        } else {
+            prenom
+        };
         if chez_lui {
             proprietaire = nom;
         } else {
@@ -457,12 +461,10 @@ pub(crate) async fn page(
         }
     }
     let qui = match auteur {
-        Some(auteur) => {
-            format!("Seul son auteur ({auteur}) ou le propriétaire de l'espace ({proprietaire})")
-        }
-        None => format!("Seul le propriétaire de l'espace ({proprietaire})"),
+        Some(auteur) => format!("{auteur} ou {proprietaire}"),
+        None => proprietaire,
     };
-    Ok((etat, format!("{qui} peut {la} modifier.")))
+    Ok((etat, format!("Modifiable seulement par {qui}.")))
 }
 
 #[derive(Deserialize)]
