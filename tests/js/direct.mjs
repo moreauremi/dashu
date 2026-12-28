@@ -225,6 +225,11 @@ function confier(version, last) {
   assert.deepEqual(confier(avant, [insertion("c", 2)]).steps, []);
   // Illisible : rien non plus.
   assert.deepEqual(confier(avant, [{ stepType: "inconnu" }]).steps, []);
+  // Claude a remplacé le passage : les mots sont remis à cet endroit.
+  recevoir([insertion("Une phrase", 1)], "autre");
+  const claude = serveur.etapes.length;
+  recevoir([{ ...insertion("Résumé", 1), to: 11 }], "ailleurs-9");
+  assert.equal(confier(claude, [insertion("c", 4), insertion("d", 5)]).doc.trim(), "cdRésumé");
   p.live.close();
 }
 
@@ -679,6 +684,42 @@ const rejouer = (md) => serveur.etapes.reduce((doc, e) => Step.fromJSON(schema, 
   assert.ok(p.vue.state.doc.textContent.includes("deux mots"), p.vue.state.doc.textContent);
   assert.equal(rejouer(md), p.vue.state.doc.textContent, "la même chose chez les autres");
   assert.equal(p.live.unsaved(), false);
+  p.live.close();
+}
+{
+  // Une note longue réécrite en entier : les mots de chaque bloc se lisent une fois, pas à chaque comparaison.
+  const longue = (mot) => docDe(Array.from({ length: 300 }, (_, i) => `${mot}${i} ${mot}${i + 1000}`).join("\n\n"));
+  const [vieux, neuf] = [longue("avant"), longue("apres")];
+  const { textBetween } = Object.getPrototypeOf(vieux);
+  let lectures = 0;
+  Object.getPrototypeOf(vieux).textBetween = function (...args) {
+    lectures += 1;
+    return textBetween.apply(this, args);
+  };
+  const tr = rejoindre(EditorState.create({ doc: vieux }), neuf);
+  Object.getPrototypeOf(vieux).textBetween = textBetween;
+  assert.equal(tr.doc.textContent, neuf.textContent);
+  assert.ok(lectures <= 3000, `${lectures} lectures`);
+}
+{
+  // Le texte de Claude contient déjà les lettres tapées : elles sont remises quand même, le curseur au même endroit,
+  // jamais au milieu d'un emoji.
+  sansEcouteurs();
+  const p = ouvrir({ md: "Début.\n\nUne phrase.\n\nFin." });
+  const { TextSelection } = await import("prosemirror-state");
+  const aller = (pos) => p.vue.dispatch(p.vue.state.tr.setSelection(TextSelection.create(p.vue.state.doc, pos)));
+  const taper = (texte) => [...texte].forEach((c) => p.vue.dispatch(p.vue.state.tr.insertText(c)));
+  aller(8 + 1 + "Une".length);
+  ecrireAilleurs("Un chat.", {
+    pendant: () => {
+      taper("chat😀s");
+      aller(p.vue.state.selection.head - 1);
+    },
+  });
+  taper("!");
+  for (let i = 0; i < 8; i += 1) mock.timers.tick(1000);
+  assert.ok(p.vue.state.doc.textContent.includes("chat😀!s"), p.vue.state.doc.textContent);
+  assert.ok(p.vue.state.doc.textContent.includes("Un chat."), p.vue.state.doc.textContent);
   p.live.close();
 }
 for (const suite of ["", " et la suite"]) {
