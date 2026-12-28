@@ -329,7 +329,13 @@ function initEditor() {
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  // Échap pendant que la note se prépare : elle ne prend pas le curseur, sinon le raccourci suivant (« ? ») s'y écrirait.
+  let echap = false;
+  const onEchap = (event) => (echap ||= event.key === "Escape");
+  document.addEventListener("keydown", onEchap);
+
   function createView(state) {
+    document.removeEventListener("keydown", onEchap);
     // Le rendu fait par le serveur (affiché en attendant) laisse la place à
     // l'éditeur.
     host.replaceChildren();
@@ -382,7 +388,7 @@ function initEditor() {
     montrerNom();
     // Note vide : on commence par le titre, sinon (et pour une note neuve)
     // directement dans le texte ; en lecture (téléphone), le clavier ne s'ouvre pas.
-    if (pont || !mobile.editing()) return view;
+    if (pont || echap || !mobile.editing()) return view;
     if (title && !title.value && !neuve && !textarea.value.trim()) title.focus();
     else view.focus();
     // Après `ready` : le direct ne connaît la vue qu'une fois celle-ci rendue.
@@ -609,6 +615,7 @@ function initEditor() {
     naissance?.fin();
     live?.close();
     live = null;
+    document.removeEventListener("keydown", onEchap);
     document.removeEventListener("visibilitychange", onHide);
     window.removeEventListener("pagehide", beacon);
     window.removeEventListener("beforeunload", onUnload);

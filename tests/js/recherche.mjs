@@ -155,15 +155,23 @@ try {
   await p.keyboard.press("Escape");
   // Une commande sans suite, sur la page d'une note : écrite aussi, jamais lancée.
   const note = await s.api("POST", "/notes", { space: "perso", title: "Aide : une note", body_md: "texte" });
+  // Échap avant que la note soit prête (réponse retardée) : elle ne prend pas le curseur, et « ? » ne s'y écrit pas.
+  await p.routeWebSocket(/\/live/, (page) => {
+    page.connectToServer().onMessage((message) => setTimeout(() => page.send(message), 500));
+  });
   await p.goto(`${s.base}/notes/${note.id}`);
   await p.keyboard.press("Escape");
+  await p.waitForSelector("#editor .ProseMirror");
+  assert.equal(await p.evaluate(() => !!document.activeElement.closest("#editor")), false, "la note ne reprend pas le curseur");
   await p.keyboard.press("?");
   await p.fill("#aide-q", "epingler");
   await p.locator("#aide .aide-cmd", { hasText: "/épingler" }).click();
   await p.waitForFunction(() => document.querySelector("#cmdbar[open]"));
   assert.equal(await p.inputValue(champ), "/épingler ");
   await p.waitForTimeout(500);
-  assert.equal((await s.api("GET", `/notes/${note.id}`)).pinned, false, "pas épinglée : il faut valider");
+  const relue = await s.api("GET", `/notes/${note.id}`);
+  assert.equal(relue.pinned, false, "pas épinglée : il faut valider");
+  assert.equal(relue.body_md, "texte", "rien d'écrit dans la note");
   await p.keyboard.press("Escape");
   await p.goto(`${s.base}/e/perso/tasks`);
   // Le focus revient où il était : au lien du menu qui l'a ouverte (Entrée).
