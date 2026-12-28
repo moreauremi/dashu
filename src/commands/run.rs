@@ -350,17 +350,17 @@ async fn note(
         Action::Tag => {
             let name = notes::normalize_tag(arg);
             if name.is_empty() {
-                return Err(refuse("Il manque le nom du tag."));
+                return Err(refuse("Il manque le nom de l'étiquette."));
             }
             notes::attach_tag(db, user, id, &name).await?;
-            format!("Tag « {name} » ajouté")
+            format!("Étiquette « {name} » ajoutée")
         }
         Action::Untag => {
             let tags = notes::tags_of(db, user, id).await?;
-            let tag = find_by_title(&tags, |t| t.name.as_str(), arg, "Aucun tag de cette note")
+            let tag = find_by_title(&tags, |t| t.name.as_str(), arg, "Aucune étiquette de cette note")
                 .map_err(refuse)?;
             notes::detach_tag(db, user, id, tag.id).await?;
-            format!("Tag « {} » retiré", tag.name)
+            format!("Étiquette « {} » retirée", tag.name)
         }
         _ => {
             if notes::toggle_pinned(db, user, id).await? {

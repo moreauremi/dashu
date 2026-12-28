@@ -6125,7 +6125,7 @@ input.note-title[type="text"],
 }
 
 .tag-add input {
-  width: 160px;
+  width: 13.5em;
   height: 24px;
   padding: 0 8px;
   border-color: transparent;
