@@ -23,7 +23,7 @@
   </div>
 </header>
 
-<p class="muted files-hint">{% if shell.active.is_overview() %}Ce qui a été supprimé dans tous tes espaces.{% else %}Ce qui a été supprimé dans {{ shell.active.name }}.{% endif %} Chaque élément reste {{ keep_days }} jours (Réglages › Données), puis s'efface tout seul, fichiers du serveur compris. Dans un espace partagé, la corbeille est commune à ses membres et suit la durée de son propriétaire.</p>
+<p class="muted files-hint">{% if shell.active.mine %}Chaque élément reste {{ keep_days }} jours, puis s'efface.{% else %}Le propriétaire de l'espace choisit quand chaque élément s'efface.{% endif %}</p>
 
 <nav class="chips" aria-label="Filtrer par sorte">
   {% for filter in filters %}
@@ -31,11 +31,11 @@
   {% endfor %}
 </nav>
 
-<section class="card trash-card" aria-labelledby="trash-title">
-  <header class="card-head"><h2 id="trash-title">Éléments</h2><span class="chip-count">{{ rows.len() }}</span></header>
+<section class="card trash-card"{% if rows.is_empty() %} aria-label="Éléments"{% else %} aria-labelledby="trash-title"{% endif %}>
+  {% if !rows.is_empty() %}<header class="card-head"><h2 id="trash-title">Éléments</h2><span class="chip-count">{{ rows.len() }}</span></header>{% endif %}
   <div class="trash-body">
     {% if rows.is_empty() %}
-    <p class="empty-state is-compact">{{ crate::assets::icon("trash")|safe }}<span>La corbeille est vide : ce que tu y mets reste restaurable {{ keep_days }} jours.</span></p>
+    <p class="empty-state is-compact">{{ crate::assets::icon("trash")|safe }}<span>La corbeille est vide.</span></p>
     {% else %}
     <ul class="sources trash-list" role="list">
       {% for row in rows %}

@@ -250,7 +250,7 @@ async fn les_filtres_et_la_recherche() {
 
     let page = alice.get("/files?type=notes").await.body;
     assert_eq!(lignes(&page), [format!("/notes/{piege}")]);
-    assert!(page.contains("1 élément dans École\u{a0}: 1 note"));
+    assert!(page.contains("1 note dans École"));
     let page = alice.get("/files?type=fichiers").await.body;
     assert_eq!(lignes(&page).len(), 9);
     // Un filtre garde la recherche, et la recherche garde le filtre.
@@ -260,7 +260,7 @@ async fn les_filtres_et_la_recherche() {
 
     // Le texte des notes se cherche ; le mot trouvé est surligné, le reste échappé.
     let page = alice.get("/files?q=routage").await.body;
-    assert!(page.contains("1 résultat dans École\u{a0}: 1 note"));
+    assert!(page.contains("1 note dans École"));
     let ligne = between(&page, &format!("href=\"/notes/{piege}\""), "</li>").unwrap();
     assert!(ligne.matches("<mark>").count() >= 2, "{ligne}");
     assert!(!page.contains("<script>alert") && !ligne.contains("<b>"));
