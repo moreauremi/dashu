@@ -661,7 +661,7 @@ import { mentions } from "./mentions.js";
         d.inconnu = !erreur.refus;
       }
       garderDons();
-      if (conv) rendreMessages();
+      if (conv) rendreEnGardantLaPlace();
       donne = true;
     }
     donEnCours = false;
@@ -1174,7 +1174,7 @@ import { mentions } from "./mentions.js";
             "span",
             { class: "msg-donner" },
             el("button", { class: "btn msg-donner-bouton", type: "button", "aria-pressed": String(accesChoisis.has(a.href)), onclick: basculer(a.href) }, "Donner accès à cette conversation"),
-            el("span", { class: "msg-donner-dit" }, `Chaque membre pourra le lire et le télécharger, avec ses changements à venir.${a.href.startsWith("/notes/") ? " Ses images et ses fichiers ne seront pas montrés." : ""}`),
+            el("span", { class: "msg-donner-dit" }, a.href.startsWith("/notes/") ? "Chaque membre pourra la lire, avec ses changements à venir. Ses images et ses fichiers ne seront pas montrés." : "Chaque membre pourra le lire et le télécharger, avec ses changements à venir."),
           ),
       ]).filter(Boolean),
     );

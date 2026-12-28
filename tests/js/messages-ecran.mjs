@@ -979,7 +979,7 @@ try {
     assert.match(dit, /Bruno ne peut pas ouvrir cette note/);
     assert.match(dit, /Bruno ne peut pas ouvrir ce fichier/);
     const phrases = await ordi.locator(".msg-donner-dit").allInnerTexts();
-    assert.equal(phrases[0], "Chaque membre pourra le lire et le télécharger, avec ses changements à venir. Ses images et ses fichiers ne seront pas montrés.");
+    assert.equal(phrases[0], "Chaque membre pourra la lire, avec ses changements à venir. Ses images et ses fichiers ne seront pas montrés.");
     assert.equal(phrases[1], "Chaque membre pourra le lire et le télécharger, avec ses changements à venir.");
     const marque = (b) => b.getAttribute("aria-pressed");
     assert.equal(await marque(donner.first()), "false", "rien n'est donné sans le geste");
