@@ -493,17 +493,15 @@ try {
   await doigt.context().close();
 
   // Étape B, 7 : cartes dans le fil, avertissement avant l'envoi, « Joindre », barre qui ne recouvre ni l'heure ni le nom.
-  const poster = (p, chemin, corps) =>
-    p.evaluate(
-      async ([chemin, corps]) => {
-        const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
-        const r = await fetch(chemin, { method: "POST", headers: { ...entetes, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
-        if (!r.ok) throw new Error(`${chemin} : ${r.status}`);
-        return r.json();
-      },
-      [chemin, corps],
-    );
-  const note = await poster(ordi, "/notes", { title: "Compte rendu <b>du jeudi</b>", body_md: "x", space: "perso" });
+  // Une note vide (créée comme le bouton « Note rapide », qui mène à l'éditeur), puis son titre.
+  const note = {
+    id: await ordi.evaluate(async () => {
+      const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+      const r = await fetch("/notes", { method: "POST", headers: entetes });
+      return Number(/\/notes\/(\d+)/.exec(r.url)[1]);
+    }),
+  };
+  sql(s.dir, `UPDATE notes SET title = 'Compte rendu <b>du jeudi</b>', body_md = 'x' WHERE id = ${note.id};`);
   const adresseNote = `${s.base}/notes/${note.id}`;
   const lienTache = `${s.base}/tasks/999999`;
   const semerTextes = (...textes) =>
