@@ -8689,6 +8689,34 @@ input.note-title[type="text"],
   font: 400 14px/20px var(--font-ui);
 }
 
+/* Rail ouvert : la barre se resserre et « Relire » garde son icône (son nom reste pour le lecteur d'écran). */
+@media (min-width: 861px) {
+  .cal-head {
+    container: cal-tete / inline-size;
+  }
+
+  @container cal-tete (max-width: 890px) {
+    .cal-head > .toolbar {
+      column-gap: 8px;
+    }
+
+    .cal-head > .toolbar .btn {
+      position: relative;
+      padding: 0 12px;
+    }
+
+    .cal-head > .toolbar > form > .btn {
+      width: var(--control);
+      padding: 0;
+    }
+
+    .cal-head > .toolbar > form > .btn > span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -9290,16 +9318,21 @@ html:has(.cal-rendre) {
     display: none;
   }
 
-  /* Premier jour de la grille : l'aile dépasse sur la colonne des heures (z-index 3). */
-  .cal-hours + .cal-col > .nowline {
+  /* L'heure va dans la colonne des heures, quel que soit le jour : placée depuis .cal-scroll, à la hauteur du trait
+     (ni le jour ni le trait ne sont positionnés). Au-dessus de cette colonne (z-index 3), comme l'aile du premier jour. */
+  .cal-col.is-today,
+  .cal-col > .nowline {
+    position: static;
+  }
+
+  .cal-col > .nowline {
     z-index: 3;
   }
 
   .nowline > .aile {
     position: absolute;
-    top: -12px;
-    left: -12px;
     display: block;
+    margin: -12px 0 0 -12px;
     width: 22px;
     height: 22px;
     filter: drop-shadow(0 0 1.5px var(--bg)) drop-shadow(0 0 1.5px var(--bg));
@@ -9307,15 +9340,16 @@ html:has(.cal-rendre) {
 
   .nowline > .nowline-h {
     position: absolute;
-    top: -18px;
-    right: 4px;
+    left: 0;
     display: block;
-    padding: 0 3px;
-    border-radius: 3px;
-    background: color-mix(in oklab, var(--bg) 80%, transparent);
+    width: calc(var(--gutter) - 1px);
+    margin-top: -8px;
+    padding-right: 12px;
+    background: var(--surface);
     color: var(--accent-g);
     font: 600 11px/14px var(--font-ui);
     font-variant-numeric: tabular-nums;
+    text-align: right;
   }}
 
 .cal-empty,
@@ -18037,6 +18071,11 @@ html {
   /* Le « + » reste à droite quand « Aujourd'hui » n'est pas là. */
   .bar-cal > .gbtn-big {
     margin-left: auto;
+  }
+
+  .bar-cal > .gbtn-txt {
+    height: 48px;
+    border-radius: 24px;
   }
 
   /* « Aujourd'hui », « Groupe » et « + » : une ligne, même à la plus grande taille. */
