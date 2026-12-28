@@ -34,7 +34,7 @@
 <div class="msg" data-msg data-moi="{{ moi }}" data-conversation="{{ conversation }}" data-reactions="{{ reactions }}" data-liste="{{ liste }}" data-demandes="{{ demandes }}" data-ouverte="{{ ouverte }}">
   <section class="msg-liste ios-page" aria-label="Conversations">
     <div data-conversations></div>
-    <div class="empty-state" data-aucune hidden>{% let hublot_pose = false %}{% include "_hublot.html" %}<p>Aucune conversation pour l'instant. {% if ecole %}Écris à quelqu'un de ton école.{% else %}Écris à une personne avec qui tu partages un espace, ou envoie une demande avec son @nom.{% endif %}</p></div>
+    <div class="empty-state" data-aucune hidden>{% let hublot_pose = false %}{% include "_hublot.html" %}<p>Aucune conversation pour l'instant. {% if ecole %}Écris à quelqu'un de ton école.{% else %}Écris à une personne avec qui tu partages un espace, ou envoie une demande avec son @nom.{% endif %}</p><button class="btn btn-primary" type="button" data-nouveau>{{ crate::assets::icon("plus")|safe }}<span>Nouvelle conversation</span></button></div>
   </section>
 
   {% if conversation == 0 %}
@@ -80,7 +80,7 @@
         <button class="ios-row" type="button" data-demander-envoi><span class="ios-n"></span></button>
         <p class="hint msg-aide">La personne verra ton nom et ton @nom, rien d'autre.</p>
       </div>
-      <label class="ios-row" data-groupe hidden><span class="ios-n">Nom du groupe</span><input type="text" name="titre" maxlength="60" autocomplete="off" placeholder="Projet web"></label>
+      <label class="ios-row" data-groupe hidden><span class="ios-n">Nom du groupe</span><input type="text" name="titre" maxlength="60" autocomplete="off" placeholder="Repas du 31"></label>
       <p class="msg-erreur" role="alert" data-choix-erreur></p>
       <button class="ios-row ios-centre" type="submit">Continuer</button>
     </form>

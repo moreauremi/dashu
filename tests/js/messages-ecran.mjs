@@ -82,6 +82,16 @@ try {
   let n = 0;
   const ecrire = (p, text, c = id) => api(p, "POST", `/conversations/${c}/messages`, { text, key: `essai-ecran-${n++}`, reply_to: null });
 
+  // Défauts 13 et 17 : sans conversation, la première action est sous la phrase et la droite ne dit rien ; l'exemple du groupe est « Repas du 31 ».
+  const carla0 = await entrer(CARLA, { viewport: { width: 1440, height: 900 } });
+  await carla0.goto(`${s.base}/messages`);
+  await carla0.locator("[data-aucune]").waitFor({ state: "visible" });
+  assert.ok(await carla0.locator("[data-aucune] [data-nouveau]").isVisible(), "bouton « Nouvelle conversation » sous la phrase");
+  assert.ok(!(await carla0.locator(".msg-choisir").isVisible()), "« Choisis une conversation » caché");
+  await carla0.locator("[data-aucune] [data-nouveau]").click();
+  assert.equal(await carla0.locator("[data-choisir] input[name=titre]").getAttribute("placeholder"), "Repas du 31");
+  await carla0.context().close();
+
   // Défaut 1 : le texte caché des lecteurs d'écran sort du fil quand .msg-defile n'a pas de position, et la page
   // entière grandit avec les messages. Sa hauteur doit rester celle d'une conversation courte.
   const hauteur = () => ordi.evaluate(() => document.documentElement.scrollHeight);

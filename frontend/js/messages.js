@@ -289,7 +289,10 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       );
     }
     window.htmx?.process(bloc);
-    $("[data-aucune]").hidden = liste.length + received.length + sent.length > 0;
+    // Rien du tout : la première action sous la phrase, et pas de « Choisis une conversation » à droite.
+    const vide = liste.length + received.length + sent.length === 0;
+    $("[data-aucune]").hidden = !vide;
+    racine.querySelector(".msg-choisir")?.toggleAttribute("hidden", vide);
   }
 
   function pastille(n) {
