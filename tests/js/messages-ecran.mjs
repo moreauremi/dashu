@@ -1025,7 +1025,7 @@ try {
     await carteNote.click();
     await bruno.waitForURL(/\/messages\/acces\/notes\/\d+$/);
     assert.equal(await bruno.locator("h1").first().innerText(), "Programme du jeudi");
-    assert.match(await bruno.locator(".prose").innerText(), /couscous aux légumes/);
+    assert.match(await bruno.locator(".file-preview-doc").innerText(), /couscous aux légumes/);
     const sansAction = (n, f) =>
       bruno.evaluate(
         ([n, f]) => [`a[href="/notes/${n}"]`, `[href^="/notes/${n}/"]`, `[action^="/notes/${n}"]`, `a[href="/files/${f}"]`, `[href^="/files/${f}/"]`, `[action^="/files/${f}"]`, "[data-edit-toggle]"].filter((c) => document.querySelector(c)),
