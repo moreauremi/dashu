@@ -1002,7 +1002,9 @@ impl Live {
     pub(crate) fn partie_de(&self, note: i64, user: i64, envoi: &str) -> Option<(String, String)> {
         let lues = self.lues();
         let siennes = || {
-            let siennes = lues.iter().filter(|l| (l.note, l.user) == (note, user));
+            let siennes = lues
+                .iter()
+                .filter(move |l| (l.note, l.user) == (note, user));
             siennes.rev()
         };
         let derniere = siennes().find(|l| !l.complete)?;
@@ -1045,9 +1047,15 @@ impl Live {
             }
         }
         for _ in 0..POSE_ESSAIS {
-            let posee = match self.rooms().get_mut(&note) {
-                Some(room) if room.confier(None) => Arc::clone(&room.posee),
-                _ => return,
+            let posee = {
+                let mut rooms = self.rooms();
+                let Some(room) = rooms.get_mut(&note) else {
+                    return;
+                };
+                if !room.confier(None) {
+                    return;
+                }
+                Arc::clone(&room.posee)
             };
             let _ = tokio::time::timeout(POSE, posee.notified()).await;
         }

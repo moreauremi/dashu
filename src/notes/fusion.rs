@@ -228,7 +228,7 @@ fn mots(texte: &str) -> Vec<&str> {
     };
     let mut sortie = Vec::new();
     let mut debut = 0;
-    let mut avant = None;
+    let mut avant: Option<u8> = None;
     for (i, c) in texte.char_indices() {
         if avant.is_some_and(|g| g != genre(c) || g == 2) {
             sortie.push(&texte[debut..i]);
