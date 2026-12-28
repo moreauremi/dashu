@@ -19,7 +19,7 @@
       <select name="space" aria-label="Espace où inviter {{ p.nom }}">
         {% for (id, nom) in liste.espaces %}<option value="{{ id }}">{{ nom }}</option>{% endfor %}
       </select>
-      <button class="btn" type="submit">Inviter à un espace</button>
+      <button class="btn" type="submit" aria-label="Inviter {{ p.nom }} à un espace">Inviter</button>
     </form>
     {% endif %}
     {% if liste.messages %}

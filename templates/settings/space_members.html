@@ -39,17 +39,19 @@
         <span class="field-label">Inviter dans {% if members.is_empty() %}cet espace{% else %}ce groupe{% endif %}</span>
         <textarea name="membre" rows="3" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@nom ou adresse@exemple.fr" aria-describedby="invite-hint{% if !essai.message.is_empty() %} invite-bilan{% endif %}"{% if !essai.message.is_empty() && !a_nommer %} autofocus{% endif %}
                   hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">{{ essai.membre }}</textarea>
-        <span id="invite-hint" class="hint">Par @nom ou par adresse, une personne par ligne (60 au plus à la fois). Chacune doit déjà s'être connectée une fois, et accepte l'invitation depuis son Accueil.</span>
+        <span id="invite-hint" class="hint">Une personne par ligne.</span>
       </label>
-      <p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres ; seuls l'auteur et le créateur du groupe peuvent le supprimer.</p>
+      <p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres.</p>
       <div><button class="btn btn-primary" type="submit">Inviter</button></div>
     </form>
     <div id="invite-results" aria-live="polite"></div>
     {% endif %}
     <ul class="space-list" role="list">
       <li class="space-archived-row">
-        <span class="space-name">{{ owner.name }}</span>
-        {% if let Some(nom) = owner.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = owner.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
+        <span class="annuaire-qui">
+          <span class="space-name">{{ owner.name }}</span>
+          {% if let Some(nom) = owner.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = owner.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
+        </span>
         <span class="space-tag">propriétaire</span>
         {% if !space.mine && shell.signalement %}
         <a class="btn" href="/signaler/profil/{{ owner.id }}" aria-label="Signaler ou bloquer {{ owner.name }}">Signaler ou bloquer</a>
@@ -57,8 +59,10 @@
       </li>
       {% for member in members %}
       <li class="space-archived-row">
-        <span class="space-name">{{ member.name }}</span>
-        {% if let Some(nom) = member.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = member.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
+        <span class="annuaire-qui">
+          <span class="space-name">{{ member.name }}</span>
+          {% if let Some(nom) = member.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = member.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
+        </span>
         {% if space.mine %}
         <form method="post" action="/settings/spaces/{{ space.id }}/members/{{ member.id }}/remove" hx-confirm="Retirer {{ member.name }} de « {{ space.name }} » ? Son accès est coupé ; ce que cette personne a créé reste dans le groupe.">
           <button class="btn btn-danger-outline" type="submit">Retirer du groupe</button>
@@ -79,8 +83,10 @@
     <ul class="space-list space-archived" role="list">
       {% for (inv, person) in pending %}
       <li class="space-archived-row">
-        <span class="space-name">{{ person.name }}</span>
-        {% if let Some(nom) = person.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = person.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
+        <span class="annuaire-qui">
+          <span class="space-name">{{ person.name }}</span>
+          {% if let Some(nom) = person.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = person.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
+        </span>
         <form method="post" action="/settings/spaces/{{ space.id }}/invitations/{{ inv }}/cancel">
           <button class="btn" type="submit">Annuler</button>
         </form>
