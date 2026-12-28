@@ -1140,7 +1140,14 @@ try {
     const noteModifiee = await nouvelleNote("Ajoutée en corrigeant", "texte");
     await ecrire(ordi, "À corriger");
     await ordi.goto(`${s.base}/messages/${id}`);
-    await ouvrirActions("ton message");
+    // Les cartes arrivent et redessinent le fil : un toucher perdu dans ce redessin est refait.
+    await ordi.locator("li.msg-m", { hasText: "À corriger" }).last().waitFor();
+    await attendre(1500);
+    for (let i = 0; i < 6 && !(await actions.isVisible()); i++) {
+      await ordi.locator('.msg-plus[aria-label^="Actions sur ton message"]').last().click({ force: true });
+      await attendre(500);
+    }
+    await actions.waitFor({ state: "visible" });
     await actions.getByRole("button", { name: "Modifier", exact: true }).click();
     await champ.fill(`À corriger ${s.base}/notes/${noteModifiee}`);
     await donner.first().waitFor();
