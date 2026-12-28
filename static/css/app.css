@@ -22033,6 +22033,15 @@ form.color-picks {
     min-height: 50px;
     padding-block: 3px;
   }
+
+  /* Avec « Dernières notes », trois listes : il leur faut 25 px de plus. */
+  .dash:not(.editing) .jour:has(.jour-notes) .courbe {
+    --courbe-h: 40px;
+  }
+
+  .dash:not(.editing) .jour:has(.jour-notes) .dw .card-head {
+    margin-top: 8px;
+  }
 }
 
 /* Taille Normale : « Avec … · Inviter » à gauche de la pastille d'espace, « Modifier l'Accueil » à gauche de « Note

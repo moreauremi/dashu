@@ -407,13 +407,13 @@
   }
 
   // --- « Aujourd'hui », au téléphone : la page tient dans l'écran. Les dernières lignes de la liste la plus
-  // longue (les cours à venir, « À faire ») sont cachées, une par liste reste, et le lien du titre dit
+  // longue (les cours à venir, « À faire », « Dernières notes ») sont cachées, une par liste reste, et le lien du titre dit
   // combien il en manque. Si ça ne suffit pas, la page défile, avec tout.
 
   function ajusterJour() {
     const corps = $("#jour-corps:not([hx-get])");
     if (!corps?.getClientRects().length) return;
-    const listes = [...corps.querySelectorAll(":scope > .dw > .widget-body > :is(.jour-cours, .tasks)")].map((ul) => ({
+    const listes = [...corps.querySelectorAll(":scope > .dw > .widget-body > :is(.jour-cours, .tasks, .jour-notes)")].map((ul) => ({
       ul,
       lignes: [...ul.children],
       pied: ul.parentElement.querySelector(".jour-pied:not(.day-done)"),
@@ -423,7 +423,7 @@
     const poser = (l, combien) => {
       l.lignes.forEach((li, i) => (li.hidden = i >= combien));
       if (l.pied) l.pied.hidden = combien < l.lignes.length;
-      $("[data-suite]", l.lien)?.remove();
+      l.lien?.querySelector("[data-suite]")?.remove();
       if (combien === l.lignes.length) return;
       const reste = l.lignes.length - combien + (+l.pied?.dataset.reste || 0);
       const suite = document.createElement("span");
