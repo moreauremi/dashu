@@ -534,6 +534,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       oublier(e.key);
       champ.value = champ.value ? `${champ.value}\n${e.text}` : e.text;
       grandir();
+      memoriser();
       rendreAttente();
       champ.focus();
     };
@@ -676,15 +677,36 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** Ce que la saisie prépare : une réponse, ou la modification d'un message. */
   let repond = null;
   let modifie = null;
+  /** Le brouillon, mis de côté pendant qu'on modifie un message. */
+  let misDeCote = "";
+
+  /** Le brouillon, par conversation, dans cet onglet : comme les envois en attente, il part avec la session. */
+  const BROUILLON = `survol-brouillon-${moi}-${ouverte}`;
+  function memoriser() {
+    if (modifie) return;
+    try {
+      if (champ.value) sessionStorage.setItem(BROUILLON, champ.value);
+      else sessionStorage.removeItem(BROUILLON);
+    } catch {
+      // Stockage refusé : le brouillon vit le temps de la page.
+    }
+  }
 
   function preparer(m, quoi) {
+    const modifiait = modifie;
     repond = quoi === "repondre" ? { id: m.id, name: m.author?.name || "Compte supprimé", text: m.text.slice(0, 140) } : null;
     modifie = quoi === "modifier" ? m : null;
     $("[data-cite]").hidden = !(repond || modifie);
     $("[data-cite-texte]").textContent = repond ? `Réponse à ${repond.name} : ${enLigne(repond.text)}` : "Modifier ton message";
-    if (modifie) champ.value = m.text;
+    if (modifie) {
+      if (!modifiait) misDeCote = champ.value;
+      champ.value = m.text;
+    } else if (modifiait) {
+      champ.value = misDeCote;
+    }
     if (repond || modifie) champ.focus();
     grandir();
+    memoriser();
   }
 
   /** Le champ grandit avec le texte ; le CSS le borne. */
@@ -702,7 +724,6 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     if (modifie) {
       const m = await tenter(() => api("PATCH", `/messages/${modifie.id}`, { text }));
       if (!m) return;
-      champ.value = "";
       preparer(null);
       recevoir(m);
       return;
@@ -1042,13 +1063,16 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   });
 
   function brancherFil() {
+    try {
+      champ.value = sessionStorage.getItem(BROUILLON) || "";
+    } catch {
+      // Stockage refusé : pas de brouillon rendu.
+    }
+    grandir();
     for (const b of tous("[data-infos]")) ecouter(b, "click", options);
     ecouter($("[data-anciens]"), "click", plusAnciens);
     ecouter($("[data-bas]"), "click", descendre);
-    ecouter($("[data-cite-fermer]"), "click", () => {
-      if (modifie) champ.value = "";
-      preparer(null);
-    });
+    ecouter($("[data-cite-fermer]"), "click", () => preparer(null));
     ecouter(defile, "scroll", () => {
       if (!enBas()) return;
       $("[data-bas]").hidden = true;
@@ -1069,6 +1093,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     let dernierEcrit = 0;
     ecouter(champ, "input", () => {
       grandir();
+      memoriser();
       if (modifie || !champ.value.trim() || Date.now() - dernierEcrit < 3000 || ws?.readyState !== 1) return;
       dernierEcrit = Date.now();
       ws.send(JSON.stringify({ type: "typing", conversation: ouverte }));

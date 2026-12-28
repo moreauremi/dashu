@@ -117,6 +117,34 @@ try {
   derniers = (await api(ordi, "GET", `/conversations/${id}`)).messages;
   assert.equal(derniers.at(-1).deleted, true, "supprimé au second toucher");
 
+  // Défaut 3 : le brouillon suit la conversation, dans l'onglet, et ne se perd ni en changeant d'écran ni en modifiant un message.
+  const champ = ordi.locator(".msg-saisie textarea");
+  const cle = () => ordi.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("survol-brouillon")));
+  await champ.fill("Un brouillon à garder");
+  await ordi.goto(`${s.base}/messages`);
+  await ordi.click(`.msg-liste a[href="/messages/${id}"]`);
+  await champ.waitFor();
+  assert.equal(await champ.inputValue(), "Un brouillon à garder", "brouillon rendu après avoir quitté la conversation");
+  await ordi.goto(`${s.base}/messages/${id}`);
+  assert.equal(await champ.inputValue(), "Un brouillon à garder", "brouillon rendu après rechargement");
+  await ouvrirActions("ton message");
+  await actions.getByRole("button", { name: "Modifier", exact: true }).click();
+  assert.match(await champ.inputValue(), /^Message numéro \d+$/, "le message à modifier remplace le brouillon dans le champ");
+  await ordi.click("[data-cite-fermer]");
+  assert.equal(await champ.inputValue(), "Un brouillon à garder", "brouillon rendu après avoir renoncé à modifier");
+  await ouvrirActions("ton message");
+  await actions.getByRole("button", { name: "Modifier", exact: true }).click();
+  await champ.fill("Message corrigé");
+  await champ.press("Enter");
+  await ordi.getByText("Message corrigé").waitFor();
+  assert.equal(await champ.inputValue(), "Un brouillon à garder", "brouillon rendu après une modification");
+  await champ.press("Enter");
+  await ordi.getByText("Un brouillon à garder").waitFor();
+  assert.equal(await champ.inputValue(), "", "champ vidé à l'envoi");
+  assert.deepEqual(await cle(), [], "brouillon effacé à l'envoi");
+  await ordi.goto(`${s.base}/messages/${id}`);
+  assert.equal(await champ.inputValue(), "", "pas de brouillon après l'envoi");
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {
