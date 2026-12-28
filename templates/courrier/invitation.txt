@@ -15,7 +15,7 @@ demandera jamais ton mot de passe par e-mail.
 
 Tu ne veux pas de compte ? Ignore ce message.
 
-Rémi, de Survol
+Rémi, fondateur de Survol
 Une question ? Écris à support@survol.dev
 
 ---
@@ -23,5 +23,3 @@ Tu reçois ce message parce que {{ court }} a saisi ton
 adresse. Sans réponse, elle est effacée dans 14 jours.
 
 Qui peut accéder à quoi dans ton compte : {{ base }}/confidentialite
-
-Message automatique, merci de ne pas y répondre.

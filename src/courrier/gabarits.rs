@@ -1,10 +1,11 @@
 //! Les messages : texte brut et HTML (`courrier/_base.html`, styles en ligne).
-//! Une seule image, l'icône de Survol : un PNG (Gmail et Outlook ne rendent ni
-//! SVG ni `data:`, Brevo n'accepte pas d'image jointe), à la même adresse pour
-//! tous, sans empreinte (un vieux message garde son logo) ni paramètre (aucun
-//! suivi). Askama échappe le HTML ; le texte brut n'échappe rien, d'où
-//! [`nettoyer`] pour tout ce qu'un tiers a écrit (nom de l'école, nom d'une
-//! personne).
+//! Deux images au plus : l'icône de Survol et, dans l'invitation seulement, la
+//! signature de Rémi (teinte moyenne, lisible en clair et en sombre). Des PNG
+//! (Gmail et Outlook ne rendent ni SVG ni `data:`, Brevo n'accepte pas d'image
+//! jointe), à la même adresse pour tous, sans empreinte (un vieux message garde
+//! ses images) ni paramètre (aucun suivi). Askama échappe le HTML ; le texte
+//! brut n'échappe rien, d'où [`nettoyer`] pour tout ce qu'un tiers a écrit
+//! (nom de l'école, nom d'une personne).
 
 use askama::Template;
 
@@ -352,8 +353,8 @@ mod tests {
         let lien = lien.as_str();
         for (rendu, signature, lien) in [
             (
-                invitation(BASE, "Sarah (@sarah)", "@sarah", lien, 0, false),
-                "Rémi, de Survol",
+                invitation(BASE, "Sarah (@sarah)", None, "@sarah", lien, 0, false),
+                "Rémi, fondateur de Survol",
                 Some(lien),
             ),
             (verification(BASE, None, lien, 0), "Survol", Some(lien)),
@@ -366,11 +367,23 @@ mod tests {
             ),
         ] {
             let Rendu { objet, texte, html } = rendu;
-            // Une seule image, à la même adresse pour tous.
-            assert_eq!(html.matches("<img").count(), 1, "{objet}");
+            // Le logo, et la signature de Rémi dans la seule invitation :
+            // des images à la même adresse pour tous.
+            let signe = signature != "Survol";
+            assert_eq!(
+                html.matches("<img").count(),
+                1 + usize::from(signe),
+                "{objet}"
+            );
             let logo = format!(r#"<img src="{BASE}/static/icons/icon-192.png" width="36""#);
             assert!(html.contains(&logo), "{objet}");
+            let signee = format!(r#"<img src="{BASE}/static/courrier/signature.png""#);
+            assert_eq!(html.contains(&signee), signe, "{objet}");
             assert!(html.contains(&format!("<strong>{signature}</strong>")));
+            // Aucun message ne dit de ne pas répondre (voir `Reply-To`, `courrier`).
+            for corps in [&html, &texte] {
+                assert!(!corps.contains("ne pas y répondre"), "{objet}");
+            }
             assert!(
                 texte.contains(&format!("\n\n{signature}\nUne question ?")),
                 "{texte}"

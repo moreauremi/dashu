@@ -184,7 +184,13 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
             .contains("multipart/alternative")
     );
     assert!(recu.donnees.contains("text/plain") && recu.donnees.contains("text/html"));
+    // Une réponse arrive à l'aide de Survol, et aucun message ne dit le contraire.
+    assert_eq!(
+        recu.entete("reply-to").as_deref(),
+        Some("support@survol.dev")
+    );
     let corps = recu.corps();
+    assert!(!corps.contains("ne pas y répondre"), "{corps}");
     assert!(corps.contains(ECOLE));
     assert!(
         corps.contains("commence toujours par http://localhost:3000/ "),
@@ -224,6 +230,22 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
         faux.messages()[1].objet(),
         "Confirme ton adresse pour Survol"
     );
+}
+
+/// Les images des messages se chargent sans connexion, à une adresse fixe.
+#[tokio::test]
+async fn le_logo_et_la_signature_des_courriels_se_servent_sans_connexion() {
+    let app = TestApp::new().await;
+    let mut visiteur = app.client();
+    for chemin in [
+        "/static/icons/icon-192.png",
+        "/static/courrier/signature.png",
+    ] {
+        let reponse = visiteur.get(chemin).await;
+        assert_eq!(reponse.status, axum::http::StatusCode::OK, "{chemin}");
+        assert_eq!(reponse.header("content-type"), "image/png", "{chemin}");
+        assert!(reponse.bytes.starts_with(b"\x89PNG"), "{chemin}");
+    }
 }
 
 #[tokio::test]

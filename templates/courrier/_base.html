@@ -14,6 +14,7 @@
   .texte { color: #f2efe9 !important; }
   .doux { color: #a39d94 !important; }
   .trait { border-color: #262421 !important; }
+  .carte { border-color: #3a3733 !important; }
   .bouton { background-color: #f2efe9 !important; color: #0b0b0a !important; }
 }
 </style>
@@ -33,12 +34,11 @@
 <tr><td class="texte" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#141413;overflow-wrap:break-word;">
 <h1 class="texte" style="margin:0 0 20px;font-size:26px;line-height:1.25;font-weight:bold;letter-spacing:-0.5px;color:#141413;">{% block titre %}{% endblock %}</h1>
 {% block corps %}{% endblock %}
-<p style="margin:32px 0 0;"><strong>{% block signature %}Survol{% endblock %}</strong><br><span class="doux" style="font-size:14px;color:#5f5b55;">Une question&nbsp;? Écris à <a href="mailto:support@survol.dev" class="doux" style="color:#5f5b55;">support@survol.dev</a></span></p>
+{% block signature %}<p style="margin:32px 0 0;"><strong>Survol</strong><br><span class="doux" style="font-size:14px;color:#5f5b55;">Une question&nbsp;? Écris à <a href="mailto:support@survol.dev" class="doux" style="color:#5f5b55;">support@survol.dev</a></span></p>{% endblock %}
 </td></tr>
 <tr><td style="padding:32px 0 0;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;"><tr><td class="doux trait" style="padding:20px 0 0;border-top:1px solid #e2dfd8;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.55;color:#5f5b55;overflow-wrap:break-word;">
 {% block pied %}{% endblock %}
-<p style="margin:0;">Message automatique, merci de ne pas y répondre.</p>
 </td></tr></table>
 </td></tr>
 </table>

@@ -38,6 +38,10 @@ const ENTRE_DEUX: i64 = 600;
 /// … ni plus de trois par 24 heures.
 const PAR_ADRESSE_ET_JOUR: i64 = 3;
 
+/// L'adresse d'aide de Survol : celle où tombent les réponses à chaque courriel
+/// (`Reply-To`) et celle que les messages donnent pour une question.
+pub const SUPPORT: &str = "support@survol.dev";
+
 /// Un message prêt à partir.
 pub struct Rendu {
     pub objet: String,
@@ -398,6 +402,7 @@ impl Courrier {
             essais += 1;
             let message = Message::builder()
                 .from(reglages.from.clone())
+                .reply_to(Mailbox::new(None, SUPPORT.parse().expect("SUPPORT")))
                 .to(Mailbox::new(None, to.clone()))
                 .subject(rendu.objet.clone())
                 .multipart(MultiPart::alternative_plain_html(

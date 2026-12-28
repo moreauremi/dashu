@@ -16,5 +16,3 @@ Le lien commence toujours par {{ base }}/ . Survol ne te
 demandera jamais ton mot de passe par e-mail.
 
 Qui peut accéder à quoi dans ton compte : {{ base }}/confidentialite
-
-Message automatique, merci de ne pas y répondre.
