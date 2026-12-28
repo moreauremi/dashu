@@ -13,7 +13,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use chrono::NaiveDate;
 use serde::Deserialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteExecutor, SqlitePool};
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
@@ -97,7 +97,10 @@ pub async fn set_status(db: &SqlitePool, user: i64, id: i64, status: &str) -> Ap
         "done" => (true, false),
         _ => return Err(AppError::BadRequest("Statut inconnu.".into())),
     };
-    let Some(was_done) = done_of(db, user, id).await? else {
+    // Une seule transaction, verrou d'écriture pris d'entrée : deux membres qui
+    // cochent et décochent ensemble passent l'un après l'autre.
+    let mut tx = crate::files::quota::begin(db).await?;
+    let Some(was_done) = done_of(&mut *tx, user, id).await? else {
         return Ok(false);
     };
     let now = time::now();
@@ -113,22 +116,23 @@ pub async fn set_status(db: &SqlitePool, user: i64, id: i64, status: &str) -> Ap
         id,
         user
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if changed == 0 {
         return Ok(false);
     }
     if done && !was_done {
-        repeat::spawn_next(db, id).await?;
+        repeat::spawn_next(&mut tx, id).await?;
     } else if !done && was_done {
-        repeat::drop_next(db, id).await?;
+        repeat::drop_next(&mut tx, id).await?;
     }
+    tx.commit().await?;
     Ok(true)
 }
 
 /// Si la tâche est cochée ; `None` si le compte n'y a pas accès.
-pub async fn done_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<bool>> {
+pub async fn done_of(db: impl SqliteExecutor<'_>, user: i64, id: i64) -> AppResult<Option<bool>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT done AS "done!: bool" FROM tasks
            WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,

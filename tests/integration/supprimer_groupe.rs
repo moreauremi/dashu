@@ -1090,3 +1090,46 @@ async fn un_envoi_d_un_seul_morceau_suit_ce_que_devient_le_dossier() {
         ]
     );
 }
+
+/// Deux membres cochent et décochent ensemble : faite, la tâche a sa suivante,
+/// une seule ; pas faite, elle n'en a pas.
+#[tokio::test]
+async fn cocher_a_deux_garde_une_seule_suivante() {
+    let mut c = cas().await;
+    let statut = "/tasks/700/status";
+    let mut vus = std::collections::BTreeMap::new();
+    for (depart, un, deux) in [
+        ("todo", "done", "done"),
+        ("done", "todo", "todo"),
+        ("done", "todo", "done"),
+        ("todo", "todo", "done"),
+    ] {
+        for _ in 0..60 {
+            executer(
+                &c.app,
+                "DELETE FROM tasks WHERE id <> 700;
+                 UPDATE tasks SET repeat = 'daily', due_date = '2026-12-04', done = 0, doing = 0,
+                   next_id = NULL WHERE id = 700",
+            )
+            .await;
+            c.bob.post(statut, &[("status", depart)]).await;
+            let (de_bob, d_eve) = ([("status", un)], [("status", deux)]);
+            let (a, b) = tokio::join!(c.bob.post(statut, &de_bob), c.eve.post(statut, &d_eve));
+            for r in [a, b] {
+                assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+            }
+            // Autres tâches, faite, lien vers la suivante.
+            let etat = nombre(
+                &c.app,
+                "SELECT (SELECT count(*) FROM tasks WHERE id <> 700) * 100 + done * 10
+                   + (next_id IS NOT NULL) FROM tasks WHERE id = 700",
+            )
+            .await;
+            *vus.entry((depart, un, deux, etat)).or_insert(0) += 1;
+        }
+    }
+    assert!(
+        vus.keys().all(|(.., etat)| [0, 111].contains(etat)),
+        "{vus:#?}"
+    );
+}
