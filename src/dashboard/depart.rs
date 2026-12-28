@@ -36,10 +36,11 @@ pub struct Depart {
 /// Agenda, note et travail à plusieurs : ce que le compte a déjà fait.
 type Fait = (Option<String>, Option<String>, bool, bool, bool);
 
-/// Le bloc à montrer, s'il reste une étape. Jamais dans la démo statique ni en
-/// lecture seule, où rien ne peut être créé.
+/// Le bloc à montrer, s'il reste une étape. Dans Perso seulement : la liste est
+/// celle du compte, pas d'un groupe. Jamais dans la démo statique ni en lecture
+/// seule, où rien ne peut être créé.
 pub async fn depart(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<Depart>> {
-    if crate::DEMO || ctx.lecture_seule || !ctx.user.visite_a_voir {
+    if crate::DEMO || ctx.lecture_seule || !ctx.user.visite_a_voir || !ctx.active.is_overview() {
         return Ok(None);
     }
     let (nom, ecole, agenda, note, groupe): Fait = sqlx::query_as(

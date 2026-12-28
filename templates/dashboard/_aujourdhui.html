@@ -71,6 +71,11 @@
         <a class="btn" href="{{ t.ligne.moment }}" aria-label="Ouvrir : {{ t.ligne.nom }}">Ouvrir</a>
     </div>
   </section>
+  {% else if let Some(p) = perso %}
+  <section class="jour-tete jour-vide jour-perso">
+    <h2>Ta journée est dans Perso.</h2>
+    <div class="jour-actions"><a class="btn" href="{{ p }}">Ouvrir Perso</a></div>
+  </section>
   {% else if agenda && !deja_propose %}
   <section class="jour-tete jour-vide">
     {% if sources %}

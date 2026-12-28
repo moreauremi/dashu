@@ -193,17 +193,21 @@ async fn l_invitation_est_en_haut_de_l_accueil_et_y_ramene() {
         .await;
     assert_eq!(refus.location(), "/");
     let inv = inviter_bob(&app).await;
-    // Jamais vers un autre site.
+    // Accepter ouvre l'Accueil du groupe, jamais un autre site.
     let accepte = bob
         .post(
             &format!("/settings/invitations/{inv}/accept?next=//ailleurs.test"),
             &[],
         )
         .await;
-    assert_eq!(accepte.location(), "/");
-    let page = accueil(&mut bob).await;
+    assert_eq!(accepte.location(), "/e/ecole-2/");
+    let page = bob.follow(accepte).await.body;
+    assert!(page.contains("Tu es dans «\u{a0}École\u{a0}»."));
     assert!(!page.contains(INVITATION) && !page.contains(" data-invitations"));
-    // Membre d'un espace partagé : l'étape « à plusieurs » est faite.
+    // « Pour commencer » est la liste du compte : dans Perso, pas dans le groupe.
+    // Membre d'un espace partagé : l'étape « à plusieurs » y est faite.
+    assert!(!page.contains(BLOC));
+    let page = bob.get("/e/perso/").await.body;
     assert!(page.contains(BLOC) && !page.contains(GROUPE));
 }
 

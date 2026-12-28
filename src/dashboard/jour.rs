@@ -190,6 +190,8 @@ struct Aujourdhui {
     sources: bool,
     /// Sans agenda : « Pour commencer », au-dessus, propose déjà d'en ajouter un.
     deja_propose: bool,
+    /// L'adresse de Perso, quand la journée est là-bas (voir [`journee_dans_perso`]).
+    perso: Option<String>,
     notes: bool,
     /// `None` : le module Tâches est coupé.
     a_rendre: Option<ARendre>,
@@ -492,7 +494,13 @@ pub async fn page(
     let cours = jour.iter().filter(|e| !e.all_day && e.cours()).count();
     let autres = jour.iter().filter(|e| !e.all_day && !e.cours()).count();
     let deja_propose = agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
+    let perso = if agenda && !sources {
+        journee_dans_perso(db, &ctx).await?
+    } else {
+        None
+    };
     Ok(web::html(Aujourdhui {
+        perso,
         changements: changements::section(&state, &ctx, now, false).await?,
         maj: fraicheur(db, &ctx, now).await?,
         deja_propose,
@@ -595,6 +603,21 @@ async fn fraicheur(db: &SqlitePool, ctx: &Ctx, now: i64) -> AppResult<String> {
 
 /// Un agenda iCal ou un événement, même passé : l'espace a un emploi du temps.
 pub(crate) async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
+    agenda_vu(db, ctx, calendar::is_overview(&ctx.active)).await
+}
+
+/// Hors de Perso, sans agenda ici alors que le compte en a un ailleurs :
+/// l'adresse de Perso, où est sa journée.
+async fn journee_dans_perso(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<String>> {
+    if ctx.active.is_overview() || !agenda_vu(db, ctx, true).await? {
+        return Ok(None);
+    }
+    let perso = ctx.spaces.iter().find(|s| s.is_overview());
+    Ok(perso.map(|s| crate::spaces::url::prefixed(&s.slug, "/")))
+}
+
+/// Dans l'espace actif, ou `partout` (tous ceux que Perso réunit).
+async fn agenda_vu(db: &SqlitePool, ctx: &Ctx, partout: bool) -> AppResult<bool> {
     Ok(sqlx::query_scalar(
         r#"SELECT EXISTS (
                SELECT 1 FROM (
@@ -606,7 +629,7 @@ pub(crate) async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
     )
     .bind(ctx.user.id)
     .bind(ctx.active.id)
-    .bind(calendar::is_overview(&ctx.active))
+    .bind(partout)
     .fetch_one(db)
     .await?)
 }

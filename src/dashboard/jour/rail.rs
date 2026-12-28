@@ -300,6 +300,8 @@ struct Rail {
     maintenant: Option<Maintenant>,
     /// Sans cours en tête : l'invitation, ou « Rien d'autre à venir ».
     vide: bool,
+    /// L'adresse de Perso, quand la journée est là-bas.
+    perso: Option<String>,
     sources: bool,
     notes: bool,
     agenda_outil: bool,
@@ -457,6 +459,11 @@ pub(super) async fn fragment(
             && agenda
             && (j.sources || !depart::propose_l_agenda(db, ctx).await?),
         maintenant,
+        perso: if agenda && !j.sources {
+            super::journee_dans_perso(db, ctx).await?
+        } else {
+            None
+        },
         sources: j.sources,
         notes: !ctx.tools.is_cut("notes"),
         agenda_outil: ctx.tools.is_shown("calendar"),

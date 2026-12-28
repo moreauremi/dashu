@@ -2185,13 +2185,14 @@ fn joined_slug(base: &str, taken: &[String]) -> String {
 }
 
 /// L'invité accepte : l'espace rejoint prend une place dans son île. Rend
-/// l'identifiant et le nom de l'espace, ou le refus. Aussi pour l'API.
+/// l'identifiant de l'espace, son slug chez l'invité et son nom, ou le refus.
+/// Aussi pour l'API.
 pub(crate) async fn accept_for(
     db: &SqlitePool,
     user_id: i64,
     spaces: &[Space],
     inv: i64,
-) -> AppResult<Result<(i64, String), String>> {
+) -> AppResult<Result<(i64, String, String), String>> {
     let invitation = sqlx::query!(
         r#"SELECT i.space_id, s.slug, s.name FROM space_invitations i
            JOIN spaces s ON s.id = i.space_id
@@ -2252,15 +2253,17 @@ pub(crate) async fn accept_for(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Ok((invitation.space_id, invitation.name)))
+    Ok(Ok((invitation.space_id, slug, invitation.name)))
 }
 
-/// `POST /settings/invitations/{inv}/accept` : l'invité seulement.
+/// `POST /settings/invitations/{inv}/accept` : l'invité seulement. Accepter
+/// ouvre l'Accueil de l'espace rejoint ; un refus revient à la page d'avant.
 pub async fn accept_invitation(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(inv): Path<i64>,
     Query(retour): Query<Retour>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     // Lu avant : accepter efface l'invitation, qui porte le nombre de dates.
     let dates = if ctx.tools.is_cut("calendar") {
@@ -2274,7 +2277,7 @@ pub async fn accept_invitation(
             .unwrap_or_default()
     };
     match accept_for(&state.db, ctx.user.id, &ctx.all_spaces(), inv).await? {
-        Ok((space_id, name)) => {
+        Ok((space_id, slug, name)) => {
             let owner = sqlx::query_scalar!("SELECT user_id FROM spaces WHERE id = ?", space_id)
                 .fetch_optional(&state.db)
                 .await?;
@@ -2303,12 +2306,16 @@ pub async fn accept_invitation(
                 "1 date" => " Sa date est dans ton agenda.".into(),
                 dates => format!(" Ses {dates} sont dans ton agenda."),
             };
+            ctx.session.insert(ACTIVE_SPACE, &slug).await?;
             ctx.flash_ok(format!("Tu es dans «\u{a0}{name}\u{a0}».{agenda}"))
-                .await?
+                .await?;
+            url::go_to(&headers, "/", &slug)
         }
-        Err(message) => ctx.flash_error(message).await?,
+        Err(message) => {
+            ctx.flash_error(message).await?;
+            Ok(see_other(retour.page()))
+        }
     }
-    Ok(see_other(retour.page()))
 }
 
 /// L'invité refuse (404 pour l'invitation d'un autre compte). Aussi pour l'API.

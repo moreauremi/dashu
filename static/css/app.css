@@ -19880,6 +19880,22 @@ li > .msg-boutons {
     font: 600 15px/20px var(--font-sys);
   }
 
+  /* « Ta journée est dans Perso. » : une ligne, son bouton au bout s'il tient. */
+  .jour-perso {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .jour-perso h2 {
+    font: 600 17px/22px var(--font-sys);
+  }
+
+  .jour-perso .jour-actions {
+    margin-top: 0;
+  }
+
   /* Deux lignes de texte par cours : le nom, puis le lieu et l'espace. */
   .jour-ligne {
     display: flex;

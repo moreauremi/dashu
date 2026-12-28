@@ -703,7 +703,7 @@ pub(crate) async fn invitation_accept(
     user: &ApiUser,
     id: i64,
 ) -> ApiResult<SpaceOut> {
-    let (space, _) = spaces::accept_for(&state.db, user.id, &user.spaces, id)
+    let (space, ..) = spaces::accept_for(&state.db, user.id, &user.spaces, id)
         .await?
         .map_err(ApiError::bad_request)?;
     reread(state, user, |s| s.id == space).await

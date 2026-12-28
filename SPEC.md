@@ -4108,6 +4108,7 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 ## « Pour commencer »
 
 - En haut de l'Accueil, sur téléphone et ordinateur (`src/dashboard/depart.rs`, `dashboard/_depart.html`) : « Ton compte est prêt » (coché, avec le `@nom`, l'école et un lien vers le profil), puis trois étapes au plus (28 décembre 2026). Compte d'école : agenda, première note, travail à plusieurs. Autre compte : première note, travail à plusieurs, agenda. « Mets Survol à ta main » n'y est plus : tout est dans Réglages › Personnaliser.
+- Dans Perso seulement (28 décembre 2026) : c'est la liste du compte, pas celle d'un groupe.
 - Une étape disparaît une fois faite, d'après les données : un agenda, une note, un espace partagé ou une invitation envoyée. Celle d'un module coupé ne se montre pas. Toutes faites : plus de bloc.
 - La croix (`POST /visite`, jeton CSRF, retour à l'Accueil) le ferme pour de bon. La date va dans `users.visite_vue_le` (migration `0039`), qui retenait la visite faite : un compte qui l'avait vue n'a pas le bloc. Pas de migration.
 - Jamais dans la démo statique, ni pour un compte en lecture seule.
@@ -4120,7 +4121,9 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 
 ## Invitation à un espace
 
-- En haut de l'Accueil (`dashboard/_invitations.html`), une carte par invitation, avec les mêmes informations et les mêmes routes que Réglages › Espaces ; `?next=/` ramène à l'Accueil (chemin local seulement).
+- En haut de l'Accueil (`dashboard/_invitations.html`), une carte par invitation, avec les mêmes informations et les mêmes routes que Réglages › Espaces ; `?next=/` ramène à l'Accueil (chemin local seulement) après « Refuser ».
+- **« Accepter » ouvre l'Accueil de l'espace rejoint** (28 décembre 2026), d'où que l'on accepte. Un refus (invitation périmée, 8 espaces déjà) revient à la page d'avant.
+- Hors de Perso, sans agenda dans l'espace alors que le compte en a un ailleurs : la carte « Ajoute ton agenda » (téléphone et rail de l'ordinateur) devient « Ta journée est dans Perso. », avec « Ouvrir Perso ». C'est un lien : aucun droit ni partage ne change.
 - Une pastille sur Réglages (barre latérale, page Plus) et un point sur l'onglet Plus, ou sur l'onglet Réglages s'il est dans la barre du bas.
 
 ## Espaces de départ
