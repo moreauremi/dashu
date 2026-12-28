@@ -516,7 +516,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       { class: "msg-outils" },
       SOURIS && conv.state === "open" && geste("Répondre", () => preparer(m, "repondre")),
       SOURIS && conv.state === "open" && geste("Réagir", (e) => actions(m, e.currentTarget, true), "dialog"),
-      SOURIS && espaces().length > 0 && geste("Tâche", (e) => garder(m, "tache", e.currentTarget), "dialog"),
+      SOURIS && espaces().length > 0 && geste("Tâche", (e) => versSurvol(m, "tache", e.currentTarget), "dialog"),
       plus,
     );
   }
@@ -825,7 +825,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   /** La feuille « En faire une tâche » / « Mettre à l'agenda » : le texte du message (copié : il reste si le message est effacé), modifiable, une date, un espace.
       Aucune date n'est devinée dans le texte. Sans heure, l'événement dure la journée. */
-  function garder(m, genre, ancre) {
+  function versSurvol(m, genre, ancre) {
     const d = $("[data-actions]");
     const tache = genre === "tache";
     const titre = el("input", { type: "text", name: "title", maxlength: 200, required: true, value: m.text.replace(/\s+/g, " ").trim().slice(0, 200) });
@@ -956,8 +956,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         groupe(
         ouvert && rangee("Répondre", puis(() => preparer(m, "repondre"))),
         rangee("Copier le texte", puis(copier)),
-        espaces().length > 0 && rangee("En faire une tâche", () => garder(m, "tache", ancre)),
-        espaces().length > 0 && rangee("Mettre à l'agenda", () => garder(m, "agenda", ancre)),
+        espaces().length > 0 && rangee("En faire une tâche", () => versSurvol(m, "tache", ancre)),
+        espaces().length > 0 && rangee("Mettre à l'agenda", () => versSurvol(m, "agenda", ancre)),
         mien && ouvert && rangee("Modifier", puis(() => preparer(m, "modifier"))),
         mien && rangeeSure("Supprimer pour tout le monde", "Toucher encore pour supprimer", puis(supprimer)),
         !mien && lien("Signaler ce message", `/signaler/message/${m.id}?conversation=${ouverte}`),
