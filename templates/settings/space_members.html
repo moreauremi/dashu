@@ -8,7 +8,13 @@
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head">
-  <h1>{{ self.titre() }} de « {{ space.name }} »</h1>
+  <div>
+    <nav class="crumbs" aria-label="Emplacement">
+      <a class="crumb" href="/settings">Réglages</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+      <a class="crumb" href="/settings/espaces">Espaces</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+    </nav>
+    <h1>{{ self.titre() }} de « {{ space.name }} »</h1>
+  </div>
 </header>
 
 <section class="card space-delete" data-accent="{{ space.color }}">
