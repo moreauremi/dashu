@@ -1211,7 +1211,15 @@ try {
     await ordi.unroute("**/messages/api/conversations/*/messages");
     await ordi.reload();
     const relu = ordi.locator("li.msg-m", { has: ordi.locator(`a[href="/notes/${noteRelue}"]`) });
-    await relu.locator(".msg-donfait").waitFor();
+    await relu.locator(".msg-donfait").waitFor({ timeout: 10000 }).catch(async (erreur) => {
+      const etat = await ordi.evaluate(() => ({
+        lis: [...document.querySelectorAll("ol[data-messages] > li")].slice(-3).map((e) => e.textContent.slice(0, 160)),
+        attente: document.querySelector(".msg-attente")?.textContent.slice(0, 300),
+        reserves: Object.entries(sessionStorage).filter(([k]) => k.startsWith("survol-messages-")).map(([k, v]) => `${k} ${v.slice(0, 400)}`),
+      }));
+      console.error(`diagnostic envoi relu (note ${noteRelue}, ${postsAcces} don) : ${JSON.stringify(etat)}`);
+      throw erreur;
+    });
     assert.match(await relu.locator(".msg-donfait").innerText(), /L'accès à cette note n'est pas confirmé\./);
     await attendre(1500);
     assert.equal(postsAcces, 0, "aucun don refait tout seul");
