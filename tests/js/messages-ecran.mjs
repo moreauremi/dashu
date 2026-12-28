@@ -61,6 +61,18 @@ const api = (p, methode, chemin, corps) =>
     [methode, chemin, corps],
   );
 
+/** Avec CAPTURES=<dossier> : une image de l'état, en clair et en sombre (pour la relecture à l'œil, pas pour l'essai). */
+const vue = async (p, nom) => {
+  if (!process.env.CAPTURES) return;
+  const largeur = p.viewportSize().width;
+  for (const theme of ["light", "dark"]) {
+    await p.emulateMedia({ colorScheme: theme });
+    await p.waitForTimeout(700);
+    await p.screenshot({ path: `${process.env.CAPTURES}/${nom}-${largeur}-${theme}.jpg`, type: "jpeg", quality: 60 });
+  }
+  await p.emulateMedia({ colorScheme: "light" });
+};
+
 /** `n` messages à tour de rôle d'Aline et de Bruno, les plus récents d'abord dans le temps. */
 function semer(conversation, n) {
   const qui = (email) => `(SELECT id FROM users WHERE email = '${email}')`;
@@ -317,6 +329,7 @@ try {
   assert.equal(await lignes(), 1, "sans accent ni casse : une seule");
   await filtre.fill("ÉQUIPE");
   assert.equal(await lignes(), 8);
+  await vue(ordi, "filtre");
   await filtre.fill("zzz");
   assert.equal(await lignes(), 0);
   await ordi.getByText("Aucune conversation à ce nom.").waitFor();
@@ -375,6 +388,7 @@ try {
   assert.match(await ordi.locator(".msg-fil [data-titre]").innerText(), /Carla/);
   await ordi.goto(`${s.base}/messages`);
   await ordi.locator(".page-head [data-nouveau]").click();
+  await vue(ordi, "commencer");
   await feuilleNouvelle.locator("[data-creer-groupe]").click();
   await feuilleNouvelle.locator("[data-gens] input[type=checkbox]").first().waitFor();
   assert.equal(await feuilleNouvelle.locator("[data-choix-titre]").innerText(), "Nouveau groupe");
@@ -398,6 +412,7 @@ try {
   assert.match(await actions.innerText(), /Le texte est copié : il reste même si le message est effacé\./);
   const texte = actions.locator("input[name=title]");
   assert.match(await texte.inputValue(), /^Et une pastille non silencieuse$/, "le texte du message est repris");
+  await vue(ordi, "feuille-tache");
   await texte.fill("Acheter le dessert pour le 31");
   await actions.getByRole("button", { name: "Ajouter" }).click();
   await ordi.getByText("Tâche ajoutée.").waitFor();
@@ -543,6 +558,7 @@ try {
   const refus = bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette note" });
   await refus.waitFor();
   assert.equal(await bruno.getByText(/partagé/i).count(), 0, "on ne dit pas que la note existe");
+  await vue(bruno, "cartes-refusees");
   // 429 : le lien simple d'aujourd'hui.
   await ordi.route("**/messages/api/cards*", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "5" }, contentType: "application/json", body: '{"error":"Trop de recherches"}' }));
   await ordi.goto(`${s.base}/messages/${id}`);
@@ -556,6 +572,7 @@ try {
   await champ.fill(`Regarde ${adresseNote}`);
   await avertir.waitFor({ state: "visible" });
   assert.equal(await avertir.innerText(), "Bruno ne peut pas ouvrir cette note");
+  await vue(ordi, "avertissement");
   await champ.fill("");
   await avertir.waitFor({ state: "hidden" });
   const avant = demandesCartes.length;
@@ -569,12 +586,42 @@ try {
   await actions.getByRole("searchbox").fill("Compte rendu");
   const resultat = actions.getByRole("button", { name: /Compte rendu/ });
   await resultat.waitFor();
+  await vue(ordi, "joindre");
   assert.ok(!(await resultat.innerText()).includes("\u0001"), "les marques de recherche ne sont pas affichées");
   await resultat.click();
   await ordi.waitForFunction(() => document.querySelector(".msg-saisie textarea").value !== "");
   assert.equal(await champ.inputValue(), adresseNote, "le lien simple est ajouté au champ");
   await avertir.waitFor({ state: "visible" });
   await champ.fill("");
+  await vue(ordi, "cartes");
+  // Au doigt (390 px), pour la relecture à l'œil : cartes, avertissement, « Joindre », feuille, liste filtrée, « Commencer ».
+  if (process.env.CAPTURES) {
+    const tel7 = await entrer(ALINE, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await tel7.goto(`${s.base}/messages/${id}`);
+    await tel7.locator("a.msg-carte").first().waitFor();
+    await vue(tel7, "cartes");
+    const champ7 = tel7.locator(".msg-saisie textarea");
+    await champ7.fill(`Regarde ${adresseNote}`);
+    await tel7.locator(".msg-avertir").waitFor({ state: "visible" });
+    await vue(tel7, "avertissement");
+    await champ7.fill("");
+    await tel7.getByRole("button", { name: /Joindre une note/ }).click();
+    await tel7.locator("dialog[data-actions]").getByRole("searchbox").fill("Compte rendu");
+    await tel7.locator("dialog[data-actions]").getByRole("button", { name: /Compte rendu/ }).waitFor();
+    await vue(tel7, "joindre");
+    await tel7.locator("dialog[data-actions]").getByRole("button", { name: "Fermer" }).click();
+    await tel7.locator(".msg-m:not(.mien) .msg-plus").last().focus();
+    await tel7.keyboard.press("Enter");
+    await tel7.locator("dialog[data-actions]").getByRole("button", { name: "En faire une tâche" }).click();
+    await vue(tel7, "feuille-tache");
+    await tel7.locator("dialog[data-actions]").getByRole("button", { name: "Fermer" }).click();
+    await tel7.goto(`${s.base}/messages`);
+    await tel7.locator(".msg-filtre").fill("équipe");
+    await vue(tel7, "filtre");
+    await tel7.locator("[data-nouveau]:visible").first().click();
+    await vue(tel7, "commencer");
+    await tel7.context().close();
+  }
   // La barre au survol ne recouvre ni l'heure ni le nom.
   await ordi.locator(".msg-m:not(.mien):not(.suite) .msg-bulle").last().hover();
   const chevauche = await ordi.evaluate(() => {
