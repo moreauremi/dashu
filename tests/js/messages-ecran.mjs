@@ -944,6 +944,23 @@ try {
     }
     assert.equal(vignette, 200, "la vignette de l'image est faite par le serveur");
 
+    // Bruno a déjà la conversation ouverte pendant le don. Son canal en direct peut être coupé (le serveur ne lui dit plus rien),
+    // puis rouvert : `coupe` retient les messages du serveur, `canal` est le canal à fermer pour que la page se reconnecte.
+    const requetes = [];
+    bruno.on("request", (r) => requetes.push(new URL(r.url()).pathname));
+    let coupe = false;
+    let canal = null;
+    await bruno.routeWebSocket(/\/messages\/api\/live/, (ws) => {
+      const serveur = ws.connectToServer();
+      canal = ws;
+      ws.onMessage((m) => serveur.send(m));
+      serveur.onMessage((m) => {
+        if (!coupe) ws.send(m);
+      });
+    });
+    await bruno.goto(`${s.base}/messages/${id}`);
+    await bruno.locator("ol[data-messages] > li.msg-m").first().waitFor({ state: "attached" });
+
     // Avant l'envoi : la ligne, le bouton, sa phrase ; un toucher marque, un second retire.
     await ordi.goto(`${s.base}/messages/${id}`);
     const lienNote = `${s.base}/notes/${noteDonnee}`;
@@ -984,10 +1001,8 @@ try {
     assert.deepEqual(donnes.flatMap((g) => g.links).sort(), [`/files/${fichierDonne}`, `/notes/${noteDonnee}`].sort(), "le serveur a bien les deux accès");
     assert.equal(await ordi.locator(".msg-donfait").count(), 0, "aucun échec à dire");
 
-    // Bruno : les cartes mènent aux pages de lecture, l'image du fil est la vignette de l'accès, jamais l'original ni la vignette d'un espace.
-    const requetes = [];
-    bruno.on("request", (r) => requetes.push(new URL(r.url()).pathname));
-    await bruno.goto(`${s.base}/messages/${id}`);
+    // Bruno, sans rien recharger : le message est arrivé, puis la rediffusion du don a ouvert ses cartes. Elles mènent aux pages de
+    // lecture ; l'image du fil est la vignette de l'accès, jamais l'original ni la vignette d'un espace.
     const carteNote = bruno.locator("a.msg-carte-note").last();
     const carteImage = bruno.locator("a.msg-carte-file").last();
     await carteImage.waitFor();
@@ -1032,16 +1047,22 @@ try {
     await ordi.locator("form.acces-ouvert").waitFor({ state: "visible" });
     assert.equal((await ordi.locator("form.acces-ouvert").innerText()).replace(/\s+/g, " "), "Accès donné dans 1 message · Tout retirer");
 
-    // Retirer, sous la carte : Bruno, qui a la conversation ouverte, voit la carte se fermer sans recharger, et la page répond 404.
+    // Retirer, sous la carte, pendant que le canal de Bruno est coupé : sa carte reste ouverte, puis se ferme sans recharger dès que
+    // le canal revient (la conversation est relue, les cartes redemandées) ; la page répond 404.
     await bruno.goto(`${s.base}/messages/${id}`);
     await bruno.locator('a.msg-carte-note[href^="/messages/acces/"]').waitFor();
+    coupe = true;
     await ordi.goto(`${s.base}/messages/${id}`);
     const sousNote = ordi.locator(".msg-acces-bloc", { has: ordi.locator("a.msg-carte-note") }).last();
     await sousNote.getByRole("button", { name: /Retirer/ }).click();
     await ordi.locator(".msg-acces").nth(1).waitFor({ state: "detached" });
     assert.equal(await ordi.locator(".msg-acces").count(), 1, "il reste l'accès à l'image");
-    await bruno.waitForFunction(() => !document.querySelector('a.msg-carte-note[href^="/messages/acces/"]'), null, { timeout: 15000 });
-    assert.ok((await bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette note" }).count()) > 0, "la carte se ferme chez Bruno, sans recharger");
+    await attendre(1500);
+    assert.ok(await bruno.locator('a.msg-carte-note[href^="/messages/acces/"]').count(), "canal coupé : Bruno n'a rien su du retrait");
+    coupe = false;
+    await canal.close();
+    await bruno.waitForFunction(() => !document.querySelector('a.msg-carte-note[href^="/messages/acces/"]'), null, { timeout: 30000 });
+    assert.ok((await bruno.locator(".msg-carte-refus", { hasText: "Tu ne peux pas ouvrir cette note" }).count()) > 0, "la carte se ferme chez Bruno au retour du canal, sans recharger");
     assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteDonnee}`), 404, "retiré : 404");
     assert.equal(await statutDe(bruno, `/messages/acces/files/${fichierDonne}`), 200, "l'autre accès tient");
     await ordi.goto(`${s.base}/notes/${noteDonnee}`);
@@ -1078,6 +1099,53 @@ try {
     await ordi.locator(".msg-donfait").waitFor({ state: "detached" });
     await ordi.locator(".msg-acces").first().waitFor();
     assert.equal(await ordi.locator(".msg-acces").count(), 1, "après « Réessayer », l'accès est donné et lu sur la liste du serveur");
+
+    // La réponse du don se perd alors que le serveur l'a fait : l'écran dit « pas confirmé », ne le rejoue pas seul, et un retrait
+    // suivi d'un rechargement le laisse fermé.
+    const noteSansReponse = await nouvelleNote("Don sans réponse", "texte");
+    let appels = 0;
+    await ordi.route(/\/messages\/api\/messages\/\d+\/access$/, async (route) => {
+      appels++;
+      await route.fetch();
+      await route.abort();
+    });
+    await champ.fill(`${s.base}/notes/${noteSansReponse}`);
+    await donner.first().waitFor();
+    await donner.first().click();
+    await champ.press("Enter");
+    const perdu = ordi.locator("li.msg-m", { has: ordi.locator(`a[href="/notes/${noteSansReponse}"]`) });
+    await perdu.locator(".msg-donfait").waitFor();
+    assert.match(await perdu.locator(".msg-donfait").innerText(), /L'accès à cette note n'est pas confirmé\./);
+    await ordi.unroute(/\/messages\/api\/messages\/\d+\/access$/);
+    await attendre(1500);
+    assert.equal(appels, 1, "un don sans réponse ne repart pas seul");
+    await perdu.locator(".msg-acces").waitFor();
+    await perdu.getByRole("button", { name: /Retirer/ }).click();
+    await perdu.locator(".msg-acces").waitFor({ state: "detached" });
+    assert.equal(await perdu.locator(".msg-donfait").count(), 0, "le retrait emporte le don resté sans réponse");
+    await ordi.goto(`${s.base}/messages/${id}`);
+    await ordi.locator(`a[href="/notes/${noteSansReponse}"]`).waitFor();
+    await attendre(1500);
+    assert.equal(await perdu.locator(".msg-acces, .msg-donfait").count(), 0, "après rechargement, l'accès reste fermé");
+    assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteSansReponse}`), 404, "fermé pour Bruno");
+    assert.equal(appels, 1, "aucun don rejoué au rechargement");
+
+    // Un don en modifiant un message : le bouton marque, la modification part, puis l'accès.
+    const noteModifiee = await nouvelleNote("Ajoutée en corrigeant", "texte");
+    await ecrire(ordi, "À corriger");
+    await ordi.goto(`${s.base}/messages/${id}`);
+    await ouvrirActions("ton message");
+    await actions.getByRole("button", { name: "Modifier", exact: true }).click();
+    await champ.fill(`À corriger ${s.base}/notes/${noteModifiee}`);
+    await donner.first().waitFor();
+    await donner.first().click();
+    assert.equal(await marque(donner.first()), "true");
+    await champ.press("Enter");
+    const corrige = ordi.locator("li.msg-m", { has: ordi.locator(`a[href="/notes/${noteModifiee}"]`) });
+    await corrige.locator(".msg-acces").waitFor();
+    assert.equal(await champ.inputValue(), "", "le champ est vide");
+    assert.equal(await ordi.locator(".msg-donner-bouton").count(), 0, "le choix n'est pas passé au brouillon");
+    assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteModifiee}`), 200, "Bruno lit la note ajoutée en modifiant");
   }
 
   // Défaut 12 : une conversation bloquée dit comment débloquer, et le lien mène à la liste des personnes bloquées.
