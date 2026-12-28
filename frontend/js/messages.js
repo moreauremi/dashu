@@ -114,17 +114,19 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   /** Un lien de Survol (même origine, une des quatre formes, ni « ? » ni « # ») : son genre, son nom à l'écran
       et son chemin court (celui que reçoivent les routes des cartes). Un lien de partage ou extérieur : `null`. */
   function lienSurvol(adresse) {
-    if (!adresse.startsWith(`${location.origin}/`) || /[?#]/.test(adresse)) return null;
-    let chemin;
+    if (!adresse.startsWith(`${location.origin}/`)) return null;
+    let u;
     try {
-      chemin = new URL(adresse).pathname;
+      u = new URL(adresse);
     } catch {
       return null;
     }
-    const cible = DANS_SURVOL.exec(chemin);
-    return cible && { ...GENRES[cible[2]], href: cible[1] };
+    const cible = DANS_SURVOL.exec(u.pathname);
+    // Avec « ? » ou « # » : un lien qu'on touche vers son adresse d'origine, jamais envoyé aux routes des cartes (`origine`).
+    return cible && { ...GENRES[cible[2]], href: cible[1], origine: /[?#]/.test(adresse) ? `${u.pathname}${u.search}${u.hash}` : null };
   }
-  const liensDe = (texte) => [...texte.matchAll(LIEN)].map((t) => lienSurvol(t[0])).filter(Boolean);
+  /** Les liens qui peuvent devenir une carte (ni « ? » ni « # »). */
+  const liensDe = (texte) => [...texte.matchAll(LIEN)].map((t) => lienSurvol(t[0])).filter((l) => l && !l.origine);
   /** Le texte sur une ligne (aperçu, citation), ces liens par leur nom. Le
       serveur le coupe à 140 signes : une adresse coupée devient « … ». */
   const enLigne = (texte) =>
@@ -154,7 +156,6 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     );
     if (!voulus.length) return;
     cartesEnCours = true;
-    const suivait = enBas();
     let neuf = false;
     for (let i = 0; i < voulus.length; i += 50) {
       const lot = voulus.slice(i, i + 50);
@@ -170,12 +171,21 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     }
     cartesEnCours = false;
     if (fin.signal.aborted || !neuf) return;
+    // Qui lisait le bas y reste ; sinon le message qu'on lisait garde sa place à l'écran quand des cartes au-dessus grandissent.
+    const suit = enBas();
+    const lu = !suit && [...ol.children].find((li) => li.id && li.getBoundingClientRect().bottom > defile.getBoundingClientRect().top);
+    const avant = lu && lu.getBoundingClientRect().top;
     rendreMessages();
-    if (suivait) descendre();
+    if (suit) descendre();
+    else if (lu) {
+      const n = document.getElementById(lu.id);
+      if (n) defile.scrollTop += n.getBoundingClientRect().top - avant;
+    }
   }
 
   /** Le lien d'un message : une carte (ouverte ou refusée) si l'écran la connaît, sinon le lien simple. */
   function maillon(s) {
+    if (s.origine) return el("a", { class: "msg-lien", href: s.origine }, s.nom);
     if (!cartes.has(s.href)) return el("a", { class: "msg-lien", href: s.href }, s.nom);
     const c = cartes.get(s.href);
     if (!c) return el("span", { class: "msg-carte msg-carte-refus" }, `Tu ne peux pas ouvrir ${s.ce}`);
@@ -679,6 +689,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       champ.value = champ.value ? `${champ.value}\n${e.text}` : e.text;
       grandir();
       memoriser();
+      verifierChamp();
       rendreAttente();
       champ.focus();
     };
@@ -813,7 +824,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const depuisLeBas = defile.scrollHeight - defile.scrollTop;
     conv.messages = [...page.messages, ...conv.messages];
     conv.more = page.more;
-    chercherTrait();
+    if (traitAvant) chercherTrait();
     rendreMessages();
     defile.scrollTop = defile.scrollHeight - depuisLeBas;
   }
@@ -853,6 +864,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     if (repond || modifie) champ.focus();
     grandir();
     memoriser();
+    verifierChamp();
   }
 
   /** Le champ grandit avec le texte ; le CSS le borne. */
@@ -860,6 +872,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
 
   const avertir = el("p", { class: "msg-note msg-avertir", role: "status", hidden: true });
   saisie?.before(avertir);
+  /** La clé (les liens) du champ ; celle pour laquelle un avertissement est demandé ou montré. */
+  let cleChamp = "";
   let cleAvertie = "";
   let minuterie;
   const noms = (ids) => {
@@ -872,19 +886,19 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     clearTimeout(minuterie);
     const liens = [...new Map(liensDe(champ.value).map((l) => [l.href, l])).values()].slice(0, 10);
     const cle = liens.map((l) => l.href).join(" ");
-    if (cle === cleAvertie) return;
-    if (!liens.length) {
-      cleAvertie = cle;
-      avertir.hidden = true;
-      avertir.replaceChildren();
-      return;
-    }
+    if (cle === cleChamp) return;
+    // Les liens ont changé : l'ancien avertissement tombe tout de suite, et une réponse en retard est jetée.
+    cleChamp = cle;
+    cleAvertie = "";
+    avertir.hidden = true;
+    avertir.replaceChildren();
+    if (!liens.length) return;
     minuterie = setTimeout(async () => {
       cleAvertie = cle;
       try {
         const r = await api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: liens.map((l) => l.href).join(" ") })}`);
         if (!Array.isArray(r.cards) || r.cards.length !== liens.length) throw new Error("Cartes inattendues");
-        if (cleAvertie !== cle) return;
+        if (cleChamp !== cle) return;
         const lignes = r.cards.flatMap((c, i) => {
           const { prenoms, liste } = noms(Array.isArray(c?.cannot_open) ? c.cannot_open : []);
           return prenoms.length ? [`${liste} ${prenoms.length > 1 ? "ne peuvent" : "ne peut"} pas ouvrir ${liens[i].ce}`] : [];
@@ -893,7 +907,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
         avertir.hidden = !lignes.length;
       } catch {
         // 429, hors ligne : pas d'avertissement ; le prochain changement du champ réessaie.
-        if (cleAvertie === cle) cleAvertie = "";
+        if (cleChamp === cle) cleChamp = "";
       }
     }, 400);
   }
@@ -909,17 +923,34 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const resultats = el("div", { class: "msg-gens", role: "group", "aria-label": "Résultats" });
     let numero = 0;
     let attente;
+    let occupe = false;
     const ajouter = async (chemin) => {
-      const r = await tenter(() => api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: chemin })}`));
-      if (!r) return;
-      if (!r.cards?.[0]) return dire("Tu ne peux pas joindre ça.");
-      const adresse = `${location.origin}${chemin}`;
-      const texte = champ.value && !/\s$/.test(champ.value) ? `${champ.value} ${adresse}` : champ.value + adresse;
-      if ([...texte].length > champ.maxLength) return dire("Ton message serait trop long.");
-      champ.value = texte;
-      champ.dispatchEvent(new Event("input"));
-      d.close();
-      champ.focus({ preventScroll: true });
+      if (occupe) return;
+      occupe = true;
+      etat.textContent = "";
+      try {
+        const r = await api("GET", `/conversations/${ouverte}/cards?${new URLSearchParams({ links: chemin })}`);
+        // La feuille a été fermée (ou remplacée) pendant l'attente : rien à ajouter.
+        if (!d.open || !q.isConnected) return;
+        if (!r.cards?.[0]) {
+          etat.textContent = "Tu ne peux pas joindre ça.";
+          return;
+        }
+        const adresse = `${location.origin}${chemin}`;
+        const texte = champ.value && !/\s$/.test(champ.value) ? `${champ.value} ${adresse}` : champ.value + adresse;
+        if ([...texte].length > champ.maxLength) {
+          etat.textContent = "Ton message serait trop long.";
+          return;
+        }
+        champ.value = texte;
+        champ.dispatchEvent(new Event("input"));
+        d.close();
+        champ.focus({ preventScroll: true });
+      } catch (e) {
+        if (!fin.signal.aborted && q.isConnected) etat.textContent = e.refus ? e.message : "Pas de réseau : réessaie.";
+      } finally {
+        occupe = false;
+      }
     };
     const chercher = async () => {
       const mot = q.value.trim();
@@ -1047,7 +1078,7 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     const perso = espace.value;
     const visible = el("p", { class: "msg-note", role: "status" });
     const direVisible = () => {
-      visible.textContent = espace.value === perso ? "" : tache ? "Les membres de cet espace la verront." : "Seul toi le verras.";
+      visible.textContent = espace.value === perso ? "" : tache ? "Les membres de cet espace la verront." : "Toi seul le verras.";
     };
     espace.addEventListener("change", direVisible);
     const envoyer = async (e) => {
@@ -1084,9 +1115,11 @@ import { demandeSeule, personneAucune } from "./demandes.js";
       }
       if (statut !== 303 && !(statut >= 200 && statut < 300)) {
         erreur.textContent =
-          statut === 401 || statut === 403
+          statut === 401
             ? "Ta session est terminée : reconnecte-toi."
-            : statut === 400 || statut === 422
+            : statut === 403
+              ? "Survol n'a pas pu l'enregistrer. Recharge la page et réessaie."
+              : statut === 400 || statut === 422
               ? tache
                 ? "Revois la date."
                 : "Revois le jour et l'heure."
@@ -1376,7 +1409,8 @@ import { demandeSeule, personneAucune } from "./demandes.js";
   async function valider() {
     const users = [...coches.keys()];
     const erreur = $("[data-choix-erreur]");
-    if (demandeSeule(users.length, !$("[data-demander]").hidden)) return $("[data-demander-envoi]").click();
+    // Un contact affiché pour ce nom : Entrée n'envoie pas de demande (la demande se touche).
+    if (demandeSeule(users.length, !$("[data-demander]").hidden) && !$("[data-gens] :is(input, button)")) return $("[data-demander-envoi]").click();
     // Une personne se touche : Entrée n'ouvre rien tout seul (ce pourrait être la mauvaise).
     if (!modeGroupe) return;
     if (!users.length) {
