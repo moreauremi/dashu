@@ -139,18 +139,14 @@
         return echec("Pas chargé : recharge la page");
       }
     }
-    // Téléphone : hors du mode, les widgets sont des listes à hauteur libre ; dans le mode, des cases de la
-    // grille. À l'entrée, ce qui dépasse de sa case est retiré (fit) ; à la sortie, chacun recharge sa liste
-    // entière (app.css, « Accueil sur téléphone »).
-    if (telephone.matches) {
-      // Un widget caché derrière « Aujourd'hui » n'a encore rien chargé : c'est le moment.
-      if (on) for (const widget of widgets()) {
-        const body = $(".widget-body", widget);
-        if (body?.hasAttribute("hx-get")) reloadBody(widget);
-        else if (body && !body.matches(".widget-cal")) fit(body);
-      }
-      else widgets().forEach(reloadBody);
+    // Les cases changent de hauteur avec le mode (app.css, « Accueil en une seule vue ») : chaque liste s'y ajuste.
+    for (const widget of widgets()) {
+      const body = $(".widget-body", widget);
+      // Téléphone : un widget caché derrière « Aujourd'hui » n'a encore rien chargé, c'est le moment.
+      if (body?.hasAttribute("hx-get")) on && telephone.matches && reloadBody(widget);
+      else if (body && !body.matches(".widget-cal")) fit(body);
     }
+    if (!on) ajusterJour();
     status("");
     // Téléphone : « Modifier l'Accueil » est en bas de page. On commence en haut, et « OK » laisse la page où elle est.
     const focus = { preventScroll: telephone.matches };
@@ -351,9 +347,9 @@
     const corner = $(".cal-corner", scroller);
     if (today && corner) scroller.scrollLeft = Math.max(0, today.offsetLeft - corner.offsetWidth);
   }
-  // --- Un widget ne défile pas : à l'arrivée de son contenu, les éléments
-  // de liste qui dépassent sont retirés en partant de la fin, et une ligne
-  // « + N de plus » le dit. Le calendrier, lui, est placé (placeCalendar).
+  // --- Un widget ne défile pas : les éléments de liste qui dépassent sont
+  // cachés en partant de la fin, et une ligne « + N de plus » le dit. Le
+  // calendrier, lui, est placé (placeCalendar).
   //
   // Un widget qui a son propre compteur (« 5 fichiers dans cet espace »,
   // « 1 sur 3 terminée ») y ajoute « + N de plus » ; les autres posent une
@@ -361,39 +357,80 @@
   // marquée data-fit peuvent partir (pas ceux d'un bloc sans liste data-fit : état, formulaire).
   //
   // Au moins un élément reste : dans un petit widget, c'est la ligne de pied
-  // qui part, pas le contenu. Avant, le pied prenait la place et tous les
-  // éléments partaient : il ne restait que les compteurs.
+  // qui part, pas le contenu.
+  //
+  // Cachés, pas retirés : la place change (fenêtre, annonce dépliée, mode édition), et tout se refait
+  // sans rien redemander au serveur.
 
   function fit(body) {
     body.dataset.fitted = "";
-    const overflows = () => body.scrollHeight > body.clientHeight + 1;
-    if (!overflows()) return;
     const items = [...body.querySelectorAll("[data-fit] > li")];
     const count = body.querySelector(".widget-count");
-    // Ajouté à la fin du pied, qui garde le reste (l'aile de la journée finie).
-    const suite = document.createTextNode("");
-    count?.append(suite);
+    body.querySelector("[data-suite]")?.remove();
+    for (const element of [...items, ...body.querySelectorAll("[data-fit], .widget-count")]) element.hidden = false;
+    const overflows = () => body.scrollHeight > body.clientHeight + 1;
+    if (!overflows()) return;
+    // Dans le pied s'il y en a un, qui garde le reste (l'aile de la journée finie).
+    const suite = document.createElement(count ? "span" : "p");
+    suite.dataset.suite = "";
+    if (count) count.append(suite);
+    else suite.className = "widget-more";
     let hidden = 0;
-    let more = null;
     while (overflows() && items.length > 1) {
       const item = items.pop();
       const list = item.parentElement;
-      if (!count && !more) {
-        more = document.createElement("p");
-        more.className = "widget-more";
-        list.after(more);
-      }
-      item.remove();
-      if (!list.children.length) list.remove();
+      if (!count && !hidden) list.after(suite);
+      item.hidden = true;
+      if (!list.querySelector(":scope > li:not([hidden])")) list.hidden = true;
       hidden += 1;
-      const text = `+ ${hidden} de plus`;
-      if (count) suite.data = ` · ${text}`;
-      else more.textContent = text;
+      suite.textContent = `${count ? " · " : ""}+ ${hidden} de plus`;
     }
     // Toujours trop haut avec un seul élément : la ligne de pied part. Ce qui
     // dépasse encore est coupé par le widget (overflow hidden).
-    if (overflows()) (count ?? more)?.remove();
+    if (overflows()) (count ?? suite).hidden = true;
   }
+
+  // --- « Aujourd'hui », au téléphone : la page tient dans l'écran. Les dernières lignes de la liste la plus
+  // longue (les cours à venir, « À faire ») sont cachées, une par liste reste, et le lien du titre dit
+  // combien il en manque. Si ça ne suffit pas, la page défile, avec tout.
+
+  function ajusterJour() {
+    const corps = $("#jour-corps:not([hx-get])");
+    if (!corps?.getClientRects().length) return;
+    const listes = [...corps.querySelectorAll(":scope > .dw > .widget-body > :is(.jour-cours, .tasks)")].map((ul) => ({
+      ul,
+      lignes: [...ul.children],
+      pied: ul.parentElement.querySelector(".jour-pied:not(.day-done)"),
+      lien: $(".card-link", ul.closest(".dw")),
+    }));
+    const vues = (l) => l.lignes.filter((li) => !li.hidden).length;
+    const poser = (l, combien) => {
+      l.lignes.forEach((li, i) => (li.hidden = i >= combien));
+      if (l.pied) l.pied.hidden = combien < l.lignes.length;
+      $("[data-suite]", l.lien)?.remove();
+      if (combien === l.lignes.length) return;
+      const reste = l.lignes.length - combien + (+l.pied?.dataset.reste || 0);
+      const suite = document.createElement("span");
+      suite.dataset.suite = "";
+      suite.textContent = `+ ${reste} de plus ·`;
+      l.lien.prepend(suite);
+    };
+    const depasse = () => document.documentElement.scrollHeight > innerHeight + 1;
+    for (const l of listes) poser(l, l.lignes.length);
+    while (depasse()) {
+      const l = listes.filter((x) => vues(x) > 1 && x.lien).sort((a, b) => vues(b) - vues(a))[0];
+      if (!l) {
+        for (const x of listes) poser(x, x.lignes.length);
+        return;
+      }
+      poser(l, vues(l) - 1);
+    }
+  }
+
+  // La grille change de hauteur avec la fenêtre, le rail ou une annonce dépliée.
+  const place = new ResizeObserver(() => {
+    for (const body of document.querySelectorAll(".dw > .widget-body[data-fitted]")) fit(body);
+  });
 
   function settle() {
     placeCalendar();
@@ -401,8 +438,11 @@
       // Le squelette de chargement n'est pas un contenu à ajuster.
       if (!body.hasAttribute("hx-get")) fit(body);
     }
+    if (grid()) place.observe(grid());
   }
   document.addEventListener("htmx:afterSettle", settle);
+  // Dès l'arrivée, avant que la page ne se dessine.
+  document.addEventListener("htmx:afterSwap", ajusterJour);
 
   // De l'ordinateur au téléphone, ou l'inverse (tablette tournée, fenêtre étroite) : la grille de l'autre écran.
   telephone.addEventListener("change", () => {
@@ -411,17 +451,13 @@
     reloadGrid();
   });
 
-  // La fenêtre change de taille : chaque widget recharge son contenu, qui
-  // s'ajustera à sa nouvelle place (ce qui avait été retiré peut revenir).
-  // Seule la largeur compte (les rangées ont une hauteur fixe) : sur iPhone,
-  // la barre d'adresse qui se replie change la hauteur à chaque défilement.
-  let resizeTimer = 0;
+  // Seule la largeur compte pour « Aujourd'hui » : sur iPhone, la barre d'adresse qui se replie change la
+  // hauteur à chaque défilement.
   let lastWidth = window.innerWidth;
   window.addEventListener("resize", () => {
     if (window.innerWidth === lastWidth) return;
     lastWidth = window.innerWidth;
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => widgets().forEach(reloadBody), 300);
+    ajusterJour();
   });
 
   // Échap quitte le mode édition (le catalogue ouvert se ferme d'abord, seul).

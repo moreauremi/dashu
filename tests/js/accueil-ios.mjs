@@ -199,7 +199,7 @@ try {
   await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const bas = await p.locator(".dash-ios-edit").boundingBox();
   const rapide = await p.locator(".gbtn-note").boundingBox();
-  assert.ok(bas.height >= 44 && bas.y + bas.height <= rapide.y, `« Modifier l'Accueil » au-dessus de « Note rapide » : ${JSON.stringify([bas, rapide])}`);
+  assert.ok(bas.height >= 44 && bas.x + bas.width <= rapide.x, `« Modifier l'Accueil » à gauche de « Note rapide » : ${JSON.stringify([bas, rapide])}`);
   await tel.close();
 
   // ---- Bureau : la grille, la date en titre et la semaine.
@@ -210,23 +210,76 @@ try {
   assert.equal(await visible(b, ".dash-ios-title"), false);
   assert.ok(await visible(b, ".dash-head .semaine .courbe-trait"), "la semaine en tête");
   assert.ok((await b.locator(".task .task-move, .task .task-delete").evaluateAll((l) => l.filter((e) => getComputedStyle(e).display !== "none").length)) >= 4, "Déplacer et Supprimer restent sur ordinateur");
-  assert.ok(await b.locator(".dw").first().evaluate((e) => getComputedStyle(e).borderTopWidth === "1px"), "les widgets restent des cartes");
+  assert.ok(await b.locator(".dw").first().evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth) > 0), "les widgets restent des cartes");
   assert.equal((await b.locator(".dash-head h1").innerText()).includes("Accueil"), false);
   // Dernières notes : le nom, puis la date dessous.
   const note = await b.locator("#w-notes .note-links a").first().evaluate((a) => [a.querySelector(".note-link-title"), a.querySelector(".row-date")].map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
   assert.ok(note[1][0] >= note[0][1] - 1, `deux niveaux : ${JSON.stringify(note)}`);
   // L'île : la bande de papier est derrière elle, et ne reçoit aucun clic.
   assert.deepEqual(await b.evaluate(() => { const s = getComputedStyle(document.querySelector("#app"), "::after"); return [s.position, s.pointerEvents, Number(s.zIndex) < Number(getComputedStyle(document.querySelector(".island")).zIndex)]; }), ["sticky", "none", true]);
-  // reloadBody (source: "#w-<type>") : au redimensionnement, chaque widget se recharge une fois. Sans `source`, htmx
-  // lançait les requêtes depuis <body> et n'en gardait que la première et la dernière.
-  const rechargements = [];
-  b.on("request", (r) => /\/widgets\/[a-z-]+\?/.test(r.url()) && rechargements.push(new URL(r.url()).pathname));
-  const nb = await b.locator(".dw").count();
-  await b.setViewportSize({ width: 1100, height: 800 });
-  await b.waitForTimeout(1500);
-  assert.equal(rechargements.length, nb, `un rechargement par widget : ${rechargements}`);
-  assert.equal(new Set(rechargements).size, nb, "chacun une seule fois");
+  // La fenêtre change : les listes s'ajustent sur place, sans rien redemander au serveur.
+  const demandes = [];
+  b.on("request", (r) => /\/widgets\/[a-z-]+\?/.test(r.url()) && demandes.push(r.url()));
+  await b.setViewportSize({ width: 1100, height: 700 });
+  await b.waitForTimeout(500);
+  assert.deepEqual(demandes, []);
   await bureau.close();
+
+  // ---- Une seule vue : l'Accueil par défaut ne défile pas, avec une journée et des listes pleines.
+  for (let i = 0; i < 4; i++) await s.api("POST", "/events", { title: `Cours ${i}`, date: jourParis(0), start: "00:00", end: "23:59", space: "ecole" });
+  for (let i = 0; i < 6; i++) await s.api("POST", "/tasks", { title: `Tâche ${i}`, space: "ecole", due_date: jourParis(0) });
+  for (let i = 0; i < 12; i++) await s.api("POST", "/notes", { title: `Note ${i}`, body_md: "", space: "ecole" });
+  const vue = (p) =>
+    p.evaluate(() => ({
+      trop: document.documentElement.scrollHeight - innerHeight,
+      rangee: Math.round(Math.min(...getComputedStyle(document.querySelector(".bento")).gridTemplateRows.split(" ").map(parseFloat))),
+      // Les lignes qui se voient sont entières.
+      coupees: [...document.querySelectorAll(".dw .widget-body [data-fit] > li")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().bottom > e.closest(".dw").getBoundingClientRect().bottom + 1).length,
+    }));
+  const accueil = async (p) => {
+    await p.goto(`${s.base}/e/ecole/`);
+    await p.addStyleTag({ content: calme });
+    await p.waitForFunction(() => ![...document.querySelectorAll(".skeleton")].some((e) => e.getClientRects().length), null, { timeout: 10000 });
+  };
+  const ordi = await contexte(1440);
+  const o = await ordi.newPage();
+  o.on("pageerror", (e) => erreurs.push(String(e)));
+  await o.setViewportSize({ width: 1440, height: 780 });
+  await accueil(o);
+  let v = await vue(o);
+  assert.ok(v.trop <= 0 && v.rangee >= 104 && v.coupees === 0, `1440 × 780 : ${JSON.stringify(v)}`);
+  // Fenêtre très basse : les rangées gardent 104 px, la page défile, les listes restent sans ligne coupée.
+  const lignes = () => o.locator("#w-notes li:visible").count();
+  const toutes = await lignes();
+  await o.setViewportSize({ width: 1440, height: 460 });
+  await o.waitForFunction((n) => document.querySelectorAll("#w-notes li:not([hidden])").length < n, toutes, { timeout: 5000 });
+  v = await vue(o);
+  assert.ok(v.trop > 0 && v.rangee === 104 && v.coupees === 0, `1440 × 460 : ${JSON.stringify(v)}`);
+  assert.match(await o.locator("#w-notes .widget-more").innerText(), /^\+ \d+ de plus$/);
+  await o.setViewportSize({ width: 1440, height: 780 });
+  await o.waitForFunction((n) => document.querySelectorAll("#w-notes li:not([hidden])").length === n, toutes, { timeout: 5000 });
+  // « Modifier » : des rangées de 140 px, quelle que soit la fenêtre.
+  await o.click(".dash-edit");
+  assert.equal((await vue(o)).rangee, 140);
+  await ordi.close();
+
+  const poche = await contexte(390);
+  const petit = await poche.newPage();
+  petit.on("pageerror", (e) => erreurs.push(String(e)));
+  await accueil(petit);
+  assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "390 × 844 : la page ne défile pas");
+  const reste = await petit.locator("#jour .card-link").allInnerTexts();
+  assert.ok(reste.length === 2 && reste.every((x) => /^\+ \d+ de plus ·/.test(x)), `ce qui manque est dit : ${reste}`);
+  assert.ok((await petit.locator("#jour .jour-cours > li:visible").count()) >= 1 && (await petit.locator("#jour .tasks > li:visible").count()) >= 2, "la place est prise");
+  // Cocher une tâche renvoie toute la liste : la page tient encore.
+  await petit.locator("#jour .check").first().tap();
+  await petit.waitForSelector('#jour .task.is-done');
+  assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "après une tâche cochée");
+  // Un petit écran : tout est là, et la page défile.
+  await petit.setViewportSize({ width: 375, height: 560 });
+  await petit.waitForFunction(() => !document.querySelector("#jour [data-suite]"), null, { timeout: 5000 });
+  assert.equal(await petit.locator("#jour .jour-cours > li:visible").count(), 5);
+  await poche.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");
   console.log("accueil-ios : OK");

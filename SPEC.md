@@ -175,6 +175,7 @@ Règles :
 
 ### Dashboard
 
+- **Une seule vue** (Rémi, 28 décembre 2026) : hors du mode « Modifier », l'Accueil tient dans la fenêtre sans défiler tant que le contenu le permet ; chaque bloc montre les lignes entières qui rentrent, puis combien il en manque, et le lien de son titre mène au reste. Ordinateur : les rangées prennent la hauteur qui reste, de 104 px au double ; quand il faudrait moins, la page défile. Téléphone, « Aujourd'hui » à la taille Normale : au moins une ligne par liste, sinon tout s'affiche et la page défile.
 - En-tête : date du jour, puis la semaine (courbe de charge et chiffres de chaque jour ; 24 décembre 2026, à la place de l'heure et de la salutation).
 - Widget **Prochain événement** (clé interne `courses`, nom d'avant le 12 décembre 2026 : « Prochains cours ») : les 3 prochains événements de l'espace actif, quels qu'ils soient (cours iCal ou événements de dashu, journées entières comprises si elles commencent aujourd'hui ou plus tard : une journée entière commencée avant aujourd'hui, des vacances en cours par exemple, n'y figure pas), avec salle et heure (« Toute la journée » pour une journée entière).
 - Widget **Tâches du jour** : ajouter, cocher, supprimer, en place.

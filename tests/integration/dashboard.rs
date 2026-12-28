@@ -208,6 +208,9 @@ async fn les_widgets_suivent_leur_taille() {
     assert_eq!(files.status, StatusCode::OK);
     assert!(files.body.contains("c.txt") && files.body.contains("b.txt"));
     assert!(!files.body.contains("a.txt"));
+    // Une rangée large en montre quatre, sur deux colonnes.
+    let large = alice.get_fragment("/widgets/files?w=4&h=1").await;
+    assert!(large.body.contains("a.txt"));
     // Perso réunit tous les espaces : le compteur le dit.
     assert!(files.body.contains("3 fichiers, tous espaces confondus"));
 

@@ -2678,7 +2678,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
     padding-inline: 12px;
   }}
 
-/* Un widget ne défile jamais : ce qui ne tient pas est retiré à l'arrivée
+/* Un widget ne défile jamais : ce qui ne tient pas est caché
    (dashboard.js, « fit »), avec un compteur de ce qui manque. */
 .dw .widget-body {
   flex: 1;
@@ -7406,7 +7406,7 @@ input.note-title[type="text"],
   .files-tete .page-head h1 {
     float: left;
     max-width: 100%;
-    margin: 2px 24px 12px 0; /* haut, hauteur et bas des boutons : la recherche qui descend repart du bord gauche */
+    margin: 2px 24px 11px 0; /* un pixel de moins que les boutons (arrondis à 90 %) : la recherche qui descend repart du bord gauche */
     line-height: var(--control);
     overflow-wrap: anywhere;
   }
@@ -21833,5 +21833,197 @@ form.color-picks {
 
   .admin summary {
     padding-block: 12px;
+  }
+}
+
+/* ---------- Accueil en une seule vue ----------
+   Hors du mode « Modifier », tout tient dans la fenêtre tant que le contenu le permet ; sinon la page défile. */
+
+/* Ordinateur : la grille prend la hauteur qui reste, entre 104 px par rangée (l'en-tête d'un bloc et une ligne
+   entière) et le double. `container-type: size` : le contenu d'un bloc ne pousse pas sa rangée ; dashboard.js
+   (« fit ») y laisse les lignes entières. En mode « Modifier », des rangées fixes de 140 px. */
+@media (min-width: 861px) {
+  .main:has(> .dash:not(.editing)) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 24px;
+  }
+
+  .dash:not(.editing) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .dash:not(.editing) > .bento {
+    flex: 1 0 auto;
+    grid-auto-rows: minmax(104px, 1fr);
+    /* Sans calc-size (navigateur ancien), pas de maximum : une grille d'une rangée s'étire davantage. */
+    max-height: calc-size(max-content, size * 2);
+  }
+
+  .dash:not(.editing) > .bento > .dw {
+    container-type: size;
+  }
+}
+
+/* Une rangée sous 132 px : le titre et les lignes se resserrent, pour qu'une tâche et le champ d'ajout y tiennent.
+   (La hauteur n'est mesurée que dans cette grille : ni au téléphone, ni en mode « Modifier ».) */
+@container dw (max-height: 131px) {
+  .dw .card-head {
+    min-height: 32px;
+  }
+
+  .dw.h1 .task {
+    min-height: 32px;
+  }
+
+  .dw.h1 #w-tasks .task-add {
+    padding-block: 3px;
+  }
+
+  .dw.h1 #w-tasks .task-add :is(input, .btn) {
+    height: 32px;
+    min-height: 0;
+    padding-block: 0;
+  }
+
+  .dw.h1 .month-sub {
+    display: none;
+  }
+}
+
+/* Fenêtre basse (sous 920 px, à la taille choisie) : l'en-tête, la courbe et « Pour commencer » se resserrent avant
+   les blocs. */
+@media (min-width: 861px) {
+  .main:has(> .dash:not(.editing)) {
+    --haut: calc(100dvh / var(--zoom, 1));
+    padding-top: clamp(72px, var(--haut) * 0.2 - 100px, 84px);
+  }
+
+  .dash:not(.editing) > .dash-head {
+    row-gap: 4px;
+    margin-bottom: clamp(12px, var(--haut) * 0.15 - 118px, 20px);
+  }
+
+  .dash:not(.editing) .semaine .courbe-dessin {
+    max-height: clamp(72px, var(--haut) * 0.5 - 350px, 124px);
+  }
+
+  .dash:not(.editing) .semaine-jours {
+    margin-top: clamp(0px, var(--haut) * 0.1 - 86px, 6px);
+  }
+
+  /* Une annonce : « J'ai compris » à côté du message, pas dessous. */
+  .dash:not(.editing) > .annonce .card-body {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+
+  .dash:not(.editing) > .depart {
+    margin-bottom: clamp(12px, var(--haut) * 0.2 - 160px, 24px);
+  }
+
+  .dash:not(.editing) > .depart .depart-etape {
+    padding-block: clamp(6px, var(--haut) * 0.1 - 80px, 12px);
+  }
+}
+
+/* Téléphone, « Aujourd'hui » : les vides se resserrent, dashboard.js (« ajusterJour ») cache les dernières lignes. */
+@media (max-width: 860px) {
+  .main:has(> .dash:not(.editing) > .jour:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100dvh / var(--zoom, 1));
+  }
+
+  .dash:not(.editing):has(> .jour:not([hidden])) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .dash:not(.editing) > .jour:not([hidden]) {
+    margin-bottom: 8px;
+  }
+
+  .dash:not(.editing) > .jour:not([hidden]) ~ .dash-ios-edit {
+    margin-top: auto;
+  }
+
+  .dash:not(.editing) > .depart {
+    margin-bottom: 16px;
+  }
+
+  .dash:not(.editing) > .depart .depart-etape {
+    padding-block: 10px;
+  }
+
+  .jour .card-link [data-suite] {
+    color: var(--text-2);
+  }
+
+  .dash:not(.editing) .jour .courbe {
+    --courbe-h: 48px;
+    --courbe-b: 4px;
+    margin-top: 6px;
+  }
+
+  /* Le nom et le lieu sur la même ligne quand ils y tiennent. */
+  .dash:not(.editing) .jour .jour-tete:not(.jour-vide) {
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    margin-top: 10px;
+    padding: 12px 16px;
+  }
+
+  .dash:not(.editing) .jour .jour-tete > :is(.jour-quand, .jour-actions) {
+    flex-basis: 100%;
+  }
+
+  .dash:not(.editing) .jour .jour-tete > .jour-actions {
+    margin-top: 6px;
+  }
+
+  .dash:not(.editing) .jour .dw .card-head {
+    margin: 14px 0 6px;
+  }
+
+  .dash:not(.editing) .jour .jour-ligne {
+    min-height: 50px;
+    padding-block: 3px;
+  }
+}
+
+/* Taille Normale : « Avec … · Inviter » à gauche de la pastille d'espace, « Modifier l'Accueil » à gauche de « Note
+   rapide ». En plus grand, ou sur un écran plus étroit, chacun garde sa ligne. */
+@media (min-width: 375px) and (max-width: 860px) {
+  .app:not([data-size="normal"], [data-size="large"]) .dash:not(.editing):has(> .jour:not([hidden])) > .ios-head > .personnes {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 1px);
+    left: 16px;
+    max-width: calc(50vw - 24px);
+  }
+
+  .app:not([data-size="normal"], [data-size="large"]) > .main:has(> .dash:not(.editing) > .jour:not([hidden]) ~ .dash-ios-note) {
+    padding-bottom: calc(max(10px, env(safe-area-inset-bottom, 0px) - 13px) + 68px);
+  }
+
+  .app:not([data-size="normal"], [data-size="large"]) .dash:not(.editing) > .jour:not([hidden]) ~ .dash-ios-edit {
+    position: relative;
+    z-index: 20; /* au-dessus du fondu de la barre, sous les onglets */
+    min-height: 48px;
+    margin-inline: 4px 0;
+    padding-inline: 0;
+    border-color: transparent;
+    background: none;
+    color: var(--text-2);
+  }
+
+  /* Le fondu de la barre commence sous la page, pas dessus. */
+  .app:not([data-size="normal"], [data-size="large"]) .dash:not(.editing) > .jour:not([hidden]) ~ .dash-ios-note::before {
+    height: calc(max(10px, env(safe-area-inset-bottom, 0px) - 13px) + 68px + 48px);
   }
 }
