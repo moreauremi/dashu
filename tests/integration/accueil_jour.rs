@@ -873,8 +873,10 @@ async fn les_dernieres_notes_d_un_groupe_disent_leur_auteur_et_partent_avec_lui(
 async fn hors_de_perso_la_journee_dit_ou_elle_est() {
     let app = TestApp::new().await;
     app.logged_in(BOB).await;
-    let groupe = app.share_space(BOB, "ecole", ALICE).await;
+    // Alice d'abord : ses espaces naissent à sa connexion, et le groupe prend un autre nom que son École.
     let mut alice = app.logged_in(ALICE).await;
+    let groupe = app.share_space(BOB, "ecole", ALICE).await;
+    assert_eq!(groupe, "ecole-2");
     let adresse = format!("/e/{groupe}/");
     const ICI: &str = "Ta journée est dans Perso.";
 
