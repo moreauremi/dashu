@@ -7,8 +7,10 @@
 //!    inscrit (ou d'une école), et rien ne part dans ces cas : une ligne
 //!    **leurre** (adresse vide) compte alors dans les plafonds comme une vraie
 //!    invitation, pour que ni le compteur « en attente » ni le plafond du jour
-//!    ne bougent différemment selon l'adresse. Seuls les plafonds se disent :
-//!    celui du compte qui invite (5 par jour, 20 en attente) et celui de
+//!    ne bougent différemment selon l'adresse. Seule exception, tout aussi
+//!    muette : la même personne qui réinvite la même adresse remplace son
+//!    invitation, une fois le nouveau courriel parti ([`envoyer`]).
+//!    Seuls les plafonds se disent : celui du compte qui invite (5 par jour, 20 en attente) et celui de
 //!    l'instance, qui ne dépendent pas de l'adresse.
 //! 2. Le jeton (64 hexadécimaux, 14 jours) n'existe en clair que dans le
 //!    courriel ; la base n'a que son empreinte (`invitations`). Le courriel part
@@ -64,7 +66,7 @@ const FERME: &str = "Les inscriptions ne sont pas ouvertes sur ce serveur.";
 pub enum Demande {
     /// Une ligne est créée : le jeton en clair, à mettre dans le courriel.
     Creee(String),
-    /// Adresse déjà inscrite, déjà invitée (par quiconque) il y a moins de
+    /// Adresse déjà inscrite, déjà invitée (par un autre compte) il y a moins de
     /// 14 jours, ou d'une école : une ligne leurre (adresse vide) prend la
     /// place d'une invitation, rien ne part, et la réponse ne le dit pas.
     Neutre,
@@ -83,9 +85,10 @@ pub fn plafond_instance(max_par_jour: u32) -> i64 {
 
 /// Les plafonds et les doublons se décident dans la requête même qui insère :
 /// deux demandes simultanées ne dépassent aucun plafond, et une même adresse
-/// n'est invitée qu'une fois, par n'importe quel compte. Adresse déjà
-/// inscrite, déjà invitée ou d'une école : la même ligne est écrite, avec une
-/// adresse vide (le leurre) ; `RETURNING` rend l'adresse écrite, vide ou non.
+/// n'est invitée que par un compte à la fois. Le même compte peut la réinviter :
+/// la nouvelle ligne compte dans les plafonds, l'ancienne aussi. Adresse déjà
+/// inscrite, déjà invitée par un autre compte ou d'une école : la même ligne est
+/// écrite, avec une adresse vide (le leurre) ; `RETURNING` rend l'adresse écrite, vide ou non.
 pub async fn demander(
     db: &SqlitePool,
     invitant: i64,
@@ -98,7 +101,8 @@ pub async fn demander(
     let ecrite: Option<String> = sqlx::query_scalar(
         "INSERT INTO invitations (token_hash, invitant_id, email, created_at, expires_at)
          SELECT ?1, ?2,
-                CASE WHEN EXISTS (SELECT 1 FROM invitations WHERE email = ?3 AND expires_at > ?4)
+                CASE WHEN EXISTS (SELECT 1 FROM invitations WHERE email = ?3 AND expires_at > ?4
+                                                                AND invitant_id != ?2)
                        OR EXISTS (SELECT 1 FROM users WHERE email = ?3)
                        OR EXISTS (SELECT 1 FROM organisation_domaines WHERE domaine = ?8)
                      THEN '' ELSE ?3 END,
@@ -167,6 +171,10 @@ pub fn presentation(prenom: &str, nom: &str, username: Option<&str>) -> String {
 /// d'envoi, relais en panne), l'adresse est effacée de la ligne, qui devient
 /// un leurre : elle ne bloque pas l'adresse 14 jours pour rien, et les
 /// compteurs ne bougent pas (la personne qui invite a vu la même réponse).
+///
+/// Un renvoi ne remplace l'invitation d'avant qu'une fois son courriel parti :
+/// s'il échoue, l'ancien lien marche toujours. Le courrier n'accepte qu'un envoi
+/// par adresse toutes les dix minutes : de deux renvois simultanés, un seul part.
 async fn envoyer(
     state: &AppState,
     now: i64,
@@ -191,6 +199,16 @@ async fn envoyer(
             .bind(hash(clair))
             .execute(&state.db)
             .await?;
+    } else {
+        // Les lignes plus anciennes seulement : un envoi lent n'efface pas le suivant.
+        sqlx::query(
+            "UPDATE invitations SET email = ''
+              WHERE email = ? AND rowid < (SELECT rowid FROM invitations WHERE token_hash = ?)",
+        )
+        .bind(email)
+        .bind(hash(clair))
+        .execute(&state.db)
+        .await?;
     }
     resultat
 }
@@ -345,7 +363,7 @@ pub async fn confirmer_page(
 ) -> AppResult<Response> {
     ouvert(&state)?;
     let email = match adresse_du_jeton(&state.db, &query.t, crate::time::now()).await {
-        Err(AppError::NotFound) => return Ok(lien_mort()),
+        Err(AppError::NotFound) => return lien_mort(&state, &session).await,
         autre => autre?,
     };
     let csrf = crate::auth::csrf_anonyme(&session).await?;
@@ -790,9 +808,9 @@ mod tests {
             Demande::Creee(_)
         ));
         assert_eq!(compteur().await, (3, 2, 1));
-        // Une adresse déjà invitée : leurre aussi.
+        // Une adresse déjà invitée par une autre personne : leurre aussi.
         assert_eq!(
-            demander(&db, 1, "n@y.test", now, GRAND).await.unwrap(),
+            demander(&db, 2, "n@y.test", now, GRAND).await.unwrap(),
             Demande::Neutre
         );
         assert_eq!(compteur().await, (4, 3, 1));

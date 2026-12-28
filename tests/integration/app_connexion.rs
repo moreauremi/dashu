@@ -2320,3 +2320,28 @@ async fn t25_un_telephone_suspendu_est_coupe_et_ne_revit_pas() {
     let (neuf, _) = telephone(&app, ALICE).await;
     assert_eq!(lit(&app, &neuf).await, StatusCode::OK);
 }
+
+/// La page de connexion dit où demander une invitation, seulement sur l'instance
+/// publique, et jamais à l'app iPhone (aucun lien vers le site n'y a sa place).
+#[tokio::test]
+async fn la_connexion_propose_une_invitation_sur_l_instance_publique_hors_de_l_app() {
+    const LIEN: &str = "href=\"https://survol.dev/#invitation\"";
+    let mut app = TestApp::new().await;
+    let page = app.client().get("/login").await;
+    assert!(!page.body.contains(LIEN), "{}", page.body);
+
+    Arc::make_mut(&mut app.state.config).base_url = "https://app.survol.dev".into();
+    app.refaire_le_routeur();
+    let page = app.client().get("/login").await;
+    assert!(page.body.contains(LIEN), "{}", page.body);
+
+    let mut iphone = app.client();
+    demander(&mut iphone).await;
+    let page = iphone.get("/login").await;
+    assert!(
+        page.body.contains("ouvrir Survol sur ton iPhone"),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains(LIEN), "{}", page.body);
+}

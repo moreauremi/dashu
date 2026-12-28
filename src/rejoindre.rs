@@ -57,6 +57,8 @@ struct MessagePage<'a> {
     message: &'a str,
     /// Propose le bouton « Se connecter ».
     connexion: bool,
+    /// Propose le bouton « Aller à l'Accueil » (personne déjà connectée).
+    accueil: bool,
 }
 
 #[derive(Template)]
@@ -94,18 +96,30 @@ pub(crate) fn message(status: StatusCode, titre: &str, message: &str, connexion:
             titre,
             message,
             connexion,
+            accueil: false,
         }),
     )
 }
 
-/// Un lien de courriel inconnu, expiré ou déjà servi : toujours le même 404, qui dit quoi faire.
-pub(crate) fn lien_mort() -> Response {
-    message(
+/// Un lien de courriel inconnu, expiré ou déjà servi : toujours le même 404, qui dit quoi
+/// faire. Il ne dépend que de la session ouverte dans ce navigateur, jamais du lien.
+pub(crate) async fn lien_mort(state: &AppState, session: &Session) -> AppResult<Response> {
+    let connecte = crate::auth::session::compte(state, session)
+        .await?
+        .is_some();
+    Ok(prive(
         StatusCode::NOT_FOUND,
-        "Ce lien ne marche plus",
-        "Il a expiré, ou il a déjà servi. Connecte-toi, ou redemande un lien (« Mot de passe oublié », ou le lien de ton école).",
-        true,
-    )
+        web::html(MessagePage {
+            titre: "Ce lien ne marche plus",
+            message: if connecte {
+                "Il a expiré, ou il a déjà servi. Ta session Survol est ouverte : tu peux continuer depuis l'Accueil."
+            } else {
+                "Il a expiré, ou il a déjà servi. Tu as un compte\u{a0}? Connecte-toi, ou choisis «\u{a0}Mot de passe oublié\u{a0}». Tu avais reçu une invitation\u{a0}? Redemande-la à la personne qui te l'a envoyée, ou à support@survol.dev. Tu viens d'une école\u{a0}? Reprends son lien."
+            },
+            connexion: !connecte,
+            accueil: connecte,
+        }),
+    ))
 }
 
 /// La réponse neutre : même statut, même corps, quoi qu'il se soit passé.
@@ -263,7 +277,7 @@ pub async fn confirmer_page(
     Query(query): Query<JetonQuery>,
 ) -> AppResult<Response> {
     let (email, _, ecole) = match jeton_valable(&state, &query.t, time::now()).await {
-        Err(AppError::NotFound) => return Ok(lien_mort()),
+        Err(AppError::NotFound) => return lien_mort(&state, &session).await,
         autre => autre?,
     };
     let csrf = crate::auth::csrf_anonyme(&session).await?;

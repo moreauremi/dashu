@@ -139,7 +139,7 @@ pub async fn nouveau_page(
 ) -> AppResult<Response> {
     let Some(verifie) = jetons::verifier(&state.db, Genre::Reinit, &query.t, time::now()).await?
     else {
-        return Ok(lien_mort());
+        return lien_mort(&state, &session).await;
     };
     let csrf = crate::auth::csrf_anonyme(&session).await?;
     Ok(prive(
