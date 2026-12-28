@@ -1043,6 +1043,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mon-ecole/liste", get(annuaire::fragment))
         .route("/mon-ecole/photo/{id}", get(annuaire::photo))
         .route("/mon-ecole/inviter", post(annuaire::inviter))
+        .route("/spaces/{id}", get(messagerie::espace))
         .route("/messages", get(messagerie::page))
         .route("/messages/{id}", get(messagerie::page_ouverte))
         .route("/messages/accord", post(messagerie::accord::accepter_envoi))

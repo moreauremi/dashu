@@ -109,10 +109,21 @@ async fn le_titre_va_a_qui_peut_ouvrir_et_a_personne_d_autre() {
         ("event", "Montage"),
     ];
     for (i, (genre, titre)) in attendus.iter().enumerate() {
-        let attendue =
-            json!({ "kind": genre, "title": titre, "space": espace, "href": c.liens[i] });
-        assert_eq!(vues[i], attendue);
+        let carte = &vues[i];
+        assert_eq!(carte["kind"], *genre);
+        assert_eq!(carte["title"], *titre);
+        assert_eq!(carte["space"], espace);
+        assert_eq!(carte["href"], c.liens[i]);
     }
+    // Ce que l'écran montre en plus : le type et la taille du fichier (pas de
+    // vignette : ce n'est pas une image), la tâche à faire, le début du rendez-vous.
+    assert_eq!(vues[1]["mime"], "application/pdf");
+    assert_eq!(vues[1]["size"], 16);
+    assert_eq!(vues[1]["thumb"], false);
+    assert_eq!(vues[2]["done"], false);
+    assert_eq!(vues[3]["at"], 1);
+    assert_eq!(vues[3]["all_day"], false);
+    assert!(vues[0]["mime"].is_null() && vues[0]["done"].is_null());
     // Bob, membre : tout sauf le rendez-vous, dont la page n'est qu'à Alice.
     let chez_bob = cartes(&mut c.bob, &tous).await;
     for (i, (_, titre)) in attendus.iter().enumerate().take(3) {
@@ -342,4 +353,49 @@ async fn adresses_bizarres_trop_de_liens_et_freins() {
     let mut alice = eteinte.logged_in(ALICE).await;
     let r = demander(&mut alice, "", "/notes/1").await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+/// Un espace dans un message : sa carte et son adresse sont celles du lecteur ;
+/// pour qui n'en est pas membre, un espace d'un autre et un numéro qui n'existe
+/// pas se ressemblent à l'octet près.
+#[tokio::test]
+async fn l_espace_d_un_message_ne_s_ouvre_qu_a_ses_membres() {
+    let mut c = cas().await;
+    let ecole = c.app.space_id(ALICE, "ecole").await;
+    let lien = format!("/spaces/{ecole}");
+    // Alice et Bob : la carte porte le nom et la couleur, l'adresse mène à
+    // l'espace sous le nom court du lecteur.
+    let chez_alice = cartes(&mut c.alice, &lien).await;
+    assert_eq!(chez_alice[0]["kind"], "space");
+    assert_eq!(chez_alice[0]["href"], lien);
+    assert!(chez_alice[0]["title"].is_string() && chez_alice[0]["color"].is_string());
+    assert!(!cartes(&mut c.bob, &lien).await[0].is_null());
+    let r = c.alice.get(&lien).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.header("location"), "/e/ecole/");
+    let slug_bob: String =
+        sqlx::query_scalar("SELECT slug FROM space_members WHERE space_id = ? AND user_id = ?")
+            .bind(ecole)
+            .bind(c.app.user_id(BOB).await)
+            .fetch_one(&c.app.state.db)
+            .await
+            .unwrap();
+    let r = c.bob.get(&lien).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.header("location"), format!("/e/{slug_bob}/"));
+
+    // Caro n'a pas cet espace : même carte vide, même page, que pour un numéro absent.
+    let faux = "/spaces/999999";
+    for chemin in [String::new(), format!("/conversations/{}", c.groupe)] {
+        let ferme = demander(&mut c.caro, &chemin, &lien).await;
+        let absent = demander(&mut c.caro, &chemin, faux).await;
+        assert_eq!(ferme.body, r#"{"cards":[null]}"#);
+        assert_eq!((ferme.status, &ferme.body), (absent.status, &absent.body));
+    }
+    let (ferme, absent) = (c.caro.get(&lien).await, c.caro.get(faux).await);
+    assert_eq!(ferme.status, StatusCode::NOT_FOUND);
+    assert_eq!((ferme.status, &ferme.body), (absent.status, &absent.body));
+    // Avant l'envoi : Alice voit que Caro ne pourra pas l'ouvrir, pas Bob.
+    let caro = c.app.user_id(CARO).await;
+    assert_eq!(fermes(&mut c.alice, c.groupe, &lien).await, json!([caro]));
 }

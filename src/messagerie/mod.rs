@@ -14,8 +14,10 @@
 
 pub mod accord;
 mod cartes;
+pub(crate) use cartes::espace;
 pub mod demandes;
 pub mod live;
+mod mentions;
 
 use askama::Template;
 use axum::Router;
@@ -824,48 +826,116 @@ async fn ecrit(state: &AppState, user: i64, id: i64) -> AppResult<()> {
 
 /// Notifie, après un court délai, ceux qui n'ont pas lu le message : une par
 /// conversation et par minute, sans le texte (écran verrouillé), jamais d'une
-/// personne bloquée ni dans une conversation silencieuse.
+/// personne bloquée. Une conversation silencieuse ne prévient personne, sauf
+/// une personne nommée (`@Nom`) dans un groupe (`@tous` ne passe pas outre, décision de Rémi du 28 décembre 2026) : sans la pause d'une minute,
+/// mais au plus 3 d'un coup puis une par 10 minutes de la même personne.
 fn notifier(state: &AppState, message: &Message, groupe: bool) {
     let Some(auteur) = message.author.clone() else {
         return;
     };
-    let (state, id, conversation) = (state.clone(), message.id, message.conversation);
+    let (state, id, conversation, texte) = (
+        state.clone(),
+        message.id,
+        message.conversation,
+        message.text.clone(),
+    );
     tokio::spawn(async move {
         tokio::time::sleep(NOTIF_ATTENTE).await;
         let accord = accord::donne(&state);
-        let absents: sqlx::Result<Vec<i64>> = sqlx::query_scalar(&format!(
-            "SELECT m.user_id FROM messages x
+        // Qui peut être prévenu, avec « silencieux » et « déjà prévenu dans la minute » : Rust décide.
+        let candidats: sqlx::Result<Vec<(i64, bool, bool)>> = sqlx::query_as(&format!(
+            "SELECT m.user_id, m.silencieux,
+                    EXISTS (SELECT 1 FROM messages p
+                             WHERE p.conversation_id = x.conversation_id AND p.id < x.id
+                               AND p.id > max(m.lu_id, m.depuis_id)
+                               AND p.auteur_id IS NOT m.user_id AND p.evenement IS NULL
+                               AND p.supprime_at IS NULL AND p.created_at > x.created_at - ?3)
+               FROM messages x
                JOIN conversation_membres m ON m.conversation_id = x.conversation_id
                JOIN users u ON u.id = m.user_id AND u.suspended_at IS NULL AND {accord}
               WHERE x.id = ?1 AND x.supprime_at IS NULL
-                AND m.etat = 'actif' AND m.silencieux = 0 AND m.user_id != ?2 AND m.lu_id < x.id
+                AND m.etat = 'actif' AND m.user_id != ?2 AND m.lu_id < x.id
                 AND NOT EXISTS (SELECT 1 FROM blocages_mutuels
-                                 WHERE user_id = m.user_id AND autre_id = ?2)
-                AND NOT EXISTS (SELECT 1 FROM messages p
-                                 WHERE p.conversation_id = x.conversation_id AND p.id < x.id
-                                   AND p.id > max(m.lu_id, m.depuis_id)
-                                   AND p.auteur_id IS NOT m.user_id AND p.evenement IS NULL
-                                   AND p.supprime_at IS NULL AND p.created_at > x.created_at - ?3)"
+                                 WHERE user_id = m.user_id AND autre_id = ?2)"
         ))
         .bind(id)
         .bind(auteur.id)
         .bind(NOTIF_PAUSE)
         .fetch_all(&state.db)
         .await;
-        match absents {
-            Ok(absents) => {
-                for user in absents {
-                    let corps = if groupe {
-                        format!("{} a écrit dans un groupe", auteur.name)
-                    } else {
-                        format!("{} t'a écrit", auteur.name)
-                    };
-                    pousser(&state, user, "Nouveau message", corps, conversation);
+        let candidats = match candidats {
+            Ok(candidats) => candidats,
+            Err(error) => return tracing::warn!("messagerie : notification impossible ({error})"),
+        };
+        // Les noms de tous les membres actifs : « @Ana Diaz » ne nomme pas Ana, même si Ana Diaz n'est pas prévenue.
+        let (ids, noms) = if groupe && texte.contains('@') {
+            match noms_des_membres(&state, conversation).await {
+                Ok(membres) => membres,
+                Err(error) => {
+                    return tracing::warn!("messagerie : notification impossible ({error})");
                 }
             }
-            Err(error) => tracing::warn!("messagerie : notification impossible ({error})"),
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let cites = mentions::reconnaitre(&texte, &noms, groupe);
+        for (user, silencieux, deja) in candidats {
+            let nomme = ids
+                .iter()
+                .position(|&i| i == user)
+                .is_some_and(|rang| cites.membres.contains(&rang));
+            if silencieux {
+                let permis = nomme
+                    && crate::auth::ratelimit::passer(&state.messages.mentions, &(auteur.id, user))
+                        .is_ok();
+                if permis {
+                    pousser(
+                        &state,
+                        user,
+                        "Nouvelle mention",
+                        format!("{} a cité ton nom dans un groupe", auteur.name),
+                        conversation,
+                    );
+                }
+                continue;
+            }
+            if deja {
+                continue;
+            }
+            let corps = if nomme {
+                format!("{} a cité ton nom dans un groupe", auteur.name)
+            } else if cites.tous {
+                format!("{} s'adresse à tout un groupe", auteur.name)
+            } else if groupe {
+                format!("{} a écrit dans un groupe", auteur.name)
+            } else {
+                format!("{} t'a écrit", auteur.name)
+            };
+            pousser(&state, user, "Nouveau message", corps, conversation);
         }
     });
+}
+
+/// Les membres actifs d'une conversation et leur nom affiché, sans « @ » de tête (celui d'une mention).
+async fn noms_des_membres(
+    state: &AppState,
+    conversation: i64,
+) -> sqlx::Result<(Vec<i64>, Vec<String>)> {
+    let lignes: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT m.user_id, u.first_name, u.last_name, u.username
+           FROM conversation_membres m JOIN users u ON u.id = m.user_id
+          WHERE m.conversation_id = ? AND m.etat = 'actif' ORDER BY m.id",
+    )
+    .bind(conversation)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(lignes
+        .into_iter()
+        .map(|(id, prenom, nom, username)| {
+            let affiche = nom_vu_par_un_autre(&prenom, &nom, username.as_deref());
+            (id, affiche.trim_start_matches('@').to_string())
+        })
+        .unzip())
 }
 
 fn pousser(state: &AppState, user: i64, titre: &str, corps: String, conversation: i64) {

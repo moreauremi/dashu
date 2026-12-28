@@ -79,6 +79,7 @@ mod memoire_vecteurs;
 mod menu_actions;
 mod messagerie;
 mod messagerie_cartes;
+mod messagerie_mentions;
 mod messagerie_perso;
 mod microsoft;
 mod minuteur;

@@ -71,6 +71,9 @@ pub struct Live {
     /// Modifications, réactions et renommages par compte : 60 d'un coup, puis
     /// un par seconde.
     pub debit: DefaultKeyedRateLimiter<i64>,
+    /// Prévenir quelqu'un qui a coupé la conversation, par (auteur, destinataire) :
+    /// 3 d'un coup, puis une par 10 minutes. En mémoire : remis à zéro au redémarrage.
+    pub mentions: DefaultKeyedRateLimiter<(i64, i64)>,
     comptes: Mutex<HashMap<i64, Vec<Page>>>,
     suivant: AtomicU64,
 }
@@ -79,6 +82,7 @@ impl Default for Live {
     fn default() -> Self {
         Self {
             debit: DefaultKeyedRateLimiter::keyed(quota(60, Duration::from_secs(1))),
+            mentions: DefaultKeyedRateLimiter::keyed(quota(3, Duration::from_secs(600))),
             comptes: Mutex::default(),
             suivant: AtomicU64::default(),
         }

@@ -33,7 +33,7 @@ async fn nommer(app: &TestApp, email: &str, prenom: &str) {
 }
 
 /// Deux écoles, les deux annuaires ouverts, messagerie allumée.
-async fn ecoles() -> TestApp {
+pub(crate) async fn ecoles() -> TestApp {
     let (app, a, b) = deux_ecoles().await;
     for (email, prenom) in [
         (ADMIN_A, "Helene"),
@@ -56,7 +56,7 @@ async fn ecoles() -> TestApp {
 }
 
 /// Un navigateur connecté, avec son jeton CSRF.
-async fn ouvrir(app: &TestApp, email: &str) -> Client {
+pub(crate) async fn ouvrir(app: &TestApp, email: &str) -> Client {
     let mut client = app.logged_in(email).await;
     assert_eq!(client.get("/messages").await.status, StatusCode::OK);
     client

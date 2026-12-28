@@ -1,0 +1,23 @@
+[
+  { "nom": "une personne", "membres": ["Karim Benali", "Inès Roux"], "groupe": true, "texte": "Salut @Karim Benali !", "mentionnes": [0], "tous": false },
+  { "nom": "deux personnes, un accent", "membres": ["Karim Benali", "Inès Roux"], "groupe": true, "texte": "@Inès Roux et @Karim Benali, venez", "mentionnes": [0, 1], "tous": false },
+  { "nom": "le nom le plus long d'abord", "membres": ["Ana", "Ana Diaz"], "groupe": true, "texte": "@Ana Diaz a dit oui", "mentionnes": [1], "tous": false },
+  { "nom": "le préfixe seul", "membres": ["Ana", "Ana Diaz"], "groupe": true, "texte": "@Ana a dit oui", "mentionnes": [0], "tous": false },
+  { "nom": "un début du long nom", "membres": ["Ana", "Ana Diaz"], "groupe": true, "texte": "@Ana Dia a dit oui", "mentionnes": [0], "tous": false },
+  { "nom": "le nom continue par une lettre", "membres": ["Ana"], "groupe": true, "texte": "@Anabelle arrive", "mentionnes": [], "tous": false },
+  { "nom": "un chiffre collé après le nom", "membres": ["Karim"], "groupe": true, "texte": "@Karim2 arrive", "mentionnes": [], "tous": false },
+  { "nom": "deux homonymes : les deux", "membres": ["Karim", "Inès", "Karim"], "groupe": true, "texte": "@Karim, tu viens ?", "mentionnes": [0, 2], "tous": false },
+  { "nom": "une adresse de courriel", "membres": ["Karim"], "groupe": true, "texte": "écris à a@Karim pour voir", "mentionnes": [], "tous": false },
+  { "nom": "un chiffre collé avant le @", "membres": ["Karim"], "groupe": true, "texte": "12@Karim", "mentionnes": [], "tous": false },
+  { "nom": "un @ seul", "membres": ["Karim"], "groupe": true, "texte": "@ tout seul, et @", "mentionnes": [], "tous": false },
+  { "nom": "un nom inconnu", "membres": ["Karim"], "groupe": true, "texte": "@Zoé, tu es là ?", "mentionnes": [], "tous": false },
+  { "nom": "la casse doit être exacte", "membres": ["Karim"], "groupe": true, "texte": "@karim et @KARIM", "mentionnes": [], "tous": false },
+  { "nom": "entre parenthèses", "membres": ["Karim"], "groupe": true, "texte": "(@Karim)", "mentionnes": [0], "tous": false },
+  { "nom": "au début d'une ligne", "membres": ["Karim"], "groupe": true, "texte": "bonjour\n@Karim", "mentionnes": [0], "tous": false },
+  { "nom": "@tous en groupe", "membres": ["Karim"], "groupe": true, "texte": "@tous à table", "mentionnes": [], "tous": true },
+  { "nom": "@tous à deux", "membres": ["Karim"], "groupe": false, "texte": "@tous à table", "mentionnes": [], "tous": false },
+  { "nom": "@tous collé à une lettre", "membres": ["Karim"], "groupe": true, "texte": "@tousse un peu", "mentionnes": [], "tous": false },
+  { "nom": "un nom d'utilisateur sans son @", "membres": ["@karim.b"], "groupe": true, "texte": "@karim.b", "mentionnes": [], "tous": false },
+  { "nom": "le nom d'utilisateur donné sans @ de tête", "membres": ["karim.b"], "groupe": true, "texte": "@karim.b merci", "mentionnes": [0], "tous": false },
+  { "nom": "un membre sans nom", "membres": ["", "Karim"], "groupe": true, "texte": "@ et @Karim", "mentionnes": [1], "tous": false }
+]

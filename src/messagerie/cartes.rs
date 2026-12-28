@@ -10,13 +10,14 @@ use std::collections::hash_map::Entry;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::api::{ApiError, ApiResult};
 use crate::auth::ratelimit;
 use crate::auth::session::Ctx;
-use crate::web::{AppError, AppResult};
+use crate::web::{AppError, AppResult, see_other};
 use crate::{calendar, files, notes, registry, spaces, tasks};
 
 /// Liens par appel : une page de messages, ou un message à envoyer.
@@ -29,6 +30,8 @@ enum Cible {
     Fichier(i64),
     Tache(i64),
     Evenement(i64),
+    /// `https://<survol>/spaces/7` : l'espace 7, tel que le lecteur le voit.
+    Espace(i64),
 }
 
 impl Cible {
@@ -48,6 +51,7 @@ impl Cible {
             "/files" => Some(Self::Fichier(id)),
             "/tasks" => Some(Self::Tache(id)),
             "/calendar/events" => Some(Self::Evenement(id)),
+            "/spaces" => Some(Self::Espace(id)),
             _ => None,
         }
     }
@@ -58,6 +62,7 @@ impl Cible {
             Self::Fichier(id) => format!("/files/{id}"),
             Self::Tache(id) => format!("/tasks/{id}"),
             Self::Evenement(id) => format!("/calendar/events/{id}"),
+            Self::Espace(id) => format!("/spaces/{id}"),
         }
     }
 
@@ -67,30 +72,84 @@ impl Cible {
             Self::Fichier(_) => "file",
             Self::Tache(_) => "task",
             Self::Evenement(_) => "event",
+            Self::Espace(_) => "space",
         }
     }
 
-    /// Le titre et l'espace (`None` : Temporaire), si `compte` peut ouvrir
-    /// l'élément, par la fonction de sa page.
-    async fn voir(self, state: &AppState, compte: i64) -> AppResult<Option<(String, Option<i64>)>> {
+    /// Le titre, l'espace (`None` : Temporaire) et ce que la carte montre en
+    /// plus, si `compte` peut ouvrir l'élément, par la fonction de sa page.
+    async fn voir(self, state: &AppState, compte: i64) -> AppResult<Option<Vu>> {
         let db = &state.db;
         let vu = match self {
             Self::Note(id) => notes::voir(db, compte, id).await?.map(|n| {
                 let nom = notes::nom(&n.title, &n.body_md, n.created_at);
-                (nom, Some(n.space_id))
+                (nom, Some(n.space_id), Plus::default())
             }),
             Self::Fichier(_) if state.config.files.is_none() => None,
-            Self::Fichier(id) => files::voir(db, compte, id)
-                .await?
-                .map(|f| (f.name, f.expires_at.is_none().then_some(f.space_id))),
-            Self::Tache(id) => {
-                trouve(tasks::task_of(db, compte, id).await)?.map(|t| (t.title, Some(t.space_id)))
+            Self::Fichier(id) => files::voir(db, compte, id).await?.map(|f| {
+                let plus = Plus {
+                    mime: Some(f.mime),
+                    size: Some(f.size),
+                    thumb: Some(f.thumb == 1),
+                    ..Plus::default()
+                };
+                (f.name, f.expires_at.is_none().then_some(f.space_id), plus)
+            }),
+            Self::Tache(id) => trouve(tasks::task_of(db, compte, id).await)?.map(|t| {
+                let plus = Plus {
+                    done: Some(t.done),
+                    due: t.due_date.map(|jour| match t.due_time {
+                        Some(heure) => format!("{jour} {heure}"),
+                        None => jour,
+                    }),
+                    ..Plus::default()
+                };
+                (t.title, Some(t.space_id), plus)
+            }),
+            Self::Evenement(id) => {
+                trouve(calendar::events::owned(state, compte, id).await)?.map(|e| {
+                    let plus = Plus {
+                        at: Some(e.starts_at),
+                        all_day: Some(e.all_day),
+                        ..Plus::default()
+                    };
+                    (e.title, Some(e.space_id), plus)
+                })
             }
-            Self::Evenement(id) => trouve(calendar::events::owned(state, compte, id).await)?
-                .map(|e| (e.title, Some(e.space_id))),
+            // Du point de vue du lecteur : voir `carte`.
+            Self::Espace(_) => None,
         };
         Ok(vu)
     }
+}
+
+/// Le titre, l'espace et le reste de la carte.
+type Vu = (String, Option<i64>, Plus);
+
+/// Ce que la carte montre en plus, selon son genre : l'écran s'en sert, rien
+/// d'autre. Absent quand le genre ne le porte pas.
+#[derive(Clone, Default, Serialize)]
+struct Plus {
+    /// Fichier : type, octets, vignette de 256 px prête (`/files/{id}/thumb`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mime: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thumb: Option<bool>,
+    /// Tâche : faite, échéance « AAAA-MM-JJ » ou « AAAA-MM-JJ HH:MM ».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    done: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due: Option<String>,
+    /// Rendez-vous : début (secondes Unix) et journée entière.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    all_day: Option<bool>,
+    /// Espace : sa couleur (nom d'un accent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
 }
 
 fn trouve<T>(lu: AppResult<T>) -> AppResult<Option<T>> {
@@ -106,6 +165,8 @@ pub(super) struct Carte {
     title: String,
     space: Option<String>,
     href: String,
+    #[serde(flatten)]
+    plus: Plus,
     /// Avant l'envoi seulement : les membres qui n'ont pas l'espace. Vide ne
     /// veut pas dire que tous peuvent ouvrir (outil éteint, suspension).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,7 +229,17 @@ async fn carte(
     if registry::module_of_path(&href).is_some_and(|m| ctx.tools.is_cut(m)) {
         return Ok(None);
     }
-    let Some((title, espace)) = cible.voir(state, ctx.user.id).await? else {
+    let vu = match cible {
+        Cible::Espace(id) => ctx.space_by_id(id).map(|s| {
+            let plus = Plus {
+                color: Some(s.color.clone()),
+                ..Plus::default()
+            };
+            (s.name.clone(), Some(id), plus)
+        }),
+        _ => cible.voir(state, ctx.user.id).await?,
+    };
+    let Some((title, espace, plus)) = vu else {
         return Ok(None);
     };
     let cannot_open = match membres {
@@ -196,6 +267,7 @@ async fn carte(
             .and_then(|id| ctx.space_by_id(id))
             .map(|s| s.name.clone()),
         href,
+        plus,
         cannot_open,
     }))
 }
@@ -265,4 +337,13 @@ mod tests {
             assert_eq!(Cible::lire(lien, base), attendu, "{lien}");
         }
     }
+}
+
+/// `GET /spaces/{id}` : l'adresse d'un espace dans un message. Un membre va à
+/// son tableau de bord, sous **son** nom court (il diffère d'un membre à
+/// l'autre) ; pour tout autre, un espace qui n'existe pas ou qu'il n'a pas
+/// donne la même page introuvable.
+pub(crate) async fn espace(ctx: Ctx, Path(id): Path<i64>) -> AppResult<Response> {
+    let s = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
+    Ok(see_other(&spaces::url::prefixed(&s.slug, "/")))
 }
