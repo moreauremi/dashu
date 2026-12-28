@@ -30,6 +30,8 @@ async fn renommer_un_fichier_garde_son_type() {
     assert!(view.contains("<span class=\"rename-ext\">.pdf</span>"));
     let list = alice.get("/files?dossier=espace").await.body;
     assert!(list.contains(&format!("popovertarget=\"pm-rename-file-{id}\"")));
+    // Un nom long peut se couper après « _ ».
+    assert!(list.contains("scan_<wbr>0042.pdf"));
 
     // Renommé : l'extension reste, le type aussi ; retour à l'aperçu.
     let renamed = alice

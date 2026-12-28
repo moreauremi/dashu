@@ -303,9 +303,9 @@ fn resume(cours: usize, evenements: usize) -> String {
     let s = |n: usize| if n > 1 { "s" } else { "" };
     match (cours, evenements) {
         (0, 0) => "Rien de prévu aujourd'hui".to_string(),
-        (c, 0) => format!("{c} cours aujourd'hui"),
+        (c, 0) => format!("{c}\u{a0}cours aujourd'hui"),
         (0, e) => format!("{e} événement{} aujourd'hui", s(e)),
-        (c, e) => format!("{c} cours et {e} événement{} aujourd'hui", s(e)),
+        (c, e) => format!("{c}\u{a0}cours et {e} événement{} aujourd'hui", s(e)),
     }
 }
 
@@ -716,8 +716,8 @@ mod tests {
     #[test]
     fn le_resume_de_la_journee() {
         assert_eq!(resume(0, 0), "Rien de prévu aujourd'hui");
-        assert_eq!(resume(1, 0), "1 cours aujourd'hui");
-        assert_eq!(resume(3, 1), "3 cours et 1 événement aujourd'hui");
+        assert_eq!(resume(1, 0), "1\u{a0}cours aujourd'hui");
+        assert_eq!(resume(3, 1), "3\u{a0}cours et 1 événement aujourd'hui");
         assert_eq!(resume(0, 2), "2 événements aujourd'hui");
     }
 }

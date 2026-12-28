@@ -42,7 +42,7 @@
     {% if has_sources %}
     <form method="post" action="/calendar/refresh">
       <input type="hidden" name="next" value="{{ self_href }}">
-      <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Relire</span></button>
+      <button class="btn" type="submit" title="Relire">{{ crate::assets::icon("refresh")|safe }}<span>Relire</span></button>
     </form>
     {% endif %}
   </div>
