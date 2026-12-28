@@ -620,9 +620,17 @@ pub async fn inscrire_google(
     Ok(true)
 }
 
-/// Efface les invitations expirées (adresse comprise). Rend leur nombre.
+/// Efface les invitations expirées (adresse comprise), et rend leur nombre ;
+/// efface aussi l'adresse invitée qui a maintenant un compte.
 /// Lancée chaque heure (`main.rs`).
 pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
+    // Compte créé autrement (école, Microsoft) : l'adresse part aussi, la ligne reste un leurre.
+    sqlx::query(
+        "UPDATE invitations SET email = ''
+          WHERE email != '' AND EXISTS (SELECT 1 FROM users WHERE users.email = invitations.email)",
+    )
+    .execute(db)
+    .await?;
     Ok(sqlx::query("DELETE FROM invitations WHERE expires_at < ?")
         .bind(now)
         .execute(db)
@@ -846,6 +854,27 @@ mod tests {
                 .unwrap(),
             Demande::Creee(_)
         ));
+        db.close().await;
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn un_compte_cree_autrement_fait_effacer_l_adresse_invitee() {
+        let (db, path) = base("autrement").await;
+        let now = 1_800_000_000;
+        demander(&db, 1, "n@y.test", now, GRAND).await.unwrap();
+        demander(&db, 1, "autre@y.test", now, GRAND).await.unwrap();
+        sqlx::query("INSERT INTO users (id, email, created_at) VALUES (3, 'N@y.test', 0)")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(purger(&db, now).await.unwrap(), 0);
+        let adresses: Vec<String> =
+            sqlx::query_scalar("SELECT email FROM invitations ORDER BY email")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(adresses, ["", "autre@y.test"]);
         db.close().await;
         let _ = std::fs::remove_file(&path);
     }
