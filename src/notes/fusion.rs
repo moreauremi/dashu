@@ -36,6 +36,11 @@ pub(crate) fn distance(a: &str, b: &str) -> usize {
         .sum()
 }
 
+/// `envoi` garde au moins la moitié de `lu` : il a pu être écrit à partir de lui.
+pub(crate) fn reprend(lu: &str, envoi: &str) -> bool {
+    proches(&mots(lu), &mots(envoi))
+}
+
 fn signes(morceaux: &[&str]) -> usize {
     morceaux.iter().map(|m| m.trim().len()).sum()
 }

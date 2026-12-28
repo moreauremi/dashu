@@ -1450,7 +1450,9 @@ pub(crate) async fn get_note(
 pub(crate) async fn note_lue(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<NoteOut> {
     state.live.doute(id);
     let note = fetch_note(&state.db, user, id).await?;
-    state.live.lue(id, user.id, &note.title, &note.body_md);
+    state
+        .live
+        .lue(id, user.id, &note.title, &note.body_md, false);
     Ok(note)
 }
 
@@ -1713,7 +1715,11 @@ async fn note_ecrire(
                     if title == lu_titre {
                         title.clone_from(&current.title);
                     }
-                    notes::fusion::fusion(&lu, &current.body_md, &body)
+                    let reuni = notes::fusion::fusion(&lu, &current.body_md, &body);
+                    if reuni != body {
+                        state.live.lue(id, user.id, &title, &body, true);
+                    }
+                    reuni
                 }
                 _ => body,
             }

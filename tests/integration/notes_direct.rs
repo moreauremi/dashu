@@ -588,7 +588,10 @@ async fn claude_remplace_d_apres_une_lecture_depassee() {
     assert_eq!(rendu["body_md"], "Bonjour à tous\n\nUn mot d'Alice");
     assert_eq!(rendu["title"], "Projet d'Alice");
 
-    // Il a lu ce texte : le remplacer remplace tout.
+    // Il l'a vu et renvoie le même texte : le mot d'Alice est bien à enlever.
+    let rendu = ecrire(&app, note, json!({ "body_md": "Bonjour à tous" })).await;
+    assert_eq!(rendu["body_md"], "Bonjour à tous");
+    // Un texte tout neuf remplace le dernier qu'il a lu.
     let rendu = ecrire(&app, note, json!({ "body_md": "Neuf" })).await;
     assert_eq!(rendu["body_md"], "Neuf");
 }

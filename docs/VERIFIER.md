@@ -83,6 +83,7 @@ export PLAYWRIGHT_CORE=/srv/atelier/cache/pw/node_modules/playwright-core
 | Accueil (téléphone) | `accueil-ios` |
 | Rail du jour (ordinateur) | `rail` |
 | Notes | `notes-ios`, `menu-notes`, `editeur-tableau`, `photo` |
+| Note écrite par Claude pendant qu'on y tape | `claude-direct` (`FOIS=20` : vingt fois l'essai de perte) |
 | Note ouverte dans l'app iPhone | `editeur-app` (environ 4 minutes) |
 | Agenda, Tâches, Fichiers | `agenda-ios`, `taches-ios`, `fichiers-ios` |
 | Messages, Recherche | `messages-ios`, `recherche` |

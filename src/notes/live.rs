@@ -49,7 +49,7 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tower_sessions::session::Id;
 
-use super::fusion::{distance, fusion};
+use super::fusion::{distance, fusion, reprend};
 use super::{TITLE_MAX_CHARS, normalize_newlines};
 use crate::AppState;
 use crate::appli::editeur::{Cible, canal_ouvert};
@@ -106,6 +106,8 @@ const POSE_PAUSE: Duration = Duration::from_secs(2);
 const VISITE: Duration = Duration::from_secs(4);
 /// Mémoire des notes lues par l'API et le connecteur ([`Live::lue`]).
 const MAX_LUES: usize = 8 * 1024 * 1024;
+/// Passé ce temps, une lecture ne compte plus s'il y en a une plus récente.
+const LUE_RECENTE: Duration = Duration::from_secs(600);
 /// Signe de vie et nouvelle vérification de l'accès. Cloudflare coupe une
 /// connexion muette au bout de 100 secondes.
 const HEARTBEAT: Duration = Duration::from_secs(30);
@@ -130,6 +132,9 @@ struct Lue {
     user: i64,
     titre: String,
     texte: String,
+    quand: Instant,
+    /// Pas une lecture : un texte envoyé, auquel les mots d'autres ont été ajoutés.
+    complete: bool,
 }
 
 /// Un texte écrit hors de la session, que les pages n'ont pas encore.
@@ -969,8 +974,9 @@ impl Live {
         self.lues.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// L'API ou le connecteur vient de donner ce texte de la note au compte `user`.
-    pub(crate) fn lue(&self, note: i64, user: i64, titre: &str, texte: &str) {
+    /// L'API ou le connecteur vient de donner ce texte de la note au compte `user` ;
+    /// ou, `complete`, le compte vient de l'envoyer et n'a pas été écrit tel quel.
+    pub(crate) fn lue(&self, note: i64, user: i64, titre: &str, texte: &str, complete: bool) {
         let mut lues = self.lues();
         lues.retain(|l| (l.note, l.user) != (note, user) || l.texte != texte);
         lues.push_back(Lue {
@@ -978,6 +984,8 @@ impl Live {
             user,
             titre: titre.to_string(),
             texte: texte.to_string(),
+            quand: Instant::now(),
+            complete,
         });
         let mut total: usize = lues.iter().map(|l| l.texte.len()).sum();
         while total > MAX_LUES
@@ -989,12 +997,27 @@ impl Live {
 
     /// Le titre et le texte dont le compte est parti pour écrire `envoi` : de ce
     /// qu'il a lu de la note, le plus proche. Deux conversations de Claude peuvent
-    /// l'avoir lue à deux moments.
+    /// l'avoir lue à deux moments. S'il renvoie un texte déjà complété par les mots
+    /// d'autres, il les a vus et n'en veut pas : c'est sa dernière lecture.
     pub(crate) fn partie_de(&self, note: i64, user: i64, envoi: &str) -> Option<(String, String)> {
         let lues = self.lues();
-        let siennes = lues.iter().filter(|l| (l.note, l.user) == (note, user));
-        siennes
-            .rev()
+        let siennes = || {
+            let siennes = lues.iter().filter(|l| (l.note, l.user) == (note, user));
+            siennes.rev()
+        };
+        let derniere = siennes().find(|l| !l.complete)?;
+        let insiste = siennes().any(|l| l.complete && l.texte == envoi);
+        // Renvoyer une ancienne lecture telle quelle, c'est vouloir y revenir ; et un
+        // texte tout neuf ne part d'aucune en particulier.
+        let avant = siennes().filter(|l| {
+            !insiste
+                && !l.complete
+                && l.texte != envoi
+                && l.quand.elapsed() < LUE_RECENTE
+                && reprend(&l.texte, envoi)
+        });
+        std::iter::once(derniere)
+            .chain(avant)
             .min_by_key(|l| distance(&l.texte, envoi))
             .map(|l| (l.titre.clone(), l.texte.clone()))
     }
@@ -1315,6 +1338,7 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
     } else if partir(&mut socket, Message::Text(init)).await {
         // Relue aussi : écrite ailleurs entre l'ouverture et l'entrée.
         state.live.rattraper(&state.db, who.user_id, note).await;
+        state.live.signe_de_vie(note, conn);
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         heartbeat.tick().await;
         // Un iPhone entré dans un tunnel ne ferme rien : sans signe de vie entre
@@ -1623,7 +1647,7 @@ async fn save(
     let _saving = save_lock.lock().await;
     // Écrite ailleurs entre-temps (Claude, l'API, un éditeur sans connexion en
     // direct) : on relit la note, et on réunit les deux textes.
-    for _ in 0..3 {
+    for _ in 0..10 {
         let (expected, base, titre, ailleurs) = {
             let mut rooms = state.live.rooms();
             let Some(room) = session_de(&mut rooms, note, who).filter(|r| r.epoch == epoch) else {
@@ -1738,7 +1762,7 @@ async fn save(
 }
 
 /// La page `conn` répond à un texte écrit ailleurs ([`Room::confier`]). Faux : le
-/// numéro est celui d'une page partie ([`relayed`]).
+/// numéro n'est pas, ou plus, le sien ([`relayed`]).
 #[allow(clippy::too_many_arguments)]
 async fn posee(
     state: &AppState,
@@ -1754,7 +1778,9 @@ async fn posee(
     let save_lock = {
         let mut rooms = state.live.rooms();
         match session_de(&mut rooms, note, who) {
-            Some(room) if !room.departs.contains_key(&id) => Arc::clone(&room.save_lock),
+            Some(room) if room.ailleurs.as_ref().is_some_and(|a| a.id == id) => {
+                Arc::clone(&room.save_lock)
+            }
             _ => return false,
         }
     };
