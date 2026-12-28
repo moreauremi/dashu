@@ -2005,6 +2005,17 @@ select:focus-visible,
     opacity: 1;
   }}
 
+@property --chips-fondu {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes chips-fondu {
+  from { --chips-fondu: 32px; }
+  to { --chips-fondu: 0px; }
+}
+
 /* Sur téléphone, les filtres (tags des notes et des fichiers, sortes de la
    corbeille) tiennent sur une ligne qui défile de côté : quinze tags sur
    plusieurs lignes prenaient la moitié de l'écran avant la première note.
@@ -2023,6 +2034,17 @@ select:focus-visible,
 
   .chips:not(.board-filters)::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Une puce coupée au bord s'efface : la rangée continue. Rien quand tout tient (la chronologie n'existe pas) ni au
+     bout. Sans animation-timeline, ou animations réduites : la rangée sans fondu. */
+  @supports (animation-timeline: scroll()) {
+    .chips:not(.board-filters) {
+      mask-image: linear-gradient(90deg, #000 calc(100% - var(--chips-fondu)), transparent);
+      animation: chips-fondu linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: calc(100% - 32px) 100%;
+    }
   }
 
   .chips:not(.board-filters) > .chip {
@@ -4730,9 +4752,16 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 /* Le nom reste entier : ce qui ne tient pas à côté passe dessous. */
-.space-archived-row .space-name {
+.space-archived-row > :is(.space-name, .annuaire-qui) {
   flex: 1 0 auto;
   max-width: 100%;
+}
+
+/* Téléphone : le nom et son @nom, puis les boutons, dans le même ordre pour chaque personne. */
+@media (max-width: 860px) {
+  .space-archived-row > .annuaire-qui {
+    flex-basis: 100%;
+  }
 }
 
 .moment-form {
@@ -16841,9 +16870,14 @@ html {
   }
 
   .file-section .file-meta > .tag {
+    display: block;
+    max-width: 100%;
     height: auto;
+    margin: 0;
     padding: 0;
+    overflow: hidden;
     background: none;
+    text-overflow: ellipsis;
   }
 }
 
@@ -17068,6 +17102,13 @@ html {
 
   .dash-option + .dash-option {
     border-top: 0.7px solid var(--sep);
+  }
+
+  /* Petit téléphone : le nom d'un widget prend la place de son icône, sinon il passe sous « S ». */
+  @media (max-width: 359px) {
+    .dash-option > .space-badge {
+      display: none;
+    }
   }
 
   .dash-option-name strong {
@@ -19662,6 +19703,10 @@ li > .msg-boutons {
     margin: 4px 4px 0;
     font: 700 30px/36px var(--font-sys);
     letter-spacing: -0.02em;
+  }
+
+  .ios-head > .personnes {
+    margin-left: 4px;
   }
 
   .dash.editing .dash-ios-date {
