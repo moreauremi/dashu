@@ -14412,7 +14412,8 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 /* « Passer la visite » : un lien discret, à gauche des deux boutons. */
 .tour-skip {
   margin-right: auto;
-  padding: 8px 0;
+  min-height: var(--control);
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text-2);
@@ -15443,6 +15444,32 @@ html {
     content: "";
     position: absolute;
     inset: -4px -2px;
+  }
+
+  .folder-chip::after {
+    inset-block: -14px -6px; /* le champ des étiquettes est juste dessous */
+  }
+
+  .segmented > :is(a, button),
+  .legal > p:first-child > a {
+    position: relative;
+  }
+
+  .segmented > :is(a, button)::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  .legal > p:first-child > a::after {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+
+  .note-meta .tag-add input {
+    height: 44px;
+    margin-block: -10px;
   }
 
   .tag-removable button::after {
