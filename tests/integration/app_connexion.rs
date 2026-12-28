@@ -226,7 +226,7 @@ pub(crate) async fn vue_web(app: &TestApp, acces: &str, genre: &str, id: i64) ->
 }
 
 /// Les routes écrites dans un source : chaque `.route("…", …)`, ses méthodes.
-fn routes(source: &str) -> Vec<(String, Vec<Method>)> {
+pub(crate) fn routes(source: &str) -> Vec<(String, Vec<Method>)> {
     let mut trouvees = Vec::new();
     for (debut, _) in source.match_indices(".route(") {
         let reste = &source[debut + ".route(".len()..];
@@ -284,7 +284,7 @@ fn source(dossier: &str) -> String {
 }
 
 /// Un chemin en modèle, avec `valeur` à la place de chaque paramètre.
-fn remplir(chemin: &str, valeur: &str) -> String {
+pub(crate) fn remplir(chemin: &str, valeur: &str) -> String {
     chemin
         .split('/')
         .map(|s| if s.starts_with('{') { valeur } else { s })

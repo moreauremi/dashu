@@ -12,17 +12,17 @@ use crate::notes_direct::note_in;
 
 /// Alice, Bob et Caro dans un groupe. École, à Alice, est partagée avec Bob
 /// seulement : une note, un fichier, une tâche et un rendez-vous d'Alice.
-struct Cas {
-    app: TestApp,
-    alice: Client,
-    bob: Client,
-    caro: Client,
-    groupe: i64,
-    note: i64,
-    liens: [String; 4],
+pub(crate) struct Cas {
+    pub(crate) app: TestApp,
+    pub(crate) alice: Client,
+    pub(crate) bob: Client,
+    pub(crate) caro: Client,
+    pub(crate) groupe: i64,
+    pub(crate) note: i64,
+    pub(crate) liens: [String; 4],
 }
 
-async fn cas() -> Cas {
+pub(crate) async fn cas() -> Cas {
     let app = personnels().await;
     app.share_space(BOB, "perso", CARO).await;
     let mut alice = navigateur(&app, ALICE).await;
@@ -76,13 +76,13 @@ async fn inserer(app: &TestApp, espace: i64, sql: &str) -> i64 {
         .unwrap()
 }
 
-async fn demander(qui: &mut Client, chemin: &str, liens: &str) -> TestResponse {
+pub(crate) async fn demander(qui: &mut Client, chemin: &str, liens: &str) -> TestResponse {
     let adresse = reqwest::Url::parse_with_params("http://x/", [("links", liens)]).unwrap();
     let liens = adresse.query().unwrap();
     qui.get(&format!("{API}{chemin}/cards?{liens}")).await
 }
 
-async fn cartes(qui: &mut Client, liens: &str) -> Value {
+pub(crate) async fn cartes(qui: &mut Client, liens: &str) -> Value {
     let r = demander(qui, "", liens).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     corps(&r)["cards"].clone()

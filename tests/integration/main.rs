@@ -78,6 +78,7 @@ mod memoire_vault;
 mod memoire_vecteurs;
 mod menu_actions;
 mod messagerie;
+mod messagerie_acces;
 mod messagerie_cartes;
 mod messagerie_mentions;
 mod messagerie_perso;

@@ -113,6 +113,7 @@ INSERT INTO conversation_membres (conversation_id, user_id, created_at) VALUES (
 INSERT INTO conversation_membres (conversation_id, user_id, invite_par, created_at) VALUES (9001, {b}, {a}, 0);
 INSERT INTO messages (id, conversation_id, auteur_id, corps, created_at) VALUES (9001, 9001, {b}, 'legsmessage', 0);
 INSERT INTO messages (id, conversation_id, auteur_id, corps, created_at) VALUES (9002, 9001, {a}, 'Bonjour', 0);
+INSERT INTO message_acces (message_id, note_id, created_at) VALUES (9001, {np}, 0);
 INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (9002, {b}, 'zqreaction');
 INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (9001, {a}, 'reactiondalice');
 INSERT INTO message_demandes (de_id, nom, pour_id, created_at) VALUES ({b}, 'zqdemande', {a}, 0);

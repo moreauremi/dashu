@@ -1414,7 +1414,7 @@ async fn compte_supprime_signe_exporte_avant_et_paire_liberee() {
     let zip = aline.get("/settings/donnees/export.zip").await;
     if let Some(fichiers) = crate::export::read_zip(&zip.bytes) {
         let csv = String::from_utf8(fichiers["messages.csv"].clone()).unwrap();
-        assert!(csv.contains(";'=1+1\r\n"), "formule neutralisée : {csv}");
+        assert!(csv.contains(";'=1+1;\r\n"), "formule neutralisée : {csv}");
         assert!(csv.contains("Groupe Reste"));
         assert!(!csv.contains("réponse de Bruno"), "pas ceux des autres");
     }
