@@ -485,7 +485,13 @@ async fn vider_laisse_ce_qui_est_a_un_membre_present() {
         format!("/tableaux/{de_claire}/supprimer"),
         format!("/tableaux/{d_alice}/supprimer"),
     ] {
-        let r = alice.post(&chemin, &[]).await;
+        // Un dossier plein demande que faire de son contenu : tout part avec lui.
+        let form: &[(&str, &str)] = if chemin.starts_with("/folders/") {
+            &[("contenu", "supprimer")]
+        } else {
+            &[]
+        };
+        let r = alice.post(&chemin, form).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{chemin} : {}", r.body);
     }
     for table in ["notes", "files", "folders", "tableaux"] {
