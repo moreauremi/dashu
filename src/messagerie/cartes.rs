@@ -5,6 +5,8 @@
 //! pas », « pas le droit », « outil éteint » et « pas un lien de Survol »
 //! donnent la même réponse : `null`.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
@@ -16,12 +18,11 @@ use crate::auth::session::Ctx;
 use crate::web::{AppError, AppResult};
 use crate::{calendar, files, notes, registry, spaces, tasks};
 
-/// Liens par appel : une page de messages ; avant l'envoi, chaque lien se
-/// vérifie pour chaque membre.
+/// Liens par appel : une page de messages, ou un message à envoyer.
 const LIENS_MAX: usize = 50;
 const LIENS_ENVOI_MAX: usize = 10;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Cible {
     Note(i64),
     Fichier(i64),
@@ -98,13 +99,14 @@ fn trouve<T>(lu: AppResult<T>) -> AppResult<Option<T>> {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct Carte {
     kind: &'static str,
     title: String,
     space: Option<String>,
     href: String,
-    /// Avant l'envoi seulement : les membres qui ne peuvent pas l'ouvrir.
+    /// Avant l'envoi seulement : les membres qui n'ont pas l'espace. Vide ne
+    /// veut pas dire que tous peuvent ouvrir (outil éteint, suspension).
     #[serde(skip_serializing_if = "Option::is_none")]
     cannot_open: Option<Vec<i64>>,
 }
@@ -122,7 +124,7 @@ pub(super) struct Liens {
     links: String,
 }
 
-/// `membres` : ceux dont l'accès se vérifie aussi, avant l'envoi.
+/// `membres` : ceux dont l'accès à l'espace se regarde aussi, avant l'envoi.
 async fn cartes(
     ctx: &Ctx,
     state: &AppState,
@@ -137,12 +139,18 @@ async fn cartes(
             "{max} liens au plus à la fois"
         )));
     }
+    // Un lien répété n'est lu qu'une fois.
+    let mut lues: HashMap<Cible, Option<Carte>> = HashMap::new();
     let mut cards = Vec::with_capacity(liens.len());
     for lien in liens {
-        cards.push(match Cible::lire(lien, &state.config.base_url) {
-            Some(cible) => carte(ctx, state, cible, membres).await?,
-            None => None,
-        });
+        let Some(cible) = Cible::lire(lien, &state.config.base_url) else {
+            cards.push(None);
+            continue;
+        };
+        if !lues.contains_key(&cible) {
+            lues.insert(cible, carte(ctx, state, cible, membres).await?);
+        }
+        cards.push(lues[&cible].clone());
     }
     Ok(Json(Cartes { cards }))
 }
@@ -164,13 +172,19 @@ async fn carte(
     let cannot_open = match membres {
         None => None,
         Some(membres) => {
-            let mut fermes = Vec::new();
-            for &membre in membres {
-                if cible.voir(state, membre).await?.is_none() {
-                    fermes.push(membre);
+            // Un rendez-vous, un fichier de Temporaire : à leur auteur seul. Le
+            // reste, à qui a l'espace, comme le veulent les fonctions des pages.
+            let ouverts: Vec<i64> = match (cible, espace) {
+                (Cible::Evenement(_), _) | (_, None) => Vec::new(),
+                (_, Some(espace)) => {
+                    sqlx::query_scalar("SELECT user_id FROM space_access WHERE space_id = ?")
+                        .bind(espace)
+                        .fetch_all(&state.db)
+                        .await?
                 }
-            }
-            Some(fermes)
+            };
+            let fermes = membres.iter().filter(|m| !ouverts.contains(m));
+            Some(fermes.copied().collect())
         }
     };
     Ok(Some(Carte {

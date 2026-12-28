@@ -217,6 +217,18 @@ async fn seul_un_membre_qui_peut_ouvrir_apprend_qui_ne_peut_pas() {
     assert!(vue[0]["space"].is_null());
     assert!(cartes(&mut c.bob, &temporaire).await[0].is_null());
 
+    // Pour chaque genre, la liste dit la même chose que la page ouverte.
+    for lien in c.liens.iter().chain([&temporaire]) {
+        let mut refuses = Vec::new();
+        for (id, membre) in [(id_bob, &mut c.bob), (id_caro, &mut c.caro)] {
+            if membre.get(lien).await.status == StatusCode::NOT_FOUND {
+                refuses.push(id);
+            }
+        }
+        let dits = fermes(&mut c.alice, c.groupe, lien).await;
+        assert_eq!(dits, json!(refuses), "{lien}");
+    }
+
     // Hors de la conversation : 404, que la note existe ou non.
     let deux = a_deux(&c.app, &mut c.alice, BOB).await;
     dire(&mut c.alice, deux, "à deux").await;
@@ -308,6 +320,10 @@ async fn adresses_bizarres_trop_de_liens_et_freins() {
         let lien = format!("/notes/{n} ");
         let r = demander(&mut c.alice, chemin, &lien.repeat(max)).await;
         assert_eq!(r.status, StatusCode::OK);
+        // Un lien répété garde sa place dans la réponse.
+        let vues = corps(&r)["cards"].as_array().unwrap().clone();
+        assert_eq!(vues.len(), max);
+        assert!(vues.iter().all(|v| !v.is_null() && *v == vues[0]));
         let r = demander(&mut c.alice, chemin, &lien.repeat(max + 1)).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST);
         assert!(!r.body.contains("Première"));
