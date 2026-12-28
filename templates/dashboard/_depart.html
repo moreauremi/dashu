@@ -26,22 +26,15 @@
         {% endif %}
       </li>
       {% endfor %}
-      {#- iPhone : app.js ne la montre que dans Safari, hors de l'app posée, et pas si on l'a passée. -#}
-      {% if d.iphone %}
-      <li class="depart-etape" data-depart-iphone hidden>
-        <span class="depart-n" aria-hidden="true">{{ d.etapes.len() + 2 }}</span>
-        <div class="depart-t"><h3>Mets Survol sur ton écran d'accueil</h3><p>Sur iPhone, les rappels n'arrivent que depuis l'écran d'accueil. Touche Partager, puis «&nbsp;Sur l'écran d'accueil&nbsp;». Ouvre Survol de là et autorise les rappels.</p></div>
-        <button class="btn" type="button" data-depart-passer aria-label="Passer : mets Survol sur ton écran d'accueil">Passer</button>
-      </li>
-      {% endif %}
     </ol>
+    {#- Alternance : une seule ligne, selon ce qui manque. -#}
     {% if d.entreprise %}
     {% let entreprise_next = "/" %}
+    {% let entreprise_journal = d.journal %}
     {% include "_entreprise.html" %}
-    {% endif %}
-    {% if d.journal %}
+    {% else if d.journal %}
     <div class="en-alternance">
-      <p>{% if d.entreprise %}Pour noter ce que tu apprends en entreprise, <strong>allume le journal</strong>.{% else %}<strong>En alternance ?</strong> Allume le journal.{% endif %}</p>
+      <p><strong>En alternance ?</strong> Allume le journal.</p>
       <a class="btn" href="/settings/modules" aria-label="Allumer le journal, dans Réglages › Outils">Allumer</a>
     </div>
     {% endif %}

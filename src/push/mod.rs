@@ -49,6 +49,8 @@ use self::crypto::Vapid;
 
 /// Minutes de rappel possibles avant un événement ou un cours (0 : coupé).
 pub const DELAYS: &[i64] = &[0, 5, 10, 15, 30, 60];
+/// Celui que propose la page d'un agenda ajouté (`calendar/source.html`).
+pub const COURS_AVANT: i64 = 10;
 /// Heures possibles du rappel des tâches du jour.
 pub const TASK_HOURS: std::ops::RangeInclusive<i64> = 5..=22;
 /// Appareils abonnés au plus, par compte.
@@ -994,6 +996,26 @@ pub async fn save_reminders(
     }
     ctx.flash_ok("Rappels enregistrés").await?;
     Ok(see_other(BACK))
+}
+
+#[derive(Deserialize)]
+pub struct CoursIn {
+    actif: bool,
+}
+
+/// `POST /settings/notifications/cours` (JSON, depuis app.js) : l'interrupteur
+/// « Me prévenir 10 min avant chaque cours ». Les autres rappels ne changent pas.
+pub async fn save_courses(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Json(body): Json<CoursIn>,
+) -> AppResult<Response> {
+    sqlx::query("UPDATE users SET remind_courses = ? WHERE id = ?")
+        .bind(if body.actif { COURS_AVANT } else { 0 })
+        .bind(ctx.user.id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// `GET /sw.js` : le service worker, à la racine pour couvrir tout le site.

@@ -35,6 +35,22 @@
     }
   }
 
+  // --- « Dernières notes », au téléphone : l'Accueil tient dans l'écran. S'il déborde, une ou deux notes
+  // sont cachées ; la dernière écrite reste toujours.
+  function ajusterNotes() {
+    const lignes = [...document.querySelectorAll(".jour-notes > li")];
+    for (const li of lignes) li.hidden = false;
+    while (lignes.length > 1 && document.documentElement.scrollHeight > innerHeight + 1) lignes.pop().hidden = true;
+  }
+  document.addEventListener("htmx:afterSwap", ajusterNotes);
+  // La largeur seule : la barre d'adresse de l'iPhone change la hauteur à chaque défilement.
+  let largeur = innerWidth;
+  addEventListener("resize", () => {
+    if (innerWidth === largeur) return;
+    largeur = innerWidth;
+    ajusterNotes();
+  });
+
   /** « courses:2x2,tasks:1x2 » : l'ordre et la taille de chaque widget. */
   function layout() {
     return widgets()

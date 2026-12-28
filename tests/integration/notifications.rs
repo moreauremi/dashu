@@ -595,6 +595,77 @@ async fn reglages_des_rappels() {
     );
 }
 
+/// « N dates trouvées » : l'interrupteur arrive éteint et caché, et n'écrit que
+/// le rappel des cours de son compte.
+#[tokio::test]
+async fn l_interrupteur_du_rappel_de_cours() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    app.logged_in(BOB).await;
+    let source: i64 = sqlx::query_scalar(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)
+         VALUES (?, ?, 'Cours', 'https://exemple.test/a.ics', 0) RETURNING id",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(app.space_id(ALICE, "ecole").await)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    let adresse = format!("/calendar/sources/{source}");
+    const MOT: &str = "Me prévenir 10 min avant chaque cours";
+    // Aucune date : rien à rappeler.
+    assert!(!alice.get(&adresse).await.body.contains(MOT));
+    sqlx::query("INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at) VALUES (?, 'u', 'Droit', '', 5000000000, 5000003600)")
+        .bind(source)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = alice.get(&adresse).await.body;
+    assert!(page.contains("1 date trouvée") && page.contains(MOT));
+    assert!(page.contains(r#"data-actif="false" hidden>"#));
+    assert!(page.contains("data-rappel-iphone hidden>"));
+
+    let reglages = async |email: &'static str| -> (Option<i64>, i64, i64, bool) {
+        sqlx::query_as(
+            "SELECT remind_tasks_hour, remind_events, remind_courses, notify_invitations FROM users WHERE email = ?",
+        )
+        .bind(email)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+    };
+    let cours = "/settings/notifications/cours";
+    let sans_jeton = alice.post_without_csrf(cours, &[("actif", "true")]).await;
+    assert_eq!(sans_jeton.status, StatusCode::FORBIDDEN);
+    assert_eq!(reglages(ALICE).await, (Some(8), 15, 0, true));
+
+    let oui = alice
+        .post_json(cours, &serde_json::json!({ "actif": true }))
+        .await;
+    assert_eq!(oui.status, StatusCode::NO_CONTENT);
+    assert_eq!(reglages(ALICE).await, (Some(8), 15, 10, true));
+    assert_eq!(reglages(BOB).await, (Some(8), 15, 0, true));
+    assert!(
+        alice
+            .get(&adresse)
+            .await
+            .body
+            .contains(r#"data-actif="true""#)
+    );
+    alice
+        .post_json(cours, &serde_json::json!({ "actif": false }))
+        .await;
+    assert_eq!(reglages(ALICE).await, (Some(8), 15, 0, true));
+
+    // Un autre délai choisi dans les Réglages : l'interrupteur ne le remplace pas.
+    sqlx::query("UPDATE users SET remind_courses = 30 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert!(!alice.get(&adresse).await.body.contains(MOT));
+}
+
 #[tokio::test]
 async fn le_service_worker_est_servi_a_la_racine() {
     let app = TestApp::new().await;

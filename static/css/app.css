@@ -2314,6 +2314,15 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   line-height: 1.25;
 }
 
+/* « Me prévenir 10 min avant chaque cours » : toute la ligne répond au doigt. */
+.edt-rappel .switch-row {
+  min-height: 44px;
+}
+
+.edt-rappel .hint:empty {
+  display: none;
+}
+
 /* « Journée entière » cochée : les heures ne servent plus. */
 .event-form:has(input[name="all_day"]:checked) .event-times {
   display: none;
@@ -19891,6 +19900,22 @@ li > .msg-boutons {
     padding-inline: 16px;
     border-radius: 22px;
     font: 600 15px/20px var(--font-sys);
+  }
+
+  /* « Ta journée est dans Perso. » : une ligne, son bouton au bout s'il tient. */
+  .jour-perso {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .jour-perso h2 {
+    font: 600 17px/22px var(--font-sys);
+  }
+
+  .jour-perso .jour-actions {
+    margin-top: 0;
   }
 
   /* Deux lignes de texte par cours : le nom, puis le lieu et l'espace. */

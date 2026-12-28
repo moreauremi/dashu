@@ -309,7 +309,7 @@ async fn sans_cours_l_etat_dit_quoi_faire() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     // Compte neuf : « Pour commencer », au-dessus, le propose déjà. Une seule fois à l'écran.
-    let accueil = alice.get("/e/ecole/").await.body;
+    let accueil = alice.get("/e/perso/").await.body;
     assert!(accueil.contains("Pour commencer") && accueil.contains("Ajoute ton agenda"));
     let vide = jour(&mut alice).await;
     assert!(!vide.contains("Ajoute ton agenda"));
@@ -743,11 +743,11 @@ async fn un_cours_aujourd_hui_passe_avant_pour_commencer() {
         )
     };
     // Compte vide : « Pour commencer » reste en premier.
-    let (jour, depart) = ordre(&alice.get("/e/ecole/").await.body);
+    let (jour, depart) = ordre(&alice.get("/e/perso/").await.body);
     assert!(depart < jour);
     // Un cours aujourd'hui : la journée passe devant.
     cours(&app, "ecole", "RESEAUX", -60, 3600).await;
-    let (jour, depart) = ordre(&alice.get("/e/ecole/").await.body);
+    let (jour, depart) = ordre(&alice.get("/e/perso/").await.body);
     assert!(jour < depart);
 }
 
@@ -761,4 +761,154 @@ async fn sans_emploi_du_temps_la_semaine_ne_se_dit_pas_libre() {
     cours(&app, "ecole", "RESEAUX", 10 * 86_400, 10 * 86_400 + 3600).await;
     let page = alice.get("/e/ecole/").await.body.replace("&#39;", "'");
     assert!(page.contains("Semaine libre, rien de prévu") && !page.contains("Pas encore d'emploi"));
+}
+
+/// Les noms de « Dernières notes », dans l'ordre ; vide sans le bloc.
+fn dernieres(page: &str) -> Vec<&str> {
+    let bloc = page.split_once("id=\"jour-notes-t\"").map_or("", |b| b.1);
+    let noms = bloc.split("<strong>").skip(1);
+    noms.filter_map(|n| n.split("</strong>").next()).collect()
+}
+
+async fn espace(client: &mut Client, slug: &str) -> String {
+    let r = client
+        .get_fragment(&format!("/e/{slug}/widgets/aujourdhui"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    r.body
+}
+
+#[tokio::test]
+async fn les_dernieres_notes_trois_au_plus_et_jamais_celles_mises_de_cote() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(
+        !espace(&mut alice, "perso")
+            .await
+            .contains("Dernières notes")
+    );
+
+    let mut ids = Vec::new();
+    for (i, (slug, titre)) in [
+        ("perso", "Courses"),
+        ("ecole", "Réseaux"),
+        ("ecole", "Droit"),
+        ("entreprise", "Réunion"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = note(&app, ALICE, slug, titre).await;
+        sqlx::query("UPDATE notes SET updated_at = ? WHERE id = ?")
+            .bind(1000 + i as i64)
+            .bind(id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    // Perso : de tous les espaces, la plus récente d'abord.
+    let page = espace(&mut alice, "perso").await;
+    assert_eq!(dernieres(&page), ["Réunion", "Droit", "Réseaux"]);
+    assert!(page.contains("Voir dans Fichiers") && page.contains("/files?type=notes"));
+    // Un autre espace : les siennes seulement.
+    let page = espace(&mut alice, "ecole").await;
+    assert_eq!(dernieres(&page), ["Droit", "Réseaux"]);
+
+    // Supprimée, puis d'un espace archivé : elles ne paraissent plus.
+    alice.post(&format!("/notes/{}/delete", ids[2]), &[]).await;
+    let page = espace(&mut alice, "perso").await;
+    assert_eq!(dernieres(&page), ["Réunion", "Réseaux", "Courses"]);
+    sqlx::query("UPDATE spaces SET archived_at = 1 WHERE id = ?")
+        .bind(app.space_id(ALICE, "entreprise").await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = espace(&mut alice, "perso").await;
+    assert_eq!(dernieres(&page), ["Réseaux", "Courses"]);
+    // Le module coupé : plus de bloc.
+    alice.post("/settings/modules/notes", &[]).await;
+    assert!(
+        !espace(&mut alice, "perso")
+            .await
+            .contains("Dernières notes")
+    );
+}
+
+#[tokio::test]
+async fn les_dernieres_notes_d_un_groupe_disent_leur_auteur_et_partent_avec_lui() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    note(&app, ALICE, "perso", "Journal intime").await;
+    note(&app, ALICE, "ecole", "Plan de l'oral").await;
+    // Pas membre : rien d'Alice.
+    assert!(dernieres(&espace(&mut bob, "perso").await).is_empty());
+
+    let groupe = app.share_space(ALICE, "ecole", BOB).await;
+    sqlx::query("UPDATE users SET first_name = 'Alice' WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    note(&app, BOB, &groupe, "Mes questions").await;
+    let page = espace(&mut bob, &groupe).await.replace("&#39;", "'");
+    assert_eq!(dernieres(&page), ["Mes questions", "Plan de l'oral"]);
+    // L'auteur de la note d'une autre personne, jamais son adresse.
+    assert_eq!(page.matches("<span>Alice · ").count(), 1);
+    assert!(!page.contains(ALICE));
+    // Perso la montre aussi, avec le nom de l'espace.
+    let page = espace(&mut bob, "perso").await;
+    assert!(dernieres(&page).len() == 2 && page.contains("class=\"space-of\""));
+
+    // Le groupe quitté : plus aucune de ses notes.
+    let id = app.space_id(ALICE, "ecole").await;
+    bob.post(&format!("/settings/spaces/{id}/leave"), &[]).await;
+    assert!(dernieres(&espace(&mut bob, "perso").await).is_empty());
+}
+
+/// Un groupe sans agenda, alors que le compte en a un : ni « Ajoute ton agenda »
+/// ni « Pour commencer », mais où est sa journée. L'ouvrir ne donne aucun droit.
+#[tokio::test]
+async fn hors_de_perso_la_journee_dit_ou_elle_est() {
+    let app = TestApp::new().await;
+    app.logged_in(BOB).await;
+    let groupe = app.share_space(BOB, "ecole", ALICE).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let adresse = format!("/e/{groupe}/");
+    const ICI: &str = "Ta journée est dans Perso.";
+
+    // Aucun agenda nulle part : le groupe propose d'en ajouter un, sans la liste du compte.
+    assert!(!alice.get(&adresse).await.body.contains("Pour commencer"));
+    let page = espace(&mut alice, &groupe).await;
+    assert!(page.contains("Ajoute ton agenda") && !page.contains(ICI));
+
+    cours(&app, "ecole", "RESEAUX", 86_400, 90_000).await;
+    let page = espace(&mut alice, &groupe).await;
+    assert!(page.contains(ICI) && page.contains(r#"href="/e/perso/">Ouvrir Perso</a>"#));
+    assert!(!page.contains("Ajoute ton agenda") && !page.contains("RESEAUX"));
+    let sur_ordinateur = rail(&mut alice, &adresse).await.expect("rail");
+    assert!(sur_ordinateur.contains(ICI) && !sur_ordinateur.contains("Ajoute ton agenda"));
+    // Là où est l'agenda, et dans Perso, la journée est là.
+    for slug in ["ecole", "perso"] {
+        let page = espace(&mut alice, slug).await;
+        assert!(page.contains("RESEAUX") && !page.contains(ICI), "{slug}");
+    }
+
+    // Une simple page : ni les membres ni le partage de l'agenda ne bougent.
+    let droits = async || -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM space_members), (SELECT count(*) FROM calendar_sources WHERE partagee = 1)",
+        )
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+    };
+    let avant = droits().await;
+    assert_eq!(alice.get("/e/perso/").await.status, StatusCode::OK);
+    assert_eq!(droits().await, avant);
+    // Bob, l'autre membre, n'a toujours aucun agenda.
+    let mut bob = app.logged_in(BOB).await;
+    let page = espace(&mut bob, "ecole").await;
+    assert!(!page.contains("RESEAUX") && !page.contains(ICI));
 }

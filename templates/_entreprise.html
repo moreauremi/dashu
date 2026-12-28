@@ -1,10 +1,10 @@
 {#- « En alternance ? » : l'espace Entreprise en un geste, par la création
-    d'espace habituelle (spaces::create). Variable : entreprise_next, la page où
-    revenir. Montré si spaces::proposer_entreprise. -#}
-<form class="en-alternance" method="post" action="/settings/spaces?next={{ entreprise_next }}">
+    d'espace habituelle (spaces::create). Variables : entreprise_next, la page où
+    revenir ; entreprise_journal, allumer aussi Alternance (le journal et les candidatures). Montré si spaces::proposer_entreprise. -#}
+<form class="en-alternance" method="post" action="/settings/spaces?next={{ entreprise_next }}{% if entreprise_journal %}&amp;journal=1{% endif %}">
   <input type="hidden" name="name" value="Entreprise">
   <input type="hidden" name="color" value="green">
   <input type="hidden" name="icon" value="work">
-  <p><strong>En alternance ?</strong> Ajoute un espace Entreprise, à côté de Perso et École.</p>
-  <button class="btn" type="submit" aria-label="Ajouter l'espace Entreprise">Ajouter</button>
+  <p><strong>En alternance ?</strong> {% if entreprise_journal %}Ajoute l'espace Entreprise et le journal.{% else %}Ajoute un espace Entreprise, à côté de Perso et École.{% endif %}</p>
+  <button class="btn" type="submit" aria-label="Ajouter l'espace Entreprise{% if entreprise_journal %} et le journal{% endif %}">Ajouter</button>
 </form>

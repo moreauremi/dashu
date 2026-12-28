@@ -164,6 +164,31 @@ struct SourcePage {
     partage: Option<String>,
     /// Le groupe avec qui il est proposé de le partager.
     cible: Option<Cible>,
+    rappel: Option<Rappel>,
+}
+
+/// « Me prévenir 10 min avant chaque cours ». Absent sans date, en lecture seule,
+/// ou si un autre délai est déjà choisi dans Réglages › Notifications.
+struct Rappel {
+    /// Clé publique des notifications (VAPID).
+    cle: String,
+    actif: bool,
+}
+
+impl Rappel {
+    async fn lire(state: &AppState, ctx: &Ctx) -> AppResult<Option<Self>> {
+        let minutes = crate::push::prefs(&state.db, ctx.user.id).await?.courses;
+        if crate::DEMO || ctx.lecture_seule || ![0, crate::push::COURS_AVANT].contains(&minutes) {
+            return Ok(None);
+        }
+        let vapid = crate::push::vapid(state)
+            .await
+            .map_err(AppError::Internal)?;
+        Ok(Some(Self {
+            cle: vapid.public.clone(),
+            actif: minutes > 0,
+        }))
+    }
 }
 
 impl SourcePage {
@@ -498,6 +523,11 @@ pub async fn source(
             format!("{}, {}", ical::subject(titre), quand(*debut, *journee, now))
         }),
         partage,
+        rappel: if total == 0 || cible.is_some() {
+            None
+        } else {
+            Rappel::lire(&state, &ctx).await?
+        },
         cible,
         agenda_href: calendar_url(&ctx, space_id, jour),
         shell: ctx.shell("calendar").await?,

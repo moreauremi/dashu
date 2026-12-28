@@ -518,6 +518,7 @@
 
       {% if entreprise %}
       {% let entreprise_next = "/settings/espaces" %}
+      {% let entreprise_journal = false %}
       {% include "_entreprise.html" %}
       {% endif %}
       {% if shell.spaces.len() < max_spaces %}

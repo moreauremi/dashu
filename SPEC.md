@@ -209,7 +209,7 @@ Règles :
 ### Emploi du temps
 
 - Ajout d'une source iCal par URL (celle de Pronote Campus) rattachée à un espace.
-- **Ajouter un agenda** (24 décembre 2026) : une page à part, `/calendar/ajouter`, ouverte depuis « Pour commencer », « Aujourd'hui », l'Agenda vide, les widgets et Réglages › Agenda et tâches (dont le formulaire disparaît). Un seul champ, « Colle le lien de l'agenda » : une adresse entourée d'espaces ou de texte est acceptée s'il n'y en a qu'une, `webcal://` aussi. Dessous, « Où trouver mon lien ? », par outil ; un chemin de menu n'y est écrit que s'il est dans la documentation officielle de l'outil. Le lien est lu avant d'être gardé, avec le téléchargement et les contrôles de la synchro. Il marche : `/calendar/sources/{id}` dit combien de cours, le prochain, et mène à l'agenda ; le nom (deviné d'après le site du lien) et l'espace (celui où l'on est, s'il est à soi seul ; depuis Perso ou un groupe, École s'il existe, sinon Perso) s'y changent, et la couleur suit l'espace. Il est refusé : la page dit pourquoi et quoi faire (pas de lien, plusieurs liens, adresse non publique, page web, accès refusé, lien mort, site muet, plus de 5 Mo, déjà ajouté), et rien n'est enregistré. Le lien n'est jamais remis dans la page, une adresse ou un journal. Un agenda valide mais encore vide est accepté, et la page le dit. Chaque lien lu fait partir une requête : 10 d'un coup par compte, puis un toutes les 30 secondes, un seul compteur pour la page, `/add agenda`, l'API et le connecteur MCP. 20 agendas au plus par compte ; un compte qui en a déjà plus les garde.
+- **Ajouter un agenda** (24 décembre 2026) : une page à part, `/calendar/ajouter`, ouverte depuis « Pour commencer », « Aujourd'hui », l'Agenda vide, les widgets et Réglages › Agenda et tâches (dont le formulaire disparaît). Un seul champ, « Colle le lien de l'agenda » : une adresse entourée d'espaces ou de texte est acceptée s'il n'y en a qu'une, `webcal://` aussi. Dessous, « Où trouver mon lien ? », par outil ; un chemin de menu n'y est écrit que s'il est dans la documentation officielle de l'outil. Le lien est lu avant d'être gardé, avec le téléchargement et les contrôles de la synchro. Il marche : `/calendar/sources/{id}` dit combien de cours, le prochain, et mène à l'agenda ; dessous, un interrupteur éteint, « Me prévenir 10 min avant chaque cours » (28 décembre 2026 ; voir « Ce qui est rappelé ») ; le nom (deviné d'après le site du lien) et l'espace (celui où l'on est, s'il est à soi seul ; depuis Perso ou un groupe, École s'il existe, sinon Perso) s'y changent, et la couleur suit l'espace. Il est refusé : la page dit pourquoi et quoi faire (pas de lien, plusieurs liens, adresse non publique, page web, accès refusé, lien mort, site muet, plus de 5 Mo, déjà ajouté), et rien n'est enregistré. Le lien n'est jamais remis dans la page, une adresse ou un journal. Un agenda valide mais encore vide est accepté, et la page le dit. Chaque lien lu fait partir une requête : 10 d'un coup par compte, puis un toutes les 30 secondes, un seul compteur pour la page, `/add agenda`, l'API et le connecteur MCP. 20 agendas au plus par compte ; un compte qui en a déjà plus les garde.
 - Synchro automatique toutes les heures en tâche de fond, plus un bouton « Relire » (site ; aussi API, app iPhone et connecteur MCP), compté par le même compteur que les liens lus : une demande compte pour une, quel que soit le nombre d'agendas ; sans agenda, elle ne compte pas.
 - Un cours qui se répète (`RRULE`) apparaît à chacune de ses dates, d'un an avant à un an après aujourd'hui : chaque jour, chaque semaine, chaque mois (jour du mois, « le 2e mardi » ou « le dernier jour ouvré », `BYSETPOS`), chaque année, avec les dates ajoutées (`RDATE`), sans les dates retirées (`EXDATE`), avec les occurrences déplacées ou annulées (`RECURRENCE-ID`). L'heure locale est gardée au changement d'heure. Une règle non comprise n'affiche que la première fois, jamais une date inventée. Le nombre d'occurrences est borné, et leur identifiant reste le même d'une synchro à l'autre (rappels).
 - Vues jour et semaine, navigation semaine précédente / suivante, ligne « maintenant ».
@@ -2626,6 +2626,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 ## Lot 7 — Rappels sur l'iPhone (menu Notifications)
 
 - **Notifications web** (Web Push) dans l'app installée sur l'écran d'accueil (iOS 16.4 et plus ; aussi sur ordinateur). « Activer sur cet appareil » demande la permission au système ; chaque appareil s'active à part, et la liste des appareils activés se gère dans le menu.
+- **Le rappel des cours se propose sur la page d'un agenda ajouté** (28 décembre 2026) : l'interrupteur met à 10 minutes le réglage « Agendas reçus par lien » et abonne l'appareil, ou le coupe. La permission n'est demandée qu'après l'appui. Il ne se montre que là où il marche (pas sur un ordinateur partagé, ni si les notifications sont bloquées ou absentes), et pas si un autre délai est déjà choisi. Dans Safari sur iPhone, une phrase dit comment mettre Survol sur l'écran d'accueil.
 - **Ce qui est rappelé** : les tâches qui arrivent à échéance (le jour même, à une heure choisie, 8 h par défaut), les événements créés dans dashu (5, 10, 15, 30 ou 60 minutes avant), les cours des agendas iCal (même choix, coupé par défaut). Chaque type se coupe à part. Un bouton envoie une notification d'essai.
 - Un service worker (`/sw.js`, servi par dashu à une adresse fixe) reçoit les notifications et ouvre la bonne page au toucher.
 - Clés VAPID (la signature qui prouve aux services de notification que les envois viennent de dashu) créées au premier démarrage et rangées en base, la clé privée chiffrée comme le secret Google. Contenu chiffré de bout en bout (RFC 8291) avec `ring`, déjà là : pas de nouvelle dépendance.
@@ -4138,22 +4139,29 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 
 ## « Pour commencer »
 
-- En haut de l'Accueil, sur téléphone et ordinateur (`src/dashboard/depart.rs`, `dashboard/_depart.html`) : « Ton compte est prêt » (coché, avec le `@nom`, l'école et un lien vers le profil), puis ce qu'il reste à faire : ajouter son emploi du temps, écrire sa première note, travailler à plusieurs.
+- En haut de l'Accueil, sur téléphone et ordinateur (`src/dashboard/depart.rs`, `dashboard/_depart.html`) : « Ton compte est prêt » (coché, avec le `@nom`, l'école et un lien vers le profil), puis trois étapes au plus (28 décembre 2026). Compte d'école : agenda, première note, travail à plusieurs. Autre compte : première note, travail à plusieurs, agenda. « Mets Survol à ta main » n'y est plus : tout est dans Réglages › Personnaliser.
+- Dans Perso seulement (28 décembre 2026) : c'est la liste du compte, pas celle d'un groupe.
 - Une étape disparaît une fois faite, d'après les données : un agenda, une note, un espace partagé ou une invitation envoyée. Celle d'un module coupé ne se montre pas. Toutes faites : plus de bloc.
 - La croix (`POST /visite`, jeton CSRF, retour à l'Accueil) le ferme pour de bon. La date va dans `users.visite_vue_le` (migration `0039`), qui retenait la visite faite : un compte qui l'avait vue n'a pas le bloc. Pas de migration.
 - Jamais dans la démo statique, ni pour un compte en lecture seule.
-- **Étape de l'iPhone** (27 décembre 2026) : « Mets Survol sur ton écran d'accueil » (les rappels n'arrivent que de là, puis on les autorise). Le serveur l'écrit tant qu'aucun appareil du compte ne reçoit les rappels ; `app.js` ne la montre que dans Safari sur iPhone, hors de l'app posée, et « Passer » la cache sur cet appareil (`localStorage`). Elle ne garde jamais le bloc ouvert seule.
+
+## « Dernières notes », au téléphone
+
+- Sous « À faire » (28 décembre 2026, `src/dashboard/jour.rs`) : les trois dernières notes modifiées, et « Voir dans Fichiers ». Depuis Perso, celles de tous les espaces, avec le nom de l'espace ; dans un groupe, celles du groupe, avec l'auteur de chaque note d'un autre (jamais son adresse).
+- Absent sans note, ou si Notes est coupé. Jamais une note supprimée, d'un espace archivé, supprimé ou quitté, ni d'un espace dont on n'est pas membre.
+- L'Accueil tient dans l'écran : s'il déborde, `dashboard.js` n'en garde que deux, ou une.
 
 ## Invitation à un espace
 
-- En haut de l'Accueil (`dashboard/_invitations.html`), une carte par invitation, avec les mêmes informations et les mêmes routes que Réglages › Espaces ; `?next=/` ramène à l'Accueil (chemin local seulement).
+- En haut de l'Accueil (`dashboard/_invitations.html`), une carte par invitation, avec les mêmes informations et les mêmes routes que Réglages › Espaces ; `?next=/` ramène à l'Accueil (chemin local seulement) après « Refuser ».
+- **« Accepter » ouvre l'Accueil de l'espace rejoint** (28 décembre 2026), d'où que l'on accepte. Un refus (invitation périmée, 8 espaces déjà) revient à la page d'avant.
+- Hors de Perso, sans agenda dans l'espace alors que le compte en a un ailleurs : la carte « Ajoute ton agenda » (téléphone et rail de l'ordinateur) devient « Ta journée est dans Perso. », avec « Ouvrir Perso ». C'est un lien : aucun droit ni partage ne change.
 - Une pastille sur Réglages (barre latérale, page Plus) et un point sur l'onglet Plus, ou sur l'onglet Réglages s'il est dans la barre du bas.
 
 ## Espaces de départ
 
 - Compte d'école : Perso et École. Les autres : Perso, École et Entreprise. Les comptes existants ne changent pas.
-- « En alternance ? Ajoute un espace Entreprise » : un geste, dans « Pour commencer » et dans Réglages › Espaces, tant que le compte d'école n'a pas cet espace.
-- « En alternance ? Allume le journal » (compte d'école, tant qu'Alternance est éteint) : dans « Pour commencer », un lien vers Réglages › Outils. Alternance reste éteint d'office.
+- Alternance, compte d'école : **une seule ligne** dans « Pour commencer ». « En alternance ? Ajoute l'espace Entreprise et le journal » fait les deux d'un geste (`POST /settings/spaces?journal=1`). S'il ne manque que l'espace, elle ne propose que lui ; s'il ne manque que le journal, « Allume le journal » mène à Réglages › Outils. Alternance reste éteint d'office. Réglages › Espaces propose l'espace seul.
 
 ## Fenêtre de profil
 

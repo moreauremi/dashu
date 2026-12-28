@@ -10,10 +10,8 @@ const BLOC: &str = "id=\"depart-titre\"";
 const AGENDA: &str = "Ajoute ton agenda";
 const NOTE: &str = "Écris ta première note";
 const GROUPE: &str = "Travaille à plusieurs";
-const MAIN: &str = "Mets Survol à ta main";
 const INVITATION: &str = "class=\"invite\"";
-const ENTREPRISE: &str = "Ajoute un espace Entreprise";
-const IPHONE: &str = "data-depart-iphone";
+const ENTREPRISE: &str = "Ajoute l'espace Entreprise et le journal.";
 const JOURNAL: &str = "Allume le journal";
 
 async fn vue_le(app: &TestApp, email: &str) -> Option<i64> {
@@ -22,6 +20,14 @@ async fn vue_le(app: &TestApp, email: &str) -> Option<i64> {
         .fetch_one(&app.state.db)
         .await
         .unwrap()
+}
+
+/// Les étapes du bloc, dans l'ordre, « Ton compte est prêt » compris.
+fn etapes(page: &str) -> Vec<&str> {
+    let bloc = page.split_once(BLOC).map_or("", |(_, reste)| reste);
+    let bloc = bloc.split("</section>").next().unwrap_or_default();
+    let titres = bloc.split("<h3>").skip(1);
+    titres.filter_map(|t| t.split("</h3>").next()).collect()
 }
 
 async fn accueil(client: &mut Client) -> String {
@@ -59,9 +65,9 @@ async fn chaque_etape_disparait_une_fois_faite() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let page = accueil(&mut alice).await;
-    for texte in [BLOC, "Ton compte est prêt", AGENDA, NOTE, GROUPE, MAIN] {
-        assert!(page.contains(texte), "{texte}");
-    }
+    // Sans école : écrire d'abord ; l'agenda, qui demande un lien, à la fin.
+    assert_eq!(etapes(&page), ["Ton compte est prêt", NOTE, GROUPE, AGENDA]);
+    assert!(page.contains("et tes rendez-vous arrivent") && !page.contains("tes cours ou"));
     // Un compte personnel garde ses trois espaces de départ.
     assert!(!page.contains("En alternance"));
     assert_eq!(espaces(&app, ALICE).await, ["perso", "ecole", "entreprise"]);
@@ -80,10 +86,9 @@ async fn chaque_etape_disparait_une_fois_faite() {
     .await
     .unwrap();
     let page = accueil(&mut alice).await;
-    assert!(!page.contains(AGENDA) && page.contains(GROUPE) && page.contains(MAIN));
+    assert_eq!(etapes(&page), ["Ton compte est prêt", GROUPE]);
 
-    // Tout est fait : le bloc part, sans que personne l'ait fermé ; « Mets Survol
-    // à ta main » ne le garde pas ouvert.
+    // Tout est fait : le bloc part, sans que personne l'ait fermé.
     inviter_bob(&app).await;
     assert!(!accueil(&mut alice).await.contains(BLOC));
     assert_eq!(vue_le(&app, ALICE).await, None);
@@ -188,22 +193,28 @@ async fn l_invitation_est_en_haut_de_l_accueil_et_y_ramene() {
         .await;
     assert_eq!(refus.location(), "/");
     let inv = inviter_bob(&app).await;
-    // Jamais vers un autre site.
+    // Accepter ouvre l'Accueil du groupe, jamais un autre site.
     let accepte = bob
         .post(
             &format!("/settings/invitations/{inv}/accept?next=//ailleurs.test"),
             &[],
         )
         .await;
-    assert_eq!(accepte.location(), "/");
-    let page = accueil(&mut bob).await;
+    assert_eq!(accepte.location(), "/e/ecole-2/");
+    let page = bob.follow(accepte).await.body;
+    assert!(page.contains("Tu es dans «\u{a0}École\u{a0}»."));
     assert!(!page.contains(INVITATION) && !page.contains(" data-invitations"));
-    // Membre d'un espace partagé : l'étape « à plusieurs » est faite.
+    // « Pour commencer » est la liste du compte : dans Perso, pas dans le groupe.
+    // Membre d'un espace partagé : l'étape « à plusieurs » y est faite.
+    assert!(!page.contains(BLOC));
+    let page = bob.get("/e/perso/").await.body;
     assert!(page.contains(BLOC) && !page.contains(GROUPE));
 }
 
+/// Compte d'école : l'agenda d'abord, puis une seule ligne pour l'alternance, qui
+/// ajoute l'espace et allume le journal d'un geste.
 #[tokio::test]
-async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_en_un_geste() {
+async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_et_le_journal_en_un_geste() {
     let (app, _, _) = deux_ecoles().await;
     let mut eleve = app.logged_in(A1).await;
     assert_eq!(espaces(&app, A1).await, ["perso", "ecole"]);
@@ -211,20 +222,30 @@ async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_en_un_geste() {
         eleve.get("/e/entreprise/").await.status,
         StatusCode::NOT_FOUND
     );
-    assert!(accueil(&mut eleve).await.contains(ENTREPRISE));
+    assert_eq!(eleve.get("/journal").await.status, StatusCode::NOT_FOUND);
+    let page = accueil(&mut eleve).await;
+    assert_eq!(etapes(&page), ["Ton compte est prêt", AGENDA, NOTE, GROUPE]);
+    assert!(page.contains("tes cours ou tes rendez-vous"));
+    assert!(page.contains(ENTREPRISE) && page.contains("?next=/&amp;journal=1"));
+    assert_eq!(page.matches("class=\"en-alternance\"").count(), 1);
+    // Réglages › Espaces n'ajoute que l'espace.
     let reglages = eleve.get("/settings/espaces").await.body;
-    assert!(reglages.contains("En alternance"));
+    assert!(reglages.contains("En alternance") && !reglages.contains("journal=1"));
 
     let ajout = eleve
         .post(
-            "/settings/spaces?next=/",
+            "/settings/spaces?next=/&journal=1",
             &[("name", "Entreprise"), ("color", "green"), ("icon", "work")],
         )
         .await;
     assert_eq!(ajout.location(), "/e/entreprise/");
+    let page = eleve.follow(ajout).await.body;
+    assert!(page.contains("Espace « Entreprise » créé, journal allumé"));
     assert_eq!(espaces(&app, A1).await, ["perso", "ecole", "entreprise"]);
+    assert_eq!(eleve.get("/journal").await.status, StatusCode::OK);
     // Ajouté : plus proposé, et une nouvelle connexion n'y change rien.
-    assert!(!accueil(&mut eleve).await.contains(ENTREPRISE));
+    let page = eleve.get("/e/perso/").await.body;
+    assert!(page.contains(BLOC) && !page.contains("En alternance"));
     let reglages = eleve.get("/settings/espaces").await.body;
     assert!(!reglages.contains("En alternance"));
     app.logged_in(A1).await;
@@ -255,40 +276,22 @@ async fn un_compte_d_ecole_existant_garde_ses_trois_espaces() {
 async fn un_compte_d_ecole_apprend_ou_allumer_le_journal_qui_reste_eteint() {
     let (app, _, _) = deux_ecoles().await;
     let mut eleve = app.logged_in(A1).await;
-    let page = accueil(&mut eleve).await;
-    // Entreprise est aussi proposé : la ligne du journal ne répète pas « En alternance ? ».
-    assert!(page.contains("allume le journal") && page.contains("href=\"/settings/modules\""));
-    assert!(eleve.get("/journal").await.status == StatusCode::NOT_FOUND);
-    // Entreprise ajouté : la ligne porte les mots demandés.
+    // Entreprise ajouté seul (Réglages) : le journal reste éteint, la ligne dit où l'allumer.
     eleve
         .post(
             "/settings/spaces?next=/",
             &[("name", "Entreprise"), ("color", "green"), ("icon", "work")],
         )
         .await;
-    assert!(accueil(&mut eleve).await.contains(JOURNAL));
+    assert_eq!(eleve.get("/journal").await.status, StatusCode::NOT_FOUND);
+    let page = eleve.get("/e/perso/").await.body;
+    assert!(page.contains(JOURNAL) && page.contains("href=\"/settings/modules\""));
+    assert_eq!(page.matches("class=\"en-alternance\"").count(), 1);
     // Allumé : plus proposé. Un compte personnel ne l'a jamais.
     eleve
         .post("/settings/modules/alternance", &[("actif", "1")])
         .await;
-    assert!(!accueil(&mut eleve).await.contains("le journal"));
+    assert!(!eleve.get("/e/perso/").await.body.contains("En alternance"));
     let mut alice = app.logged_in(ALICE).await;
     assert!(!accueil(&mut alice).await.contains("le journal"));
-}
-
-#[tokio::test]
-async fn l_etape_de_l_iphone_disparait_quand_un_appareil_recoit_les_rappels() {
-    let app = TestApp::new().await;
-    let mut alice = app.logged_in(ALICE).await;
-    let page = accueil(&mut alice).await;
-    // Dans la page, cachée : seul le navigateur la montre, dans Safari hors de l'app posée.
-    assert!(page.contains(IPHONE) && page.contains("écran d'accueil"));
-    sqlx::query(
-        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, 'x', 'x', 'x', 0)",
-    )
-    .bind(app.user_id(ALICE).await)
-    .execute(&app.state.db)
-    .await
-    .unwrap();
-    assert!(!accueil(&mut alice).await.contains(IPHONE));
 }

@@ -1028,6 +1028,7 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/notifications/rappels",
             post(push::save_reminders),
         )
+        .route("/settings/notifications/cours", post(push::save_courses))
         .route("/settings/notifications/{id}/delete", post(push::remove))
         // Le service worker des notifications, à la racine (tout le site).
         .route("/sw.js", get(push::service_worker))

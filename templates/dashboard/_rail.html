@@ -70,7 +70,10 @@
     {% endif %}
     {% else if vide %}
     <section class="rail-now rail-vide" aria-labelledby="rail-now-t">
-      {% if sources %}
+      {% if let Some(p) = perso %}
+      <h3 id="rail-now-t">Ta journée est dans Perso.</h3>
+      <div class="rail-actes"><a class="btn" href="{{ p }}">Ouvrir Perso</a></div>
+      {% else if sources %}
       <h3 id="rail-now-t">Rien d'autre à venir</h3>
       <p class="rail-lieu">Ton agenda n'a plus de cours ni d'événement. Il se met à jour tout seul.</p>
       {% else %}
