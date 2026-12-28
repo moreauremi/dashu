@@ -656,6 +656,9 @@ for (const vieux of TEXTES) {
     assert.equal(toMarkdown(docDe(toMarkdown(tr.doc))), toMarkdown(docDe(neuf)));
     assert.ok(tr.steps.every((s) => s.to - s.from < tr.before.content.size), "par retouches, pas tout d'un coup");
   }
+  // Dans du code, le blanc final s'écrit : retiré ailleurs, il part.
+  const code = rejoindre(EditorState.create({ doc: docDe("Lance `ls -a `") }), docDe("Lance `ls -a`"));
+  assert.equal(code.doc.textContent, "Lance ls -a");
 }
 
 /** Le serveur confie `md` à la page, comme `Room::confier`, et pose sa réponse, comme `Room::poser`. */

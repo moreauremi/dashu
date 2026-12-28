@@ -74,7 +74,9 @@ function proches(a, b) {
 
 /** La longueur du blanc au bout d'un paragraphe : une espace tapée avant le mot suivant, que le Markdown n'écrit pas. */
 function blancFinal(node) {
-  const texte = (!node.type.spec.code && node.lastChild?.text) || "";
+  const dernier = node.lastChild;
+  if (node.type.spec.code || !dernier?.isText || schema.marks.code.isInSet(dernier.marks)) return 0;
+  const { text: texte } = dernier;
   return texte.length - texte.trimEnd().length;
 }
 
