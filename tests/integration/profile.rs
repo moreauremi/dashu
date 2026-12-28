@@ -173,8 +173,17 @@ async fn taille_et_barre_detachee() {
             .body
             .contains("value=\"large\" aria-pressed=\"true\"")
     );
+    // `normal` est « Grande », enregistrée ; `small`, « Normale », est la taille de départ, rien n'est posé.
     alice.post("/settings/size", &[("size", "normal")]).await;
+    assert!(alice.get("/").await.body.contains("data-size=\"normal\""));
+    alice.post("/settings/size", &[("size", "small")]).await;
     assert!(!alice.get("/").await.body.contains("data-size="));
+    let reglages = alice.get("/settings/apparence").await;
+    assert!(
+        reglages
+            .body
+            .contains("value=\"small\" aria-pressed=\"true\">Normale")
+    );
     assert_eq!(
         alice
             .post("/settings/size", &[("size", "geante")])
@@ -194,7 +203,7 @@ async fn taille_et_barre_detachee() {
     assert!(!alice.get("/").await.body.contains("data-sidebar="));
 
     // Réglage par compte : Bob n'est pas touché.
-    alice.post("/settings/size", &[("size", "small")]).await;
+    alice.post("/settings/size", &[("size", "large")]).await;
     let mut bob = app.logged_in(BOB).await;
     assert!(!bob.get("/").await.body.contains("data-size="));
 }

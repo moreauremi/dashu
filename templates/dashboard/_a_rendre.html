@@ -22,7 +22,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% if reste > 0 %}<p class="jour-pied"><a href="/tasks">Voir {% if reste == 1 %}l'autre tâche{% else %}les {{ reste }} autres tâches{% endif %}</a></p>{% endif %}
+    {% if reste > 0 %}<p class="jour-pied" data-reste="{{ reste }}"><a href="/tasks">Voir {% if reste == 1 %}l'autre tâche{% else %}les {{ reste }} autres tâches{% endif %}</a></p>{% endif %}
     {% if bouclee %}<p class="jour-pied day-done"><svg class="aile-fin" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="{{ crate::assets::url("logo.svg") }}#symbole"/></svg>C'est tout pour aujourd'hui.</p>{% endif %}
     {% endif %}
   </div>

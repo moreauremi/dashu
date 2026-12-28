@@ -134,10 +134,10 @@ try {
   await p.tap("#taille-large");
   await p.waitForFunction(() => document.querySelector("#app").dataset.size === "large");
   assert.deepEqual(await p.locator(".perso .segmented button").evaluateAll((l) => l.map((b) => [b.textContent.trim(), b.scrollWidth <= b.clientWidth])),
-    ["Automatique", "Clair", "Sombre", "Petite", "Normale", "Grande"].map((t) => [t, true]));
+    ["Automatique", "Clair", "Sombre", "Normale", "Grande", "Très grande"].map((t) => [t, true]));
   assert.equal(await parLigne(), 2, "deux thèmes par ligne en grande taille");
-  await tient(p, "Personnaliser à 112 %");
-  await p.tap("#taille-normal");
+  await tient(p, "Personnaliser à 125 %");
+  await p.tap("#taille-small");
   await p.waitForFunction(() => !document.querySelector("#app").dataset.size);
   // Une couleur s'enregistre au toucher, sans que la page remonte ; 44 px d'une pastille à la suivante.
   const pas = await p.locator("#tes-espaces form").first().locator("button").evaluateAll((l) => l.map((b) => b.getBoundingClientRect().left));

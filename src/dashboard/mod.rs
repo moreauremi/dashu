@@ -1011,7 +1011,11 @@ pub async fn recent_files(
         }));
     }
     let now = time::now();
-    let limit = size.items([2, 5, 9, 13], 5);
+    // Une rangée large en montre deux par ligne (app.css, `.file-links`) : quatre, sur deux lignes si elles y tiennent.
+    let limit = match size.get() {
+        Some((3.., 1)) => 4,
+        _ => size.items([2, 5, 9, 13], 5),
+    };
     // Perso : les fichiers de tous les espaces.
     let scope = ctx.scope(false);
     let items = sqlx::query!(

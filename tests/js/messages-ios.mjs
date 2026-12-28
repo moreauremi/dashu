@@ -92,7 +92,7 @@ try {
   assert.equal(await aline.locator(".msg-nom b:not(.sr-only)").count(), 0);
 
   // La capsule, aux trois tailles, page chargée avec le réglage.
-  for (const taille of ["small", "", "large"]) {
+  for (const taille of ["", "normal", "large"]) {
     sql(s.dir, `UPDATE users SET ui_size = ${taille ? `'${taille}'` : "NULL"} WHERE email = '${ALINE}';`);
     for (const width of [390, 320]) {
       const quoi = `taille « ${taille || "normale"} », ${width} pt`;
@@ -120,7 +120,7 @@ try {
     }
   }
   // Taille changée page ouverte (Réglages, retour) : la capsule suit.
-  await aline.evaluate(() => (document.getElementById("app").dataset.size = "small"));
+  await aline.evaluate(() => (document.getElementById("app").dataset.size = "normal"));
   await aline.evaluate(() => (document.getElementById("app").dataset.size = "large"));
   assert.ok(await aline.evaluate(() => document.querySelector(".msg-envoi").getBoundingClientRect().bottom <= innerHeight), "taille changée page ouverte");
   sql(s.dir, `UPDATE users SET ui_size = NULL WHERE email = '${ALINE}';`);

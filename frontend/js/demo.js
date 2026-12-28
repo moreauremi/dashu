@@ -206,7 +206,7 @@
   // ---------------------------------------------------------- Apparence
 
   function setSize(value) {
-    store("size", value === "normal" ? null : value);
+    store("size", value === "small" ? null : value);
     applyLook();
   }
 
@@ -244,7 +244,7 @@
       delete document.documentElement.dataset.theme;
     }
     document.querySelectorAll('form[action="/settings/size"] button').forEach((b) => {
-      b.setAttribute("aria-pressed", String(b.value === (size || "normal")));
+      b.setAttribute("aria-pressed", String(b.value === (size || "small")));
     });
     document.querySelectorAll('form[action="/settings/theme"] button').forEach((b) => {
       b.setAttribute("aria-pressed", String(b.value === (theme || "system")));
