@@ -105,7 +105,7 @@
     {% if let Some(agendas) = agendas %}{% include "settings/_agenda_groupe.html" %}{% endif %}
 
     {% if !space.mine %}
-    <form method="post" action="/settings/spaces/{{ space.id }}/leave" hx-confirm="Quitter « {{ space.name }} » ? Tu n'y auras plus accès ; ce que tu y as créé reste dans le groupe.">
+    <form method="post" action="/settings/spaces/{{ space.id }}/leave" hx-confirm="Quitter « {{ space.name }} » ? Tu n'y auras plus accès ; ce que tu y as créé reste dans le groupe.{% if let Some(depart) = depart %} {{ depart }}{% endif %}">
       <button class="btn btn-danger-outline" type="submit">Quitter le groupe</button>
     </form>
     {% if shell.signalement %}<div><a class="btn" href="/signaler/espace/{{ space.id }}">Signaler le groupe</a></div>{% endif %}

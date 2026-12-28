@@ -1289,6 +1289,50 @@ struct MembersPage {
     /// Les agendas partagés avec le groupe (`calendar::groupe`) ; `None` :
     /// l'Agenda est coupé, ou l'espace archivé.
     agendas: Option<Vec<groupe::Partage>>,
+    /// Ce que devient ce que le compte a envoyé dans ce groupe s'il le quitte
+    /// (`avant_depart`) ; `None` : il est propriétaire, ou n'y a rien envoyé.
+    depart: Option<String>,
+}
+
+/// La phrase ajoutée à la confirmation de départ : ses fichiers du groupe
+/// (corbeille du groupe comprise) restent dans le groupe, comptent toujours
+/// dans sa place (`files::quota::usage` somme par auteur, sans regarder
+/// l'espace) et ne se supprimeront plus : il n'y a plus accès.
+async fn avant_depart(db: &SqlitePool, user: i64, space: i64) -> AppResult<Option<String>> {
+    // raccourci : requête sans macro (pas de vérification à la compilation,
+    // `.sqlx/` inchangé) ; à passer en `query!` à la prochaine régénération.
+    let (n, octets, corbeille): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), coalesce(sum(size), 0), count(deleted_at) FROM files
+         WHERE user_id = ?1 AND expires_at IS NULL
+           AND (space_id = ?2 OR space_id IN (SELECT id FROM spaces WHERE trash_of = ?2))",
+    )
+    .bind(user)
+    .bind(space)
+    .fetch_one(db)
+    .await?;
+    Ok(phrase_depart(n, octets, corbeille))
+}
+
+fn phrase_depart(n: i64, octets: i64, corbeille: i64) -> Option<String> {
+    if n == 0 {
+        return None;
+    }
+    let taille = files::quota::size_label(octets);
+    let dont = match corbeille {
+        0 => String::new(),
+        c => format!(", dont {c} dans la corbeille du groupe"),
+    };
+    Some(if n == 1 {
+        format!(
+            "Ton fichier ({taille}{dont}) reste dans le groupe et compte toujours dans ta place. \
+             Supprime-le ou sors-le avant de partir si tu ne veux pas le laisser."
+        )
+    } else {
+        format!(
+            "Tes {n} fichiers ({taille}{dont}) restent dans le groupe et comptent toujours dans ta place. \
+             Supprime-les ou sors-les avant de partir si tu ne veux pas les laisser."
+        )
+    })
 }
 
 impl MembersPage {
@@ -1471,6 +1515,11 @@ async fn page_membres(
     let page = MembersPage {
         agendas,
         a_nommer: a_nommer(db, &space).await?,
+        depart: if space.mine {
+            None
+        } else {
+            avant_depart(db, ctx.user.id, space.id).await?
+        },
         essai,
         owner,
         members,

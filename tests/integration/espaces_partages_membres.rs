@@ -657,3 +657,111 @@ async fn inviter_et_creer_depuis_l_espace_ouvert() {
     assert!(page.contains("<span>Avec ") && page.contains("Membres de"));
     assert!(!page.contains("Inviter dans"));
 }
+
+/// Un fichier de plus dans l'espace, à `user`, de `size` octets.
+async fn fichier(app: &TestApp, user: i64, space: i64, name: &str, size: i64) -> i64 {
+    sqlx::query(
+        "INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, created_at, updated_at)
+         VALUES (?, ?, ?, 'text/plain', ?, 'x', ?, 0, 0)",
+    )
+    .bind(user)
+    .bind(space)
+    .bind(name)
+    .bind(size)
+    .bind(format!("cle-{name}"))
+    .execute(&app.state.db)
+    .await
+    .unwrap()
+    .last_insert_rowid()
+}
+
+#[tokio::test]
+async fn confirmation_de_depart_dit_les_fichiers_du_membre() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let space = app.space_id(ALICE, "ecole").await;
+    let (alice_id, bob_id) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let page = format!("/settings/spaces/{space}/members");
+
+    // Sans fichier à lui : la confirmation d'avant, rien de plus.
+    fichier(&app, alice_id, space, "alice.txt", 5 << 20).await;
+    let sans = bob.get(&page).await.body;
+    assert!(sans.contains("ce que tu y as créé reste dans le groupe."));
+    assert!(!sans.contains("comptent toujours dans ta place"));
+    assert!(!sans.contains("compte toujours dans ta place"));
+
+    // Un fichier : singulier.
+    fichier(&app, bob_id, space, "un.txt", 340 << 20).await;
+    let un = bob.get(&page).await.body;
+    assert!(
+        un.contains("Ton fichier (340 Mo) reste dans le groupe et compte toujours dans ta place.")
+    );
+
+    // Trois fichiers dont un dans la corbeille du groupe : tous comptés, pas
+    // celui d'Alice.
+    fichier(&app, bob_id, space, "deux.txt", 1 << 20).await;
+    let trois = fichier(&app, bob_id, space, "trois.txt", 1 << 20).await;
+    let r = bob.post(&format!("/files/{trois}/delete"), &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let avec = bob.get(&page).await.body;
+    assert!(
+        avec.contains("Tes 3 fichiers (342 Mo, dont 1 dans la corbeille du groupe) restent dans le groupe et comptent toujours dans ta place."),
+        "{avec}"
+    );
+
+    // Le propriétaire n'a pas de confirmation de départ.
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(
+        !alice
+            .get(&page)
+            .await
+            .body
+            .contains("toujours dans ta place")
+    );
+
+    // Après le départ : les fichiers restent, comptent toujours pour Bob, et
+    // il ne peut plus les supprimer.
+    let defaut = 2u64 << 30;
+    let avant = dashu::files::quota::usage(&app.state.db, bob_id, defaut)
+        .await
+        .unwrap();
+    let r = bob
+        .post(&format!("/settings/spaces/{space}/leave"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let apres = dashu::files::quota::usage(&app.state.db, bob_id, defaut)
+        .await
+        .unwrap();
+    assert_eq!(apres.used, avant.used);
+    assert_eq!(apres.used, 342 << 20);
+    let un_id: i64 = scalar(&app, "SELECT id FROM files WHERE name = 'un.txt'").await;
+    let r = bob.post(&format!("/files/{un_id}/delete"), &[]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // La place d'Alice ne bouge pas : rien de Bob ne lui est compté.
+    let a = dashu::files::quota::usage(&app.state.db, alice_id, defaut)
+        .await
+        .unwrap();
+    assert_eq!(a.used, 5 << 20);
+}
+
+#[tokio::test]
+async fn retire_par_le_createur_ses_fichiers_comptent_toujours() {
+    let app = TestApp::new().await;
+    let (space, _) = prepare_departure(&app).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let bob_id = app.user_id(BOB).await;
+    let defaut = 2u64 << 30;
+    let r = alice
+        .post(
+            &format!("/settings/spaces/{space}/members/{bob_id}/remove"),
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let u = dashu::files::quota::usage(&app.state.db, bob_id, defaut)
+        .await
+        .unwrap();
+    assert_eq!(u.used, 1, "le fichier de Bob compte toujours dans sa place");
+}
