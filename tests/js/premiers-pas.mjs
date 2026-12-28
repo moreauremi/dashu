@@ -72,6 +72,7 @@ try {
   sql(s.dir, `
     UPDATE users SET visite_vue_le = NULL WHERE id = ${MOI};
     DELETE FROM tasks;
+    DELETE FROM notes;
     INSERT INTO users (email, first_name, last_name, username, created_at) VALUES ('sarah@demo.invalid', 'Sarah', 'Lemoine', 'sarah', 0);
     INSERT INTO spaces (user_id, slug, name, color, position, icon)
       SELECT (SELECT id FROM users WHERE username = 'sarah'), 'asso', 'Asso du quartier', 'green', 0, icon FROM spaces WHERE user_id = ${MOI} LIMIT 1;
@@ -93,7 +94,9 @@ try {
   assert.ok((await deborde(p)) <= 1, "l'Accueil du groupe tient dans l'écran");
   await p.click("text=Ouvrir Perso");
   await p.waitForURL(/\/e\/perso\/$/);
-  assert.equal(await p.locator(".depart").count(), 1);
+  // Il reste une étape : écrire une note.
+  await p.waitForSelector(".depart");
+  assert.deepEqual(await titres(p), ["Ton compte est prêt", "Écris ta première note"]);
   await p.context().close();
   p = await ouvrir("/e/asso/", { largeur: 1440 });
   assert.match(await p.locator(".rail-vide").textContent(), /Ta journée est dans Perso\./);
