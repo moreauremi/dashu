@@ -13,6 +13,5 @@
 <td valign="middle" class="texte" style="padding:12px 12px 12px 18px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#141413;"><strong>Rémi, fondateur de Survol</strong><br><span class="doux" style="font-size:13px;color:#5f5b55;">Une question&nbsp;? <a href="mailto:support@survol.dev" class="doux" style="color:#5f5b55;">support@survol.dev</a></span></td>
 <td width="64" align="right" valign="middle" style="padding:12px 18px 12px 0;"><img src="{{ base }}/static/courrier/signature.png" width="64" height="45" alt="" style="display:block;border:0;"></td>
 </tr></table>{% endblock %}
-{% block pied %}<p style="margin:0 0 12px;">Tu reçois ce message parce que {{ court }} a saisi ton adresse. Sans réponse, elle est effacée dans 14 jours.</p>
-{% include "courrier/_pied_lien.html" %}
-<p style="margin:0 0 12px;">Qui peut accéder à quoi dans ton compte&nbsp;: <a href="{{ base }}/confidentialite" class="doux" style="color:#5f5b55;">{{ base }}/confidentialite</a></p>{% endblock %}
+{% block pied %}<p style="margin:0 0 12px;">Tu reçois ce message parce que {{ court }} a saisi ton adresse. Sans réponse, elle est effacée dans 14&nbsp;jours. <a href="{{ base }}/confidentialite" class="doux" style="color:#5f5b55;">Confidentialité</a></p>
+{% include "courrier/_pied_lien.html" %}{% endblock %}
