@@ -47,15 +47,16 @@
       <p>Pas montré : ces nombres porteraient sur trop peu d'élèves.</p>
       {% else %}
       <ul class="ecole-liens" role="list">
-        {% for (semaine, actifs) in semaines %}
+        {% for s in semaines %}
         <li>
-          <strong>{% if let Some(n) = actifs %}environ {{ n }}{% else %}Pas montré{% endif %}</strong>
-          <span class="muted">Semaine {{ semaine }}</span>
+          <strong>{% if let Some(n) = s.actifs %}Au moins un jour&nbsp;: environ {{ n }}{% else %}Pas montré{% endif %}</strong>
+          {% if s.actifs.is_some() %}<strong>Au moins trois jours&nbsp;: {% if let Some(n) = s.reguliers %}environ {{ n }}{% else %}pas montré{% endif %}</strong>{% endif %}
+          <span class="muted">Semaine {{ s.dates }}</span>
         </li>
         {% endfor %}
       </ul>
       {% endif %}
-      <p class="hint">Les élèves venus au moins un jour dans la semaine. Semaines finies seulement, avec les mêmes règles que plus haut.</p>
+      <p class="hint">Les élèves venus au moins un jour dans la semaine, et au moins trois jours. Semaines finies seulement, avec les mêmes règles que plus haut. Le second nombre est aussi caché quand moins de 5 élèves le séparent du premier.</p>
     </div>
   </section>
 

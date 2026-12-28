@@ -23,6 +23,8 @@ const INACTIF_JOURS: i64 = 30;
 const PAS: i64 = 5;
 /// Semaines montrées par [`actifs_par_semaine`].
 const SEMAINES: i64 = 4;
+/// Jours d'une même semaine du second nombre (convention, 8.1 b).
+const JOURS_REGULIERS: i64 = 3;
 
 /// Garde de la page : l'organisation de l'administrateur d'école, sinon 404.
 /// `org_admin` ne va jamais sans organisation (spec v3, O1) : sans elle, 404 aussi.
@@ -43,10 +45,31 @@ pub fn masquer(n: i64, cohorte: i64) -> Option<i64> {
     Some((n + PAS / 2) / PAS * PAS)
 }
 
-/// Les élèves qui se sont servis de Survol au moins un jour, pour chacune des
-/// dernières semaines entières (du lundi au dimanche, en jours UTC), la plus
-/// récente d'abord : « du 14 décembre au 20 décembre », et le nombre masqué
-/// comme les autres (parmi les comptes ouverts avant la fin de la semaine).
+/// Les élèves venus au moins un jour et, parmi eux, ceux venus au moins
+/// [`JOURS_REGULIERS`] jours. Le second nombre se masque dans le premier : leur
+/// écart, qui se lit quand les deux sont montrés, ne porte jamais sur moins de
+/// [`COHORTE_MINIMUM`] élèves. Sans le premier, pas de second : il dirait
+/// lequel des deux motifs a caché le premier.
+fn masquer_les_deux(actifs: i64, reguliers: i64, eleves: i64) -> (Option<i64>, Option<i64>) {
+    let montre = masquer(actifs, eleves);
+    (montre, montre.and_then(|_| masquer(reguliers, actifs)))
+}
+
+/// Une semaine finie, telle qu'elle se montre.
+#[derive(Debug, PartialEq)]
+pub struct Semaine {
+    /// « du 14 décembre au 20 décembre ».
+    pub dates: String,
+    /// Élèves venus au moins un jour.
+    pub actifs: Option<i64>,
+    /// Élèves venus au moins [`JOURS_REGULIERS`] jours.
+    pub reguliers: Option<i64>,
+}
+
+/// Les élèves qui se sont servis de Survol au moins un jour, et au moins trois
+/// jours, pour chacune des dernières semaines entières (du lundi au dimanche,
+/// en jours UTC), la plus récente d'abord. Nombres masqués comme les autres
+/// (parmi les comptes ouverts avant la fin de la semaine).
 ///
 /// La semaine en cours n'y est pas : relue chaque jour, elle dirait qui vient
 /// d'ouvrir Survol. Des semaines qui ne se recouvrent pas ne se soustraient pas.
@@ -54,30 +77,33 @@ pub async fn actifs_par_semaine(
     db: &sqlx::SqlitePool,
     ecole: i64,
     now: i64,
-) -> sqlx::Result<Vec<(String, Option<i64>)>> {
+) -> sqlx::Result<Vec<Semaine>> {
     let jour = now / 86_400;
     // Le jour 0 (1er janvier 1970) est un jeudi.
     let lundi = jour - (jour + 3) % 7;
     let mut semaines = Vec::new();
     for n in 1..=SEMAINES {
         let debut = lundi - 7 * n;
-        let (eleves, actifs): (i64, i64) = sqlx::query_as(
-            "SELECT count(*),
-                    coalesce(sum(EXISTS (SELECT 1 FROM activite_jour a
-                        WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6)), 0)
-               FROM users u
-              WHERE u.organisation_id = ?2 AND u.org_admin = 0
-                AND u.created_at < (?1 + 7) * 86400",
+        let (eleves, actifs, reguliers): (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*), coalesce(sum(jours >= 1), 0), coalesce(sum(jours >= ?3), 0)
+               FROM (SELECT (SELECT count(*) FROM activite_jour a
+                              WHERE a.user_id = u.id AND a.jour BETWEEN ?1 AND ?1 + 6) AS jours
+                       FROM users u
+                      WHERE u.organisation_id = ?2 AND u.org_admin = 0
+                        AND u.created_at < (?1 + 7) * 86400)",
         )
         .bind(debut)
         .bind(ecole)
+        .bind(JOURS_REGULIERS)
         .fetch_one(db)
         .await?;
         let date = |jour: i64| crate::time::day_month(crate::time::paris_date(jour * 86_400));
-        semaines.push((
-            format!("du {} au {}", date(debut), date(debut + 6)),
-            masquer(actifs, eleves),
-        ));
+        let (actifs, reguliers) = masquer_les_deux(actifs, reguliers, eleves);
+        semaines.push(Semaine {
+            dates: format!("du {} au {}", date(debut), date(debut + 6)),
+            actifs,
+            reguliers,
+        });
     }
     Ok(semaines)
 }
@@ -104,7 +130,7 @@ struct EcolePage {
     anciens: i64,
     inactifs: Option<i64>,
     inactif_jours: i64,
-    semaines: Vec<(String, Option<i64>)>,
+    semaines: Vec<Semaine>,
     /// Aucune semaine ne se montre : une seule phrase au lieu de quatre.
     semaines_cachees: bool,
     signalements: Vec<crate::signalements::Transmis>,
@@ -163,7 +189,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         anciens,
         inactifs: masquer(sans_activite, anciens),
         inactif_jours: INACTIF_JOURS,
-        semaines_cachees: semaines.iter().all(|(_, actifs)| actifs.is_none()),
+        semaines_cachees: semaines.iter().all(|s| s.actifs.is_none()),
         semaines,
         signalements: crate::signalements::transmis(&state.db, ecole, ctx.user.id).await?,
         shell: ctx.shell("settings").await?,
@@ -172,7 +198,42 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
 
 #[cfg(test)]
 mod tests {
-    use super::masquer;
+    use super::{masquer, masquer_les_deux};
+
+    #[test]
+    fn les_deux_nombres_d_une_semaine_ne_designent_pas_un_petit_groupe() {
+        for (actifs, reguliers, attendu) in [
+            (20, 0, (Some(20), None)),
+            (20, 4, (Some(20), None)),
+            (20, 5, (Some(20), Some(5))),
+            (20, 7, (Some(20), Some(5))),
+            (20, 8, (Some(20), Some(10))),
+            // Écart de 5, puis de 4 et de 0.
+            (20, 15, (Some(20), Some(15))),
+            (20, 16, (Some(20), None)),
+            (20, 20, (Some(20), None)),
+            // Le premier est caché (4 venus, ou 4 jamais venus) : le second aussi.
+            (4, 4, (None, None)),
+            (36, 20, (None, None)),
+        ] {
+            assert_eq!(
+                masquer_les_deux(actifs, reguliers, 40),
+                attendu,
+                "{reguliers} sur {actifs}"
+            );
+        }
+        // Tous les cas d'une promotion : montrés ensemble, aucun groupe sous 5,
+        // et deux nombres arrondis qui ne se confondent jamais.
+        for actifs in 0..=40 {
+            for reguliers in 0..=actifs {
+                if let (Some(a), Some(r)) = masquer_les_deux(actifs, reguliers, 40) {
+                    let groupes = [40 - actifs, actifs - reguliers, reguliers];
+                    assert!(groupes.iter().all(|n| *n >= 5), "{groupes:?}");
+                    assert!(a - r >= 5, "{a} et {r}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn le_masquage_suit_c11_et_la_convention_8_3() {
