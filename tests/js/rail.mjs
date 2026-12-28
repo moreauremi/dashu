@@ -125,9 +125,9 @@ try {
   await p.waitForSelector('#w-tasks .check[aria-label="TP SQL"][aria-checked="false"]');
   await p.context().close();
 
-  // ---- Très grands écrans : un palier de zoom par largeur (dès 1 680, 1 920 et 2 400 px), pour chacune des trois
-  // tailles (Petite 80 %, Normale 90 %, Grande 100 % sur ordinateur), la page grandit d'autant, et l'île reste au milieu.
-  for (const [largeur, petite, attendu, grande] of [[1600, 0.8, 0.9, 1], [1679, 0.8, 0.9, 1], [1680, 0.88, 0.99, 1.1], [1920, 0.92, 1.035, 1.15], [2560, 1.2, 1.35, 1.5]]) {
+  // ---- Très grands écrans : un palier de zoom par largeur (dès 1 920 et 2 400 px), pour chacune des trois
+  // tailles (Petite 75 %, Normale 85 %, Grande 100 % sur ordinateur), la page grandit d'autant, et l'île reste au milieu.
+  for (const [largeur, petite, attendu, grande] of [[1600, 0.75, 0.85, 1], [1679, 0.75, 0.85, 1], [1680, 0.75, 0.85, 1], [1920, 0.79, 0.89, 1.05], [2560, 0.94, 1.06, 1.25]]) {
     p = await ouvrir(largeur, "/e/ecole/");
     assert.equal(await zoom(p), attendu, `zoom à ${largeur} px`);
     assert.equal(await p.evaluate(() => Math.round(document.querySelector("#sidebar").getBoundingClientRect().width)), Math.round(240 * attendu), "la page grandit vraiment");
