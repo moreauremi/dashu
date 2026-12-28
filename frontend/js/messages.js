@@ -160,7 +160,7 @@ import { mentions } from "./mentions.js";
       due: texte(c.due),
       at: nombre(c.at),
       allDay: c.all_day === true,
-      color: /^[a-z]+$/.test(c.color) ? c.color : null,
+      color: typeof c.color === "string" && /^[a-z]+$/.test(c.color) ? c.color : null,
     };
   }
 
@@ -235,7 +235,7 @@ import { mentions } from "./mentions.js";
       c.space && c.kind !== "space" && el("span", { class: "msg-carte-espace" }, c.space),
     );
     // Pas d'image qui s'ouvre (fichier retiré, vignette absente) : la carte garde son nom, son type et sa taille.
-    voir?.addEventListener("error", () => voir.remove(), { once: true });
+    if (voir) voir.addEventListener("error", () => voir.remove(), { once: true });
     return carte;
   }
 

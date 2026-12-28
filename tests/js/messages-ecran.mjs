@@ -34,7 +34,10 @@ const erreurs = [];
 async function entrer(email, options) {
   const ctx = await s.nav.newContext({ locale: "fr-FR", ...options });
   const p = await ctx.newPage();
-  p.on("pageerror", (e) => erreurs.push(`${email} ${e}`));
+  p.on("pageerror", (e) => {
+    erreurs.push(`${email} ${e}`);
+    console.error(`erreur de la page (${email}) : ${e}`);
+  });
   await p.goto(`${s.base}/login`);
   await p.fill("input[name=email]", email);
   await p.fill("input[name=password]", MDP);
