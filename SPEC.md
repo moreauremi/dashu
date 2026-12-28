@@ -4570,6 +4570,16 @@ Conversations entre comptes d'une même école, ou entre comptes personnels qui 
 - **Notifications** : nom de la personne, jamais le texte ni le nom du groupe. Une par conversation et par minute, 3 secondes après l'envoi si ce n'est pas déjà lu. Se coupent par conversation ou en tout.
 - **Garde** : 12 mois (365 jours), effacés par le ménage de chaque heure, messagerie éteinte ou non. Compte supprimé : ses messages restent, signés « Compte supprimé ». Export : `messages.csv`, ce que le compte a écrit, pas ce que les autres ont écrit.
 - **Plafonds par compte** : 30 messages par minute et 600 par jour, 10 nouvelles conversations et 60 invitations de groupe par jour ; modifications, réactions et renommages : 60 d'un coup, puis un par seconde.
+- **L'écran** (28 décembre 2026, revue de Messages ; `frontend/js/messages.js`, essai `tests/js/messages-ecran.mjs`) :
+  - **À l'ouverture** : on arrive au trait « Nouveaux messages », avant le premier message pas lu (lu avant de marquer lu) ; avec plus de non lus que de messages chargés, le trait est avant le plus ancien chargé et « Messages plus anciens » donne la suite. Le fil reste en bas quand le champ grandit, sauf pour qui a remonté ou est placé sur le trait. Avec une souris, le curseur est dans le champ.
+  - **Brouillon** : gardé par conversation dans `sessionStorage` (comme les envois en attente, effacé à l'envoi et à la déconnexion) ; « Modifier » le met de côté et le rend.
+  - **Supprimer pour tout le monde** et **Quitter le groupe** : le second toucher confirme, la question est annoncée aux lecteurs d'écran.
+  - **Liste** : filtre par nom à partir de dix conversations (sans serveur, sans accents ni casse) ; demandes et invitations repliées sur une ligne à partir de deux ; prénom seul dans l'aperçu d'un groupe ; pastille grise pour une conversation silencieuse.
+  - **Commencer** : toucher une personne ouvre la conversation ; « Créer un groupe » est une ligne à part.
+  - **Ordinateur** : « Répondre », « Réagir », « Tâche » et « … » contre la bulle au survol et au focus clavier ; la feuille s'ouvre à côté. Au doigt, l'appui long et « … » restent seuls.
+  - **Depuis un message** : « En faire une tâche » et « Mettre à l'agenda » ouvrent une feuille (texte modifiable, date, heure pour l'agenda, espace) qui envoie `POST /tasks/quick` ou `POST /calendar/events` ; le texte part dans le corps, jamais dans l'adresse. **La tâche ou le rendez-vous garde sa copie du texte, même si l'auteur efface son message** (comme un copier-coller) ; la feuille le dit. Aucune date n'est devinée dans le texte.
+  - **Bloquer et Signaler** : la flèche et « Annuler » reviennent à la conversation (`?conversation=<numéro>`, un entier lu côté Rust, jamais une adresse) ; la page de Signaler cite la première ligne du message, seulement pour qui peut le lire. Une conversation bloquée donne un lien « Débloquer ».
+  - **Couleurs** : les bulles gardent la couleur de Perso quel que soit l'espace ouvert ; les réactions ont un fond et un texte de Survol (4,5 pour 1 au moins), une zone à toucher de 44 px.
 
 ## Sécurité
 

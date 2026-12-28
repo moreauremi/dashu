@@ -107,6 +107,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 - Un message d'erreur dit ce qui s'est passé et quoi faire. La saisie reste.
 - **Pas de question avant la corbeille** : elle garde l'élément, et le message dit ce qui est parti, avec « Annuler ». La question reste pour ce qui est définitif, et pour une note ou un fichier d'un groupe, qui disparaît chez tout le monde.
 - Un écran vide propose la première action.
+- **Messages (28 déc. 2026)** : un geste définitif demande un second toucher, annoncé aux lecteurs d'écran (« Supprimer pour tout le monde », « Quitter le groupe ») ; un brouillon ne se perd pas en changeant d'écran ; une conversation n'est dans aucun espace : ses bulles gardent la couleur de Perso. Sur ordinateur, les gestes d'un message (répondre, réagir, tâche, « … ») sont contre la bulle au survol et au focus clavier ; au doigt, l'appui long.
 - Porte d'entrée : une phrase avant le premier champ ; ce qu'il faut savoir avant de valider se lit près du bouton.
 - L'aide parle de l'appareil qu'on a en main : pas de molette ni de clavier au doigt.
 - Typographie française : espaces insécables, « guillemets », pas d'emoji dans l'interface.
