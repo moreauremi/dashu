@@ -164,7 +164,7 @@ pub(crate) async fn block(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     allume(&state)?;
-    signalements::bloquer(&state.db, user.id, id).await?;
+    signalements::bloquer(&state, user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

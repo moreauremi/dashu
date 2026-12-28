@@ -41,6 +41,7 @@ use crate::appli::Identite;
 use crate::auth::{ratelimit, tokens};
 use crate::calendar::{ical, sync};
 use crate::notes::cle::cle;
+use crate::notes::live::Suivi;
 use crate::notes::{self, markdown};
 use crate::registry;
 use crate::spaces::{self, Space};
@@ -1450,10 +1451,18 @@ pub(crate) async fn get_note(
 pub(crate) async fn note_lue(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<NoteOut> {
     state.live.doute(id);
     let note = fetch_note(&state.db, user, id).await?;
-    state
-        .live
-        .lue(id, user.id, &note.title, &note.body_md, false);
+    let suivi = suivi(user, id, note.created_at.clone());
+    state.live.lue(suivi, &note.title, &note.body_md, false);
     Ok(note)
+}
+
+fn suivi(user: &ApiUser, note: i64, creee: String) -> Suivi {
+    Suivi {
+        note,
+        creee,
+        user: user.id,
+        app: user.app,
+    }
 }
 
 #[derive(Deserialize)]
@@ -1696,6 +1705,7 @@ async fn note_ecrire(
     if changes.revision.is_some_and(|r| r != current.revision) {
         return Err(note_conflict());
     }
+    let suivi = suivi(user, id, iso(current.created_at));
     let mut title = match changes.title.as_deref() {
         Some(t) => clean_title(t, notes::TITLE_MAX_CHARS, "title")?,
         None => current.title.clone(),
@@ -1705,16 +1715,16 @@ async fn note_ecrire(
         (Some(body), _) => {
             let body = notes::normalize_newlines(body);
             check_body(&body)?;
-            match state.live.partie_de(id, user.id, &body) {
+            match state.live.partie_de(&suivi, &body) {
                 // Écrit d'après une lecture dépassée : ce que d'autres ont changé
                 // depuis reste, dans le texte comme dans le titre.
-                Some((lu_titre, lu)) if changes.revision.is_none() => {
-                    if title == lu_titre {
+                Some(partie) if changes.revision.is_none() => {
+                    if title == partie.titre_lu && partie.titre != current.title {
                         title.clone_from(&current.title);
                     }
-                    let reuni = notes::fusion::fusion(&lu, &current.body_md, &body);
+                    let reuni = notes::fusion::fusion(&partie.texte, &current.body_md, &body);
                     if reuni != body {
-                        state.live.lue(id, user.id, &title, &body, true);
+                        state.live.lue(suivi.clone(), &title, &body, true);
                     }
                     reuni
                 }
@@ -1794,6 +1804,13 @@ async fn note_ecrire(
         notes::historique::garder(&mut tx, id, user.id, via, now).await?;
     }
     crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
+    // Une version remise l'est par une personne, sur le site.
+    if !changes.remise {
+        let avant = (current.title.as_str(), current.body_md.as_str());
+        state
+            .live
+            .ecrite(suivi, avant, (title.as_str(), body.as_str()));
+    }
     tx.commit().await?;
     Ok(())
 }

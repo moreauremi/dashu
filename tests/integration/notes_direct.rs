@@ -596,6 +596,62 @@ async fn claude_remplace_d_apres_une_lecture_depassee() {
     assert_eq!(rendu["body_md"], "Neuf");
 }
 
+/// Claude réécrit la note plusieurs fois de suite : chaque texte remplace le sien d'avant. Les mots d'une autre personne,
+/// eux, restent d'une écriture à l'autre, jusqu'à ce qu'il insiste.
+#[tokio::test]
+async fn claude_reecrit_plusieurs_fois_sans_empiler_ses_textes() {
+    let (app, addr, _alice, bob, note) = setup().await;
+    for i in 0..12 {
+        let texte = format!("Essai {i}");
+        let rendu = ecrire(&app, note, json!({ "title": texte, "body_md": texte })).await;
+        assert_eq!(
+            (&rendu["title"], &rendu["body_md"]),
+            (&json!(texte), &json!(texte))
+        );
+    }
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    send(
+        &mut b,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "b",
+                "doc": "Essai 11\n\nUn mot de Bob", "title": "Essai 11" }),
+    )
+    .await;
+    recv_type(&mut b, "saved").await;
+    drop(b);
+    for i in 12..20 {
+        let rendu = ecrire(&app, note, json!({ "body_md": format!("Essai {i}") })).await;
+        assert_eq!(rendu["body_md"], format!("Essai {i}\n\nUn mot de Bob"));
+    }
+    // Il l'a vu et renvoie le même texte : le mot de Bob s'en va, et n'en revient pas.
+    for i in [19, 20, 21] {
+        let rendu = ecrire(&app, note, json!({ "body_md": format!("Essai {i}") })).await;
+        assert_eq!(rendu["body_md"], format!("Essai {i}"));
+    }
+}
+
+/// Le numéro d'une note effacée ressert : ce que Claude avait lu de l'ancienne ne compte pas pour la nouvelle.
+#[tokio::test]
+async fn les_lectures_d_une_note_effacee_ne_servent_pas_a_la_suivante() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let note = note_in(&app, ALICE, "ecole", "Un secret de l'ancienne").await;
+    ecrire(&app, note, json!({ "append": "Et sa suite" })).await;
+    sqlx::query("DELETE FROM notes WHERE id = ?")
+        .bind(note)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(note_in(&app, ALICE, "ecole", "Neuve").await, note);
+    sqlx::query("UPDATE notes SET created_at = 1 WHERE id = ?")
+        .bind(note)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let rendu = ecrire(&app, note, json!({ "body_md": "Remplacée" })).await;
+    assert_eq!(rendu["body_md"], "Remplacée");
+}
+
 #[tokio::test]
 async fn le_titre_et_les_etiquettes_ecrits_ailleurs_suivent() {
     let (app, addr, alice, _bob, note) = setup().await;
@@ -1022,6 +1078,34 @@ async fn un_membre_qui_perd_l_acces_est_prevenu_sans_rien_envoyer() {
         assert_eq!(recv_type(&mut a, "saved").await["version"], 1, "{depart}");
         assert_eq!(app.note_text(note).await.1, "Écrit par Alice");
     }
+}
+
+/// Bloquer quelqu'un sort chacun des espaces de l'autre : sa page ouverte le dit tout de suite, sans rien envoyer.
+#[tokio::test]
+async fn bloquer_quelqu_un_ferme_les_notes_qu_il_avait_ouvertes() {
+    let app = TestApp::new().await.avec_signalement();
+    let mut alice = app.logged_in(ALICE).await;
+    let bob = app.logged_in(BOB).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let note = note_in(&app, ALICE, "ecole", "Bonjour").await;
+    let addr = app.serve().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    let bob_id = app.user_id(BOB).await;
+    let reponse = alice.post(&format!("/bloquer/{bob_id}"), &[]).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER);
+    assert_eq!(recv_type(&mut b, "gone").await["type"], "gone");
+    assert!(recv(&mut b).await.is_null(), "le canal se ferme");
+    // Alice garde sa note.
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a",
+                "doc": "Écrit par Alice", "title": "Projet" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut a, "saved").await["version"], 1);
 }
 
 /// La note sort du groupe, par quelque chemin que ce soit : ceux qui n'y ont plus accès sont prévenus tout de suite, et

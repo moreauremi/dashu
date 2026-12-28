@@ -440,7 +440,7 @@ Il n'y a ni cookie ni session : la protection CSRF ne s'applique pas, et à l'in
 | `GET /api/v1/notes?q=vlan&space=ecole&tag=bts&limit=20` | Notes récentes, ou recherche plein texte avec `q`. |
 | `POST /api/v1/notes` | Crée une note : `{"title", "body_md"?, "space", "tags"?}`. |
 | `GET /api/v1/notes/{id}` | Note complète, avec son Markdown. |
-| `PATCH /api/v1/notes/{id}` | `title`, `body_md` (remplace, sauf ce que d'autres ont écrit depuis ta lecture : la réponse donne le texte final) ou `append` (ajoute à la fin), `pinned`, `space`, `folder` (un dossier de son espace, `null` : la racine), `add_tags`, `remove_tags`. |
+| `PATCH /api/v1/notes/{id}` | `title`, `body_md` (remplace, sauf ce que d'autres ont écrit depuis ta lecture : la réponse donne le texte final) ou `append` (ajoute à la fin), `pinned`, `space` (avec `body_md`, vers un espace qui a des lecteurs en plus, le texte d'avant n'est pas gardé dans l'historique), `folder` (un dossier de son espace, `null` : la racine), `add_tags`, `remove_tags`. |
 | `DELETE /api/v1/notes/{id}` | Met la note dans la corbeille. |
 | `GET /api/v1/notes/{id}/download.md`, `download.pdf?zoom=125&titres=1` | La note en Markdown ou en PDF, en pièce jointe. |
 | `GET /api/v1/files?space=&folder=&tag=&q=&temporary=&limit=` | Fichiers rangés (ou de Temporaire), récents d'abord ; `q` cherche dans le nom. |
