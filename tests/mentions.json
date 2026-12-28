@@ -19,5 +19,14 @@
   { "nom": "@tous collé à une lettre", "membres": ["Karim"], "groupe": true, "texte": "@tousse un peu", "mentionnes": [], "tous": false },
   { "nom": "un nom d'utilisateur sans son @", "membres": ["@karim.b"], "groupe": true, "texte": "@karim.b", "mentionnes": [], "tous": false },
   { "nom": "le nom d'utilisateur donné sans @ de tête", "membres": ["karim.b"], "groupe": true, "texte": "@karim.b merci", "mentionnes": [0], "tous": false },
-  { "nom": "un membre sans nom", "membres": ["", "Karim"], "groupe": true, "texte": "@ et @Karim", "mentionnes": [1], "tous": false }
+  { "nom": "un membre sans nom", "membres": ["", "Karim"], "groupe": true, "texte": "@ et @Karim", "mentionnes": [1], "tous": false },
+  {"nom": "un compte nommé « tous » : le nom passe avant @tous", "membres": ["tous", "Karim"], "groupe": true, "texte": "@tous à table", "mentionnes": [0], "tous": false},
+  {"nom": "un émoji collé avant le @", "membres": ["Karim"], "groupe": true, "texte": "😀@Karim", "mentionnes": [0], "tous": false},
+  {"nom": "une espace insécable avant le @", "membres": ["Karim"], "groupe": true, "texte": "voilà\u00a0@Karim", "mentionnes": [0], "tous": false},
+  {"nom": "un accent décomposé dans le texte, composé dans le nom", "membres": ["Inès"], "groupe": true, "texte": "@Ine\u0301s", "mentionnes": [], "tous": false},
+  {"nom": "un accent décomposé des deux côtés", "membres": ["Ine\u0301s"], "groupe": true, "texte": "@Ine\u0301s !", "mentionnes": [0], "tous": false},
+  {"nom": "un nom avec des signes de regex", "membres": ["Karim (B.) [x]+"], "groupe": true, "texte": "@Karim (B.) [x]+ ok", "mentionnes": [0], "tous": false},
+  {"nom": "les signes de regex ne valent pas jokers", "membres": ["Ka.im"], "groupe": true, "texte": "@Karim", "mentionnes": [], "tous": false},
+  {"nom": "un @ dans un nom : la lecture reprend après le nom", "membres": ["x @y", "y"], "groupe": true, "texte": "@x @y", "mentionnes": [0], "tous": false},
+  {"nom": "un chiffre collé avant un nom en lettres grecques", "membres": ["Ωmega"], "groupe": true, "texte": "1@Ωmega", "mentionnes": [], "tous": false}
 ]

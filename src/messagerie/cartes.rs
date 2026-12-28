@@ -88,7 +88,6 @@ impl Cible {
             Self::Fichier(_) if state.config.files.is_none() => None,
             Self::Fichier(id) => files::voir(db, compte, id).await?.map(|f| {
                 let plus = Plus {
-                    mime: Some(f.mime),
                     size: Some(f.size),
                     thumb: Some(f.thumb == 1),
                     ..Plus::default()
@@ -130,9 +129,7 @@ type Vu = (String, Option<i64>, Plus);
 /// d'autre. Absent quand le genre ne le porte pas.
 #[derive(Clone, Default, Serialize)]
 struct Plus {
-    /// Fichier : type, octets, vignette de 256 px prête (`/files/{id}/thumb`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mime: Option<String>,
+    /// Fichier : octets, vignette de 256 px prête (`/files/{id}/thumb`).
     #[serde(skip_serializing_if = "Option::is_none")]
     size: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]

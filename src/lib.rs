@@ -293,6 +293,7 @@ pub fn build_router(state: AppState) -> Router {
             debit_recherche.retain_recent();
             debit_flux.retain_recent();
             messages.debit.retain_recent();
+            messages.mentions.retain_recent();
             porte.retain_recent();
         }
     });

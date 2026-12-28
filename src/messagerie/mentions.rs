@@ -28,8 +28,12 @@ pub(super) fn reconnaitre(texte: &str, noms: &[String], groupe: bool) -> Mention
     let mut ordre: Vec<usize> = (0..noms.len()).filter(|&i| !noms[i].is_empty()).collect();
     ordre.sort_by_key(|&i| std::cmp::Reverse(noms[i].chars().count()));
     let mut trouve = Mentions::default();
-    for (i, c) in texte.char_indices() {
-        if c != '@' || colle(texte[..i].chars().next_back()) {
+    // La lecture reprend après le nom trouvé : un « @ » dans un nom n'en ouvre pas un autre.
+    let mut depuis = 0;
+    while let Some(trou) = texte[depuis..].find('@') {
+        let i = depuis + trou;
+        depuis = i + 1;
+        if colle(texte[..i].chars().next_back()) {
             continue;
         }
         let reste = &texte[i + 1..];
@@ -41,8 +45,10 @@ pub(super) fn reconnaitre(texte: &str, noms: &[String], groupe: bool) -> Mention
             trouve
                 .membres
                 .extend((0..noms.len()).filter(|&j| noms[j] == noms[k]));
+            depuis += noms[k].len();
         } else if groupe && reste.starts_with("tous") && fin_ok("tous") {
             trouve.tous = true;
+            depuis += 4;
         }
     }
     trouve.membres.sort_unstable();
