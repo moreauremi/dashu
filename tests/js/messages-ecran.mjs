@@ -145,6 +145,22 @@ try {
   await ordi.goto(`${s.base}/messages/${id}`);
   assert.equal(await champ.inputValue(), "", "pas de brouillon après l'envoi");
 
+  // Défaut 4 : le champ qui grandit (ou la citation qui s'ouvre) ne cache pas le dernier message.
+  await ordi.goto(`${s.base}/messages/${id}`);
+  await champ.waitFor();
+  const coupe = () => ordi.evaluate(() => {
+    const f = document.querySelector(".msg-defile");
+    return Math.round(f.scrollHeight - f.scrollTop - f.clientHeight);
+  });
+  assert.ok((await coupe()) <= 1, "le fil s'ouvre en bas");
+  await ouvrirActions("le message de");
+  await actions.getByRole("button", { name: "Répondre", exact: true }).click();
+  await champ.fill("une\ndeux\ntrois\nquatre\ncinq");
+  await ordi.waitForTimeout(300);
+  assert.ok((await coupe()) <= 1, `${await coupe()} px du dernier message cachés par le champ`);
+  await ordi.click("[data-cite-fermer]");
+  await champ.fill("");
+
   assert.deepEqual(erreurs, []);
   console.log("messages-ecran : OK");
 } finally {

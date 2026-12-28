@@ -1073,11 +1073,17 @@ import { demandeSeule, personneAucune } from "./demandes.js";
     ecouter($("[data-anciens]"), "click", plusAnciens);
     ecouter($("[data-bas]"), "click", descendre);
     ecouter($("[data-cite-fermer]"), "click", () => preparer(null));
+    // Le fil rétrécit quand la citation s'ouvre ou que le champ grandit : qui lisait le bas y reste.
+    let basAvant = true;
     ecouter(defile, "scroll", () => {
-      if (!enBas()) return;
+      basAvant = enBas();
+      if (!basAvant) return;
       $("[data-bas]").hidden = true;
       marquerLu();
     });
+    const taille = new ResizeObserver(() => basAvant && descendre());
+    taille.observe(defile);
+    fin.signal.addEventListener("abort", () => taille.disconnect(), { once: true });
     ecouter(saisie, "submit", (e) => {
       e.preventDefault();
       envoyer();
