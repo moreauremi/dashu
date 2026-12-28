@@ -762,3 +762,107 @@ async fn sans_emploi_du_temps_la_semaine_ne_se_dit_pas_libre() {
     let page = alice.get("/e/ecole/").await.body.replace("&#39;", "'");
     assert!(page.contains("Semaine libre, rien de prévu") && !page.contains("Pas encore d'emploi"));
 }
+
+/// Les noms de « Dernières notes », dans l'ordre ; vide sans le bloc.
+fn dernieres(page: &str) -> Vec<&str> {
+    let bloc = page.split_once("id=\"jour-notes-t\"").map_or("", |b| b.1);
+    let noms = bloc.split("<strong>").skip(1);
+    noms.filter_map(|n| n.split("</strong>").next()).collect()
+}
+
+async fn espace(client: &mut Client, slug: &str) -> String {
+    let r = client
+        .get_fragment(&format!("/e/{slug}/widgets/aujourdhui"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    r.body
+}
+
+#[tokio::test]
+async fn les_dernieres_notes_trois_au_plus_et_jamais_celles_mises_de_cote() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(
+        !espace(&mut alice, "perso")
+            .await
+            .contains("Dernières notes")
+    );
+
+    let mut ids = Vec::new();
+    for (i, (slug, titre)) in [
+        ("perso", "Courses"),
+        ("ecole", "Réseaux"),
+        ("ecole", "Droit"),
+        ("entreprise", "Réunion"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = note(&app, ALICE, slug, titre).await;
+        sqlx::query("UPDATE notes SET updated_at = ? WHERE id = ?")
+            .bind(1000 + i as i64)
+            .bind(id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    // Perso : de tous les espaces, la plus récente d'abord.
+    let page = espace(&mut alice, "perso").await;
+    assert_eq!(dernieres(&page), ["Réunion", "Droit", "Réseaux"]);
+    assert!(page.contains("Voir dans Fichiers") && page.contains("/files?type=notes"));
+    // Un autre espace : les siennes seulement.
+    let page = espace(&mut alice, "ecole").await;
+    assert_eq!(dernieres(&page), ["Droit", "Réseaux"]);
+
+    // Supprimée, puis d'un espace archivé : elles ne paraissent plus.
+    alice.post(&format!("/notes/{}/delete", ids[2]), &[]).await;
+    let page = espace(&mut alice, "perso").await;
+    assert_eq!(dernieres(&page), ["Réunion", "Réseaux", "Courses"]);
+    sqlx::query("UPDATE spaces SET archived_at = 1 WHERE id = ?")
+        .bind(app.space_id(ALICE, "entreprise").await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = espace(&mut alice, "perso").await;
+    assert_eq!(dernieres(&page), ["Réseaux", "Courses"]);
+    // Le module coupé : plus de bloc.
+    alice.post("/settings/modules/notes", &[]).await;
+    assert!(
+        !espace(&mut alice, "perso")
+            .await
+            .contains("Dernières notes")
+    );
+}
+
+#[tokio::test]
+async fn les_dernieres_notes_d_un_groupe_disent_leur_auteur_et_partent_avec_lui() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    note(&app, ALICE, "perso", "Journal intime").await;
+    note(&app, ALICE, "ecole", "Plan de l'oral").await;
+    // Pas membre : rien d'Alice.
+    assert!(dernieres(&espace(&mut bob, "perso").await).is_empty());
+
+    let groupe = app.share_space(ALICE, "ecole", BOB).await;
+    sqlx::query("UPDATE users SET first_name = 'Alice' WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    note(&app, BOB, &groupe, "Mes questions").await;
+    let page = espace(&mut bob, &groupe).await.replace("&#39;", "'");
+    assert_eq!(dernieres(&page), ["Mes questions", "Plan de l'oral"]);
+    // L'auteur de la note d'une autre personne, jamais son adresse.
+    assert_eq!(page.matches("<span>Alice · ").count(), 1);
+    assert!(!page.contains(ALICE));
+    // Perso la montre aussi, avec le nom de l'espace.
+    let page = espace(&mut bob, "perso").await;
+    assert!(dernieres(&page).len() == 2 && page.contains("class=\"space-of\""));
+
+    // Le groupe quitté : plus aucune de ses notes.
+    let id = app.space_id(ALICE, "ecole").await;
+    bob.post(&format!("/settings/spaces/{id}/leave"), &[]).await;
+    assert!(dernieres(&espace(&mut bob, "perso").await).is_empty());
+}

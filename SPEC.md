@@ -4112,6 +4112,12 @@ Décisions de Rémi du 24 décembre 2026. Remplace le départ automatique de la 
 - La croix (`POST /visite`, jeton CSRF, retour à l'Accueil) le ferme pour de bon. La date va dans `users.visite_vue_le` (migration `0039`), qui retenait la visite faite : un compte qui l'avait vue n'a pas le bloc. Pas de migration.
 - Jamais dans la démo statique, ni pour un compte en lecture seule.
 
+## « Dernières notes », au téléphone
+
+- Sous « À faire » (28 décembre 2026, `src/dashboard/jour.rs`) : les trois dernières notes modifiées, et « Voir dans Fichiers ». Depuis Perso, celles de tous les espaces, avec le nom de l'espace ; dans un groupe, celles du groupe, avec l'auteur de chaque note d'un autre (jamais son adresse).
+- Absent sans note, ou si Notes est coupé. Jamais une note supprimée, d'un espace archivé, supprimé ou quitté, ni d'un espace dont on n'est pas membre.
+- L'Accueil tient dans l'écran : s'il déborde, `dashboard.js` n'en garde que deux, ou une.
+
 ## Invitation à un espace
 
 - En haut de l'Accueil (`dashboard/_invitations.html`), une carte par invitation, avec les mêmes informations et les mêmes routes que Réglages › Espaces ; `?next=/` ramène à l'Accueil (chemin local seulement).

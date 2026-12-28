@@ -119,7 +119,7 @@ sqlx f3399d74973865ecfe306a5a0120633062e190ad350295d9f5b74b8d27b0456e : GET /moi
 dynamique src/onelife/templates.rs 1 : numéro du document Word de référence, dans un dossier lu par space_access du compte connecté ; aucune lecture de users
 dynamique src/tools/mod.rs 3 : tâche de conversion du compte connecté (user_id) ; ses fichiers passent par files::voir ; aucune lecture de users ; la copie qui remplace l'original en garde le réglage « lecture seule » ; espace d'une tâche à la fin de sa conversion, contrôlé ensuite par folders::target
 dynamique src/commands/recherche.rs 3 : recherche partout : tâches et fichiers par space_access du compte connecté, événements du compte lui-même (user_id) ; aucune lecture de users
-dynamique src/dashboard/jour.rs 4 : Accueil « Aujourd'hui » : agenda du compte connecté lui-même (user_id), notes et tâches par space_access ; aucune lecture de users
+dynamique src/dashboard/jour.rs 5 : Accueil « Aujourd'hui » : agenda du compte connecté lui-même (user_id), notes (dernières notes comprises) et tâches par space_access ; aucune lecture de users
 dynamique src/dashboard/jour/rail.rs 1 : rail du jour : le compte connecté a-t-il un agenda, un événement ou une tâche (booléen, user_id et space_access) ; le reste passe par les requêtes de jour.rs ; aucune lecture de users
 dynamique src/dashboard/jour/moment.rs 20 : un moment et son fil : agenda, liens et sujets corrigés du compte connecté lui-même (user_id), notes, tâches et fichiers par space_access ; export : le compte lui-même ; relecture d'un agenda : les liens de ceux qui le voient (agendas_vus) ; aucune lecture de users
 dynamique src/calendar/mod.rs 1 : grille de l'Agenda : agenda du compte connecté (user_id) ; aucune lecture de users

@@ -1,5 +1,5 @@
-{#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À faire ».
-    Au-dessus, la courbe de la semaine. -#}
+{#- L'Accueil du téléphone, sous la date (src/dashboard/jour.rs) : le cours en tête, la journée, « À faire »,
+    « Dernières notes ». Au-dessus, la courbe de la semaine. -#}
 {%- macro cours(lignes, notes) %}
 <ul class="jour-cours" role="list">
   {% for l in lignes %}
@@ -104,4 +104,26 @@
   {% if !maj.is_empty() %}<p class="hint jour-maj">{{ maj }}</p>{% endif %}
 
   {% if let Some(r) = a_rendre %}{{ r|safe }}{% endif %}
+
+  {#- Trois au plus ; dashboard.js (« ajusterNotes ») en cache une ou deux si l'écran manque de hauteur. -#}
+  {% if !dernieres.is_empty() %}
+  <section class="dw" aria-labelledby="jour-notes-t">
+    <header class="card-head">
+      <h2 id="jour-notes-t">Dernières notes</h2>
+      {% if notes_outil %}<a class="card-link" href="{{ crate::notes::LISTE }}"><span>Voir dans Fichiers</span></a>{% endif %}
+    </header>
+    <div class="widget-body">
+      <ul class="jour-notes" role="list">
+        {% for n in dernieres %}
+        <li class="jour-ligne">
+          <div class="jour-nom">
+            <a class="jour-lien" href="/notes/{{ n.id }}"><strong>{{ n.nom }}</strong></a>
+            <span class="jour-detail"><span>{{ n.detail }}</span>{% if let Some(space) = n.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+  {% endif %}
 </div>

@@ -1,6 +1,6 @@
 //! L'Accueil du téléphone, « Aujourd'hui » (décision de Rémi, 24 décembre
 //! 2026) : le cours en cours ou le prochain, la journée, chaque cours avec sa
-//! note, puis ce qui est à rendre. Sous 861 px, il prend la place des widgets
+//! note, ce qui est à rendre, puis les dernières notes. Sous 861 px, il prend la place des widgets
 //! tant que l'espace garde la disposition par défaut (voir [`super::layout`]) ;
 //! l'ordinateur ne l'affiche ni ne le demande. Il a le rail ([`rail`]), qui lit
 //! les mêmes données par la même route.
@@ -30,6 +30,8 @@ use moment::{Note, Sujets};
 
 /// Tâches montrées dans « À faire » ; les suivantes sont dans Tâches.
 const TACHES_MAX: usize = 8;
+/// « Dernières notes », au plus ; dashboard.js en cache si l'écran manque de hauteur.
+const DERNIERES_MAX: i64 = 3;
 /// Notes des autres séances montrées au plus.
 const NOTES_MAX: usize = 20;
 /// Entre le nom et la date, dans le titre d'une note de cours.
@@ -142,6 +144,16 @@ struct Tache {
     space: Option<SpaceTag>,
 }
 
+/// Une ligne de « Dernières notes ».
+struct NoteRecente {
+    id: i64,
+    nom: String,
+    /// « il y a 8 min » ; dans un groupe, « Sarah · il y a 2 h » pour la note d'un autre.
+    detail: String,
+    /// Perso : l'espace d'une note venue d'ailleurs.
+    space: Option<SpaceTag>,
+}
+
 #[derive(Template)]
 #[template(path = "dashboard/_a_rendre.html")]
 struct ARendre {
@@ -181,6 +193,9 @@ struct Aujourdhui {
     notes: bool,
     /// `None` : le module Tâches est coupé.
     a_rendre: Option<ARendre>,
+    dernieres: Vec<NoteRecente>,
+    /// Notes est affiché dans cet espace : « Voir dans Fichiers » y mène.
+    notes_outil: bool,
 }
 
 /// Les événements de l'espace actif (de tous depuis Perso, comme l'Agenda) qui
@@ -500,7 +515,51 @@ pub async fn page(
         } else {
             Some(a_rendre(db, &ctx).await?)
         },
+        dernieres: if ctx.tools.is_cut("notes") {
+            Vec::new()
+        } else {
+            dernieres_notes(db, &ctx, now).await?
+        },
+        notes_outil: ctx.tools.is_shown("notes"),
     }))
+}
+
+/// Les dernières notes modifiées de l'espace actif (de tous depuis Perso).
+/// `space_access` écarte la corbeille, un espace supprimé et un espace quitté.
+async fn dernieres_notes(db: &SqlitePool, ctx: &Ctx, now: i64) -> AppResult<Vec<NoteRecente>> {
+    let rows: Vec<(i64, i64, String, i64)> = sqlx::query_as(
+        "SELECT id, space_id, title, updated_at FROM notes
+          WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+            AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL)
+            AND (?2 IS NULL OR space_id = ?2)
+          ORDER BY updated_at DESC, id DESC LIMIT ?3",
+    )
+    .bind(ctx.user.id)
+    .bind(ctx.scope(false))
+    .bind(DERNIERES_MAX)
+    .fetch_all(db)
+    .await?;
+    let mut auteurs = if rows.is_empty() || ctx.active.is_overview() {
+        Default::default()
+    } else {
+        let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+        crate::notes::auteurs(db, ctx.user.id, Some(&ids)).await?
+    };
+    let mut notes = Vec::new();
+    for (id, space_id, titre, modifiee) in rows {
+        let titre = crate::notes::cle::cle().titre(id, &titre)?;
+        let quand = time::ago(modifiee, now);
+        notes.push(NoteRecente {
+            id,
+            nom: crate::notes::nom_de(db, id, titre).await?,
+            detail: match auteurs.remove(&id) {
+                Some(auteur) => format!("{} · {quand}", auteur.name),
+                None => quand,
+            },
+            space: ctx.tag_of(space_id),
+        });
+    }
+    Ok(notes)
 }
 
 /// « Agenda mis à jour il y a 12 min » : la plus ancienne lecture réussie des
