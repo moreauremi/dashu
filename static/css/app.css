@@ -400,6 +400,10 @@ textarea {
   color: inherit;
 }
 
+input {
+  text-overflow: ellipsis;
+}
+
 button {
   cursor: pointer;
 }
@@ -1340,6 +1344,7 @@ html.app-android {
   font-size: clamp(40px, 5.5vw, 56px);
   line-height: 1;
   letter-spacing: -0.055em;
+  text-wrap: balance;
 }
 
 /* clamp() reste à 40 px jusqu'à 727 px de large : pas d'interlettrage serré tant que le titre ne dépasse pas 40 px. */
@@ -5213,6 +5218,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   line-height: 1.1;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+  /* Le titre entier est dans le champ « Titre », juste dessous. */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .task-detail-title + .hint {
@@ -5986,6 +5996,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 /* Page à lire (lecture seule) : le titre entier, sur autant de lignes qu'il faut. */
 h1.note-title {
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 input.note-title[type="text"],
@@ -10536,6 +10547,7 @@ ol.setup-hint {
 
 .depart-t h3 {
   margin: 0;
+  text-wrap: balance;
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.35;
@@ -11895,7 +11907,11 @@ ol.setup-hint {
 
 .sheet-head b {
   outline: none;
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: var(--text);
   font: 600 17px/22px var(--font-sys);
 }
@@ -11919,6 +11935,7 @@ ol.setup-hint {
 }
 
 .meme-nom .sheet-head b {
+  display: block;
   margin-bottom: 4px;
 }
 
@@ -12362,7 +12379,7 @@ ol.setup-hint {
     font: 400 15px/21px var(--font-sys);
   }
 
-  .mnav-t h1:only-child {
+  .mnav-t h1:is(:only-child, :has(+ span:empty)) {
     margin-top: 10px;
     font: 600 17px/22px var(--font-sys);
   }
