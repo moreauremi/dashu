@@ -1209,6 +1209,12 @@ try {
     await champ.press("Enter");
     await ordi.locator(".msg-attente .msg-erreur").waitFor();
     await ordi.unroute("**/messages/api/conversations/*/messages");
+    // Une lecture du fil partie avant l'envoi et revenue après lui : le message envoyé reste à l'écran.
+    await ordi.route(/\/messages\/api\/conversations\/\d+$/, async (route) => {
+      const reponse = await route.fetch();
+      await attendre(1000);
+      await route.fulfill({ response: reponse });
+    });
     await ordi.reload();
     const relu = ordi.locator("li.msg-m", { has: ordi.locator(`a[href="/notes/${noteRelue}"]`) });
     await relu.locator(".msg-donfait").waitFor({ timeout: 10000 }).catch(async (erreur) => {
@@ -1222,6 +1228,7 @@ try {
     });
     assert.match(await relu.locator(".msg-donfait").innerText(), /L'accès à cette note n'est pas confirmé\./);
     await attendre(1500);
+    await ordi.unroute(/\/messages\/api\/conversations\/\d+$/);
     assert.equal(postsAcces, 0, "aucun don refait tout seul");
     assert.equal(await statutDe(bruno, `/messages/acces/notes/${noteRelue}`), 404, "fermé pour Bruno");
     await relu.getByRole("button", { name: "Réessayer" }).click();

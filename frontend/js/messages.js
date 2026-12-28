@@ -1064,6 +1064,7 @@ import { mentions } from "./mentions.js";
 
   async function relireConversation() {
     if (!conv) return;
+    const connus = new Set(conv.messages.map((m) => m.id));
     try {
       const neuve = await api("GET", `/conversations/${ouverte}`);
       const suivait = enBas();
@@ -1075,6 +1076,9 @@ import { mentions } from "./mentions.js";
         neuve.messages = [...gardes, ...neuve.messages];
         neuve.more = conv.more;
       }
+      // Un message arrivé (ou parti d'ici) pendant cette lecture n'y est pas encore : il reste.
+      const dernier = neuve.messages.at(-1)?.id ?? 0;
+      neuve.messages = [...neuve.messages, ...conv.messages.filter((m) => m.id > dernier && !connus.has(m.id))];
       conv = neuve;
       rendreTete();
       rendreMessages();
