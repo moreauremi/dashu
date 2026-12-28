@@ -119,7 +119,7 @@ pub(crate) async fn liste(moi: &mut Client) -> Value {
     corps(&moi.get(&format!("{API}/conversations")).await)
 }
 
-async fn groupe(app: &TestApp, moi: &mut Client, titre: &str, gens: &[&str]) -> i64 {
+pub(crate) async fn groupe(app: &TestApp, moi: &mut Client, titre: &str, gens: &[&str]) -> i64 {
     let mut users = Vec::new();
     for g in gens {
         users.push(app.user_id(g).await);

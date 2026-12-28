@@ -515,7 +515,7 @@ struct DetailPage {
 }
 
 /// La tâche si le compte y a accès.
-async fn task_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<TaskRow> {
+pub(crate) async fn task_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<TaskRow> {
     sqlx::query_as!(
         TaskRow,
         r#"SELECT id AS "id!", title, space_id, due_date, due_time, priority, note, repeat,
@@ -530,10 +530,10 @@ async fn task_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<TaskRow> {
     .ok_or(AppError::NotFound)
 }
 
-struct TaskRow {
+pub(crate) struct TaskRow {
     id: i64,
-    title: String,
-    space_id: i64,
+    pub(crate) title: String,
+    pub(crate) space_id: i64,
     due_date: Option<String>,
     due_time: Option<String>,
     priority: String,
