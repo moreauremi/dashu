@@ -621,15 +621,9 @@ mod tests {
         };
         // Mercredi 2 décembre 2026.
         let now = a(12, 2, 7, 0);
-        assert_eq!(
-            quand(a(12, 2, 8, 30), false, now),
-            "aujourd'hui à 08:30"
-        );
+        assert_eq!(quand(a(12, 2, 8, 30), false, now), "aujourd'hui à 08:30");
         assert_eq!(quand(a(12, 3, 10, 0), false, now), "demain à 10:00");
-        assert_eq!(
-            quand(a(12, 7, 8, 5), false, now),
-            "lundi à 08:05"
-        );
+        assert_eq!(quand(a(12, 7, 8, 5), false, now), "lundi à 08:05");
         assert_eq!(
             quand(a(12, 14, 14, 0), false, now),
             "lundi 14 décembre à 14:00"

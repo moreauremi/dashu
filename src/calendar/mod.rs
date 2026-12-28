@@ -699,9 +699,7 @@ pub async fn refresh(
     match (sources.len(), sync::relire(&state, &sources).await) {
         (0, _) => {}
         (_, 0) => ctx.flash_ok("Agenda à jour").await?,
-        _ => {
-            ctx.flash_error(LECTURES_RATEES).await?
-        }
+        _ => ctx.flash_error(LECTURES_RATEES).await?,
     }
     Ok(retour)
 }
