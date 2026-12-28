@@ -8,10 +8,10 @@
 //!    **leurre** (adresse vide) compte alors dans les plafonds comme une vraie
 //!    invitation, pour que ni le compteur « en attente » ni le plafond du jour
 //!    ne bougent différemment selon l'adresse. Seule exception, tout aussi
-//!    muette : la même personne qui réinvite la même adresse remplace son
-//!    invitation, une fois le nouveau courriel parti ([`envoyer`]).
-//!    Seuls les plafonds se disent : celui du compte qui invite (5 par jour, 20 en attente) et celui de
-//!    l'instance, qui ne dépendent pas de l'adresse.
+//!    muette : le même compte peut renvoyer une fois son invitation à la même
+//!    adresse ([`PAR_ADRESSE`]) ; les deux liens marchent, un seul sert.
+//!    Seuls les plafonds se disent : celui du compte qui invite (5 par jour,
+//!    20 en attente) et celui de l'instance, qui ne dépendent pas de l'adresse.
 //! 2. Le jeton (64 hexadécimaux, 14 jours) n'existe en clair que dans le
 //!    courriel ; la base n'a que son empreinte (`invitations`). Le courriel part
 //!    en tâche de fond, après la réponse.
@@ -45,6 +45,8 @@ use crate::web::{self, AppError, AppResult, csrf, see_other};
 pub const PAR_JOUR: i64 = 5;
 /// Invitations d'un compte qui attendent encore une réponse.
 pub const EN_ATTENTE: i64 = 20;
+/// Invitations valables d'un compte à une même adresse : la première et un renvoi.
+pub const PAR_ADRESSE: i64 = 2;
 /// Validité d'une invitation, et durée de garde de l'adresse invitée.
 pub const VALIDITE: i64 = 14 * 24 * 3600;
 /// Clé de session du jeton, entre le bouton « Continuer avec Google » et le
@@ -66,8 +68,8 @@ const FERME: &str = "Les inscriptions ne sont pas ouvertes sur ce serveur.";
 pub enum Demande {
     /// Une ligne est créée : le jeton en clair, à mettre dans le courriel.
     Creee(String),
-    /// Adresse déjà inscrite, déjà invitée (par un autre compte) il y a moins de
-    /// 14 jours, ou d'une école : une ligne leurre (adresse vide) prend la
+    /// Adresse déjà inscrite, déjà invitée il y a moins de 14 jours (par un autre
+    /// compte, ou deux fois par celui-ci), ou d'une école : une ligne leurre (adresse vide) prend la
     /// place d'une invitation, rien ne part, et la réponse ne le dit pas.
     Neutre,
     ParJour,
@@ -85,10 +87,11 @@ pub fn plafond_instance(max_par_jour: u32) -> i64 {
 
 /// Les plafonds et les doublons se décident dans la requête même qui insère :
 /// deux demandes simultanées ne dépassent aucun plafond, et une même adresse
-/// n'est invitée que par un compte à la fois. Le même compte peut la réinviter :
-/// la nouvelle ligne compte dans les plafonds, l'ancienne aussi. Adresse déjà
-/// inscrite, déjà invitée par un autre compte ou d'une école : la même ligne est
-/// écrite, avec une adresse vide (le leurre) ; `RETURNING` rend l'adresse écrite, vide ou non.
+/// n'est invitée que par un compte à la fois. Le même compte peut la réinviter
+/// une fois ([`PAR_ADRESSE`]) : les deux lignes comptent dans les plafonds.
+/// Adresse déjà inscrite, invitée par un autre compte, déjà réinvitée ou d'une
+/// école : la même ligne est écrite, avec une adresse vide (le leurre) ;
+/// `RETURNING` rend l'adresse écrite, vide ou non.
 pub async fn demander(
     db: &SqlitePool,
     invitant: i64,
@@ -103,6 +106,8 @@ pub async fn demander(
          SELECT ?1, ?2,
                 CASE WHEN EXISTS (SELECT 1 FROM invitations WHERE email = ?3 AND expires_at > ?4
                                                                 AND invitant_id != ?2)
+                       OR (SELECT COUNT(*) FROM invitations
+                            WHERE email = ?3 AND expires_at > ?4 AND invitant_id = ?2) >= ?10
                        OR EXISTS (SELECT 1 FROM users WHERE email = ?3)
                        OR EXISTS (SELECT 1 FROM organisation_domaines WHERE domaine = ?8)
                      THEN '' ELSE ?3 END,
@@ -124,6 +129,7 @@ pub async fn demander(
     .bind(EN_ATTENTE)
     .bind(domaine)
     .bind(par_instance)
+    .bind(PAR_ADRESSE)
     .fetch_optional(db)
     .await?;
     match ecrite {
@@ -172,9 +178,8 @@ pub fn presentation(prenom: &str, nom: &str, username: Option<&str>) -> String {
 /// un leurre : elle ne bloque pas l'adresse 14 jours pour rien, et les
 /// compteurs ne bougent pas (la personne qui invite a vu la même réponse).
 ///
-/// Un renvoi ne remplace l'invitation d'avant qu'une fois son courriel parti :
-/// s'il échoue, l'ancien lien marche toujours. Le courrier n'accepte qu'un envoi
-/// par adresse toutes les dix minutes : de deux renvois simultanés, un seul part.
+/// Un renvoi ne coupe pas le premier lien : le relais peut livrer l'un ou l'autre
+/// en retard. Les deux vont à la même boîte, et [`consommer`] n'en laisse servir qu'un.
 async fn envoyer(
     state: &AppState,
     now: i64,
@@ -199,16 +204,6 @@ async fn envoyer(
             .bind(hash(clair))
             .execute(&state.db)
             .await?;
-    } else {
-        // Les lignes plus anciennes seulement : un envoi lent n'efface pas le suivant.
-        sqlx::query(
-            "UPDATE invitations SET email = ''
-              WHERE email = ? AND rowid < (SELECT rowid FROM invitations WHERE token_hash = ?)",
-        )
-        .bind(email)
-        .bind(hash(clair))
-        .execute(&state.db)
-        .await?;
     }
     resultat
 }
@@ -508,7 +503,8 @@ pub async fn confirmer(
 /// Consomme le jeton, une seule fois : l'adresse et l'invitant, ou `None` s'il
 /// est inconnu, expiré, déjà pris, un leurre, ou d'une adresse devenue celle
 /// d'une école (son compte bloquerait `/rejoindre` et Microsoft). La ligne est
-/// effacée avec l'usage.
+/// effacée avec l'usage, et l'adresse retirée des autres lignes (un renvoi), qui
+/// deviennent des leurres : leurs liens meurent, les plafonds ne bougent pas.
 async fn consommer(
     db: &mut sqlx::SqliteConnection,
     clair: &str,
@@ -517,7 +513,7 @@ async fn consommer(
     if !crate::courrier::jetons::forme_valable(clair) {
         return Ok(None);
     }
-    sqlx::query_as(
+    let pris: Option<(String, i64)> = sqlx::query_as(
         "DELETE FROM invitations
           WHERE token_hash = ? AND expires_at > ? AND email != ''
             AND NOT EXISTS (SELECT 1 FROM organisation_domaines
@@ -526,8 +522,15 @@ async fn consommer(
     )
     .bind(hash(clair))
     .bind(now)
-    .fetch_optional(db)
-    .await
+    .fetch_optional(&mut *db)
+    .await?;
+    if let Some((email, _)) = &pris {
+        sqlx::query("UPDATE invitations SET email = '' WHERE email = ?")
+            .bind(email)
+            .execute(db)
+            .await?;
+    }
+    Ok(pris)
 }
 
 /// `POST /invitation/google` : les cases cochées, puis le départ chez Google.
@@ -697,7 +700,7 @@ mod tests {
             demander(&db, 2, "q@y.test", now, GRAND).await.unwrap(),
             Demande::Creee(_)
         ));
-        // Une même adresse, déjà invitée par n'importe qui : neutre, rien d'écrit.
+        // Une adresse déjà invitée par un autre compte : neutre, un leurre est écrit.
         assert_eq!(
             demander(&db, 2, "p0@y.test", now, GRAND).await.unwrap(),
             Demande::Neutre
@@ -818,6 +821,31 @@ mod tests {
         let mut tx = db.begin().await.unwrap();
         let rien = consommer(&mut tx, &"0".repeat(64), now).await.unwrap();
         assert!(rien.is_none());
+        db.close().await;
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn un_compte_renvoie_une_seule_fois_meme_en_simultane() {
+        let (db, path) = base("renvoi").await;
+        let now = 1_800_000_000;
+        let demande = || demander(&db, 1, "n@y.test", now, GRAND);
+        let (a, b, c, d) = tokio::join!(demande(), demande(), demande(), demande());
+        let creees = [a, b, c, d]
+            .into_iter()
+            .filter(|r| matches!(r.as_ref().unwrap(), Demande::Creee(_)))
+            .count();
+        assert_eq!(creees, 2);
+        // Les leurres comptent dans le plafond du jour : encore une, puis refus.
+        assert_eq!(demande().await.unwrap(), Demande::Neutre);
+        assert_eq!(demande().await.unwrap(), Demande::ParJour);
+        // Les deux premières expirées, l'adresse peut être réinvitée.
+        assert!(matches!(
+            demander(&db, 1, "n@y.test", now + VALIDITE + 1, GRAND)
+                .await
+                .unwrap(),
+            Demande::Creee(_)
+        ));
         db.close().await;
         let _ = std::fs::remove_file(&path);
     }
