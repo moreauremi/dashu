@@ -1327,6 +1327,7 @@ pub(crate) async fn keep_in(
     )
     .execute(&mut *tx)
     .await?;
+    conversions_suivent(&mut *tx, id, space).await?;
     tx.commit().await?;
     Ok(folder)
 }
@@ -1428,19 +1429,29 @@ pub(crate) async fn move_into(
     if moved == 0 {
         return Err(AppError::NotFound);
     }
-    // Une conversion en cours suit son fichier : son résultat arrivera dans
-    // le nouvel espace, à côté de lui (comme pour un dossier déplacé). Celle d'un
-    // membre qui n'y a pas accès finit à la racine de l'espace de départ.
+    conversions_suivent(&mut *tx, id, space).await?;
+    tx.commit().await?;
+    Ok(folder)
+}
+
+/// Une conversion en cours suit son fichier : son résultat arrivera dans le
+/// nouvel espace, à côté de lui (comme pour un dossier déplacé, `folders::move_to`).
+/// Celle d'un membre qui n'y a pas accès finit à la racine de l'espace de départ.
+/// À appeler dans la transaction qui change l'espace d'un fichier.
+pub(crate) async fn conversions_suivent(
+    db: impl sqlx::SqliteExecutor<'_>,
+    file: i64,
+    space: i64,
+) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE jobs SET space_id = ?1 WHERE file_id = ?2 AND status IN ('queued', 'running')
            AND user_id IN (SELECT user_id FROM space_access WHERE space_id = ?1)",
     )
     .bind(space)
-    .bind(id)
-    .execute(&mut *tx)
+    .bind(file)
+    .execute(db)
     .await?;
-    tx.commit().await?;
-    Ok(folder)
+    Ok(())
 }
 
 #[derive(Deserialize)]

@@ -1602,6 +1602,7 @@ pub(crate) async fn replace_with_result(
     )
     .execute(&mut *tx)
     .await?;
+    files::conversions_suivent(&mut *tx, result_id, source.space_id).await?;
     if to_trash {
         crate::trash::file_in(&mut tx, who, source_id, source.space_id).await?;
     }

@@ -1164,6 +1164,26 @@ async fn deplacer_vers_ne_propose_rien_pour_un_element_ferme() {
     }
 }
 
+/// Le faux service finit les conversions en attente, puis Survol les relève.
+/// Rend leur nombre.
+async fn finir_conversions(app: &TestApp) -> usize {
+    let taches: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'convert' AND status = 'queued'")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    let service = |spec: &tools::JobSpec, dir: &Path, _: &dyn Fn(u8)| {
+        std::fs::write(dir.join(&spec.output), b"copie").map_err(|e| e.to_string())
+    };
+    for tache in &taches {
+        let dir = tools::job_dir(&app.work_dir, *tache);
+        std::fs::write(dir.join("started"), "").unwrap();
+        tools::worker::process_job(&dir, &service);
+    }
+    tools::collect(&app.state).await.unwrap();
+    taches.len()
+}
+
 /// Bob convertit le fichier d'Ève, qui le sort du groupe avant la fin : la copie,
 /// au nom de Bob, reste dans le groupe. S'il n'en est plus membre, pas de copie.
 #[tokio::test]
@@ -1204,20 +1224,7 @@ async fn une_conversion_en_cours_reste_dans_le_groupe() {
             _ => c.eve.get("/files").await,
         };
         assert!(!r.status.is_client_error(), "{geste} : {}", r.body);
-        let taches: Vec<i64> = sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'convert'")
-            .fetch_all(&c.app.state.db)
-            .await
-            .unwrap();
-        assert_eq!(taches.len(), 2);
-        let service = |spec: &tools::JobSpec, dir: &Path, _: &dyn Fn(u8)| {
-            std::fs::write(dir.join(&spec.output), b"jpeg").map_err(|e| e.to_string())
-        };
-        for tache in taches {
-            let dir = tools::job_dir(&c.app.work_dir, tache);
-            std::fs::write(dir.join("started"), "").unwrap();
-            tools::worker::process_job(&dir, &service);
-        }
-        tools::collect(&c.app.state).await.unwrap();
+        assert_eq!(finir_conversions(&c.app).await, 2);
         // Où est la copie de chacun : l'espace, et le dossier (0 : la racine).
         let mut copies = Vec::new();
         for qui in [bob, eve] {
@@ -1254,4 +1261,85 @@ async fn une_conversion_en_cours_reste_dans_le_groupe() {
             ("retiré", "aucune, groupe 910".to_string()),
         ]
     );
+}
+
+/// Un fichier de Temporaire gardé pendant sa conversion : la copie arrive à côté
+/// de lui, dans l'espace et le dossier choisis.
+#[tokio::test]
+async fn garder_un_fichier_emmene_sa_conversion() {
+    let mut c = cas().await;
+    let (bob, ecole) = (c.app.user_id(BOB).await, c.ecole);
+    let perso = c.app.space_id(BOB, "perso").await;
+    c.bob.upload_to_tools("IMG_1.HEIC", b"heic").await;
+    let fichier = "SELECT id FROM files WHERE name = 'IMG_1.HEIC' AND expires_at IS NOT NULL";
+    let fichier = nombre(&c.app, fichier).await;
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, name, created_at)
+               VALUES (920, {bob}, {perso}, 'Photos', 0);
+             UPDATE files SET space_id = {ecole} WHERE id = {fichier}"
+        ),
+    )
+    .await;
+    let convertir = format!("/files/{fichier}/convert");
+    let r = c.bob.post(&convertir, &[("to", "jpg")]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let ou = perso.to_string();
+    let r = c
+        .bob
+        .post(
+            &format!("/files/{fichier}/keep"),
+            &[("space_id", &ou), ("folder_id", "920")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(finir_conversions(&c.app).await, 1);
+    let copie: (i64, Option<i64>) =
+        sqlx::query_as("SELECT space_id, folder_id FROM files WHERE mime = 'image/jpeg'")
+            .fetch_one(&c.app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(copie, (perso, Some(920)));
+}
+
+/// « Remplacer l'original » ramène la copie chez l'original : une conversion en
+/// cours de cette copie y va aussi.
+#[tokio::test]
+async fn remplacer_l_original_emmene_la_conversion_de_la_copie() {
+    let mut c = cas().await;
+    let ecole = c.ecole.to_string();
+    let perso = c.app.space_id(BOB, "perso").await;
+    executer(
+        &c.app,
+        &format!(
+            "INSERT INTO folders (id, user_id, space_id, name, created_at)
+               VALUES (920, {}, {perso}, 'Photos', 0)",
+            c.app.user_id(BOB).await
+        ),
+    )
+    .await;
+    c.bob.upload_in_folder("IMG_1.HEIC", b"heic", 920).await;
+    let original = nombre(&c.app, "SELECT id FROM files WHERE mime = 'image/heic'").await;
+    let convertir = format!("/files/{original}/convert");
+    c.bob.post(&convertir, &[("to", "jpg")]).await;
+    assert_eq!(finir_conversions(&c.app).await, 1);
+    let tache = nombre(&c.app, "SELECT id FROM jobs WHERE kind = 'convert'").await;
+    let copie = nombre(&c.app, "SELECT id FROM files WHERE mime = 'image/jpeg'").await;
+    // La copie passe dans le groupe, une seconde conversion part de là.
+    let ranger = format!("/files/{copie}/move");
+    c.bob.post(&ranger, &[("space_id", &ecole)]).await;
+    let convertir = format!("/files/{copie}/convert");
+    c.bob.post(&convertir, &[("to", "png")]).await;
+    let remplacer = format!("/files/jobs/{tache}/replace");
+    let r = c.bob.post(&remplacer, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(finir_conversions(&c.app).await, 1);
+    let places: Vec<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT space_id, folder_id FROM files WHERE mime IN ('image/jpeg', 'image/png')",
+    )
+    .fetch_all(&c.app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(places, [(perso, Some(920)); 2]);
 }
