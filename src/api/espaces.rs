@@ -786,7 +786,7 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
         last_name: row.last_name,
         has_avatar: row.has_avatar,
         theme: row.theme.unwrap_or_else(|| "system".into()),
-        ui_size: row.ui_size.unwrap_or_else(|| "small".into()),
+        ui_size: row.ui_size.unwrap_or_else(|| "normal".into()),
         sidebar_floating: row.sidebar_floating,
         mobile_tabs: tabbar::selected(row.mobile_tabs.as_deref())
             .iter()

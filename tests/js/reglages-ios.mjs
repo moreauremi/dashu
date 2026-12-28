@@ -134,10 +134,23 @@ try {
   await p.tap("#taille-large");
   await p.waitForFunction(() => document.querySelector("#app").dataset.size === "large");
   assert.deepEqual(await p.locator(".perso .segmented button").evaluateAll((l) => l.map((b) => [b.textContent.trim(), b.scrollWidth <= b.clientWidth])),
-    ["Automatique", "Clair", "Sombre", "Normale", "Grande", "Très grande"].map((t) => [t, true]));
+    ["Automatique", "Clair", "Sombre", "Petite", "Normale", "Grande"].map((t) => [t, true]));
   assert.equal(await parLigne(), 2, "deux thèmes par ligne en grande taille");
-  await tient(p, "Personnaliser à 125 %");
+  await tient(p, "Personnaliser à 112 %");
+  // Petite (90 %) : sous le doigt 44 px réels au moins (une pastille de la barre, un bouton), et 16 px dans un champ.
   await p.tap("#taille-small");
+  await p.waitForFunction(() => document.querySelector("#app").dataset.size === "small");
+  const reels = await p.evaluate(() => {
+    const champ = document.createElement("input");
+    champ.style.cssText = "position:absolute;visibility:hidden;border:0;padding:0;line-height:1;height:auto";
+    document.querySelector("#app").append(champ);
+    const f = champ.getBoundingClientRect().height;
+    champ.remove();
+    return [f, ...[...document.querySelectorAll("#tabbar .tab")].map((t) => t.getBoundingClientRect().height)];
+  });
+  assert.ok(reels[0] >= 15.9, `champ à 16 px réels au moins : ${reels[0]}`);
+  assert.ok(reels.length > 1 && reels.slice(1).every((h) => h >= 43.9), `onglets à 44 px réels au moins : ${reels}`);
+  await p.tap("#taille-normal");
   await p.waitForFunction(() => !document.querySelector("#app").dataset.size);
   // Une couleur s'enregistre au toucher, sans que la page remonte ; 44 px d'une pastille à la suivante.
   const pas = await p.locator("#tes-espaces form").first().locator("button").evaluateAll((l) => l.map((b) => b.getBoundingClientRect().left));

@@ -709,7 +709,7 @@ async fn les_reglages_au_clavier() {
         None
     );
     hx_location(&alice.command("/size grand", "/").await);
-    assert_eq!(scalar::<String>(&app, &setting("ui_size")).await, "normal");
+    assert_eq!(scalar::<String>(&app, &setting("ui_size")).await, "large");
     hx_location(&alice.command("/sidebar", "/").await);
     assert!(scalar::<bool>(&app, &setting("sidebar_floating")).await);
     let tree = alice.catalogue("/").await;

@@ -838,7 +838,7 @@ Lot 2 :
 | Sur un fichier : `/télécharger` ; sur un fichier de l'onglet Outils : `/garder <espace>` | Télécharger, garder |
 | `/ajouter espace <nom>` | Crée un espace (couleur et icône proposées, modifiables dans Réglages) |
 | `/ajouter agenda <url iCal> [@espace] [nom]` | Ajoute une source d'agenda |
-| `/thème sombre\|clair\|système`, `/taille normal\|grand\|très-grand`, `/barre` | Thème, taille de l'interface, barre latérale ancrée ou détachée |
+| `/thème sombre\|clair\|système`, `/taille petit\|normal\|grand`, `/barre` | Thème, taille de l'interface, barre latérale ancrée ou détachée |
 | `/rafraîchir` | Resynchronise l'agenda |
 | `/déconnexion` | Se déconnecter |
 

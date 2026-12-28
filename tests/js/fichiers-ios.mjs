@@ -151,14 +151,14 @@ try {
   await tient(p, "corbeille");
   await p.close();
 
-  // ---- Filtres et tuiles : rien de coupé, à 390 et 360 px, aux trois tailles (Très grande : les puces passent sur deux lignes)
+  // ---- Filtres et tuiles : rien de coupé, à 390 et 360 px, taille normale et 112 %
   await s.api("POST", "/folders", { name: "Administratif-et-comptabilité", space: "perso" });
   for (let i = 1; i <= 8; i++) await s.api("POST", "/notes", { title: `Fiche ${i}`, body_md: "Texte.", space: "perso", tags: ["bts"] });
   for (const largeur of [390, 360]) {
     const ctx = await contexte(largeur);
     p = await ouvrir(ctx, "/e/perso/files");
-    for (const taille of ["", "normal", "large"]) {
-      if (taille) await p.evaluate((t) => (document.querySelector(".app").dataset.size = t), taille);
+    for (const taille of ["", "large"]) {
+      if (taille) await p.evaluate(() => (document.querySelector(".app").dataset.size = "large"));
       const quoi = `${largeur} ${taille}`;
       const puces = await p.locator(".file-tools .chip:visible").evaluateAll((l) => l.map((e) => {
         const r = e.getBoundingClientRect(), n = e.parentElement.getBoundingClientRect(), texte = document.createRange();
@@ -168,7 +168,7 @@ try {
       }));
       assert.equal(puces.length, 4, `${quoi} : Tout, Notes, Fichiers, Trier ${JSON.stringify(puces)}`);
       assert.ok(puces.every((c) => c.entier && c.g >= 0 && c.d <= largeur), `${quoi} : puces entières ${JSON.stringify(puces)}`);
-      if (taille !== "large" && !(largeur === 360 && taille)) assert.ok(puces.every((c) => Math.abs(c.y - puces[0].y) < 1), `${quoi} : une seule ligne ${JSON.stringify(puces)}`);
+      if (!(largeur === 360 && taille)) assert.ok(puces.every((c) => Math.abs(c.y - puces[0].y) < 1), `${quoi} : une seule ligne ${JSON.stringify(puces)}`);
       const mot = await p.locator(".tuile .un-mot", { hasText: "Administratif" }).evaluate((e) => [e.getClientRects().length, e.offsetHeight, parseFloat(getComputedStyle(e).lineHeight)]);
       assert.ok(mot[1] <= mot[2] + 1, `${quoi} : un seul mot, une seule ligne ${mot}`);
     }

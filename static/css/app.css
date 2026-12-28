@@ -509,12 +509,7 @@ mark {
 /* Taille de l'interface (data-size, réglée par l'utilisateur) : un zoom de
    toute l'app. Le zoom grossit aussi les unités d'écran (dvh, vw) des
    éléments zoomés : on les divise par --zoom pour garder la hauteur de
-   l'écran. Trois tailles : Normale (sans data-size), Grande (`normal`) et Très
-   grande (`large`) ; les valeurs, celles de l'API, ont gardé leur nom et leur
-   grandeur sur ordinateur (28 décembre 2026). Des nombres, pas un calc() :
-   tasks.js lit --zoom avec parseFloat.
-   D'abord le téléphone et la tablette, où rien n'est réduit : 44 px sous le
-   doigt, et 16 px dans un champ, sinon iOS zoome. */
+   l'écran. */
 .app {
   --zoom: 1;
   display: grid;
@@ -527,41 +522,58 @@ mark {
   padding-inline: calc(env(safe-area-inset-left, 0px) / var(--zoom)) calc(env(safe-area-inset-right, 0px) / var(--zoom));
 }
 
-.app[data-size="normal"] {
-  --zoom: 1.12;
+.app[data-size="small"] {
+  --zoom: 0.9;
 }
 
 .app[data-size="large"] {
-  --zoom: 1.25;
+  --zoom: 1.12;
 }
 
-/* Ordinateur. */
+/* Téléphone et tablette : Petite (90 %) ne réduit pas ce qu'on touche. --cible vaut 44 px sous le doigt,
+   et --champ 16 px dans un champ (en dessous, iOS zoome) ; une règle de plus loin les utilise. */
+.app {
+  --cible: max(44px, calc(44px / var(--zoom)));
+  --champ: max(16px, calc(16px / var(--zoom)));
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .app[data-size="small"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select, [contenteditable="true"], .cmd-ghost) {
+    font-size: var(--champ) !important;
+  }
+}
+
+/* Ordinateur : un cran de moins que le téléphone (80, 90 et 100 %). */
 @media (min-width: 861px) and (pointer: fine) {
   .app {
     --zoom: 0.9;
+    --cible: 44px;
+    --champ: 16px;
   }
 
-  .app[data-size="normal"] {
-    --zoom: 1;
+  .app[data-size="small"] {
+    --zoom: 0.8;
   }
 
   .app[data-size="large"] {
-    --zoom: 1.12;
+    --zoom: 1;
   }
 }
 
-/* Très grands écrans : un palier de zoom en plus, pour lire à un mètre. */
+/* Très grands écrans : un palier de zoom en plus, pour lire à un mètre (× 1,1, × 1,15 et × 1,5 sur
+   80, 90 et 100 %). Des nombres, pas un calc() : tasks.js lit --zoom avec parseFloat. La largeur de
+   mise en page ne descend jamais sous 1 527 px (1 680 / 1,1), hors taille de l'utilisateur. */
 @media (min-width: 1680px) {
   .app {
     --zoom: 0.99;
   }
 
-  .app[data-size="normal"] {
-    --zoom: 1.1;
+  .app[data-size="small"] {
+    --zoom: 0.88;
   }
 
   .app[data-size="large"] {
-    --zoom: 1.23;
+    --zoom: 1.1;
   }
 }
 
@@ -570,12 +582,12 @@ mark {
     --zoom: 1.035;
   }
 
-  .app[data-size="normal"] {
-    --zoom: 1.15;
+  .app[data-size="small"] {
+    --zoom: 0.92;
   }
 
   .app[data-size="large"] {
-    --zoom: 1.29;
+    --zoom: 1.15;
   }
 }
 
@@ -584,12 +596,12 @@ mark {
     --zoom: 1.35;
   }
 
-  .app[data-size="normal"] {
-    --zoom: 1.5;
+  .app[data-size="small"] {
+    --zoom: 1.2;
   }
 
   .app[data-size="large"] {
-    --zoom: 1.68;
+    --zoom: 1.5;
   }
 }
 
@@ -777,7 +789,7 @@ html.app-android {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 44px;
+  height: var(--cible, 44px);
   /* Beaucoup d'espaces, peu de place : elle défile au lieu de passer sur la barre ou sous le rail. */
   max-width: calc(100vw / var(--zoom, 1) - 2 * max(var(--sidebar-w), var(--rail-w, 0px)) - 32px);
   overflow-x: auto;
@@ -2287,7 +2299,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding-block: 8px;
   font-weight: 600;
   list-style: none;
@@ -2333,7 +2345,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 
 /* « Me prévenir 10 min avant chaque cours » : toute la ligne répond au doigt. */
 .edt-rappel .switch-row {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 .edt-rappel .hint:empty {
@@ -2590,7 +2602,7 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
 
 .personnes > button {
   flex: none;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 0 8px;
   border: 0;
   background: transparent;
@@ -3237,7 +3249,7 @@ ul.note-links {
 
 .dw .note-links a,
 .dw .course {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding-inline: 16px;
   border-radius: 0;
 }
@@ -3443,7 +3455,7 @@ ul.note-links {
   flex-wrap: wrap;
   align-items: center;
   gap: 0 12px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 4px 8px 4px 16px;
   transition: background-color var(--fast) var(--ease);
 }
@@ -3894,7 +3906,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 4px 16px;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 8px 8px 8px 16px;
   transition: background-color var(--fast) var(--ease);
 }
@@ -5039,7 +5051,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 12px 8px 12px 16px;
   cursor: grab;
   -webkit-user-select: none;
@@ -5179,7 +5191,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 /* « Voir les plus anciennes → » : une ligne sous un filet, la flèche à droite. */
 .board-more {
   justify-content: space-between;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 0 16px;
   border-top: 1px solid var(--border);
 }
@@ -5806,7 +5818,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0 16px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 6px 8px 6px 16px;
   color: var(--text);
   text-decoration: none;
@@ -6197,7 +6209,7 @@ input.note-title[type="text"],
 
 @media (max-width: 860px) {
   .note-moment {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     margin-top: 0;
     font: var(--f-body);
   }
@@ -6889,7 +6901,7 @@ input.note-title[type="text"],
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 4px 8px;
   border: 0;
   border-radius: var(--radius);
@@ -7265,7 +7277,7 @@ input.note-title[type="text"],
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 4px 16px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 8px 8px 8px 16px;
   transition: background-color var(--fast) var(--ease);
 }
@@ -7565,7 +7577,7 @@ input.note-title[type="text"],
   align-items: center;
   gap: 4px;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 0 4px 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -8740,8 +8752,8 @@ input.note-title[type="text"],
   }
 
   .ed-table-bar .ed-tool {
-    min-width: 44px;
-    height: 44px;
+    min-width: var(--cible, 44px);
+    height: var(--cible, 44px);
   }
 }
 
@@ -8761,7 +8773,7 @@ input.note-title[type="text"],
 @media (pointer: coarse) {
 
   .cmd-item {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 
   .cmd-keys {
@@ -9113,11 +9125,11 @@ html:has(.cal-rendre) {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 
   .cal-rendre-plus {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 }
 
@@ -10257,7 +10269,7 @@ html:has(.cal-rendre) {
 
 /* Corbeille : des lignes à filets dans la carte, « Vider » en pied. */
 .trash-row {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 12px 16px;
 }
 
@@ -10315,7 +10327,7 @@ html:has(.cal-rendre) {
 
 @media (max-width: 860px) {
   .partage .check-row {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 }
 
@@ -10376,7 +10388,7 @@ html:has(.cal-rendre) {
   }
 
   .auth-porte .btn {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 }
 
@@ -10476,7 +10488,7 @@ ol.setup-hint {
 
 /* Demandes et invitations repliées dans la liste de Messages : une ligne de 44 pt. */
 .msg-attend > summary {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   box-sizing: border-box;
 }
 
@@ -10544,7 +10556,7 @@ ol.setup-hint {
 
 .invite .btn,
 .invite .btn:hover {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   border-color: currentColor;
   background: transparent;
   color: var(--bg);
@@ -10580,8 +10592,8 @@ ol.setup-hint {
 }
 
 .depart-tete .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: var(--cible, 44px);
+  height: var(--cible, 44px);
 }
 
 .depart-carte {
@@ -10659,7 +10671,7 @@ ol.setup-hint {
 .depart-etape .btn,
 .en-alternance .btn {
   flex: none;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 @media (max-width: 860px) {
@@ -11740,8 +11752,8 @@ ol.setup-hint {
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-width: 44px;
-    height: 44px;
+    min-width: var(--cible, 44px);
+    height: var(--cible, 44px);
     padding: 0;
     border: 0;
     border-radius: 22px;
@@ -12186,7 +12198,7 @@ ol.setup-hint {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding-block: 0;
 }
 
@@ -12237,7 +12249,7 @@ ol.setup-hint {
   gap: 2px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -12325,13 +12337,13 @@ ol.setup-hint {
   }
 
   .aide .aide-x {
-    width: 44px;
-    height: 44px;
+    width: var(--cible, 44px);
+    height: var(--cible, 44px);
     border-radius: 50%;
   }
 
   .aide-q {
-    height: 44px;
+    height: var(--cible, 44px);
     border-radius: 22px;
     font: 400 16px/24px var(--font-sys);
   }
@@ -12558,7 +12570,7 @@ ol.setup-hint {
   /* Écran très étroit (320 px) : plus de place pour un nom, la pastille est toujours un rond. */
   @media (max-width: 359px) {
     .pastille {
-      width: 44px;
+      width: var(--cible, 44px);
       padding: 0;
       justify-content: center;
     }
@@ -12574,7 +12586,7 @@ ol.setup-hint {
   }
 
   .mnav:is([data-sc], [data-rond]) .pastille {
-    width: 44px;
+    width: var(--cible, 44px);
   }
 
   .mnav:is([data-sc], [data-rond]) .pastille .lbl,
@@ -12635,7 +12647,7 @@ ol.setup-hint {
     justify-content: center;
     flex: 1 1 auto;
     gap: 3px;
-    min-width: 44px;
+    min-width: var(--cible, 44px);
     padding: 0 3px;
     border: 0;
     border-radius: 999px;
@@ -12870,8 +12882,13 @@ ol.setup-hint {
     --row: 44px;
   }
 
+  .app {
+    --control: var(--cible);
+    --row: var(--cible);
+  }
+
   .task {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 
   .check {
@@ -12889,8 +12906,8 @@ ol.setup-hint {
   }
 
   .icon-btn-sm {
-    width: 44px;
-    height: 44px;
+    width: var(--cible, 44px);
+    height: var(--cible, 44px);
   }
 
   .segmented > a,
@@ -13020,7 +13037,7 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
 .profil-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.4; }
 .profil-note .i { margin-top: 1px; color: var(--text-3); }
-.profil-go { width: 100%; height: 44px; }
+.profil-go { width: 100%; height: var(--cible, 44px); }
 .profil-photo-text { min-width: 0; }
 @media (max-width: 420px) {
   .profil-form { padding: 20px 16px; gap: 18px; }}
@@ -14548,11 +14565,11 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 
 @media (pointer: coarse) {
   .tour-actions .btn {
-    height: 44px;
+    height: var(--cible, 44px);
   }
 
   .tour-skip {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }}
 
 @media (prefers-reduced-motion: reduce) {
@@ -15299,7 +15316,7 @@ ol.month-grid {
   }
 
   .main .alternance-onglets.segmented > a {
-    height: 44px;
+    height: var(--cible, 44px);
     border-radius: 22px;
   }
 }
@@ -15329,7 +15346,7 @@ ol.month-grid {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   margin: -8px -12px;
   padding: 8px 12px;
   list-style: none;
@@ -15361,7 +15378,7 @@ ol.month-grid {
 }
 
 .journal-lieux .chip {
-  height: 44px;
+  height: var(--cible, 44px);
   padding: 0 16px;
   cursor: pointer;
 }
@@ -15409,7 +15426,7 @@ ol.month-grid {
 
 .journal-save .btn,
 .journal-delete .btn {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 .journal-delete {
@@ -15473,7 +15490,7 @@ ol.month-grid {
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }
 .annuaire-inviter { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.annuaire-inviter select { min-height: 44px; width: 170px; min-width: 0; }
+.annuaire-inviter select { min-height: var(--cible, 44px); width: 170px; min-width: 0; }
 @media (max-width: 560px) {
   .annuaire-inviter { flex: 1 1 100%; }
   .annuaire-inviter select { flex: 1 1 auto; width: auto; }
@@ -15589,7 +15606,7 @@ html {
   }
 
   .note-meta .tag-add input {
-    height: 44px;
+    height: var(--cible, 44px);
     margin-block: -10px;
   }
 
@@ -15802,7 +15819,7 @@ html {
   }
 
   .editor-head > a[data-retour] {
-    width: 44px;
+    width: var(--cible, 44px);
     padding: 0;
     color: var(--text);
   }
@@ -15858,13 +15875,13 @@ html {
     align-self: flex-start;
     justify-content: center;
     min-width: 0;
-    height: 44px;
+    height: var(--cible, 44px);
     overflow: hidden;
   }
 
   .note-a-jour::before {
     content: "";
-    height: 44px;
+    height: var(--cible, 44px);
   }
 
   /* Note neuve : « Nouvelle note », sans l'aile, à la même place. */
@@ -15882,7 +15899,7 @@ html {
     display: flex;
     gap: 4px;
     align-items: center;
-    height: 44px;
+    height: var(--cible, 44px);
     color: var(--accent-text);
     font: 600 13px/18px var(--font-sys);
     white-space: nowrap;
@@ -15945,7 +15962,7 @@ html {
     display: grid;
     flex: 1;
     place-items: center;
-    min-width: 44px;
+    min-width: var(--cible, 44px);
     height: 56px;
     border: 0;
     border-radius: 22px;
@@ -15972,7 +15989,7 @@ html {
     align-items: center;
     gap: 10px;
     width: 100%;
-    height: 44px;
+    height: var(--cible, 44px);
     margin: 4px 0 28px;
     padding: 0 16px;
     border: 0;
@@ -16173,7 +16190,7 @@ html {
   :is(.settings, :where(.main:has(> .ios-head))) .btn {
     max-width: 100%;
     height: auto;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     padding-block: 10px;
     font: 600 15px/20px var(--font-sys);
     letter-spacing: 0;
@@ -16231,7 +16248,7 @@ html {
   }
 
   :is(.settings, :where(.main:has(> .ios-head))) :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="hidden"], [type="color"]), select, textarea) {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     padding-inline: 14px;
     border-color: transparent;
     border-radius: 12px;
@@ -16659,7 +16676,7 @@ html {
 
   .ios-keep .btn,
   .file-view-actions .btn {
-    height: 44px;
+    height: var(--cible, 44px);
     padding: 0 18px;
     border: 0;
     font: 600 15px/20px var(--font-sys);
@@ -16721,7 +16738,7 @@ html {
   }
 
   .searchbar {
-    height: 44px;
+    height: var(--cible, 44px);
     margin-bottom: 18px;
     padding: 0 16px;
     border: 0;
@@ -16831,8 +16848,8 @@ html {
   }
 
   .file-actions .icon-btn {
-    width: 44px;
-    height: 44px;
+    width: var(--cible, 44px);
+    height: var(--cible, 44px);
     opacity: 1;
   }
 
@@ -17022,7 +17039,7 @@ html {
   .dash-ios-edit {
     display: flex;
     width: fit-content;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     margin: 28px auto 0;
     padding-inline: 16px;
     border-radius: 22px;
@@ -17102,8 +17119,8 @@ html {
   }
 
   .dash.editing .dw-tools [data-dw="move"] {
-    width: 44px;
-    height: 44px;
+    width: var(--cible, 44px);
+    height: var(--cible, 44px);
     color: var(--chev);
   }
 
@@ -17178,8 +17195,8 @@ html {
   }
 
   .dash-catalog .card-head .icon-btn {
-    width: 44px;
-    height: 44px;
+    width: var(--cible, 44px);
+    height: var(--cible, 44px);
     border-radius: 50%;
     background: var(--group);
   }
@@ -17218,8 +17235,8 @@ html {
   }
 
   .dash-sizes .btn {
-    min-width: 44px;
-    height: 44px;
+    min-width: var(--cible, 44px);
+    height: var(--cible, 44px);
     border: 0;
     border-radius: 22px;
     background: color-mix(in oklab, var(--accent) 14%, transparent);
@@ -17261,7 +17278,7 @@ html {
   }
 
   .cmd-cancel {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 
   .cmd-field kbd {
@@ -17371,7 +17388,7 @@ html {
 
   .ios-keep .btn {
     flex: none;
-    height: 44px;
+    height: var(--cible, 44px);
     padding: 0 16px;
     border: 0;
     border-radius: 22px;
@@ -17426,7 +17443,7 @@ html {
   }
 
   .day-choices .check-row {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     gap: 12px;
     font: var(--f-body);
   }
@@ -17888,7 +17905,7 @@ html {
   .sheet .ios-row select {
     flex: 1;
     min-width: 0;
-    height: 44px;
+    height: var(--cible, 44px);
     border: 0;
     background: transparent;
     color: var(--text);
@@ -18213,7 +18230,7 @@ html {
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     color: var(--text);
     text-decoration: none;
   }
@@ -18455,7 +18472,7 @@ html {
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   overflow-wrap: anywhere;
   color: var(--text);
   text-decoration: none;
@@ -19785,7 +19802,7 @@ li > .msg-boutons {
   .msg-boutons .btn,
   .msg-defile > .btn,
   .msg-bas {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 
   /* Sur le téléphone, ces liens se touchent du pouce : 44 px de haut, sur leur propre ligne. */
@@ -19797,7 +19814,7 @@ li > .msg-boutons {
   .msg-liens a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 
   .msg-liens a + a {
@@ -19934,7 +19951,7 @@ li > .msg-boutons {
   }
 
   .jour-actions .btn {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     padding-inline: 16px;
     border-radius: 22px;
     font: 600 15px/20px var(--font-sys);
@@ -20035,7 +20052,7 @@ li > .msg-boutons {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     padding: 0 14px;
     color: var(--text-2);
     font: 400 15px/20px var(--font-sys);
@@ -20070,7 +20087,7 @@ li > .msg-boutons {
     display: inline-flex;
     flex: none;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--cible, 44px);
     padding: 0 8px;
     border: 0;
     background: none;
@@ -20087,7 +20104,7 @@ li > .msg-boutons {
 
   .jour .card-link {
     justify-content: flex-end;
-    min-width: 44px;
+    min-width: var(--cible, 44px);
   }
 
   .jour .task .task-main {
@@ -20148,8 +20165,8 @@ li > .msg-boutons {
     grid-column: 1;
     grid-row: 1 / span 2;
     position: relative;
-    width: 44px;
-    height: 44px;
+    width: var(--cible, 44px);
+    height: var(--cible, 44px);
     border: 0;
     border-radius: 50%;
     background: transparent;
@@ -20495,7 +20512,7 @@ li > .msg-boutons {
   }
 
   .dash:not(.editing) .dw .quick-facts li {
-    min-height: 44px;
+    min-height: var(--cible, 44px);
   }
 }
 
@@ -20846,7 +20863,7 @@ li > .msg-boutons {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   padding: 8px 12px;
   list-style: none;
   cursor: pointer;
@@ -20928,7 +20945,7 @@ li > .msg-boutons {
 }
 
 .chg-actes .btn {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 .rail .chg > summary {
@@ -20944,7 +20961,7 @@ li > .msg-boutons {
 }
 
 .chgs > .rail-finis > summary {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 .dw.chgs > .rail-finis {
@@ -21043,7 +21060,7 @@ li > .msg-boutons {
 
 .rail-heure {
   flex: none;
-  width: 44px;
+  width: var(--cible, 44px);
   font: 500 13px/20px var(--font-ui);
 }
 
@@ -21571,7 +21588,7 @@ form.color-picks {
 .moment-sujet > summary {
   display: inline-flex;
   max-width: 100%;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
   height: auto;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -21668,7 +21685,7 @@ form.color-picks {
 
 .moment-actes .btn,
 .moment-ajout .btn {
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 .moment h2 {
@@ -21740,7 +21757,7 @@ form.color-picks {
 .moment-ajout input {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--cible, 44px);
 }
 
 .moment .hint {

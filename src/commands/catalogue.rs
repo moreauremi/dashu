@@ -466,15 +466,11 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
             "taille",
             "Taille de l'interface",
             vec![
-                Node::new("normal", "Taille normale", Action::Size("small"))
-                    .aliases(&["petit", "small"]),
-                Node::new("grand", "Interface plus grande", Action::Size("normal")),
-                Node::new(
-                    "très-grand",
-                    "Interface encore plus grande",
-                    Action::Size("large"),
-                )
-                .aliases(&["large"]),
+                Node::new("petit", "Interface plus petite", Action::Size("small"))
+                    .aliases(&["small"]),
+                Node::new("normal", "Taille normale", Action::Size("normal")),
+                Node::new("grand", "Interface plus grande", Action::Size("large"))
+                    .aliases(&["large"]),
             ],
         )
         .aliases(&["size"]),
