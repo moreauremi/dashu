@@ -605,7 +605,7 @@ async fn claude_relit_si_sa_lecture_est_oubliee() {
     let jeton = crate::common::token(&app, ALICE, "Claude").await;
     let note = note_in(&app, ALICE, "ecole", "Bonjour").await;
     ecrire(&app, note, json!({ "append": "Un mot d'Alice" })).await;
-    let app = app.restarted(&[]).await;
+    let app = app.restarted(&[("ALLOWED_EMAILS", ALICE)]).await;
     // Une autre conversation du même compte vient de la lire : ce n'est pas sa lecture.
     crate::api_contenu::tool(&app, &jeton, "lire_note", json!({ "id": note })).await;
     let remplacer = |revision: i64| {
