@@ -286,6 +286,14 @@ try {
   await accueil(petit);
   assert.equal(await petit.locator("#jour .jour-notes").isVisible(), false, "« Dernières notes » s'efface");
   assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "390 × 780 : la page ne défile pas");
+  // Le titre le plus long de l'année tient sur une ligne, quel que soit le jour de l'essai.
+  await petit.locator(".dash-ios-date").evaluate((e) => (e.textContent = "Mercredi 30 septembre"));
+  await petit.setViewportSize({ width: 391, height: 780 }); // la page se réajuste quand la largeur change
+  await petit.waitForTimeout(300);
+  await petit.setViewportSize({ width: 390, height: 780 });
+  await petit.waitForTimeout(300);
+  assert.equal(await petit.locator(".dash-ios-date").evaluate((e) => e.offsetHeight), 36, "un titre long tient sur une ligne");
+  assert.ok((await petit.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, "titre long : la page ne défile pas");
   assert.ok(await petit.locator('.tabbar a[href*="/files"]').isVisible(), "l'onglet Fichiers");
   // Un petit écran : tout le reste est là, et la page défile.
   await petit.setViewportSize({ width: 375, height: 560 });

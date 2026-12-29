@@ -397,6 +397,10 @@
   function ajusterJour() {
     const corps = $("#jour-corps:not([hx-get])");
     if (!corps?.getClientRects().length) return;
+    // « Mercredi 30 décembre » : un peu plus petit s'il lui faut deux lignes, sinon la page défile ce jour-là.
+    const titre = $(".dash-ios-date");
+    titre.classList.remove("date-longue");
+    titre.classList.toggle("date-longue", titre.offsetHeight > 1.5 * parseFloat(getComputedStyle(titre).lineHeight));
     const listes = [...corps.querySelectorAll(":scope > .dw > .widget-body > :is(.jour-cours, .tasks, .jour-notes)")].map((ul) => ({
       ul,
       lignes: [...ul.children],

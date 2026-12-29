@@ -211,7 +211,7 @@ import { mentions } from "./mentions.js";
     const lu = !suit && [...ol.children].find((li) => li.id && li.getBoundingClientRect().bottom > defile.getBoundingClientRect().top);
     const avant = lu && lu.getBoundingClientRect().top;
     rendreMessages();
-    if (suit) descendre();
+    if (suit) suivre();
     else if (lu) {
       const n = document.getElementById(lu.id);
       if (n) defile.scrollTop += n.getBoundingClientRect().top - avant;
@@ -757,6 +757,12 @@ import { mentions } from "./mentions.js";
     defile.scrollTop = defile.scrollHeight;
     $("[data-bas]").hidden = true;
   }
+  /** Redessiné ou redimensionné, sans message de plus : le fil reste en bas, sans pousser le trait « Nouveaux messages » hors de l'écran. */
+  function suivre() {
+    const trait = document.getElementById("nouveaux");
+    if (trait && trait.offsetTop >= defile.scrollTop) defile.scrollTop = trait.offsetTop - 12;
+    else descendre();
+  }
 
   const EVENEMENTS = {
     cree: ["a créé", "as créé", " le groupe"],
@@ -982,7 +988,7 @@ import { mentions } from "./mentions.js";
     const suivait = enBas();
     for (const li of ol.querySelectorAll(".msg-attente")) li.remove();
     ol.append(...attente.filter((e) => e.conversation === ouverte).map(ligneAttente));
-    if (suivait) descendre();
+    if (suivait) suivre();
   }
 
   /** « Lu », sous mon dernier message, dès que quelqu'un l'a lu. */
@@ -1083,7 +1089,7 @@ import { mentions } from "./mentions.js";
       rendreTete();
       rendreMessages();
       relireAcces();
-      if (suivait) descendre();
+      if (suivait) neuve.messages.some((m) => !connus.has(m.id)) ? descendre() : suivre();
       marquerLu();
     } catch (erreur) {
       // Parti du groupe, ou retiré : retour à la liste.
@@ -2090,7 +2096,7 @@ import { mentions } from "./mentions.js";
       $("[data-bas]").hidden = true;
       marquerLu();
     });
-    const taille = new ResizeObserver(() => basAvant && descendre());
+    const taille = new ResizeObserver(() => basAvant && suivre());
     taille.observe(defile);
     fin.signal.addEventListener("abort", () => taille.disconnect(), { once: true });
     ecouter(saisie, "submit", (e) => {
@@ -2121,7 +2127,7 @@ import { mentions } from "./mentions.js";
       const suivait = enBas();
       document.getElementById("main").style.setProperty("--vue-h", `${zone.height}px`);
       document.getElementById("main").style.setProperty("--vue-y", `${zone.offsetTop}px`);
-      if (suivait) descendre();
+      if (suivait) suivre();
     };
     if (zone) {
       ecouter(zone, "resize", caler);

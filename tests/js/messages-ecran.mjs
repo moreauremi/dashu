@@ -287,6 +287,17 @@ try {
   assert.equal(e.nombre, 1, "un seul trait");
   assert.ok(e.visible, "le trait est à l'écran à l'ouverture");
   assert.match(e.suivant, /Message numéro|Un seul|pastille|corrigé|brouillon/, "le trait est avant un message");
+  // Des non lus à peine plus hauts que l'écran : le fil n'est pas poussé tout en bas, le trait se voit.
+  for (const moins of [30, 50, 70]) {
+    await ordi.waitForTimeout(300); // l'ouverture d'avant a tout marqué comme lu
+    luApres(7);
+    await ordi.setViewportSize({ width: 1440, height: 900 - moins });
+    await ordi.goto(`${s.base}/messages/${id}`);
+    await champ.waitFor();
+    await ordi.waitForTimeout(200);
+    assert.ok((await etat()).visible, `le trait est à l'écran, fenêtre de ${900 - moins}`);
+  }
+  await ordi.setViewportSize({ width: 1440, height: 900 });
   luApres(30);
   await ordi.goto(`${s.base}/messages/${id}`);
   await champ.waitFor();
