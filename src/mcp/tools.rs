@@ -1531,6 +1531,8 @@ mod tests {
             "modifier_outils_espace",
             "modifier_reglages",
             "modifier_tableau_de_bord",
+            // Administrateur de Survol seulement (`list`, `annonces::preparer`).
+            "preparer_annonce",
             "quitter_espace",
             "refuser_invitation",
             "restaurer",

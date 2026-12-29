@@ -17,6 +17,8 @@ const NUMERO: i64 = 987_654_321;
 /// empreintes ou des numéros qui ne sont reliés à personne.
 const SANS_PERSONNE: &[&str] = &[
     "_sqlx_migrations",
+    // Un texte de Survol à tous, sans auteur.
+    "annonce_brouillon",
     "calendar_numero",
     "clair_a_effacer",
     "courrier_envois",

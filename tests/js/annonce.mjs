@@ -18,7 +18,7 @@ try {
   const publier = async (animation) => {
     await p.goto(`${s.base}/settings/instance/annonces`);
     const csrf = await p.locator('form[action="/settings/instance/annonces"] [name=_csrf]').inputValue();
-    if (captures) await p.screenshot({ path: `${captures}/formulaire.png`, fullPage: true });
+    if (captures) await p.screenshot({ quality: 50, path: `${captures}/formulaire.jpg`, fullPage: true });
     const form = { _csrf: csrf, titre: `Tu peux inviter (${animation})`, texte: "Trois coupons pour toi.\nLes places sont limitées.", lien: "/cgu", fin: "2099-01-01", animation };
     assert.ok((await p.request.post(`${s.base}/settings/instance/annonces`, { form })).ok());
   };
@@ -35,7 +35,7 @@ try {
       return t.getContext("2d").getImageData(0, 0, t.width, t.height).data.some((v) => v > 0);
     });
     assert.ok(peint, `${animation} : quelque chose est dessiné`);
-    if (captures) await p.screenshot({ path: `${captures}/${animation}.png` });
+    if (captures) await p.screenshot({ quality: 50, path: `${captures}/${animation}.jpg` });
     if (animation !== "etoiles") {
       // Le bouton répond pendant l'animation.
       await p.locator(fenetre).getByRole("button", { name: "J'ai compris" }).click();
@@ -59,7 +59,7 @@ try {
   await p.locator(fenetre).waitFor();
   await attendre(200);
   assert.equal(await p.locator("canvas.annonce-effet").count(), 0);
-  if (captures) await p.screenshot({ path: `${captures}/telephone.png` });
+  if (captures) await p.screenshot({ quality: 50, path: `${captures}/telephone.jpg` });
   await p.locator(fenetre).getByRole("button", { name: "J'ai compris" }).click();
   await p.locator(fenetre).waitFor({ state: "detached" });
   await p.goto(s.base);
