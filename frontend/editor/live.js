@@ -417,6 +417,9 @@ export function startLive(hooks) {
   }
 
   function receive(message) {
+    // Un clic, ou une lettre, que ProseMirror n'a pas encore lu : sans cela, redessiner la vue
+    // remettrait le curseur où il était avant.
+    view?.domObserver.flush();
     switch (message.type) {
       case "init":
         return onInit(message);

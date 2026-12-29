@@ -50,6 +50,9 @@ const contexte = async (storageState) => {
       window.coupe = oui;
       if (oui) for (const ws of ouverts) ws.close();
     };
+    window.nouvelle = (message) => {
+      for (const ws of ouverts) ws.onmessage?.({ data: JSON.stringify(message) });
+    };
     window.WebSocket = class extends Vrai {
       constructor(url) {
         super(window.coupe ? url.replace("/live", "/nulle-part") : url);
@@ -95,6 +98,8 @@ try {
   };
   /** Le curseur au bout du paragraphe qui contient `texte`. */
   const placer = async (page, texte) => {
+    // La vue vient de prendre le curseur : pendant 20 ms, ProseMirror peut le reprendre.
+    await attendre(100);
     await page.click(`.ProseMirror p:has-text("${texte}") >> nth=-1`);
     await page.keyboard.press("End");
   };
@@ -188,6 +193,20 @@ try {
     for (const p of c.pages) for (const t of attendu) assert.ok(await paraitre(p, t, 20000), `${t} : ${await vu(p)}`);
     assert.deepEqual(manquants((await fini(c, attendu))[0], attendu), []);
     await c.fermer();
+
+    etape = "une nouvelle arrive juste après un clic : le curseur reste où l'on a cliqué";
+    const d = await ouvrir("Départ.\n\nIci :");
+    await placer(d.pages[1], "Départ.");
+    await attendre(300);
+    await d.pages[1].evaluate(() => {
+      const ici = [...document.querySelectorAll(".ProseMirror p")].at(-1);
+      getSelection().collapse(ici.firstChild, ici.firstChild.length);
+      // Avant que la page ait dit à ProseMirror que le curseur a bougé.
+      window.nouvelle({ type: "peers", peers: [{ id: "zoe", name: "Zoé", color: "blue", cursor: { anchor: 2, head: 2 } }] });
+    });
+    await d.pages[1].keyboard.type(" là");
+    assert.ok(await paraitre(d.pages[1], "Ici : là"), await vu(d.pages[1]));
+    await d.fermer();
 
     etape = "le titre et les étiquettes suivent, même si le titre a le curseur";
     const t = await ouvrir("Texte.", "Ancien titre");
