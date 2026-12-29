@@ -47,6 +47,7 @@ try {
   await p.getByText("Tu entres aussi dans le groupe").waitFor();
   assert.equal(await p.locator("input[type=password]").count(), 1, "un seul mot de passe");
   assert.equal(await p.locator("input[name=username]").isVisible(), false, "le nom d'utilisateur est replié");
+  assert.equal(await p.locator("input[name=partage]").isVisible(), false, "pas d'ordinateur partagé sur un téléphone");
   await p.fill("input[name=first_name]", "Léo");
   await p.fill("input[name=last_name]", "Dupré");
   await p.fill("input[name=password]", "un-mot-de-passe-solide-9");
@@ -68,8 +69,9 @@ try {
   assert.equal(await p.locator(".depart-etape:not(.is-faite)").count(), 1, "une seule étape");
   assert.equal(await p.locator("dialog[open]").count(), 0, "rien ne couvre l'Accueil");
 
-  await Promise.all([p.waitForNavigation(), tete.getByRole("button", { name: /Prendre des notes/ }).click()]);
-  assert.match(p.url(), /\/notes\/\d+/, "un geste ouvre la note du cours");
+  // Un geste ouvre la note du cours.
+  await tete.getByRole("button", { name: /Prendre des notes/ }).click();
+  await p.waitForURL(/\/notes\/\d+/);
   await p.waitForTimeout(1500);
   await photo("4-note");
   assert.deepEqual(erreurs, []);

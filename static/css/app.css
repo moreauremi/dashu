@@ -10498,6 +10498,13 @@ ol.setup-hint {
   cursor: pointer;
 }
 
+/* Un téléphone n'est pas un ordinateur partagé : une question de moins à l'inscription. */
+@media (max-width: 600px) and (pointer: coarse) {
+  .choix-nom ~ .partage {
+    display: none;
+  }
+}
+
 /* Inscription par le lien d'une école : le nom d'utilisateur, si on veut le choisir. */
 .choix-nom > summary {
   display: flex;
