@@ -1224,7 +1224,8 @@ async fn le_compte_neuf_entre_dans_le_groupe_de_sa_classe() {
     confirmer(&mut deleguee, &jeton, &BONS).await;
     let numero = p.app.user_id("deleguee@ecole-a.test").await;
     let groupe: i64 = sqlx::query_scalar(
-        "INSERT INTO spaces (user_id, slug, name, position) VALUES (?, 'b3', 'B3 Dev', 9) RETURNING id",
+        "INSERT INTO spaces (user_id, slug, name, color, icon, position)
+         VALUES (?, 'b3', 'B3 Dev', 'blue', 'school', 9) RETURNING id",
     )
     .bind(numero)
     .fetch_one(db)
@@ -1262,7 +1263,8 @@ async fn le_compte_neuf_entre_dans_le_groupe_de_sa_classe() {
             .is_err()
     );
     let a_l_admin: i64 = sqlx::query_scalar(
-        "INSERT INTO spaces (user_id, slug, name, position) SELECT id, 'adm', 'Admin', 9 FROM users WHERE email = ? RETURNING id",
+        "INSERT INTO spaces (user_id, slug, name, color, icon, position)
+         SELECT id, 'adm', 'Admin', 'blue', 'school', 9 FROM users WHERE email = ? RETURNING id",
     )
     .bind(ADMIN_A)
     .fetch_one(db)

@@ -237,11 +237,11 @@ async fn repetition_generale_du_pilote() {
         let r = c
             .post(
                 &format!("/notes/{id}"),
-                &[("title", "Cours zqtitre"), ("body_md", "zqcontenu")],
+                &[("title", "Cours zq-titre"), ("body_md", "zq-contenu")],
             )
             .await;
         assert_eq!(r.status, StatusCode::OK, "note de l'élève {n}");
-        let r = c.upload("cours.txt", b"zqfichier").await;
+        let r = c.upload("cours.txt", b"zq-fichier").await;
         assert_eq!(
             r.status,
             StatusCode::CREATED,
@@ -266,19 +266,19 @@ async fn repetition_generale_du_pilote() {
         assert_eq!(c.get("/messages").await.status, StatusCode::OK);
     }
     let duo = a_deux(&app, &mut classe[3], &adresse(4)).await;
-    dire(&mut classe[3], duo, "zqbonjour").await;
+    dire(&mut classe[3], duo, "zq-bonjour").await;
     println!(
         "RECIT réponse à une première prise de contact : {}",
         repondre(&mut classe[4], duo, true).await
     );
-    let insulte = dire(&mut classe[4], duo, "zqinsulte").await;
+    let insulte = dire(&mut classe[4], duo, "zq-insulte").await;
     let gens: Vec<String> = (4..10).map(adresse).collect();
     let gens: Vec<&str> = gens.iter().map(String::as_str).collect();
-    let g = groupe(&app, &mut classe[3], "zqprojet", &gens).await;
-    dire(&mut classe[3], g, "zqgroupe").await;
+    let g = groupe(&app, &mut classe[3], "zq-projet", &gens).await;
+    dire(&mut classe[3], g, "zq-groupe").await;
     // Un élève qui n'a jamais ouvert Messages est joignable, sans le savoir.
     let muet = a_deux(&app, &mut classe[3], &adresse(20)).await;
-    dire(&mut classe[3], muet, "zqmuet").await;
+    dire(&mut classe[3], muet, "zq-muet").await;
     let r = classe[20].get("/messages").await;
     println!(
         "RECIT élève jamais venu dans Messages : page {}, conditions montrées d'abord : {}",
@@ -306,18 +306,18 @@ async fn repetition_generale_du_pilote() {
     let r = classe[3]
         .post(
             &format!("/signaler/message/{insulte}"),
-            &[("motif", "harcelement"), ("texte", "zqplainte")],
+            &[("motif", "harcelement"), ("texte", "zq-plainte")],
         )
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get("/settings/instance/signalements").await;
-    assert!(page.body.contains("zqplainte") && page.body.contains("zqinsulte"));
+    assert!(page.body.contains("zq-plainte") && page.body.contains("zq-insulte"));
     let sig = nombre(&app, "SELECT max(id) FROM signalements").await;
     let r = alice
         .post(
             &format!("/settings/instance/signalements/{sig}"),
-            &[("action", "suspendre"), ("raison", "zqraison")],
+            &[("action", "suspendre"), ("raison", "zq-raison")],
         )
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
@@ -371,7 +371,7 @@ async fn repetition_generale_du_pilote() {
     let mut direction = app.logged_in(ADMIN).await;
     let page = direction.get("/ecole").await;
     assert_eq!(page.status, StatusCode::OK);
-    for interdit in ["eleve", "zq", "@ecole-r.test"] {
+    for interdit in ["eleve", "zq-", "@ecole-r.test"] {
         let page = page.body.replace(ADMIN, "");
         assert!(
             !page.contains(interdit),
@@ -411,10 +411,11 @@ async fn repetition_generale_du_pilote() {
             println!("RECIT reste dans {table} : {depart} avant, {n} après");
         }
     }
-    for mot in ["ecole-r.test", "eleve.", "zq"] {
+    // Le tiret : une empreinte de mot de passe (base64) peut contenir « zq », jamais « zq- ».
+    for mot in ["ecole-r.test", "eleve.", "zq-"] {
         println!("RECIT traces de « {mot} » : {:?}", traces(&app, mot).await);
     }
     assert!(traces(&app, "@ecole-r.test").await.is_empty());
-    assert!(traces(&app, "zq").await.is_empty());
+    assert!(traces(&app, "zq-").await.is_empty());
     assert_eq!(alice.get("/").await.status, StatusCode::OK);
 }
