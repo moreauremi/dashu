@@ -36,7 +36,7 @@ use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// La seule réponse du formulaire public pour une adresse.
-const NEUTRE: &str = "Si cette adresse peut s'inscrire, un e-mail vient de partir (lien valable 24 heures). Pense à regarder tes courriers indésirables.";
+const NEUTRE: &str = "Si cette adresse peut s'inscrire, un e-mail vient de partir (lien valable 24 heures). Rien reçu ? Regarde tes courriers indésirables, puis recommence dans 10 minutes avec l'adresse de ton école.";
 const COMPLET: &str = "L'essai a atteint son nombre de comptes pour cette école. Si tu penses que c'est une erreur, préviens ton école.";
 const BEAUCOUP: &str = "Beaucoup d'inscriptions en ce moment : réessaie un peu plus tard.";
 const EXISTE: &str = "Ce compte existe déjà : connecte-toi.";
