@@ -79,7 +79,7 @@ function dessinerConteneurs(liste) {
       el("span", { className: "voyant" + (c.allume ? " allume" : ""), textContent: c.allume ? "Allumé" : "Éteint" }),
       el("span", { className: "chiffre", textContent: c.allume ? go(c.memoire) + " sur " + go(c.memoire_max) : "" }),
       el("span", { className: "chiffre", textContent: c.allume ? "Processeur " + pourcent(c.cpu) : "" }),
-      el("span", { className: "chiffre", textContent: c.allume ? "Depuis " + duree(c.depuis) : "" }));
+      el("span", { className: "chiffre", textContent: c.allume && c.depuis != null ? "Depuis " + duree(c.depuis) : "" }));
   }));
 }
 

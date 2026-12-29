@@ -1050,9 +1050,10 @@ Le `Dockerfile` compile d'abord les dépendances dans leur propre couche (source
 
 Une page à part de Survol (`deploy/panneau`) : l'état du serveur, des conteneurs et du PC, ce que Claude fait tourner, un bouton pour l'arrêter, et les commandes utiles.
 
-- **Accès** : Tailscale seulement, et un seul compte. Une machine étiquetée (l'atelier, le PC) n'a pas de compte : Claude ne peut pas l'ouvrir.
+- **Accès** : Tailscale seulement, un seul compte, et seulement ses téléphones et ordinateurs (pas une machine étiquetée ni un Linux : Claude et les conteneurs n'entrent pas). Un appareil neuf : relancer l'installation.
 - **Deux services sur l'hôte Proxmox** : la page (`panneau-web`, aucun droit) et l'agent (`panneau-agent`, root), qui ne connaît que « état » et « arrêter un travail de la liste ».
 - **Installer ou mettre à jour**, en root sur l'hôte, avec l'empreinte d'un commit relu : `C=<commit>; curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/panneau/installer.sh" | bash -s -- --commit "$C" --pc 192.168.1.76`. Le premier passage affiche la commande à lancer sur le PC ; relancer ensuite la même.
+- **Limite** : sur le PC, l'arrêt tourne sous le même utilisateur que les travaux ; un programme hostile pourrait le saboter. Recours : `incus stop build --force` sur le PC, `pct stop 123` sur l'hôte pour l'atelier.
 - **Retirer** : la même commande avec `--retirer` seul (et `installer-pc.sh --retirer` sur le PC).
 
 ## Mémoire de Claude (conteneur memoire)

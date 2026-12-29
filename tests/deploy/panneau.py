@@ -30,7 +30,7 @@ def charger(nom):
 
 
 agent, web = charger("panneau-agent"), charger("panneau-web")
-COMPTE, HOTE = "remi@example.test", "pve.exemple.ts.net:8443"
+COMPTE, HOTE, APPAREIL = "remi@example.test", "pve.exemple.ts.net:8443", "100.64.0.7"
 
 
 class Panneau(unittest.TestCase):
@@ -39,7 +39,7 @@ class Panneau(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.t)
         agent.CGROUP, agent.LXC = str(self.t / "cg"), str(self.t / "lxc")
         (self.t / "lxc").mkdir()
-        (self.t / "cg/123/ns").mkdir(parents=True)
+        (self.t / "cg/123/ns/init.scope").mkdir(parents=True)
         (self.t / "lxc/123.conf").write_text("hostname: atelier\nmemory: 8192\ncores: 4\n[avant]\nmemory: 1\n")
         (self.t / "lxc/100.conf").write_text("hostname: hermes\nmemory: 2048\n")
         (self.t / "cg/123/memory.current").write_text("3000000\n")
@@ -102,15 +102,15 @@ class Panneau(unittest.TestCase):
 
     def test_arreter_le_travail_garde_la_session(self):
         avant = self.relever()
-        travail, session = [t for t, _ in agent.travaux(avant)]
-        self.assertEqual(agent.arreter(travail["id"], attente=0.5), {"ok": True})
+        travail, session = agent.travaux(avant)
+        self.assertEqual(agent.arreter(travail["id"], self.relever), {"ok": True})
         noms = [p["nom"] for p in self.relever().values()]
         self.assertNotIn("cargo", noms)
         self.assertIn("claude", noms)
         self.assertIsNone(self.claude.poll())
         # Déjà fini : rien à faire, et rien d'autre n'est touché.
         self.assertEqual(agent.arreter(travail["id"]), {"ok": True, "deja": True})
-        self.assertEqual(agent.arreter(session["id"], attente=0.5), {"ok": True})
+        self.assertEqual(agent.arreter(session["id"], self.relever, attente=0.5), {"ok": True})
         self.assertIsNotNone(self.claude.wait(2))
 
     def test_seuls_les_travaux_de_la_liste(self):
@@ -123,6 +123,37 @@ class Panneau(unittest.TestCase):
         for ordre in ("", "etat x", "arreter", "arreter 1 2", "redemarrer 101"):
             self.assertEqual(agent.repondre(ordre), {"erreur": "ordre inconnu"})
         self.assertIsNone(self.claude.poll())
+
+    def test_rien_ne_survit(self):
+        """Un travail sourd à SIGTERM qui lance sans cesse, détaché et orphelin compris."""
+        self.finir()
+        (self.t / "travail.sh").write_text("trap '' TERM\nwhile :; do (sleep 301 &); setsid sleep 302 & sleep 0.02; done\n")
+        self.claude = subprocess.Popen([self.t / "claude", "-c", f"setsid bash {self.t}/travail.sh & wait; sleep 300; true"], start_new_session=True)
+        # Le vrai conteneur a son groupe de contrôle ; ici, tout ce qui descend de l'essai ou porte sa marque.
+        def relever():
+            tous = {int(n): agent.processus(int(n)) for n in os.listdir("/proc") if n.isdigit()}
+            return {n: p for n, p in tous.items() if p and n != os.getpid() and p["debut"] >= debut}
+        debut = agent.processus(self.claude.pid)["debut"]
+        self.relever = relever
+        self.attendre(lambda: sum(p["nom"] == "sleep" for p in relever().values()) > 20)
+        (travail, _), = [r for r in ((p, s) for s, e in agent.racines_claude(relever()) for p in e)]
+        cible = agent.identifiant(travail)
+        self.assertEqual(agent.arreter(cible, relever, lambda: {cible: (travail, False)}), {"ok": True})
+        avant = {n for n, p in relever().items() if p["nom"] == "bash"}
+        self.assertNotIn(travail["pid"], avant)
+        self.assertIsNone(self.claude.poll())
+
+    def test_une_ligne_de_commande_sans_fin(self):
+        lu = []
+        self.addCleanup(setattr, agent, "lire", agent.lire)
+        agent.lire = lambda chemin, defaut="", limite=0: lu.append(limite) or "x" * limite
+        self.assertEqual(len(agent.commande({"pid": 1, "debut": 2, "nom": "x"})), 160)
+        self.assertEqual(lu, [4096])
+
+    def test_atelier_introuvable(self):
+        (self.t / "lxc/123.conf").unlink()
+        with self.assertRaises(RuntimeError):
+            agent.arreter("1-1")
 
     def test_un_numero_reattribue_n_est_pas_touche(self):
         faux = dict(agent.processus(self.claude.pid), debut=1)
@@ -151,7 +182,7 @@ SSH_ORIGINAL_COMMAND="$2" exec python3 -I {ICI}/panneau-agent build
         # Un travail du PC : ce que lance l'utilisateur, sans la commande du panneau elle-même.
         self.assertFalse(any("panneau-agent" in t["commande"] for t in liste))
         # Un PC éteint, ou qui répond n'importe quoi.
-        for reponse in ("exit 255", "echo '[1]'", "echo '{\"machine\": {\"cpu\": null}, \"travaux\": []}'"):
+        for reponse in ("exit 255", "echo '[1]'", "yes", "echo '{\"machine\": {\"cpu\": 1, \"fils\": 1e999}}'", "echo '{\"machine\": {\"cpu\": null}, \"travaux\": []}'"):
             ssh.write_text("#!/bin/sh\n" + reponse + "\n")
             agent.PC_DISTANT = agent.PcDistant()
             self.attendre(lambda: agent.PC_DISTANT.lire()[0]["joignable"] is False)
@@ -163,14 +194,15 @@ SSH_ORIGINAL_COMMAND="$2" exec python3 -I {ICI}/panneau-agent build
         self.addCleanup(lambda: setattr(agent, "processus", vrais[1]))
         ceux = set(self.relever())
         agent.processus = lambda n: vrais[1](n) if n in ceux else None
-        travail, = [t for t, _ in agent.travaux_build()]
-        self.assertEqual(agent.arreter(travail["id"], agent.travaux_build, attente=0.5), {"ok": True})
+        travail, = agent.racines_build()
+        self.assertEqual(agent.arreter(travail, agent.miens, agent.racines_build), {"ok": True})
         self.assertIsNotNone(self.claude.wait(2))
 
 
 class Page(unittest.TestCase):
     def setUp(self):
         web.Page.compte, web.Page.origine, web.ICI = COMPTE, "https://" + HOTE, str(ICI)
+        web.Page.appareils = frozenset({APPAREIL})
         self.ordres = []
         web.agent = lambda o: self.ordres.append(o) or {"ok": True}
         self.s = web.ThreadingHTTPServer(("127.0.0.1", 0), web.Page)
@@ -178,10 +210,10 @@ class Page(unittest.TestCase):
         self.addCleanup(self.s.server_close)
         self.addCleanup(self.s.shutdown)
 
-    def demander(self, methode, chemin, compte=COMPTE, hote=HOTE, origine=None):
+    def demander(self, methode, chemin, compte=COMPTE, hote=HOTE, origine=None, appareil=APPAREIL):
         c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
         c.putrequest(methode, chemin, skip_host=True)
-        for nom, valeur in (("Host", hote), ("Tailscale-User-Login", compte), ("Origin", origine)):
+        for nom, valeur in (("Host", hote), ("Tailscale-User-Login", compte), ("X-Forwarded-For", appareil), ("Origin", origine)):
             if valeur is not None:
                 c.putheader(nom, valeur)
         c.endheaders()
@@ -195,7 +227,8 @@ class Page(unittest.TestCase):
         self.assertEqual(self.demander("GET", "/etat").status, 200)
         self.assertIn("default-src 'none'", self.demander("GET", "/panneau.js").getheader("Content-Security-Policy"))
         self.ordres.clear()
-        for refus in ({"compte": None}, {"compte": ""}, {"compte": "autre@example.test"}, {"hote": "piege.test"}, {"hote": None}):
+        for refus in ({"compte": None}, {"compte": ""}, {"compte": "autre@example.test"}, {"hote": "piege.test"}, {"hote": None},
+                      {"appareil": None}, {"appareil": "100.64.0.9"}, {"appareil": APPAREIL + ", 100.64.0.9"}):
             for methode, chemin in (("GET", "/"), ("GET", "/etat"), ("POST", "/arreter/12-34")):
                 self.assertEqual(self.demander(methode, chemin, origine="https://" + HOTE, **refus).status, 403, refus)
         self.assertEqual(self.ordres, [])

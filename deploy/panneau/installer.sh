@@ -47,7 +47,12 @@ print("libre" if not pris else "panneau" if web and all(h.get("Proxy") == cible 
 }
 
 retirer() {
-  [ "$(port_servi)" != panneau ] || tailscale serve --https="$PORT" off
+  local servi
+  servi="$(port_servi 2>/dev/null || true)"
+  case "$servi" in
+    panneau) tailscale serve --https="$PORT" off ;;
+    "") echo "[!] Tailscale ne répond pas : une fois rallumé, lance « tailscale serve --https=$PORT off »." >&2 ;;
+  esac
   systemctl disable --now panneau-web panneau-agent 2>/dev/null || true
   rm -rf "$LIB"
   rm -rf /etc/panneau "$UNITES/panneau-agent.service.d"
@@ -63,6 +68,9 @@ relier() {
   local options=(-F none -T -p 22022 -l atelier -i /etc/panneau/cle -o IdentitiesOnly=yes -o BatchMode=yes
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/panneau/connus -o ConnectTimeout=5)
   install -d -m 0700 /etc/panneau
+  # Une autre adresse : l'ancienne clé du PC ne vaut plus.
+  [ "$(cat /etc/panneau/adresse 2>/dev/null)" = "$pc" ] || rm -f /etc/panneau/connus /etc/panneau/pc
+  printf '%s\n' "$pc" >/etc/panneau/adresse
   [ -f /etc/panneau/cle ] || ssh-keygen -q -t ed25519 -N "" -C panneau -f /etc/panneau/cle
   if [ ! -s /etc/panneau/connus ]; then
     # Même réseau local : la clé du PC est gardée au premier contact, puis exigée à chaque fois.
@@ -86,10 +94,11 @@ relier() {
   echo "curl -fsSL $BRUT/$2/deploy/panneau/installer-pc.sh | sudo bash -s -- --commit $2 --ligne '$ligne'"
   echo
   echo "Puis relance ici la même commande qu'à l'instant."
+  echo "(Si elle revient sans fin après une réinstallation du PC : rm /etc/panneau/connus, puis relance.)"
 }
 
 main() {
-  local commit="" compte="" enlever="" pc="" f nom
+  local commit="" compte="" enlever="" pc="" f nom appareils
   while [ $# -gt 0 ]; do
     case "$1" in
       --commit | --compte | --pc)
@@ -125,6 +134,10 @@ main() {
   [ -n "$compte" ] || compte="$(json 'd.get("User", {}).get(str(d["Self"].get("UserID")), {}).get("LoginName", "")')"
   [[ "$compte" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] ||
     die "Compte Tailscale de l'hôte introuvable (machine étiquetée ?) : relance avec --compte <ton adresse Tailscale>."
+  # Ses appareils à lui : ni une machine étiquetée, ni un Linux (les conteneurs du serveur,
+  # dont celui qui est ouvert sur Internet, sont souvent branchés sous le même compte).
+  appareils="$(json '",".join(ip for p in (d.get("Peer") or {}).values() if p.get("UserID") == d["Self"].get("UserID") and not p.get("Tags") and p.get("OS", "linux").lower() != "linux" for ip in p.get("TailscaleIPs") or [])')"
+  [[ "$appareils" =~ ^[0-9a-f.:,]+$ ]] || die "Aucun téléphone ni ordinateur trouvé sous le compte de cette machine dans Tailscale."
   [ "$(port_servi)" != autre ] || die "Le port $PORT de tailscale serve sert déjà autre chose : rien n'est installé."
 
   echo "==> Fichiers au commit $commit"
@@ -144,7 +157,7 @@ main() {
   install -m 0644 "$TRAVAIL/inter-latin.woff2" "$LIB/inter.woff2"
   install -m 0644 "$TRAVAIL/ibm-plex-mono-400.woff2" "$LIB/plex.woff2"
   install -m 0644 "$TRAVAIL/panneau-agent.service" "$TRAVAIL/panneau-web.service" "$UNITES/"
-  printf 'PANNEAU_COMPTE=%s\nPANNEAU_ORIGINE=https://%s:%s\n' "$compte" "$nom" "$PORT" >"$TRAVAIL/env"
+  printf 'PANNEAU_COMPTE=%s\nPANNEAU_ORIGINE=https://%s:%s\nPANNEAU_APPAREILS=%s\n' "$compte" "$nom" "$PORT" "$appareils" >"$TRAVAIL/env"
   install -m 0600 "$TRAVAIL/env" /etc/panneau.env
   systemctl daemon-reload
   systemctl enable panneau-agent panneau-web
@@ -153,17 +166,22 @@ main() {
   # La page répond, au bon compte seulement, et l'agent lui parle : essayé avant de publier.
   local t="http://127.0.0.1:8091/etat" ok=""
   for _ in $(seq 1 20); do
-    if curl -fsS --max-time 20 -H "Host: $nom:$PORT" -H "Tailscale-User-Login: $compte" "$t" 2>/dev/null | grep -q '"conteneurs"'; then
+    if curl -fsS --max-time 20 -H "Host: $nom:$PORT" -H "Tailscale-User-Login: $compte" -H "X-Forwarded-For: ${appareils%%,*}" "$t" 2>/dev/null |
+      grep '"conteneurs"' >/dev/null; then
       ok=oui && break
     fi
     sleep 1
   done
   [ -n "$ok" ] || die "Le panneau ne répond pas : journalctl -u panneau-agent -u panneau-web -n 50"
-  [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $nom:$PORT" "$t")" = 403 ] || die "La page répond sans compte : non publiée."
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $nom:$PORT" "$t")" != 403 ]; then
+    tailscale serve --https="$PORT" off >/dev/null 2>&1 || true
+    die "La page répond sans compte : elle n'est pas publiée."
+  fi
   tailscale serve --bg --https="$PORT" "$CIBLE" >/dev/null || die "tailscale serve a refusé (HTTPS activé dans la console Tailscale ?)."
 
   echo
-  echo "✔ Panneau installé (commit $commit), réservé à $compte."
+  echo "✔ Panneau installé (commit $commit), réservé à $compte, depuis :"
+  json '"\n".join("    " + p.get("HostName", "?") + " (" + p.get("OS", "?") + ")" for p in (d.get("Peer") or {}).values() if set(p.get("TailscaleIPs") or []) & set("'"$appareils"'".split(",")))'
   echo "  Adresse, avec Tailscale allumé : https://$nom:$PORT"
   [ -z "$pc" ] || relier "$pc" "$commit"
 }

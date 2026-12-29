@@ -3,10 +3,12 @@
 
 Elle écoute sur 127.0.0.1 ; `tailscale serve` la publie en HTTPS sur le tailnet et ajoute
 l'en-tête Tailscale-User-Login (il retire celui qu'un client enverrait). Seul le compte de Rémi
-passe : une machine étiquetée (l'atelier, le PC) n'a pas de compte, donc Claude n'entre pas.
+passe, et seulement depuis ses appareils (X-Forwarded-For, que `tailscale serve` écrit aussi) :
+une machine étiquetée (l'atelier, le PC) n'a pas de compte, et un conteneur du serveur branché
+sous le compte de Rémi n'est pas dans la liste.
 
-Réglages, posés par installer.sh : PANNEAU_COMPTE (le compte Tailscale) et PANNEAU_ORIGINE
-(https://machine.tailnet.ts.net:port).
+Réglages, posés par installer.sh : PANNEAU_COMPTE (le compte Tailscale), PANNEAU_ORIGINE
+(https://machine.tailnet.ts.net:port) et PANNEAU_APPAREILS (leurs adresses Tailscale).
 """
 import hmac
 import json
@@ -41,6 +43,7 @@ def agent(ordre):
 
 class Page(BaseHTTPRequestHandler):
     compte = origine = ""
+    appareils = frozenset()
     timeout = 15
     server_version, sys_version = "panneau", ""
 
@@ -56,12 +59,14 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(corps)
 
     def permis(self):
-        """Le bon compte, à la bonne adresse (une autre page ne peut pas se faire passer pour elle)."""
+        """Le bon compte, un de ses appareils, à la bonne adresse (contre une autre page web)."""
         recu = self.headers.get_all("Tailscale-User-Login") or []
         bon = len(recu) == 1 and hmac.compare_digest(recu[0].encode(), self.compte.encode())
+        depuis = self.headers.get_all("X-Forwarded-For") or []
+        bon = bon and len(depuis) == 1 and depuis[0].strip() in self.appareils
         if bon and "https://" + self.headers.get("Host", "") == self.origine:
             return True
-        self.rendre(403, {"erreur": "réservé au compte Tailscale de Rémi"})
+        self.rendre(403, {"erreur": "réservé aux appareils de Rémi (un appareil neuf : relancer installer.sh)"})
         return False
 
     def demander(self, ordre):
@@ -104,6 +109,7 @@ class Page(BaseHTTPRequestHandler):
 
 def main():
     Page.compte, Page.origine = os.environ["PANNEAU_COMPTE"], os.environ["PANNEAU_ORIGINE"]
+    Page.appareils = frozenset(os.environ["PANNEAU_APPAREILS"].split(","))
     if "@" not in Page.compte or not Page.origine.startswith("https://"):
         sys.exit("PANNEAU_COMPTE ou PANNEAU_ORIGINE invalide")
     ThreadingHTTPServer(("127.0.0.1", PORT), Page).serve_forever()

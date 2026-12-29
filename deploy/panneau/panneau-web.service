@@ -12,6 +12,7 @@ EnvironmentFile=/etc/panneau.env
 ExecStart=/usr/local/lib/panneau/panneau-web
 Restart=always
 RestartSec=5
+OOMScoreAdjust=-900
 MemoryMax=96M
 NoNewPrivileges=yes
 ProtectSystem=strict

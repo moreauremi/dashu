@@ -43,15 +43,17 @@ SSH = ["/usr/bin/ssh", "-F", "none", "-T", "-p", "22022", "-l", "atelier", "-i",
 RE_TRAVAIL = re.compile(r"([1-9][0-9]{0,9})-([0-9]{1,20})")
 # Une commande courte et légère ne s'affiche pas : la liste clignoterait.
 AGE_MIN, MEMOIRE_MIN = 20, 150 << 20
+# Au plus dans la réponse : l'atelier choisit combien de processus il lance.
+TRAVAUX_MAX, SESSIONS_MAX = 50, 10
 ENVELOPPES = {"bash", "sh", "bwrap", "timeout", "xargs", "env", "socat", "tail", "sleep", "flock", "apply-seccomp",
               "build-atelier"}
 TIC = os.sysconf("SC_CLK_TCK")
 
 
-def lire(chemin, defaut=""):
+def lire(chemin, defaut="", limite=1 << 20):
     try:
-        with open(chemin, encoding="utf-8", errors="replace") as f:
-            return f.read()
+        with open(chemin, "rb") as f:
+            return f.read(limite).decode("utf-8", "replace")
     except OSError:
         return defaut
 
@@ -80,7 +82,7 @@ def processus(pid):
         return None
     etat = champs(lire(f"{PROC}/{pid}/status"))
     return {
-        "pid": pid, "nom": nom, "parent": int(reste[1]), "debut": int(reste[19]),
+        "pid": pid, "nom": nom, "parent": int(reste[1]), "sid": int(reste[3]), "debut": int(reste[19]),
         # Sans les pages de fichiers partagées : la somme d'un arbre reste juste.
         "memoire": (etat.get("RssAnon", 0) + etat.get("RssShmem", 0)) * 1024,
     }
@@ -110,9 +112,27 @@ def arbre(tous, racine, sauf=()):
     return r
 
 
+COMMANDES = {}
+
+
 def commande(p):
-    morceaux = lire(f"{PROC}/{p['pid']}/cmdline").split("\0")
-    return " ".join([os.path.basename(morceaux[0])] + morceaux[1:]).strip()[:160] or p["nom"]
+    """Sa ligne de commande, lue une seule fois et à part : sur un processus figé faute de
+    mémoire, cette lecture peut ne jamais finir. En attendant, son nom."""
+    cle = (p["pid"], p["debut"])
+
+    def relever():
+        # 4 Kio au plus : un processus peut déclarer une ligne de commande de plusieurs Go.
+        morceaux = lire(f"{PROC}/{p['pid']}/cmdline", limite=4096).split("\0")
+        COMMANDES[cle] = " ".join([os.path.basename(morceaux[0])] + morceaux[1:]).strip()[:160] or p["nom"]
+
+    if cle not in COMMANDES:
+        if len(COMMANDES) > 500:
+            COMMANDES.clear()
+        COMMANDES[cle] = p["nom"]
+        fil = threading.Thread(target=relever, daemon=True)
+        fil.start()
+        fil.join(0.5)
+    return COMMANDES[cle]
 
 
 def depuis(p):
@@ -133,11 +153,28 @@ def nommer(texte):
 
 
 def est_claude(p):
-    return p["nom"] == "claude" or commande(p).split(" ")[0] == "claude"
+    if p["nom"] == "claude":
+        return True
+    try:
+        programme = os.readlink(f"{PROC}/{p['pid']}/exe")
+    except OSError:
+        return False
+    return os.path.basename(programme) == "claude" or "/claude/versions/" in programme
+
+
+def racines_claude(tous):
+    """Les sessions Claude et, pour chacune, les commandes qu'elle a lancées."""
+    claude = {n for n, p in tous.items() if est_claude(p)}
+    sessions = [tous[n] for n in sorted(claude) if tous[n]["parent"] not in claude]
+    return [(s, [p for p in tous.values() if p["parent"] == s["pid"]]) for s in sessions[:SESSIONS_MAX]]
+
+
+def identifiant(p):
+    return f"{p['pid']}-{p['debut']}"
 
 
 def decrire(tous, racine):
-    """Un travail et ses processus ; None s'il est court et léger."""
+    """Un travail, ou None s'il est court et léger."""
     groupe = arbre(tous, racine)
     memoire = sum(p["memoire"] for p in groupe)
     age = depuis(racine)
@@ -145,25 +182,28 @@ def decrire(tous, racine):
         return None
     # Le premier vrai programme, pas le shell ni le bac à sable qui l'entourent.
     utiles = [p for p in groupe if p["nom"] not in ENVELOPPES] or [racine]
-    texte = commande(min(utiles, key=lambda p: (p["debut"], p["pid"])))
-    return {"id": f"{racine['pid']}-{racine['debut']}", "nom": nommer(texte), "commande": texte,
-            "memoire": memoire, "depuis": age, "session": False}, groupe
+    return {"id": identifiant(racine), "programme": min(utiles, key=lambda p: (p["debut"], p["pid"])),
+            "memoire": memoire, "depuis": age, "session": False}
+
+
+def finir(liste):
+    """Les plus gros d'abord ; la ligne de commande n'est lue que pour ceux qu'on montre."""
+    liste = sorted(filter(None, liste), key=lambda t: -t["memoire"])[:TRAVAUX_MAX]
+    for t in liste:
+        t["commande"] = commande(t.pop("programme"))
+        t["nom"] = nommer(t["commande"])
+    return liste
 
 
 def travaux(tous):
-    """Les commandes lancées par Claude, puis ses sessions : (description, processus)."""
-    claude = {n for n, p in tous.items() if est_claude(p)}
-    sessions = [tous[n] for n in claude if tous[n]["parent"] not in claude]
-    r = []
-    for s in sessions:
-        lances = [p for p in tous.values() if p["parent"] == s["pid"]]
-        r += filter(None, (decrire(tous, racine) for racine in lances))
-        seul = arbre(tous, s, {p["pid"] for p in lances})
-        r.append(({"id": f"{s['pid']}-{s['debut']}", "nom": "Session Claude", "commande": "claude",
-                   "memoire": sum(p["memoire"] for p in seul),
-                   "depuis": depuis(s), "session": True}, arbre(tous, s)))
-    r.sort(key=lambda t: (t[0]["session"], -t[0]["memoire"]))
-    return r
+    """Les commandes lancées par Claude, puis ses sessions."""
+    lances, sessions = [], []
+    for s, enfants in racines_claude(tous):
+        lances += [decrire(tous, p) for p in enfants]
+        seul = arbre(tous, s, {p["pid"] for p in enfants})
+        sessions.append({"id": identifiant(s), "nom": "Session Claude", "commande": "claude",
+                         "memoire": sum(p["memoire"] for p in seul), "depuis": depuis(s), "session": True})
+    return finir(lances) + sessions
 
 
 # ---------- État ----------
@@ -209,7 +249,7 @@ class Mesures:
             s = subprocess.run(
                 ["/usr/sbin/lvs", "--reportformat", "json", "--units", "b", "--nosuffix",
                  "-o", "lv_name,vg_name,lv_size,data_percent", "-S", "segtype=thin-pool"],
-                capture_output=True, text=True, timeout=10, check=True).stdout
+                capture_output=True, text=True, timeout=10, check=True, env={"LC_ALL": "C"}).stdout
             for v in json.loads(s)["report"][0]["lv"]:
                 total = int(v["lv_size"])
                 r.append({"nom": v["vg_name"], "pris": int(total * float(v["data_percent"] or 0) / 100), "total": total})
@@ -239,18 +279,31 @@ class Mesures:
         usage = champs(lire(f"{base}/cpu.stat")).get("usage_usec", 0)
         coeurs = int(conf.get("cores") or os.cpu_count())
         r["cpu"] = self.part(numero, usage, int(time.monotonic() * 1e6) * coeurs)
-        r["depuis"] = max(0, int(time.time() - os.stat(base).st_ctime))
+        # L'âge du premier processus du conteneur, comme Proxmox.
+        init = [processus(int(n)) for n in lire(f"{base}/ns/init.scope/cgroup.procs").split()]
+        r["depuis"] = max([depuis(p) for p in init if p], default=None)
         return r
 
 
 MESURES = Mesures()
 
 
-def travaux_atelier():
+def atelier():
+    """Les processus du conteneur de l'atelier (introuvable : une erreur, jamais « rien en cours »)."""
     for numero, nom, _ in conteneurs():
         if nom == ATELIER:
-            return travaux(du_conteneur(numero))
-    return []
+            return du_conteneur(numero)
+    raise RuntimeError("conteneur de l'atelier introuvable")
+
+
+def racines_atelier():
+    """Ce qui peut être arrêté dans l'atelier, sans lire une seule ligne de commande."""
+    tous = atelier()
+    r = {}
+    for s, enfants in racines_claude(tous):
+        r[identifiant(s)] = s, True
+        r.update({identifiant(p): (p, False) for p in enfants})
+    return r
 
 
 def etat():
@@ -258,7 +311,7 @@ def etat():
     return {
         "heure": int(time.time()), "hote": MESURES.hote(),
         "conteneurs": [MESURES.conteneur(*c) for c in conteneurs()], "pc": pc,
-        "travaux": du_pc + [dict(t, lieu="atelier") for t, _ in travaux_atelier()],
+        "travaux": du_pc + [dict(t, lieu="atelier") for t in travaux(atelier())],
     }
 
 
@@ -269,11 +322,19 @@ class PcDistant:
 
     def __init__(self):
         self.verrou, self.lu, self.valeur = threading.Lock(), -60.0, None
+        self.un_arret = threading.Lock()
 
     def ordre(self, ordre, delai):
         adresse = lire(PC).strip()
-        s = subprocess.run([*SSH, "--", adresse, ordre], stdin=subprocess.DEVNULL, capture_output=True, timeout=delai, check=False)
-        return json.loads(s.stdout[:500_000])
+        with subprocess.Popen([*SSH, "--", adresse, ordre], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as s:
+            fin = threading.Timer(delai, s.kill)
+            fin.start()
+            try:
+                return json.loads(s.stdout.read(500_000))
+            finally:
+                fin.cancel()
+                s.kill()
 
     def relire(self):
         try:
@@ -281,12 +342,12 @@ class PcDistant:
             d = self.ordre("etat", 10)
             m = d["machine"]
             pc = {"joignable": True, **{c: int(m[c]) for c in ("fils", "memoire", "memoire_max", "depuis")},
-                  "cpu": None if m["cpu"] is None else float(m["cpu"])}
+                  "cpu": None if m["cpu"] is None else min(100.0, max(0.0, float(m["cpu"])))}
             t = [{"id": "pc-" + t["id"], "nom": str(t["nom"])[:60], "commande": str(t["commande"])[:160],
                   "memoire": int(t["memoire"]), "depuis": int(t["depuis"]), "session": False, "lieu": "pc"}
-                 for t in d["travaux"][:50] if RE_TRAVAIL.fullmatch(str(t["id"]))]
+                 for t in d["travaux"][:TRAVAUX_MAX] if RE_TRAVAIL.fullmatch(str(t["id"]))]
             self.valeur = pc, t
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        except Exception:  # éteint, ou réponse impossible à lire : même chose pour la page
             self.valeur = {"joignable": False}, []
         finally:
             self.lu = time.monotonic()
@@ -303,8 +364,9 @@ class PcDistant:
 
     def arreter(self, identifiant):
         try:
-            r = self.ordre("arreter " + identifiant, 15)
-        except (OSError, subprocess.SubprocessError, ValueError):
+            with self.un_arret:
+                r = self.ordre("arreter " + identifiant, 15)
+        except (OSError, ValueError):
             return {"erreur": "le PC ne répond pas"}
         self.lu = -60.0
         return {"ok": True} if isinstance(r, dict) and r.get("ok") is True else {"erreur": "le PC n'a pas pu l'arrêter"}
@@ -313,19 +375,24 @@ class PcDistant:
 PC_DISTANT = PcDistant()
 
 
-def travaux_build():
-    """Dans le conteneur « build » : tout ce que tourne l'utilisateur atelier, sauf cette commande."""
-    miens = {}
+def miens():
+    """Dans le conteneur « build » : les processus de l'utilisateur atelier."""
+    r = {}
     for n in filter(str.isdigit, os.listdir(PROC)):
         try:
             p = processus(int(n)) if os.stat(f"{PROC}/{n}").st_uid == os.getuid() else None
         except OSError:
             continue
         if p and not p["nom"].startswith(("sshd", "systemd", "(sd-pam")):
-            miens[p["pid"]] = p
-    racines = [p for p in miens.values() if p["parent"] not in miens]
-    r = [decrire(miens, p) for p in racines if all(q["pid"] != os.getpid() for q in arbre(miens, p))]
-    return sorted(filter(None, r), key=lambda t: -t[0]["memoire"])
+            r[p["pid"]] = p
+    return r
+
+
+def racines_build(tous=None):
+    """Tout ce qui tourne là, sauf la commande du panneau elle-même."""
+    tous = tous or miens()
+    return {identifiant(p): (p, False) for p in tous.values()
+            if p["parent"] not in tous and all(q["pid"] != os.getpid() for q in arbre(tous, p))}
 
 
 def build():
@@ -333,9 +400,11 @@ def build():
     if mots == ["etat"]:
         MESURES.hote(disques=False)
         time.sleep(0.3)
-        r = {"machine": MESURES.hote(disques=False), "travaux": [t for t, _ in travaux_build()]}
+        tous = miens()
+        r = {"machine": MESURES.hote(disques=False),
+             "travaux": finir(decrire(tous, p) for p, _ in racines_build(tous).values())}
     elif len(mots) == 2 and mots[0] == "arreter":
-        r = arreter(mots[1], travaux_build)
+        r = arreter(mots[1], miens, racines_build)
     else:
         r = {"erreur": "ordre inconnu"}
     print(json.dumps(r))
@@ -364,21 +433,44 @@ def signaler(groupe, sig):
     return vivants
 
 
-def arreter(identifiant, liste=travaux_atelier, attente=5.0):
-    if not RE_TRAVAIL.fullmatch(identifiant):
+def famille(tous, connus):
+    """Les connus encore là, leurs descendants, et ceux des sessions Unix qu'ils ont ouvertes."""
+    la = {n for n, debut in connus.items() if n in tous and tous[n]["debut"] == debut}
+    la |= {p["pid"] for p in tous.values() if p["sid"] in connus and p["debut"] >= connus[p["sid"]]}
+    return {p["pid"]: p for n in la for p in arbre(tous, tous[n])}
+
+
+def arreter(cible, relever=atelier, racines=racines_atelier, attente=5.0):
+    if not RE_TRAVAIL.fullmatch(cible):
         return {"erreur": "travail inconnu"}
-    groupe = next((g for t, g in liste() if t["id"] == identifiant), None)
-    if groupe is None:
+    racine, session = racines().get(cible, (None, False))
+    if racine is None:
         return {"ok": True, "deja": True}
-    print(f"arrêt demandé : {identifiant}, {len(groupe)} processus", file=sys.stderr)
-    signaler(groupe, signal.SIGTERM)
-    fin = time.monotonic() + attente
-    while time.monotonic() < fin and signaler(groupe, 0):
-        time.sleep(0.2)
-    signaler(groupe, signal.SIGKILL)
-    time.sleep(0.3)
-    reste = len(signaler(groupe, 0))
-    print(f"arrêt de {identifiant} : {reste} processus encore là", file=sys.stderr)
+    connus = {p["pid"]: p["debut"] for p in arbre(relever(), racine)}
+    connus[racine["pid"]] = racine["debut"]
+    print(f"arrêt demandé : {cible}, {len(connus)} processus", file=sys.stderr)
+    if session:
+        # Claude ferme proprement sa session ; ce qu'il a lancé est repris juste après.
+        fin = time.monotonic() + attente
+        signaler([racine], signal.SIGTERM)
+        while time.monotonic() < fin and signaler([racine], 0):
+            time.sleep(0.2)
+    # Figés d'abord, jusqu'à ne plus rien trouver de neuf : un processus figé n'en lance plus.
+    figes = set()
+    for _ in range(50):
+        la = famille(relever(), connus)
+        connus.update({n: p["debut"] for n, p in la.items()})
+        neufs = [p for n, p in la.items() if (n, p["debut"]) not in figes]
+        if not neufs:
+            break
+        signaler(neufs, signal.SIGSTOP)
+        figes |= {(p["pid"], p["debut"]) for p in neufs}
+    signaler(famille(relever(), connus).values(), signal.SIGKILL)
+    fin = time.monotonic() + 3
+    while (reste := famille(relever(), connus)) and time.monotonic() < fin:
+        signaler(reste.values(), signal.SIGKILL)
+        time.sleep(0.1)
+    print(f"arrêt de {cible} : {len(reste)} processus encore là", file=sys.stderr)
     return {"erreur": "le travail résiste encore, réessaie"} if reste else {"ok": True}
 
 
@@ -390,8 +482,13 @@ VERROU = threading.Lock()
 def repondre(ligne):
     mots = ligne.split()
     if mots == ["etat"]:
-        with VERROU:
+        MESURES.lire_disques()  # hors du verrou : un disque lent ne bloque pas les autres lectures
+        if not VERROU.acquire(timeout=10):
+            return {"erreur": "le serveur est trop chargé pour répondre"}
+        try:
             return etat()
+        finally:
+            VERROU.release()
     if len(mots) == 2 and mots[0] == "arreter":
         if mots[1].startswith("pc-") and RE_TRAVAIL.fullmatch(mots[1][3:]):
             return PC_DISTANT.arreter(mots[1][3:])
@@ -425,7 +522,6 @@ def main():
     os.umask(ancien)
     os.chown(SOCKET, pwd.getpwnam(UTILISATEUR).pw_uid, -1)
     s.listen(16)
-    etat()  # première lecture : la suivante donne déjà le processeur
     while True:
         c, _ = s.accept()
         threading.Thread(target=servir, args=(c,), daemon=True).start()

@@ -11,6 +11,7 @@ RuntimeDirectory=panneau
 RuntimeDirectoryMode=0755
 Restart=always
 RestartSec=5
+OOMScoreAdjust=-900
 MemoryMax=128M
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -23,7 +24,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 UMask=0077
 # lvs écrit son verrou dans /run/lock/lvm.
-ReadWritePaths=/run/lock
+ReadWritePaths=-/run/lock
 
 [Install]
 WantedBy=multi-user.target
