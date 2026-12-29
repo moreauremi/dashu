@@ -118,6 +118,7 @@ function ouvrir(reglages, crochets = {}) {
     ready: (state) => {
       p.vue = {
         state,
+        domObserver: { flush() {} },
         dispatch(recue) {
           const tr = p.live.preparer(recue);
           if (!tr) return;
