@@ -10498,6 +10498,17 @@ ol.setup-hint {
   cursor: pointer;
 }
 
+/* Inscription par le lien d'une école : le nom d'utilisateur, si on veut le choisir. */
+.choix-nom > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--cible, 44px);
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 /* Demandes par @nom : les phrases sous une ligne de la liste. */
 .msg-aide {
   margin: 0;

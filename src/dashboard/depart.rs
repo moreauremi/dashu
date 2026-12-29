@@ -92,6 +92,10 @@ pub async fn depart(state: &AppState, ctx: &Ctx) -> AppResult<Option<Depart>> {
         // Une école donne le lien ; les autres comptes ont à le chercher, et commencent par écrire.
         etapes.insert(if eleve { 0 } else { etapes.len() }, etape);
     }
+    // Un élève arrive en classe, téléphone en main : une seule chose à la fois.
+    if eleve {
+        etapes.truncate(1);
+    }
     let rappel = if agenda && !ctx.tools.is_cut("calendar") {
         Rappel::lire(state, ctx).await?.filter(|r| !r.actif)
     } else {

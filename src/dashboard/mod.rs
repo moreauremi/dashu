@@ -178,11 +178,11 @@ pub async fn rendre(
     }
     let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
     widgets.retain(|w| !hidden.contains(&w.kind.key));
-    let depart = depart::depart(&state, &ctx).await?;
+    let depart = depart::depart(state, &ctx).await?;
     let jour_seul = layout::du_telephone(&state.db, ctx.user.id, ctx.active.id)
         .await?
         .is_none();
-    let jour_d_abord = depart.is_some() && jour_seul && jour::a_un_cours(&state.db, &ctx).await?;
+    let jour_d_abord = depart.is_some() && jour_seul && jour::a_un_agenda(&state.db, &ctx).await?;
     let page = DashboardPage {
         salut: jour::salutation(&ctx.user.first_name, now),
         masked: masked_links(&ctx),

@@ -1076,9 +1076,7 @@ async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
         .await;
     let champ = between(&page.body, "<input type=\"text\" name=\"username\"", ">").unwrap();
     assert!(
-        champ.contains("value=\"\"")
-            && champ.contains(" required")
-            && !page.body.contains("xk42\""),
+        champ.contains("value=\"\"") && !page.body.contains("xk42\""),
         "{champ}"
     );
     assert!(!page.body.contains("value=\"membre"), "{}", page.body);
@@ -1332,4 +1330,41 @@ async fn le_compte_neuf_entre_dans_le_groupe_de_sa_classe() {
         1
     );
     assert!(organisations::croisements(db).await.unwrap().is_empty());
+}
+
+/// Prénom et nom suffisent : le nom d'utilisateur en vient, sans accents ni
+/// doublon, et l'Accueil ne redemande rien.
+#[tokio::test]
+async fn le_nom_d_utilisateur_vient_du_prenom_et_du_nom() {
+    let p = pilote().await;
+    for (n, attendu) in ["leo.dupre", "leo.dupre2"].into_iter().enumerate() {
+        let adresse = format!("xk{n}@ecole-a.test");
+        demander(&p.app, &p.lien_a, &adresse).await;
+        let jeton = jeton_du(attendre(&p.faux, n + 1).await.last().unwrap());
+        let mut c = p.app.client();
+        let mut champs = BONS.to_vec();
+        champs.extend([
+            ("first_name", " Léo "),
+            ("last_name", "Dupré"),
+            ("username", ""),
+        ]);
+        // Un prénom refusé ne crée rien, et la page garde le reste.
+        let long = "a".repeat(200);
+        let mut trop = champs.clone();
+        trop[3].1 = &long;
+        let refus = confirmer_brut(&mut c, &jeton, &trop).await;
+        assert_eq!(refus.status, StatusCode::BAD_REQUEST);
+        assert!(refus.body.contains("value=\"Dupré\""), "{}", refus.body);
+
+        let reponse = confirmer_brut(&mut c, &jeton, &champs).await;
+        assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+        let garde: (String, String, String) =
+            sqlx::query_as("SELECT first_name, last_name, username FROM users WHERE email = ?")
+                .bind(&adresse)
+                .fetch_one(&p.app.state.db)
+                .await
+                .unwrap();
+        assert_eq!(garde, ("Léo".into(), "Dupré".into(), attendu.into()));
+        assert!(!c.get("/").await.body.contains("id=\"profil\""));
+    }
 }

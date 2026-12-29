@@ -173,7 +173,7 @@ struct SourcePage {
 
 /// « Me prévenir 10 min avant chaque cours ». Absent sans date, en lecture seule,
 /// ou si un autre délai est déjà choisi dans Réglages › Notifications.
-pub(crate) struct Rappel {
+pub struct Rappel {
     /// Clé publique des notifications (VAPID).
     pub cle: String,
     pub actif: bool,

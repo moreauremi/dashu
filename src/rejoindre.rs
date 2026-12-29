@@ -31,6 +31,7 @@ use crate::auth::password;
 use crate::auth::session::sign_in;
 use crate::courrier::jetons::{self, Genre, Origine};
 use crate::organisations::{self, LIEN_PAR_HEURE};
+use crate::settings::profile::{clean, store_names};
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
@@ -70,6 +71,8 @@ struct ConfirmerPage<'a> {
     jeton: &'a str,
     /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
     username: &'a str,
+    prenom: &'a str,
+    nom: &'a str,
     /// Le groupe de la classe, où le compte entrera.
     groupe: Option<String>,
     error: Option<&'a str>,
@@ -292,6 +295,8 @@ pub async fn confirmer_page(
             email: &email,
             jeton: &query.t,
             username: "",
+            prenom: "",
+            nom: "",
             groupe: organisations::groupe_nom(&state.db, organisation_id).await?,
             error: None,
             partage: false,
@@ -303,7 +308,12 @@ pub async fn confirmer_page(
 pub struct ConfirmerForm {
     t: String,
     password: String,
-    /// Nom d'utilisateur : obligatoire (vide, [`crate::noms::VIDE`]), jamais proposé d'après l'adresse.
+    /// Prénom et nom, tels qu'ils s'afficheront ; vides, il faut un nom d'utilisateur.
+    #[serde(default)]
+    first_name: String,
+    #[serde(default)]
+    last_name: String,
+    /// Nom d'utilisateur : vide, il vient du prénom et du nom, jamais de l'adresse.
     #[serde(default)]
     username: String,
     /// Cases à cocher : présentes (« on ») seulement si cochées.
@@ -337,13 +347,19 @@ pub async fn confirmer(
             "Les inscriptions ne sont pas ouvertes sur ce serveur.".into(),
         ));
     }
-    let nom = crate::noms::a_la_creation_ecole(&state.db, &form.username, "", "").await?;
+    let noms = clean(&form.first_name).and_then(|p| Ok((p, clean(&form.last_name)?)));
+    let (prenom, nom_civil) = noms.clone().unwrap_or_default();
+    let nom =
+        crate::noms::a_la_creation_ecole(&state.db, &form.username, &prenom, &nom_civil).await?;
     let erreur = if form.adulte.is_none() || form.cgu.is_none() {
         Some("Coche les deux cases pour continuer.")
     } else if form.password.chars().count() < password::MIN_LENGTH {
         Some("Le mot de passe doit faire au moins 12 caractères.")
     } else {
-        nom.as_ref().err().copied()
+        noms.as_ref()
+            .err()
+            .map(String::as_str)
+            .or(nom.as_ref().err().copied())
     };
     if let Some(error) = erreur {
         // Le jeton n'est pas touché : la personne corrige et renvoie.
@@ -356,6 +372,8 @@ pub async fn confirmer(
                 email: &email,
                 jeton: &form.t,
                 username: &form.username,
+                prenom: &form.first_name,
+                nom: &form.last_name,
                 groupe: organisations::groupe_nom(&state.db, organisation_id).await?,
                 error: Some(error),
                 partage: form.partage.is_some(),
@@ -430,6 +448,8 @@ pub async fn confirmer(
                 email: &email,
                 jeton: &form.t,
                 username: &form.username,
+                prenom: &form.first_name,
+                nom: &form.last_name,
                 groupe: organisations::groupe_nom(&state.db, organisation_id).await?,
                 error: Some(crate::noms::REFUS),
                 partage: form.partage.is_some(),
@@ -447,6 +467,9 @@ pub async fn confirmer(
     crate::instance::allow(&mut *tx, &email, None).await?;
     tx.commit().await?;
 
+    if let Err(error) = store_names(&state.db, user, &prenom, &nom_civil).await {
+        tracing::warn!(?error, "nouveau compte : prénom et nom non gardés");
+    }
     organisations::entrer_dans_le_groupe(&state.db, organisation_id, user).await;
 
     tracing::info!("compte créé par le lien d'une école");

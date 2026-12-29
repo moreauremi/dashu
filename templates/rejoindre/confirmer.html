@@ -13,11 +13,20 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="t" value="{{ jeton }}">
       <p class="muted setup-hint">Adresse vérifiée : <strong>{{ email }}</strong></p>
-      <label class="field">
-        <span class="field-label">Nom d'utilisateur</span>
-        <input type="text" name="username" value="{{ username }}" required minlength="3" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus aria-describedby="username-hint">
-        <span id="username-hint" class="hint">À toi de le choisir, par exemple « mia.lune ». {{ crate::noms::AIDE }} Tes camarades t'invitent avec ce nom, sans voir ton adresse.</span>
-      </label>
+      <div class="profil-names">
+        <label class="field"><span class="field-label">Prénom</span>
+          <input type="text" name="first_name" value="{{ prenom }}" maxlength="{{ crate::settings::profile::NAME_MAX_CHARS }}" autocomplete="given-name" autofocus></label>
+        <label class="field"><span class="field-label">Nom</span>
+          <input type="text" name="last_name" value="{{ nom }}" maxlength="{{ crate::settings::profile::NAME_MAX_CHARS }}" autocomplete="family-name"></label>
+      </div>
+      <details class="choix-nom"{% if error.is_some() || !username.is_empty() %} open{% endif %}>
+        <summary>Choisir mon nom d'utilisateur</summary>
+        <label class="field">
+          <span class="field-label">Nom d'utilisateur</span>
+          <input type="text" name="username" value="{{ username }}" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">
+          <span id="username-hint" class="hint">Vide, il vient de ton prénom et de ton nom, comme « mia.lune ». {{ crate::noms::AIDE }}</span>
+        </label>
+      </details>
       <label class="field">
         <span class="field-label">Mot de passe (12 caractères au moins)</span>
         <input type="password" name="password" autocomplete="new-password" minlength="12" required>

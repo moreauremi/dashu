@@ -249,20 +249,6 @@ async fn premier(db: &SqlitePool, ctx: &Ctx, de: i64) -> AppResult<Option<Evenem
     Ok(None)
 }
 
-/// Un cours (ou un événement à une heure) aujourd'hui dans cet espace : de quoi
-/// montrer la journée avant « Pour commencer » sur le téléphone.
-pub(super) async fn a_un_cours(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
-    if ctx.tools.is_cut("calendar") {
-        return Ok(false);
-    }
-    let aujourdhui = time::paris_date(time::now());
-    let jour = (
-        time::day_start(aujourdhui),
-        time::day_start(aujourdhui + Days::new(1)),
-    );
-    Ok(!evenements(db, ctx, jour, false, 1).await?.is_empty())
-}
-
 /// La matière d'un cours : son titre sans l'enseignant ni la salle.
 fn matiere(titre: &str) -> String {
     court(ical::subject(titre))

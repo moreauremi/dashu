@@ -234,7 +234,8 @@ async fn un_compte_d_ecole_a_deux_espaces_et_ajoute_entreprise_et_le_journal_en_
     );
     assert_eq!(eleve.get("/journal").await.status, StatusCode::NOT_FOUND);
     let page = accueil(&mut eleve).await;
-    assert_eq!(etapes(&page), ["Ton compte est prêt", AGENDA, NOTE, GROUPE]);
+    // Une seule chose à la fois.
+    assert_eq!(etapes(&page), ["Ton compte est prêt", AGENDA]);
     assert!(page.contains("tes cours ou tes rendez-vous"));
     assert!(page.contains(ENTREPRISE) && page.contains("?next=/&amp;journal=1"));
     assert_eq!(page.matches("class=\"en-alternance\"").count(), 1);

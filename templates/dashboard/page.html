@@ -42,7 +42,7 @@
   {% let csrf = shell.csrf.as_str() %}
   {% include "annonces/_bandeau.html" %}
   {% include "dashboard/_invitations.html" %}
-  {#- Un cours aujourd'hui : la journée passe avant « Pour commencer » (même ordre pour l'œil et le lecteur d'écran). -#}
+  {#- Un emploi du temps : la journée, ou le prochain cours, passe avant « Pour commencer » (même ordre pour l'œil et le lecteur d'écran). -#}
   {% if jour_d_abord %}{% include "dashboard/_jour.html" %}{% endif %}
   {% include "dashboard/_depart.html" %}
 
