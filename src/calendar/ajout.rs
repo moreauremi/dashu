@@ -173,14 +173,14 @@ struct SourcePage {
 
 /// « Me prévenir 10 min avant chaque cours ». Absent sans date, en lecture seule,
 /// ou si un autre délai est déjà choisi dans Réglages › Notifications.
-struct Rappel {
+pub(crate) struct Rappel {
     /// Clé publique des notifications (VAPID).
-    cle: String,
-    actif: bool,
+    pub cle: String,
+    pub actif: bool,
 }
 
 impl Rappel {
-    async fn lire(state: &AppState, ctx: &Ctx) -> AppResult<Option<Self>> {
+    pub(crate) async fn lire(state: &AppState, ctx: &Ctx) -> AppResult<Option<Self>> {
         let minutes = crate::push::prefs(&state.db, ctx.user.id).await?.courses;
         if crate::DEMO || ctx.lecture_seule || ![0, crate::push::COURS_AVANT].contains(&minutes) {
             return Ok(None);

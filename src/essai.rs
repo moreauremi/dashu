@@ -70,6 +70,8 @@ pub fn ecriture_permise(chemin: &str) -> bool {
     const EXACT: &[&str] = &[
         "/space",
         "/visite",
+        // Une page revient à l'écran (`settings::appareils::retour`).
+        "/retour",
         // Accepter ou refuser Messages (`messagerie::accord`).
         "/messages/accord",
         "/messages/retrait",

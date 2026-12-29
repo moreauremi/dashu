@@ -179,7 +179,6 @@ async fn repetition_generale_du_pilote() {
                 ("t", &jeton),
                 ("username", &nom),
                 ("password", MDP),
-                ("password2", MDP),
                 ("adulte", "on"),
                 ("cgu", "on"),
             ],

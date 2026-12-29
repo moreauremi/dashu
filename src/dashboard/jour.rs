@@ -505,7 +505,7 @@ pub async fn page(
 
     let cours = jour.iter().filter(|e| !e.all_day && e.cours()).count();
     let autres = jour.iter().filter(|e| !e.all_day && !e.cours()).count();
-    let deja_propose = agenda && !sources && super::depart::propose_l_agenda(db, &ctx).await?;
+    let deja_propose = agenda && !sources && super::depart::propose_l_agenda(&state, &ctx).await?;
     let perso = if agenda && !sources {
         journee_dans_perso(db, &ctx).await?
     } else {

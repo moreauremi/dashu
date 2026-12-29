@@ -107,6 +107,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu organisation app <numéro> on|off   ouvre ou ferme l'app iPhone à l'école (fermée par défaut)
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
+  dashu organisation groupe <numéro> <numéro de l'espace>|off   groupe où entre tout nouveau compte de l'école
   dashu organisation messagerie <numéro> on|off   ouvre ou ferme la messagerie à l'école (fermée par défaut)
   dashu organisation lever-suspension <adresse>   suspension d'un compte déjà supprimé : la même adresse peut se réinscrire
   dashu organisation compte-admin <adresse> on|off   compte d'école tenu par un administrateur de Survol : ses signalements vont au référent

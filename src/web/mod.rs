@@ -77,6 +77,19 @@ pub fn is_fragment_request(headers: &HeaderMap) -> bool {
         && !headers.contains_key("hx-history-restore-request")
 }
 
+/// Vrai si la personne ouvre une page : lien, adresse, rechargement. Faux pour ce
+/// que la page redemande seule (minuteur, flux, image). Un navigateur sans
+/// `Sec-Fetch-Mode` compte comme avant.
+pub fn est_une_visite(parts: &axum::http::request::Parts) -> bool {
+    let headers = &parts.headers;
+    parts.method == axum::http::Method::GET
+        && !is_fragment_request(headers)
+        && (headers.contains_key("hx-request")
+            || headers
+                .get("sec-fetch-mode")
+                .is_none_or(|mode| mode == "navigate"))
+}
+
 /// Renvoie vers une page hors de l'application (connexion, liaison Microsoft).
 /// Une requête d'htmx, navigation `hx-boost` comprise, reçoit `HX-Redirect` : la
 /// page doit être chargée en entier, car sa CSP est celle du document.

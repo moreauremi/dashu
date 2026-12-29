@@ -930,7 +930,9 @@ impl FromRequestParts<AppState> for Ctx {
                 .get(axum::http::header::USER_AGENT)
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
-            crate::settings::appareils::touch(state, &id.to_string(), user.id, user_agent).await;
+            let visite = web::est_une_visite(parts);
+            crate::settings::appareils::touch(state, &id.to_string(), user.id, user_agent, visite)
+                .await;
         }
 
         Ok(Self {

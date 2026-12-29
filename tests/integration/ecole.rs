@@ -6,6 +6,7 @@ use crate::common::{ALICE, BOB, PASSWORD, TestApp};
 use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
 use axum::http::StatusCode;
 use dashu::ecole::Semaine;
+use dashu::ecole::Venus::{Environ, OuPlus};
 use dashu::organisations;
 
 const ADMIN_B: &str = "direction@ecole-b.test";
@@ -268,7 +269,7 @@ async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
         .await
         .unwrap();
     // 8 le lundi, 6 d'entre eux le dimanche : 8, arrondi à 10. La semaine
-    // d'avant, 4 : masqué. Encore avant, 12 sur 15 : le reste (3) masque. Celle
+    // d'avant, 4 : masqué. Encore avant, 12 sur 15 : un minimum. Celle
     // qui n'est pas finie n'est pas montrée.
     for (combien, jour) in [
         (8, lundi),
@@ -300,9 +301,9 @@ async fn les_actifs_par_semaine_sont_des_totaux_de_semaines_finies() {
     let semaines = dashu::ecole::actifs_par_semaine(db, a).await.unwrap();
     // Deux jours au plus : personne n'est venu trois jours.
     let attendu = [
-        ("du 14 décembre au 20 décembre", Some(10)),
+        ("du 14 décembre au 20 décembre", Some(Environ(10))),
         ("du 7 décembre au 13 décembre", None),
-        ("du 30 novembre au 6 décembre", None),
+        ("du 30 novembre au 6 décembre", Some(OuPlus(10))),
         ("du 23 novembre au 29 novembre", None),
     ]
     .map(|(dates, actifs)| Semaine {
@@ -381,10 +382,16 @@ async fn les_eleves_venus_trois_jours_se_comptent_dans_une_meme_semaine() {
     let rien = (None, None);
     assert_eq!(
         nombres(minuit - 1_800).await,
-        [(Some(5), None), rien, rien, rien]
+        [(Some(Environ(5)), None), rien, rien, rien]
     );
     // Un second passage n'écrit rien de plus.
-    let attendu = [(Some(20), Some(10)), (Some(5), None), rien, rien, rien];
+    let attendu = [
+        (Some(Environ(20)), Some(Environ(10))),
+        (Some(Environ(5)), None),
+        rien,
+        rien,
+        rien,
+    ];
     assert_eq!(nombres(minuit).await, attendu);
     assert_eq!(nombres(now).await, attendu);
 

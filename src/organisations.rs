@@ -345,6 +345,93 @@ pub async fn plafond(db: &SqlitePool, organisation_id: i64, max: i64) -> anyhow:
     Ok(())
 }
 
+/// Choisit le groupe où entre tout nouveau compte de l'école (`None` : aucun).
+/// Son propriétaire est un élève ou un enseignant : l'administrateur d'école
+/// verrait les noms de tous les inscrits, et sa page ne montre que des nombres.
+pub async fn groupe_regler(
+    db: &SqlitePool,
+    organisation_id: i64,
+    espace: Option<i64>,
+) -> anyhow::Result<()> {
+    if let Some(espace) = espace {
+        let ligne: Option<(bool, bool, bool)> = sqlx::query_as(
+            "SELECT u.organisation_id IS ?, u.org_admin,
+                    s.archived_at IS NULL AND s.deleted_at IS NULL AND s.trash_of IS NULL
+                    AND s.slug != 'perso'
+               FROM spaces s JOIN users u ON u.id = s.user_id WHERE s.id = ?",
+        )
+        .bind(organisation_id)
+        .bind(espace)
+        .fetch_optional(db)
+        .await?;
+        match ligne {
+            None | Some((false, ..)) => bail!("aucun espace n° {espace} dans cette école"),
+            Some((_, true, _)) => bail!(
+                "cet espace est à l'administrateur d'école, qui verrait le nom des inscrits : il faut celui d'un élève ou d'un enseignant"
+            ),
+            Some((.., false)) => bail!("cet espace ne peut pas recevoir la classe"),
+            Some(_) => {}
+        }
+    }
+    let fait = sqlx::query("UPDATE organisations SET groupe_id = ? WHERE id = ?")
+        .bind(espace)
+        .bind(organisation_id)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if fait == 0 {
+        bail!("aucune organisation n° {organisation_id}");
+    }
+    Ok(())
+}
+
+/// Le groupe où entre un nouveau compte de l'école : son numéro, son nom et son
+/// propriétaire. `None` s'il n'y en a pas, ou s'il n'est plus en service.
+async fn groupe(db: &SqlitePool, organisation_id: i64) -> sqlx::Result<Option<(i64, String, i64)>> {
+    sqlx::query_as(
+        "SELECT s.id, s.name, s.user_id
+           FROM organisations o JOIN spaces s ON s.id = o.groupe_id JOIN users u ON u.id = s.user_id
+          WHERE o.id = ? AND u.organisation_id = o.id AND u.org_admin = 0
+            AND u.suspended_at IS NULL AND s.archived_at IS NULL AND s.deleted_at IS NULL",
+    )
+    .bind(organisation_id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Le nom du groupe, dit avant de créer le compte.
+pub async fn groupe_nom(db: &SqlitePool, organisation_id: i64) -> sqlx::Result<Option<String>> {
+    Ok(groupe(db, organisation_id).await?.map(|(_, nom, _)| nom))
+}
+
+/// Le compte vient de naître : il entre dans le groupe annoncé, sans invitation
+/// à accepter. Un échec ne lui retire pas son compte.
+pub async fn entrer_dans_le_groupe(db: &SqlitePool, organisation_id: i64, user: i64) {
+    let entree = async {
+        let Some((espace, _, proprietaire)) = groupe(db, organisation_id).await? else {
+            return Ok(());
+        };
+        let invitation: i64 = sqlx::query_scalar(
+            "INSERT INTO space_invitations (space_id, user_id, invited_by, created_at)
+             VALUES (?, ?, ?, ?) RETURNING id",
+        )
+        .bind(espace)
+        .bind(user)
+        .bind(proprietaire)
+        .bind(crate::time::now())
+        .fetch_one(db)
+        .await?;
+        crate::spaces::accept_for(db, user, &[], invitation)
+            .await?
+            .map(|_| ())
+            .map_err(crate::web::AppError::BadRequest)
+    };
+    let fait: crate::web::AppResult<()> = entree.await;
+    if let Err(error) = fait {
+        tracing::warn!(?error, "nouveau compte : groupe de la classe non rejoint");
+    }
+}
+
 // ---------------------------------------------------------------------
 // Connexion Microsoft Entra ID (migration 0056).
 // ---------------------------------------------------------------------
@@ -498,6 +585,7 @@ const USAGE: &str = "usage :
   dashu organisation microsoft-seul <numéro> on|off
   dashu organisation annuaire <numéro> on|off
   dashu organisation messagerie <numéro> on|off
+  dashu organisation groupe <numéro> <numéro de l'espace>|off
   dashu organisation compte-admin <adresse> on|off
   dashu organisation lever-suspension <adresse>
   dashu organisation app <numéro> on|off
@@ -557,6 +645,27 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
             db.close().await;
             result?;
             format!("Plafond de l'organisation n° {id} : {max} compte(s).\n")
+        }
+        ["groupe", id, espace] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let espace = match *espace {
+                "off" => None,
+                n => Some(n.parse().context("numéro d'espace attendu, ou off")?),
+            };
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = groupe_regler(&db, id, espace).await;
+            db.close().await;
+            result?;
+            match espace {
+                Some(n) => format!(
+                    "Organisation n° {id} : tout nouveau compte entre dans l'espace n° {n}.\n"
+                ),
+                None => {
+                    format!("Organisation n° {id} : plus de groupe pour les nouveaux comptes.\n")
+                }
+            }
         }
         ["lien", "lister"] => {
             let db = crate::db::connect(&url)
@@ -944,13 +1053,9 @@ pub async fn totaux(db: &SqlitePool) -> anyhow::Result<String> {
         texte += &format!("{id} · {nom} · élèves actifs par semaine\n");
         for s in crate::ecole::actifs_par_semaine(db, id).await? {
             let nombres = match (s.actifs, s.reguliers) {
-                (Some(n), Some(r)) => {
-                    format!("au moins un jour, environ {n} ; au moins trois jours, environ {r}")
-                }
-                (Some(n), None) => {
-                    format!("au moins un jour, environ {n} ; au moins trois jours, masqué")
-                }
-                (None, _) => "masqué (moins de 5 personnes, ou presque toutes)".into(),
+                (Some(n), Some(r)) => format!("au moins un jour, {n} ; au moins trois jours, {r}"),
+                (Some(n), None) => format!("au moins un jour, {n} ; au moins trois jours, masqué"),
+                (None, _) => "masqué (moins de 5 personnes)".into(),
             };
             texte += &format!("  {} : {nombres}\n", s.dates);
         }

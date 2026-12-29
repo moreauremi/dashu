@@ -941,6 +941,8 @@ struct CreerPage<'a> {
     email: &'a str,
     /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
     username: &'a str,
+    /// Le groupe de la classe, où le compte entrera.
+    groupe: Option<String>,
     error: Option<&'a str>,
     partage: bool,
 }
@@ -982,6 +984,7 @@ pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppR
             ecole: &ecole.nom,
             email: &attente.identite.email,
             username: &username,
+            groupe: organisations::groupe_nom(&state.db, ecole.id).await?,
             error: None,
             partage: attente.partage,
         }),
@@ -1028,6 +1031,7 @@ pub async fn creer(
                 ecole: &ecole.nom,
                 email: &attente.identite.email,
                 username: &form.username,
+                groupe: organisations::groupe_nom(&state.db, ecole.id).await?,
                 error: Some(error),
                 partage: form.partage.is_some(),
             }),
@@ -1105,6 +1109,7 @@ pub async fn creer(
                 ecole: &ecole.nom,
                 email,
                 username: &form.username,
+                groupe: organisations::groupe_nom(&state.db, ecole.id).await?,
                 error: Some(crate::noms::REFUS),
                 partage: form.partage.is_some(),
             }),
@@ -1120,6 +1125,7 @@ pub async fn creer(
     .await?;
     crate::instance::allow(&mut *tx, email, None).await?;
     tx.commit().await?;
+    organisations::entrer_dans_le_groupe(&state.db, ecole.id, user).await;
     session.remove::<Attente>(ATTENTE).await?;
     let ProfilRecu { prenom, nom, photo } = attente.profil;
     if let Err(error) =

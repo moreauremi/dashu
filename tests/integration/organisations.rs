@@ -921,6 +921,54 @@ async fn from_env_refuse_s_il_existe_des_comptes_d_ecole() {
     );
 }
 
+/// Un jour d'activité est une visite : ce que la page redemande seule n'en est
+/// pas une, même quand c'est la première requête de la journée.
+#[tokio::test]
+async fn une_page_ouverte_toute_seule_ne_compte_pas_comme_une_visite() {
+    let (app, _, _) = deux_ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let id = app.user_id(A1).await;
+    let vider = format!("DELETE FROM activite_jour WHERE user_id = {id}");
+    let compte = format!("SELECT count(*) FROM activite_jour WHERE user_id = {id}");
+    sqlx::query(&vider).execute(&app.state.db).await.unwrap();
+    app.state.devices_seen.lock().unwrap().clear();
+
+    a1.with_header("sec-fetch-mode", "cors").get("/").await;
+    a1.with_header("hx-request", "true").get("/").await;
+    a1.with_header("sec-fetch-mode", "no-cors").get("/").await;
+    assert_eq!(count(&app, &compte).await, 0);
+    // La session, elle, est notée : l'appareil a bien servi.
+    assert_eq!(
+        count(
+            &app,
+            &format!("SELECT count(*) FROM user_sessions WHERE user_id = {id}")
+        )
+        .await,
+        1
+    );
+    // La personne ouvre une page, dans les cinq minutes qui suivent.
+    a1.with_header("sec-fetch-mode", "navigate").get("/").await;
+    assert_eq!(count(&app, &compte).await, 1);
+
+    // Un lien suivi par htmx, puis une page qui revient à l'écran.
+    for lien in [true, false] {
+        sqlx::query(&vider).execute(&app.state.db).await.unwrap();
+        app.state.devices_seen.lock().unwrap().clear();
+        if lien {
+            a1.with_header("hx-request", "true")
+                .with_header("hx-boosted", "true")
+                .with_header("sec-fetch-mode", "cors")
+                .get("/notes")
+                .await;
+        } else {
+            let retour = a1.post("/retour", &[]).await;
+            assert_eq!(retour.status, StatusCode::NO_CONTENT);
+        }
+        assert_eq!(count(&app, &compte).await, 1, "lien : {lien}");
+    }
+    app.client().post("/retour", &[]).await;
+}
+
 #[tokio::test]
 async fn jours_d_activite_notes_et_purges() {
     let (app, _, _) = deux_ecoles().await;

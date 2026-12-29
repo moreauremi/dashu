@@ -45,14 +45,59 @@ pub fn masquer(n: i64, cohorte: i64) -> Option<i64> {
     Some((n + PAS / 2) / PAS * PAS)
 }
 
+/// Un total d'élèves venus, tel qu'il se montre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Venus {
+    /// Arrondi à [`PAS`].
+    Environ(i64),
+    /// Presque tous : un minimum, qui vaut pour [`COHORTE_MINIMUM`] nombres
+    /// possibles. Il ne dit ni combien manquent, ni si quelqu'un manque.
+    OuPlus(i64),
+}
+
+impl std::fmt::Display for Venus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Environ(n) => write!(f, "environ {n}"),
+            Self::OuPlus(n) => write!(f, "{n} ou plus"),
+        }
+    }
+}
+
+impl Venus {
+    fn lire(n: Option<i64>, ou_plus: bool) -> Option<Self> {
+        n.map(if ou_plus { Self::OuPlus } else { Self::Environ })
+    }
+
+    /// Ce que garde la base : le nombre, et s'il est un minimum.
+    fn ecrire(venus: Option<Self>) -> (Option<i64>, bool) {
+        match venus {
+            Some(Self::Environ(n)) => (Some(n), false),
+            Some(Self::OuPlus(n)) => (Some(n), true),
+            None => (None, false),
+        }
+    }
+}
+
+/// `n` élèves venus parmi `cohorte` : comme [`masquer`], mais un succès se voit.
+/// Quand moins de [`COHORTE_MINIMUM`] élèves manquent, un minimum, le même qu'il
+/// en manque quatre ou aucun.
+fn venus(n: i64, cohorte: i64) -> Option<Venus> {
+    if let Some(n) = masquer(n, cohorte) {
+        return Some(Venus::Environ(n));
+    }
+    let presque_tous = cohorte - COHORTE_MINIMUM + 1;
+    let minimum = presque_tous / PAS * PAS;
+    (n >= presque_tous && minimum >= COHORTE_MINIMUM).then_some(Venus::OuPlus(minimum))
+}
+
 /// Les élèves venus au moins un jour et, parmi eux, ceux venus au moins
 /// [`JOURS_REGULIERS`] jours. Le second nombre se masque dans le premier : leur
-/// écart, qui se lit quand les deux sont montrés, ne porte jamais sur moins de
-/// [`COHORTE_MINIMUM`] élèves. Sans le premier, pas de second : il dirait
-/// lequel des deux motifs a caché le premier.
-fn masquer_les_deux(actifs: i64, reguliers: i64, eleves: i64) -> (Option<i64>, Option<i64>) {
-    let montre = masquer(actifs, eleves);
-    (montre, montre.and_then(|_| masquer(reguliers, actifs)))
+/// écart ne désigne jamais un groupe de moins de [`COHORTE_MINIMUM`] élèves.
+/// Sans le premier, pas de second.
+fn venus_les_deux(actifs: i64, reguliers: i64, eleves: i64) -> (Option<Venus>, Option<Venus>) {
+    let montre = venus(actifs, eleves);
+    (montre, montre.and_then(|_| venus(reguliers, actifs)))
 }
 
 /// Une semaine finie, telle qu'elle se montre.
@@ -61,9 +106,9 @@ pub struct Semaine {
     /// « du 14 décembre au 20 décembre ».
     pub dates: String,
     /// Élèves venus au moins un jour.
-    pub actifs: Option<i64>,
+    pub actifs: Option<Venus>,
     /// Élèves venus au moins [`JOURS_REGULIERS`] jours.
-    pub reguliers: Option<i64>,
+    pub reguliers: Option<Venus>,
     /// Élèves sans activité depuis [`INACTIF_JOURS`] jours à la fin de la semaine.
     pub inactifs: Option<i64>,
     /// Élèves dont le compte est relié à Microsoft.
@@ -117,11 +162,14 @@ pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()>
             .bind(INACTIF_JOURS)
             .fetch_one(db)
             .await?;
-            let (actifs, reguliers) = masquer_les_deux(actifs, reguliers, eleves);
+            let (actifs, reguliers) = venus_les_deux(actifs, reguliers, eleves);
+            let (actifs, actifs_ou_plus) = Venus::ecrire(actifs);
+            let (reguliers, reguliers_ou_plus) = Venus::ecrire(reguliers);
             sqlx::query(
                 "INSERT OR IGNORE INTO semaines_ecole
-                     (organisation_id, lundi, actifs, reguliers, inactifs, microsoft)
-                 VALUES (?, ?, ?, ?, ?, ?)",
+                     (organisation_id, lundi, actifs, reguliers, inactifs, microsoft,
+                      actifs_ou_plus, reguliers_ou_plus)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(ecole)
             .bind(debut)
@@ -129,6 +177,8 @@ pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()>
             .bind(reguliers)
             .bind(masquer(inactifs, anciens))
             .bind(masquer(microsoft, eleves))
+            .bind(actifs_ou_plus)
+            .bind(reguliers_ou_plus)
             .execute(db)
             .await?;
         }
@@ -145,9 +195,18 @@ pub async fn figer_semaines(db: &sqlx::SqlitePool, now: i64) -> sqlx::Result<()>
 /// Les semaines figées d'une école, la plus récente d'abord. La semaine en cours
 /// n'y est pas : relue chaque jour, elle dirait qui vient d'ouvrir Survol.
 pub async fn actifs_par_semaine(db: &sqlx::SqlitePool, ecole: i64) -> sqlx::Result<Vec<Semaine>> {
-    type Ligne = (i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+    type Ligne = (
+        i64,
+        Option<i64>,
+        bool,
+        Option<i64>,
+        bool,
+        Option<i64>,
+        Option<i64>,
+    );
     let lignes: Vec<Ligne> = sqlx::query_as(
-        "SELECT lundi, actifs, reguliers, inactifs, microsoft FROM semaines_ecole
+        "SELECT lundi, actifs, actifs_ou_plus, reguliers, reguliers_ou_plus, inactifs, microsoft
+           FROM semaines_ecole
           WHERE organisation_id = ? ORDER BY lundi DESC",
     )
     .bind(ecole)
@@ -156,13 +215,17 @@ pub async fn actifs_par_semaine(db: &sqlx::SqlitePool, ecole: i64) -> sqlx::Resu
     let date = |jour: i64| crate::time::day_month(crate::time::paris_date(jour * 86_400));
     Ok(lignes
         .into_iter()
-        .map(|(lundi, actifs, reguliers, inactifs, microsoft)| Semaine {
-            dates: format!("du {} au {}", date(lundi), date(lundi + 6)),
-            actifs,
-            reguliers,
-            inactifs,
-            microsoft,
-        })
+        .map(
+            |(lundi, actifs, actifs_plus, reguliers, reguliers_plus, inactifs, microsoft)| {
+                Semaine {
+                    dates: format!("du {} au {}", date(lundi), date(lundi + 6)),
+                    actifs: Venus::lire(actifs, actifs_plus),
+                    reguliers: Venus::lire(reguliers, reguliers_plus),
+                    inactifs,
+                    microsoft,
+                }
+            },
+        )
         .collect())
 }
 
@@ -241,38 +304,46 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
 
 #[cfg(test)]
 mod tests {
-    use super::{masquer, masquer_les_deux};
+    use super::Venus::{Environ, OuPlus};
+    use super::{masquer, venus, venus_les_deux};
 
     #[test]
     fn les_deux_nombres_d_une_semaine_ne_designent_pas_un_petit_groupe() {
         for (actifs, reguliers, attendu) in [
-            (20, 0, (Some(20), None)),
-            (20, 4, (Some(20), None)),
-            (20, 5, (Some(20), Some(5))),
-            (20, 7, (Some(20), Some(5))),
-            (20, 8, (Some(20), Some(10))),
+            (20, 0, (Some(Environ(20)), None)),
+            (20, 4, (Some(Environ(20)), None)),
+            (20, 5, (Some(Environ(20)), Some(Environ(5)))),
+            (20, 7, (Some(Environ(20)), Some(Environ(5)))),
+            (20, 8, (Some(Environ(20)), Some(Environ(10)))),
             // Écart de 5, puis de 4 et de 0.
-            (20, 15, (Some(20), Some(15))),
-            (20, 16, (Some(20), None)),
-            (20, 20, (Some(20), None)),
-            // Le premier est caché (4 venus, ou 4 jamais venus) : le second aussi.
+            (20, 15, (Some(Environ(20)), Some(Environ(15)))),
+            (20, 16, (Some(Environ(20)), Some(OuPlus(15)))),
+            (20, 20, (Some(Environ(20)), Some(OuPlus(15)))),
+            // 4 venus : rien. 4 jamais venus, ou aucun : le même minimum.
             (4, 4, (None, None)),
-            (36, 20, (None, None)),
+            (36, 20, (Some(OuPlus(35)), Some(Environ(20)))),
+            (40, 40, (Some(OuPlus(35)), Some(OuPlus(35)))),
         ] {
             assert_eq!(
-                masquer_les_deux(actifs, reguliers, 40),
+                venus_les_deux(actifs, reguliers, 40),
                 attendu,
                 "{reguliers} sur {actifs}"
             );
         }
-        // Tous les cas d'une promotion : montrés ensemble, aucun groupe sous 5,
-        // et deux nombres arrondis qui ne se confondent jamais.
-        for actifs in 0..=40 {
-            for reguliers in 0..=actifs {
-                if let (Some(a), Some(r)) = masquer_les_deux(actifs, reguliers, 40) {
-                    let groupes = [40 - actifs, actifs - reguliers, reguliers];
-                    assert!(groupes.iter().all(|n| *n >= 5), "{groupes:?}");
-                    assert!(a - r >= 5, "{a} et {r}");
+        // Toutes les promotions : un arrondi laisse 5 élèves de chaque côté, et
+        // un minimum vaut pour 5 nombres possibles, sans jamais mentir.
+        for cohorte in 0..=60 {
+            for n in 0..=cohorte {
+                match venus(n, cohorte) {
+                    Some(Environ(_)) => assert!(n >= 5 && cohorte - n >= 5),
+                    Some(OuPlus(m)) => {
+                        assert!(m >= 5 && m <= n, "{n} sur {cohorte} : {m}");
+                        let pareils = (0..=cohorte)
+                            .filter(|k| venus(*k, cohorte) == Some(OuPlus(m)))
+                            .count();
+                        assert_eq!(pareils, 5, "{n} sur {cohorte}");
+                    }
+                    None => assert!(n < 5 || cohorte < 9, "{n} sur {cohorte}"),
                 }
             }
         }

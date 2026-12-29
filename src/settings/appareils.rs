@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::response::Response;
 use tower_sessions::Session;
 
@@ -38,14 +39,16 @@ const SEEN_EVERY: i64 = 300;
 const SEEN_MAX: usize = 10_000;
 const BACK: &str = "/settings/compte";
 
-/// Dernière note de chaque session, en processus : quand, et l'empreinte
-/// du User-Agent noté.
-pub type Seen = Arc<Mutex<HashMap<String, (i64, u64)>>>;
+/// Dernière note de chaque session, en processus : quand, l'empreinte du
+/// User-Agent noté, et le dernier jour compté comme une visite.
+pub type Seen = Arc<Mutex<HashMap<String, (i64, u64, Option<i64>)>>>;
 
 /// Note la session de cette requête. Une erreur n'empêche pas la page : elle
-/// est seulement journalisée.
-pub async fn touch(state: &AppState, session_id: &str, user: i64, user_agent: &str) {
+/// est seulement journalisée. `visite` : la personne ouvre une page
+/// (`web::est_une_visite`) ; le reste ne compte pas comme un jour d'activité.
+pub async fn touch(state: &AppState, session_id: &str, user: i64, user_agent: &str, visite: bool) {
     let now = time::now();
+    let jour = now / 86_400;
     let user_agent: String = user_agent.chars().take(300).collect();
     let print = {
         use std::hash::{Hash, Hasher};
@@ -53,20 +56,35 @@ pub async fn touch(state: &AppState, session_id: &str, user: i64, user_agent: &s
         user_agent.hash(&mut hasher);
         hasher.finish()
     };
-    {
+    let (session_due, jour_du) = {
         let Ok(mut seen) = state.devices_seen.lock() else {
             return;
         };
-        if seen
-            .get(session_id)
-            .is_some_and(|(last, ua)| now - last < SEEN_EVERY && *ua == print)
-        {
+        let avant = seen.get(session_id).copied();
+        let recente = avant.filter(|(last, ua, _)| now - last < SEEN_EVERY && *ua == print);
+        let compte = avant.and_then(|(.., compte)| compte);
+        let jour_du = visite && compte != Some(jour);
+        if recente.is_some() && !jour_du {
             return;
         }
         if seen.len() >= SEEN_MAX {
             seen.clear();
         }
-        seen.insert(session_id.to_string(), (now, print));
+        seen.insert(
+            session_id.to_string(),
+            (
+                recente.map_or(now, |(last, ..)| last),
+                print,
+                if jour_du { Some(jour) } else { compte },
+            ),
+        );
+        (recente.is_none(), jour_du)
+    };
+    if jour_du {
+        noter_jour(state, user, now).await;
+    }
+    if !session_due {
+        return;
     }
     let result = sqlx::query!(
         "INSERT INTO user_sessions (session_id, user_id, created_at, last_seen_at, user_agent)
@@ -83,12 +101,17 @@ pub async fn touch(state: &AppState, session_id: &str, user: i64, user_agent: &s
     if let Err(error) = result {
         tracing::warn!("appareils : session non notée ({error})");
     }
-    noter_jour(state, user, now).await;
 }
 
-/// Jour d'activité du compte (indicateurs du pilote) : une ligne par jour, au
-/// même rythme que la session (ou que les jetons de l'app iPhone), sans rien de
-/// ce qu'il fait.
+/// `POST /retour` : la page, restée ouverte, revient à l'écran un autre jour
+/// (app.js). C'est une visite, sans page à charger.
+pub async fn retour(ctx: Ctx, State(state): State<AppState>) -> StatusCode {
+    noter_jour(&state, ctx.user.id, time::now()).await;
+    StatusCode::NO_CONTENT
+}
+
+/// Jour d'activité du compte (indicateurs du pilote) : une ligne par jour où la
+/// personne a ouvert Survol (ou l'app iPhone), sans rien de ce qu'elle fait.
 pub(crate) async fn noter_jour(state: &AppState, user: i64, now: i64) {
     let jour = now / 86_400;
     let result = sqlx::query!(

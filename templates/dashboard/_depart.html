@@ -27,6 +27,9 @@
       </li>
       {% endfor %}
     </ol>
+    {% if let Some(r) = d.rappel %}
+    <div class="depart-rappel">{% include "_rappel.html" %}</div>
+    {% endif %}
     {#- Alternance : une seule ligne, selon ce qui manque. -#}
     {% if d.entreprise %}
     {% let entreprise_next = "/" %}

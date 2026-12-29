@@ -10717,6 +10717,16 @@ ol.setup-hint {
   border-top: 1px solid var(--border);
 }
 
+/* Rien à montrer sur cet appareil (app.js) : pas de ligne vide. */
+.depart-rappel:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.depart-rappel {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
 .depart-n {
   display: inline-grid;
   flex: none;

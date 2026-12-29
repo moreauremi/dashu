@@ -49,14 +49,14 @@
       <ul class="ecole-liens" role="list">
         {% for s in semaines %}
         <li>
-          <strong>{% if let Some(n) = s.actifs %}Au moins un jour&nbsp;: environ {{ n }}{% else %}Pas montré{% endif %}</strong>
-          {% if s.actifs.is_some() %}<strong>Au moins trois jours&nbsp;: {% if let Some(n) = s.reguliers %}environ {{ n }}{% else %}pas montré{% endif %}</strong>{% endif %}
+          <strong>{% if let Some(n) = s.actifs %}Au moins un jour&nbsp;: {{ n }}{% else %}Pas montré{% endif %}</strong>
+          {% if s.actifs.is_some() %}<strong>Au moins trois jours&nbsp;: {% if let Some(n) = s.reguliers %}{{ n }}{% else %}pas montré{% endif %}</strong>{% endif %}
           <span class="muted">Semaine {{ s.dates }}</span>
         </li>
         {% endfor %}
       </ul>
       {% endif %}
-      <p class="hint">Les élèves venus au moins un jour dans la semaine, et au moins trois jours. Semaines finies seulement, avec les mêmes règles que plus haut. Le second nombre est aussi caché quand moins de 5 élèves le séparent du premier.</p>
+      <p class="hint">Les élèves venus au moins un jour dans la semaine, et au moins trois jours. Semaines finies seulement, avec les mêmes règles que plus haut. Quand presque tous les élèves sont venus, la page donne un minimum, comme «&nbsp;35 ou plus&nbsp;» : il ne dit pas s'il en manque, ni combien. Le second nombre se compare au premier de la même façon.</p>
     </div>
   </section>
 

@@ -70,6 +70,8 @@ struct ConfirmerPage<'a> {
     jeton: &'a str,
     /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
     username: &'a str,
+    /// Le groupe de la classe, où le compte entrera.
+    groupe: Option<String>,
     error: Option<&'a str>,
     partage: bool,
 }
@@ -276,7 +278,7 @@ pub async fn confirmer_page(
     session: Session,
     Query(query): Query<JetonQuery>,
 ) -> AppResult<Response> {
-    let (email, _, ecole) = match jeton_valable(&state, &query.t, time::now()).await {
+    let (email, organisation_id, ecole) = match jeton_valable(&state, &query.t, time::now()).await {
         Err(AppError::NotFound) => return lien_mort(&state, &session).await,
         autre => autre?,
     };
@@ -290,6 +292,7 @@ pub async fn confirmer_page(
             email: &email,
             jeton: &query.t,
             username: "",
+            groupe: organisations::groupe_nom(&state.db, organisation_id).await?,
             error: None,
             partage: false,
         }),
@@ -300,7 +303,6 @@ pub async fn confirmer_page(
 pub struct ConfirmerForm {
     t: String,
     password: String,
-    password2: String,
     /// Nom d'utilisateur : obligatoire (vide, [`crate::noms::VIDE`]), jamais proposé d'après l'adresse.
     #[serde(default)]
     username: String,
@@ -340,8 +342,6 @@ pub async fn confirmer(
         Some("Coche les deux cases pour continuer.")
     } else if form.password.chars().count() < password::MIN_LENGTH {
         Some("Le mot de passe doit faire au moins 12 caractères.")
-    } else if form.password != form.password2 {
-        Some("Les deux mots de passe ne correspondent pas.")
     } else {
         nom.as_ref().err().copied()
     };
@@ -356,6 +356,7 @@ pub async fn confirmer(
                 email: &email,
                 jeton: &form.t,
                 username: &form.username,
+                groupe: organisations::groupe_nom(&state.db, organisation_id).await?,
                 error: Some(error),
                 partage: form.partage.is_some(),
             }),
@@ -429,6 +430,7 @@ pub async fn confirmer(
                 email: &email,
                 jeton: &form.t,
                 username: &form.username,
+                groupe: organisations::groupe_nom(&state.db, organisation_id).await?,
                 error: Some(crate::noms::REFUS),
                 partage: form.partage.is_some(),
             }),
@@ -444,6 +446,8 @@ pub async fn confirmer(
     .await?;
     crate::instance::allow(&mut *tx, &email, None).await?;
     tx.commit().await?;
+
+    organisations::entrer_dans_le_groupe(&state.db, organisation_id, user).await;
 
     tracing::info!("compte créé par le lien d'une école");
     sign_in(&state, &session, user, form.partage.is_some()).await?;

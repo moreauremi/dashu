@@ -17,6 +17,7 @@
         <input type="text" name="username" value="{{ username }}" required minlength="3" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">
         <span id="username-hint" class="hint">{% if username.is_empty() %}À toi de le choisir, par exemple « mia.lune ». {% endif %}{{ crate::noms::AIDE }} Tes camarades t'invitent avec ce nom, sans voir ton adresse.</span>
       </label>
+      {% include "_groupe_info.html" %}
       {% include "_annuaire_info.html" %}
       <label class="check-row"><input type="checkbox" name="adulte" required><span>J'ai 18 ans ou plus</span></label>
       <label class="check-row"><input type="checkbox" name="cgu" required><span>J'ai lu la <a href="/confidentialite#ecole">note d'information</a> et j'accepte les <a href="/cgu">CGU de Survol</a></span></label>

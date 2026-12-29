@@ -1037,6 +1037,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/settings/rail", post(settings::profile::set_rail))
         .route("/visite", post(settings::profile::visite_vue))
+        .route("/retour", post(settings::appareils::retour))
         .route("/profil/premiere", post(profil::premiere))
         .route("/ecole", get(ecole::page))
         .route("/inviter", get(parrainage::page).post(parrainage::inviter))

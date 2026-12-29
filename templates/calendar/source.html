@@ -54,12 +54,7 @@
     {% if let Some(e) = erreur %}<p class="hint status-warn">{{ crate::assets::icon("alert")|safe }}{{ e }}</p>{% endif %}
     <div><a class="btn btn-primary" href="{{ agenda_href }}">Voir mon agenda</a></div>
     {% if let Some(r) = rappel %}
-    {#- app.js (« Rappel avant un cours ») montre l'interrupteur là où il marche ; dans Safari sur iPhone, la phrase. -#}
-    <div class="edt-rappel" data-rappel data-key="{{ r.cle }}" data-actif="{{ r.actif }}" hidden>
-      <label class="switch-row"><input class="switch" type="checkbox" role="switch" autocomplete="off"><span>Me prévenir {{ crate::push::COURS_AVANT }} min avant chaque cours</span></label>
-      <p class="hint" data-rappel-etat role="status"></p>
-    </div>
-    <p class="hint" data-rappel-iphone hidden>Pour être prévenu sur iPhone, mets Survol sur ton écran d'accueil : Partager, puis «&nbsp;Sur l'écran d'accueil&nbsp;».</p>
+    {% include "_rappel.html" %}
     {% endif %}
     {% if let Some(g) = partage %}
     <p>Partagé avec « {{ g }} » : tous ses membres ont ces dates.</p>

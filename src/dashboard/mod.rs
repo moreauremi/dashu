@@ -178,7 +178,7 @@ pub async fn rendre(
     }
     let mut widgets = reglee.unwrap_or_else(layout::par_defaut);
     widgets.retain(|w| !hidden.contains(&w.kind.key));
-    let depart = depart::depart(&state.db, &ctx).await?;
+    let depart = depart::depart(&state, &ctx).await?;
     let jour_seul = layout::du_telephone(&state.db, ctx.user.id, ctx.active.id)
         .await?
         .is_none();

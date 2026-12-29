@@ -457,7 +457,7 @@ pub(super) async fn fragment(
         },
         vide: maintenant.is_none()
             && agenda
-            && (j.sources || !depart::propose_l_agenda(db, ctx).await?),
+            && (j.sources || !depart::propose_l_agenda(state, ctx).await?),
         maintenant,
         perso: if agenda && !j.sources {
             super::journee_dans_perso(db, ctx).await?

@@ -88,8 +88,18 @@ async fn chaque_etape_disparait_une_fois_faite() {
     let page = accueil(&mut alice).await;
     assert_eq!(etapes(&page), ["Ton compte est prêt", GROUPE]);
 
-    // Tout est fait : le bloc part, sans que personne l'ait fermé.
+    // Des cours, aucun rappel : le bloc reste pour le proposer, éteint.
     inviter_bob(&app).await;
+    let page = accueil(&mut alice).await;
+    assert_eq!(etapes(&page), ["Ton compte est prêt"]);
+    assert!(page.contains("data-rappel data-key=") && page.contains("data-actif=\"false\""));
+
+    // Tout est fait : le bloc part, sans que personne l'ait fermé.
+    sqlx::query("UPDATE users SET remind_courses = 10 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     assert!(!accueil(&mut alice).await.contains(BLOC));
     assert_eq!(vue_le(&app, ALICE).await, None);
 }

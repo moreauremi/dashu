@@ -14,13 +14,8 @@ use crate::common::{ALICE, Client, TestApp, TestResponse, between};
 const MDP: &str = "un mot de passe assez long";
 const ADMIN_A: &str = "direction@ecole-a.test";
 const ADMIN_B: &str = "direction@ecole-b.test";
-/// Mot de passe, confirmation et cases cochées.
-const BONS: [(&str, &str); 4] = [
-    ("password", MDP),
-    ("password2", MDP),
-    ("adulte", "on"),
-    ("cgu", "on"),
-];
+/// Mot de passe et cases cochées.
+const BONS: [(&str, &str); 3] = [("password", MDP), ("adulte", "on"), ("cgu", "on")];
 
 struct Pilote {
     app: TestApp,
@@ -210,22 +205,11 @@ async fn inscription_complete_par_le_faux_smtp() {
         0
     );
 
-    // Cases non cochées, mot de passe court ou différent : rien n'est écrit
+    // Cases non cochées, mot de passe court : rien n'est écrit
     // et le jeton reste valable.
-    let mauvais: [&[(&str, &str)]; 3] = [
-        &[("password", MDP), ("password2", MDP), ("adulte", "on")],
-        &[
-            ("password", "onzecarac11"),
-            ("password2", "onzecarac11"),
-            ("adulte", "on"),
-            ("cgu", "on"),
-        ],
-        &[
-            ("password", MDP),
-            ("password2", "un autre mot de passe"),
-            ("adulte", "on"),
-            ("cgu", "on"),
-        ],
+    let mauvais: [&[(&str, &str)]; 2] = [
+        &[("password", MDP), ("adulte", "on")],
+        &[("password", "onzecarac11"), ("adulte", "on"), ("cgu", "on")],
     ];
     for champs in mauvais {
         let refus = confirmer(&mut c, &jeton, champs).await;
@@ -473,7 +457,6 @@ async fn un_jeton_ne_sert_qu_une_fois() {
                 ("_csrf", csrf.as_str()),
                 ("t", jeton.as_str()),
                 ("password", MDP),
-                ("password2", MDP),
                 ("adulte", "on"),
                 ("cgu", "on"),
             ],
@@ -1124,8 +1107,7 @@ async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
     assert!(reponse.body.contains(&vide));
     // Une erreur garde ce qui a été tapé.
     let champs = [
-        ("password", MDP),
-        ("password2", "autre mot de passe"),
+        ("password", "trop court"),
         ("adulte", "on"),
         ("cgu", "on"),
         ("username", "Mia.Lune"),
@@ -1222,4 +1204,132 @@ async fn l_inscription_sur_un_ordinateur_partage() {
     let reponse = confirmer(&mut c, &jeton, &champs).await;
     assert_eq!(reponse.location(), "/", "{}", reponse.body);
     crate::ordinateur_partage::verifier(&p.app, &c, &reponse, true).await;
+}
+
+/// Le compte neuf est dans le groupe de sa classe, avec son emploi du temps,
+/// sans lien à coller ni invitation à accepter.
+#[tokio::test]
+async fn le_compte_neuf_entre_dans_le_groupe_de_sa_classe() {
+    let p = pilote().await;
+    let db = &p.app.state.db;
+    let camille = async |adresse: &str, deja: usize| {
+        let mut c = p.app.client();
+        demander(&p.app, &p.lien_a, adresse).await;
+        let recus = attendre(&p.faux, deja + 1).await;
+        let jeton = jeton_du(recus.last().unwrap());
+        let page = c.get(&format!("/inscription/confirmer?t={jeton}")).await;
+        (c, jeton, page.body)
+    };
+    // Une déléguée, inscrite avant que le groupe existe.
+    let (mut deleguee, jeton, page) = camille("deleguee@ecole-a.test", 0).await;
+    assert!(!page.contains("Tu entres aussi"));
+    confirmer(&mut deleguee, &jeton, &BONS).await;
+    let numero = p.app.user_id("deleguee@ecole-a.test").await;
+    let groupe: i64 = sqlx::query_scalar(
+        "INSERT INTO spaces (user_id, slug, name, position) VALUES (?, 'b3', 'B3 Dev', 9) RETURNING id",
+    )
+    .bind(numero)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at, partagee)
+         VALUES (?, ?, 'Cours', 'https://exemple.test/a.ics', 0, 1)",
+    )
+    .bind(numero)
+    .bind(groupe)
+    .execute(db)
+    .await
+    .unwrap();
+
+    // Refusés : une autre école, l'administrateur d'école, Perso, un inconnu.
+    let espace = async |adresse: &str, slug: &str| -> i64 {
+        sqlx::query_scalar(
+            "SELECT s.id FROM spaces s JOIN users u ON u.id = s.user_id WHERE u.email = ? AND s.slug = ?",
+        )
+        .bind(adresse)
+        .bind(slug)
+        .fetch_one(db)
+        .await
+        .unwrap()
+    };
+    let autre: i64 = sqlx::query_scalar("SELECT id FROM organisations WHERE id != ? LIMIT 1")
+        .bind(p.a)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert!(
+        organisations::groupe_regler(db, autre, Some(groupe))
+            .await
+            .is_err()
+    );
+    let a_l_admin: i64 = sqlx::query_scalar(
+        "INSERT INTO spaces (user_id, slug, name, position) SELECT id, 'adm', 'Admin', 9 FROM users WHERE email = ? RETURNING id",
+    )
+    .bind(ADMIN_A)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let perso = espace("deleguee@ecole-a.test", "perso").await;
+    for refuse in [a_l_admin, perso, 987_654] {
+        assert!(
+            organisations::groupe_regler(db, p.a, Some(refuse))
+                .await
+                .is_err(),
+            "{refuse}"
+        );
+    }
+    let (ok, _, err) = p.app.run_binary(&[
+        "organisation",
+        "groupe",
+        &p.a.to_string(),
+        &groupe.to_string(),
+    ]);
+    assert!(ok, "{err}");
+
+    // La page le dit avant ; le compte y est après, sans invitation en attente.
+    let (mut c, jeton, page) = camille("camille@ecole-a.test", 1).await;
+    assert!(
+        page.contains("Tu entres aussi dans le groupe « B3 Dev »"),
+        "{page}"
+    );
+    assert_eq!(confirmer(&mut c, &jeton, &BONS).await.location(), "/");
+    let compte = p.app.user_id("camille@ecole-a.test").await;
+    for (quoi, attendu) in [
+        (
+            format!(
+                "SELECT count(*) FROM space_members WHERE user_id = {compte} AND space_id = {groupe}"
+            ),
+            1,
+        ),
+        (
+            format!("SELECT count(*) FROM agendas_vus WHERE user_id = {compte}"),
+            1,
+        ),
+        ("SELECT count(*) FROM space_invitations".to_string(), 0),
+    ] {
+        assert_eq!(nombre(&p.app, &quoi).await, attendu, "{quoi}");
+    }
+    let accueil = c.get("/").await.body;
+    assert!(!accueil.contains("Ajoute ton agenda"), "{accueil}");
+    assert!(accueil.contains("data-rappel data-key="));
+
+    // Archivé, le groupe n'est plus ni promis ni rejoint ; le compte naît quand même.
+    sqlx::query("UPDATE spaces SET archived_at = 1 WHERE id = ?")
+        .bind(groupe)
+        .execute(db)
+        .await
+        .unwrap();
+    let (mut c, jeton, page) = camille("noa@ecole-a.test", 2).await;
+    assert!(!page.contains("Tu entres aussi"));
+    assert_eq!(confirmer(&mut c, &jeton, &BONS).await.location(), "/");
+    assert_eq!(
+        nombre(
+            &p.app,
+            &format!("SELECT count(*) FROM space_members WHERE space_id = {groupe}")
+        )
+        .await,
+        1
+    );
+    assert!(organisations::croisements(db).await.unwrap().is_empty());
 }

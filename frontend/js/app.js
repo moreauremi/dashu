@@ -89,6 +89,16 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   }
   setInterval(veiller, 60_000);
   document.addEventListener("visibilitychange", () => document.hidden || veiller());
+  // Une page restée ouverte revient à l'écran un autre jour : c'est une visite (`appareils::retour`). Le jour
+  // est UTC, comme en base ; un envoi raté se retente au retour suivant.
+  const jourUtc = () => Math.floor(Date.now() / 86400_000);
+  let jourVu = jourUtc();
+  document.addEventListener("visibilitychange", async () => {
+    const jour = jourUtc();
+    if (document.hidden || jour === jourVu || !$("#app")) return;
+    const reponse = await fetch("/retour", { method: "POST", headers: { "X-CSRF-Token": pushJeton() } }).catch(() => null);
+    if (reponse?.ok) jourVu = jour;
+  });
   // Un autre onglet vient de quitter ce compte (`tenirLeStockage`).
   addEventListener("storage", (event) => (event.key === null || event.key === PARTAGE) && veiller());
 

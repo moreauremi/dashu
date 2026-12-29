@@ -19,6 +19,12 @@
     retenu = { form: event.target, bouton: event.submitter };
   });
 
+  // « Afficher le mot de passe » : les champs du même formulaire, le temps qu'elle est cochée.
+  addEventListener("change", ({ target }) => {
+    if (!target.matches?.("[data-voir]")) return;
+    for (const champ of target.form.querySelectorAll('[autocomplete="new-password"]')) champ.type = target.checked ? "text" : "password";
+  });
+
   // Au premier chargement, puis après chaque fragment que htmx a fini de préparer.
   addEventListener("htmx:load", () => {
     const { form, bouton } = retenu ?? {};
