@@ -21,7 +21,8 @@ try {
 
     await p.evaluate(() => navigator.clipboard.writeText(" "));
     await coller.click();
-    assert.ok(await champ.evaluate((e) => e === document.activeElement), "rien à coller : le champ prend la main");
+    // Rien à coller : le champ prend la main.
+    await p.waitForFunction(() => document.activeElement?.name === "lien");
 
     // Un lien refusé sans réseau : la page dit pourquoi, sans le remettre dans le champ.
     await p.evaluate(() => navigator.clipboard.writeText("https://localhost/secret.ics"));
