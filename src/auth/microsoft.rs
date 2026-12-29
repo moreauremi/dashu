@@ -1100,7 +1100,9 @@ pub async fn creer(
         return Ok(message(StatusCode::OK, "Essai complet", COMPLET, false));
     }
     // Pris à l'instant par un autre compte : la transaction s'annule.
-    if !crate::noms::poser_a_la_creation(&mut *tx, user, &nom).await? {
+    if !crate::noms::poser_a_la_creation(&mut tx, user, &nom, &form.username).await? {
+        // La page se refait sur d'autres connexions : celle-ci se libère d'abord.
+        tx.rollback().await?;
         let csrf = super::csrf_anonyme(&session).await?;
         return Ok(prive(
             StatusCode::BAD_REQUEST,

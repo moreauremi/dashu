@@ -420,3 +420,108 @@ async fn repetition_generale_du_pilote() {
     assert!(traces(&app, "zq-").await.is_empty());
     assert_eq!(alice.get("/").await.status, StatusCode::OK);
 }
+
+/// Toute la classe valide son inscription au même instant : des homonymes, un
+/// groupe à rejoindre, et deux places de moins que d'élèves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quarante_inscriptions_au_meme_instant() {
+    let faux = FauxSmtp::demarrer().await;
+    let app = TestApp::pilote(faux.config()).await;
+    let db = &app.state.db;
+    let ecole = organisations::creer(db, "École R", "ecole-r.test", ADMIN, &Refusees::default())
+        .await
+        .unwrap();
+    let lien = organisations::lien_creer(db, ecole, 60, 150).await.unwrap();
+    let chemin = format!("/rejoindre/{lien}");
+    let mut attentes = 0;
+    for n in 0..=ELEVES {
+        let mut c = navigateur(&app);
+        let csrf = csrf_de(&ouvrir(&mut c, &chemin, &mut attentes).await);
+        let email = adresse(n);
+        envoyer(
+            &mut c,
+            &chemin,
+            &[("_csrf", &csrf), ("email", &email)],
+            &mut attentes,
+        )
+        .await;
+    }
+    let courriels = attendre(&faux, ELEVES + 1).await;
+    let mut prets = Vec::new();
+    for n in 0..=ELEVES {
+        let email = adresse(n);
+        let jeton = jeton_du(courriels.iter().find(|m| m.a == [email.as_str()]).unwrap());
+        let mut c = navigateur(&app);
+        let page = format!("/inscription/confirmer?t={jeton}");
+        let csrf = csrf_de(&ouvrir(&mut c, &page, &mut attentes).await);
+        prets.push((c, jeton, csrf));
+    }
+    let inscrire = |(mut c, jeton, csrf): (Client, String, String), n: usize| async move {
+        // Dix élèves portent le même nom.
+        let nom = if n % 4 == 0 {
+            "Martin".to_string()
+        } else {
+            format!(
+                "Nom{}",
+                ["a", "b", "c", "d", "e", "f", "g"][n % 7].repeat(n)
+            )
+        };
+        let form = [
+            ("_csrf", csrf.as_str()),
+            ("t", &jeton),
+            ("first_name", "Camille"),
+            ("last_name", &nom),
+            ("password", MDP),
+            ("adulte", "on"),
+            ("cgu", "on"),
+        ];
+        let r = envoyer(&mut c, "/inscription/confirmer", &form, &mut 0).await;
+        let accueil = c.get("/").await.status;
+        (r.status, r.body, accueil)
+    };
+
+    // La déléguée d'abord : le groupe de la classe est à elle.
+    let deleguee = inscrire(prets.remove(0), 1).await;
+    assert_eq!(deleguee.0, StatusCode::SEE_OTHER, "{}", deleguee.1);
+    let groupe: i64 = sqlx::query_scalar(
+        "INSERT INTO spaces (user_id, slug, name, color, icon, position)
+         SELECT id, 'b3', 'B3 Dev', 'blue', 'school', 9 FROM users WHERE email = ? RETURNING id",
+    )
+    .bind(adresse(0))
+    .fetch_one(db)
+    .await
+    .unwrap();
+    organisations::groupe_regler(db, ecole, Some(groupe))
+        .await
+        .unwrap();
+    organisations::plafond(db, ecole, ELEVES as i64 - 1)
+        .await
+        .unwrap();
+
+    let mut ensemble = tokio::task::JoinSet::new();
+    for (i, pret) in prets.into_iter().enumerate() {
+        ensemble.spawn(inscrire(pret, i + 2));
+    }
+    let (mut inscrits, mut complets) = (0, 0);
+    while let Some(fini) = ensemble.join_next().await {
+        let (statut, page, accueil) = fini.unwrap();
+        if statut == StatusCode::SEE_OTHER {
+            assert_eq!(accueil, StatusCode::OK);
+            inscrits += 1;
+        } else {
+            assert!(page.contains("Essai complet"), "{statut} : {page}");
+            complets += 1;
+        }
+    }
+    assert_eq!((inscrits, complets), (ELEVES - 2, 2));
+    for (quoi, attendu) in [
+        ("comptes sans nom", "SELECT count(*) FROM users WHERE organisation_id IS NOT NULL AND username IS NULL", 0),
+        ("noms différents", "SELECT count(DISTINCT username) FROM users WHERE username LIKE 'camille.%'", ELEVES - 1),
+        ("membres du groupe", "SELECT count(*) FROM space_members", ELEVES - 2),
+        ("sans espace à soi", "SELECT count(*) FROM users u WHERE u.organisation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM spaces s WHERE s.user_id = u.id)", 0),
+    ]
+    .map(|(quoi, sql, n)| ((quoi, sql), n as i64))
+    {
+        assert_eq!(nombre(&app, quoi.1).await, attendu, "{}", quoi.0);
+    }
+}

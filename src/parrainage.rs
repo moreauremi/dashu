@@ -687,7 +687,9 @@ pub async fn confirmer(
         Err(error) => return Err(error.into()),
     };
     // Nom pris à l'instant : la transaction s'annule, le jeton reste valable.
-    if !crate::noms::poser_a_la_creation(&mut *tx, user, &nom).await? {
+    if !crate::noms::poser_a_la_creation(&mut tx, user, &nom, &form.username).await? {
+        // La page se refait sur d'autres connexions : celle-ci se libère d'abord.
+        tx.rollback().await?;
         return formulaire(crate::noms::REFUS).await;
     }
     crate::instance::allow(&mut *tx, &email, None).await?;

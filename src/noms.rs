@@ -12,7 +12,7 @@
 //! est gardé par `tests/requetes_comptes.txt`.
 
 use crate::commands::fold;
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::web::AppResult;
 
@@ -197,23 +197,35 @@ async fn a_la_creation_avec(
     }
 }
 
-/// Pose le nom d'un compte qui n'en a pas encore (à sa création). `false` :
-/// un autre compte l'a pris entre-temps.
+/// Pose le nom d'un compte qui n'en a pas encore (à sa création). Pris
+/// entre-temps par un autre compte : `false` si la personne l'a tapé
+/// (`saisie`) ; un nom proposé prend le numéro suivant (deux homonymes d'une
+/// classe s'inscrivent au même instant).
 pub async fn poser_a_la_creation(
-    db: impl SqliteExecutor<'_>,
+    db: &mut SqliteConnection,
     user: i64,
     nom: &str,
+    saisie: &str,
 ) -> sqlx::Result<bool> {
-    let fait = sqlx::query("UPDATE users SET username = ? WHERE id = ? AND username IS NULL")
-        .bind(nom)
-        .bind(user)
-        .execute(db)
-        .await;
-    match fait {
-        Ok(_) => Ok(true),
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(false),
-        Err(error) => Err(error),
+    let base = nom.trim_end_matches(|c: char| c.is_ascii_digit());
+    let suivants = (2..100).map(|n| format!("{base}{n}"));
+    let essais = if saisie.trim().is_empty() { 99 } else { 1 };
+    for essai in std::iter::once(nom.to_string())
+        .chain(suivants)
+        .take(essais)
+    {
+        let fait = sqlx::query("UPDATE users SET username = ? WHERE id = ? AND username IS NULL")
+            .bind(&essai)
+            .bind(user)
+            .execute(&mut *db)
+            .await;
+        match fait {
+            Ok(_) => return Ok(true),
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {}
+            Err(error) => return Err(error),
+        }
     }
+    Ok(false)
 }
 
 /// Le compte change de nom (Réglages › Profil). Le premier choix est libre ;

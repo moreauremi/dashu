@@ -438,7 +438,9 @@ pub async fn confirmer(
     };
     // Pris à l'instant par un autre compte : la transaction s'annule, le jeton
     // reste valable et la personne en choisit un autre.
-    if !crate::noms::poser_a_la_creation(&mut *tx, user, &nom).await? {
+    if !crate::noms::poser_a_la_creation(&mut tx, user, &nom, &form.username).await? {
+        // La page se refait sur d'autres connexions : celle-ci se libère d'abord.
+        tx.rollback().await?;
         let csrf = crate::auth::csrf_anonyme(&session).await?;
         return Ok(prive(
             StatusCode::BAD_REQUEST,
