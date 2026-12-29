@@ -129,6 +129,8 @@ pub struct Live {
 /// renvoie se compare à elle, pas à ce que d'autres y ont écrit depuis.
 struct Lue {
     suivi: Suivi,
+    /// `notes.revision` de cette lecture ; sans objet pour les autres.
+    revision: i64,
     titre: String,
     texte: String,
     /// Pas une lecture : il vient d'écrire ce titre et ce texte à la place.
@@ -1035,11 +1037,19 @@ impl Live {
 
     /// L'API ou le connecteur vient de donner ce texte de la note à `suivi` ; ou,
     /// `complete`, il vient de l'envoyer et n'a pas été écrit tel quel.
-    pub(crate) fn lue(&self, suivi: Suivi, titre: &str, texte: &str, complete: bool) {
+    pub(crate) fn lue(
+        &self,
+        suivi: Suivi,
+        revision: i64,
+        titre: &str,
+        texte: &str,
+        complete: bool,
+    ) {
         self.lues()
             .retain(|l| l.suivi != suivi || l.apres.is_some() || l.texte != texte);
         self.retenir(Lue {
             suivi,
+            revision,
             titre: titre.to_string(),
             texte: texte.to_string(),
             apres: None,
@@ -1057,6 +1067,7 @@ impl Live {
         }
         self.retenir(Lue {
             suivi,
+            revision: 0,
             titre: avant.0.to_string(),
             texte: avant.1.to_string(),
             apres: Some((apres.0.to_string(), apres.1.to_string())),
@@ -1080,8 +1091,14 @@ impl Live {
     /// Ce dont `suivi` est parti pour écrire `envoi` : de ce qu'il a lu de la note,
     /// le plus proche. Deux conversations de Claude peuvent l'avoir lue à deux
     /// moments. S'il renvoie un texte déjà complété par les mots d'autres, il les a
-    /// vus et n'en veut pas : c'est sa dernière lecture.
-    pub(crate) fn partie_de(&self, suivi: &Suivi, envoi: &str) -> Option<Partie> {
+    /// vus et n'en veut pas : c'est sa dernière lecture. S'il dit laquelle (`revision`),
+    /// c'est elle, ou rien si elle est oubliée.
+    pub(crate) fn partie_de(
+        &self,
+        suivi: &Suivi,
+        envoi: &str,
+        revision: Option<i64>,
+    ) -> Option<Partie> {
         let lues = self.lues();
         let siennes: Vec<&Lue> = lues.iter().filter(|l| l.suivi == *suivi).collect();
         let derniere = siennes.iter().rposition(|l| l.lecture())?;
@@ -1096,9 +1113,14 @@ impl Live {
                 && l.quand.elapsed() < LUE_RECENTE
                 && reprend(&l.texte, envoi)
         });
-        let choisie = std::iter::once(derniere)
-            .chain(avant)
-            .min_by_key(|&i| distance(&siennes[i].texte, envoi))?;
+        let choisie = match revision {
+            Some(r) => siennes
+                .iter()
+                .rposition(|l| l.lecture() && l.revision == r)?,
+            None => std::iter::once(derniere)
+                .chain(avant)
+                .min_by_key(|&i| distance(&siennes[i].texte, envoi))?,
+        };
         let lue = siennes[choisie];
         let (mut titre, mut texte) = (lue.titre.clone(), lue.texte.clone());
         // Ce qu'il a écrit lui-même depuis, `envoi` le remplace : la lecture en tient
@@ -1316,7 +1338,7 @@ pub async fn socket(
     if !same_origin(&headers, &state.config.base_url) {
         return Err(AppError::Forbidden);
     }
-    let note = load(&state.db, ctx.user.id, id)
+    load(&state.db, ctx.user.id, id)
         .await?
         .ok_or(AppError::NotFound)?;
     // Passée en lecture seule pendant une coupure : la page qui revient l'apprend
@@ -1338,7 +1360,7 @@ pub async fn socket(
     };
     Ok(ws
         .max_message_size(MAX_MESSAGE)
-        .on_upgrade(move |socket| run(socket, state, id, who, note)))
+        .on_upgrade(move |socket| run(socket, state, id, who)))
 }
 
 /// Le nom que voient les autres sur un canal en direct : le prénom, sinon le nom
@@ -1445,7 +1467,13 @@ fn text(message: &Value) -> Message {
     Message::Text(Utf8Bytes::from(message.to_string()))
 }
 
-async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded: Loaded) {
+async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who) {
+    // Lue ici, pas à la demande : réécrite devant de nouveaux lecteurs entre les deux
+    // ([`Live::repartir`]), la session repartirait du texte d'avant.
+    let Ok(Some(loaded)) = load(&state.db, who.user_id, note).await else {
+        let _ = socket.send(Message::Close(None)).await;
+        return;
+    };
     let (file, mut rx) = File::new(FILE);
     let octets = file.octets();
     let Some((conn, init)) = state.live.join(note, &who, file, &loaded) else {
@@ -2095,10 +2123,10 @@ mod tests {
             user: 1,
             app: false,
         };
-        live.lue(suivi.clone(), "T", "Lu", false);
+        live.lue(suivi.clone(), 0, "T", "Lu", false);
         live.ecrite(suivi.clone(), ("T", "Lu"), ("T", "Lu et complété"));
         live.annulee(&suivi, ("T", "Lu et complété"));
-        let partie = live.partie_de(&suivi, "Lu et complété").unwrap();
+        let partie = live.partie_de(&suivi, "Lu et complété", None).unwrap();
         assert_eq!(partie.texte, "Lu");
     }
 

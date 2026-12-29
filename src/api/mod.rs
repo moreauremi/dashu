@@ -1452,7 +1452,9 @@ pub(crate) async fn note_lue(state: &AppState, user: &ApiUser, id: i64) -> ApiRe
     state.live.doute(id);
     let note = fetch_note(&state.db, user, id).await?;
     let suivi = suivi(user, id, note.created_at.clone());
-    state.live.lue(suivi, &note.title, &note.body_md, false);
+    state
+        .live
+        .lue(suivi, note.revision, &note.title, &note.body_md, false);
     Ok(note)
 }
 
@@ -1560,8 +1562,9 @@ pub(crate) struct NoteChanges {
     /// `revision` lue avec la note : si elle a changé depuis, rien n'est écrit
     /// (409). Absente : la modification passe, comme avant.
     pub(crate) revision: Option<i64>,
-    /// Le connecteur : la `revision` que Claude dit avoir lue. Elle ne sert que si le
-    /// serveur a oublié cette lecture (redémarrage). Jamais lu d'une requête.
+    /// Le connecteur : la `revision` que Claude dit avoir lue, d'où part son texte. Si
+    /// le serveur l'a oubliée et que la note a changé, rien n'est écrit. Jamais lu d'une
+    /// requête.
     #[serde(skip)]
     pub(crate) lue: Option<i64>,
     /// Une version de l'historique, remise telle quelle ([`notes::historique::remettre`]) :
@@ -1721,7 +1724,7 @@ async fn note_ecrire(
         (Some(body), _) => {
             let body = notes::normalize_newlines(body);
             check_body(&body)?;
-            match state.live.partie_de(&suivi, &body) {
+            match state.live.partie_de(&suivi, &body, changes.lue) {
                 // Écrit d'après une lecture dépassée : ce que d'autres ont changé
                 // depuis reste, dans le texte comme dans le titre.
                 Some(partie) if changes.revision.is_none() => {
@@ -1788,7 +1791,7 @@ async fn note_ecrire(
     }
     let retenir = |suivi| {
         if let Some((titre, envoi)) = &complete {
-            state.live.lue(suivi, titre, envoi, true);
+            state.live.lue(suivi, current.revision, titre, envoi, true);
         }
     };
     if title == current.title && body == current.body_md {

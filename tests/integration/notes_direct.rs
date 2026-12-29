@@ -606,6 +606,8 @@ async fn claude_relit_si_sa_lecture_est_oubliee() {
     let note = note_in(&app, ALICE, "ecole", "Bonjour").await;
     ecrire(&app, note, json!({ "append": "Un mot d'Alice" })).await;
     let app = app.restarted(&[]).await;
+    // Une autre conversation du même compte vient de la lire : ce n'est pas sa lecture.
+    crate::api_contenu::tool(&app, &jeton, "lire_note", json!({ "id": note })).await;
     let remplacer = |revision: i64| {
         let corps = json!({ "id": note, "body_md": "Bonjour à tous", "revision": revision });
         crate::api_contenu::tool(&app, &jeton, "remplacer_note", corps)
@@ -617,6 +619,31 @@ async fn claude_relit_si_sa_lecture_est_oubliee() {
     let rendu = remplacer(1).await;
     assert_eq!(rendu["isError"], false, "{rendu}");
     assert_eq!(note_row(&app, note).await.1, "Bonjour à tous");
+}
+
+/// Deux conversations de Claude ont lu la note à deux moments : la première, qui la réécrit entièrement, part de sa
+/// lecture et non de la dernière, et le mot de Bob reste.
+#[tokio::test]
+async fn chaque_conversation_de_claude_part_de_sa_lecture() {
+    let (app, _addr, _alice, _bob, note) = setup().await;
+    let claude = crate::common::token(&app, ALICE, "Claude").await;
+    let bob = crate::common::token(&app, BOB, "Claude").await;
+    let outil = crate::api_contenu::tool;
+    outil(&app, &claude, "lire_note", json!({ "id": note })).await;
+    let corps = json!({ "id": note, "append": "Un mot de Bob" });
+    assert_eq!(
+        outil(&app, &bob, "modifier_note", corps).await["isError"],
+        false
+    );
+    outil(&app, &claude, "lire_note", json!({ "id": note })).await;
+    let corps = json!({ "id": note, "body_md": "Texte tout neuf", "revision": 0 });
+    let rendu = outil(&app, &claude, "remplacer_note", corps).await;
+    assert_eq!(rendu["isError"], false, "{rendu}");
+    let texte = note_row(&app, note).await.1;
+    assert!(
+        texte.contains("Texte tout neuf") && texte.contains("Un mot de Bob"),
+        "{texte}"
+    );
 }
 
 /// Déplacée vers un espace partagé et réécrite d'un même envoi, la note encore ouverte : les nouveaux lecteurs ne

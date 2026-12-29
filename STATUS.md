@@ -1497,9 +1497,10 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 
 ## Écrire à plusieurs dans une note, suite (29 décembre 2026)
 
-- [x] `remplacer_note` donne la `revision` lue : si le serveur a oublié la lecture (redémarrage) et que la note a changé, rien n'est écrit et Claude relit.
+- [x] `remplacer_note` donne la `revision` lue, et part de cette lecture-là, même si une autre conversation a lu la note depuis. Lecture oubliée (redémarrage) et note changée : rien n'est écrit, Claude relit.
 - [x] Une écriture de Claude qui échoue ne compte plus comme faite : réessayer n'efface pas les mots des autres.
 - [x] Une note qui reprend le numéro d'une note effacée ne reçoit plus les pages encore ouvertes sur l'ancienne.
 - [x] Déplacée devant de nouveaux lecteurs et réécrite d'un même envoi, une note ouverte repart de son nouveau texte.
 - [x] « Vider la corbeille » : un élément restauré puis supprimé de nouveau demande une nouvelle confirmation.
 - [ ] Limite : une note ouverte, déplacée sans être réécrite, garde en mémoire les étapes de la séance en cours, que reçoit un nouveau lecteur.
+- [ ] Limite : déplacée et réécrite d'un même envoi par l'API, la note perd les derniers mots d'une page déjà fermée qui n'étaient pas encore enregistrés.
