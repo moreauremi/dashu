@@ -21,6 +21,7 @@
 //! (`AppState::google_push`). Les adresses de Google viennent de la
 //! configuration : les tests les font pointer vers un faux Google local.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use axum::extract::{Query, State};
@@ -749,7 +750,8 @@ impl Item {
 
 /// Lit l'agenda principal du compte Google relié : un an avant, un an après,
 /// comme un flux iCal. Titres, lieux et dates seulement (`fields`) : ni invités,
-/// ni description.
+/// ni description. Sans les copies des événements de Survol : gardées ici, elles
+/// reviendraient à l'écran dès que l'événement est supprimé, jusqu'à la relecture.
 pub async fn lire(state: &AppState, user: i64) -> Result<Flux, Echec> {
     let refus = |message: &str| Echec::Google(message.to_string());
     let google = state
@@ -819,10 +821,22 @@ pub async fn lire(state: &AppState, user: i64) -> Result<Flux, Echec> {
         }
         suite = page.next_page_token;
         if suite.is_none() {
-            return Ok(flux);
+            break;
         }
     }
-    flux.complet = false;
+    flux.complet &= suite.is_none();
+    let copies: HashSet<String> = sqlx::query_scalar(
+        "SELECT google_event_id || '@google.com' FROM events
+          WHERE user_id = ?1 AND google_event_id IS NOT NULL
+         UNION SELECT google_event_id || '@google.com' FROM google_deletions WHERE user_id = ?1",
+    )
+    .bind(user)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| refus("erreur interne"))?
+    .into_iter()
+    .collect();
+    flux.events.retain(|event| !copies.contains(&event.uid));
     Ok(flux)
 }
 

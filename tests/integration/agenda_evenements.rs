@@ -843,9 +843,26 @@ async fn son_agenda_google_s_ajoute_en_un_geste() {
     let champs = calls(&fake, "GET", "/events")[0]["fields"].to_string();
     assert!(!champs.contains("attendees") && !champs.contains("description"));
 
-    // Une seconde fois : le même agenda, relu.
+    // Une seconde fois : le même agenda, relu. « Dentiste » vient maintenant de
+    // Survol : sa copie n'est plus gardée, et ne revient pas une fois supprimé.
+    sqlx::query(
+        "INSERT INTO events (user_id, space_id, title, starts_at, ends_at, google_event_id, created_at, updated_at)
+         SELECT s.user_id, s.space_id, e.title, e.starts_at, e.ends_at, 'dentiste', 0, 0
+           FROM calendar_events e JOIN calendar_sources s ON s.id = e.source_id
+          WHERE e.uid = 'dentiste@google.com'",
+    )
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let dentiste = "SELECT count(*) FROM agenda_items WHERE title = 'Dentiste'";
     let r = connect_vers(&mut alice, &base, "bon-code", "?importer=1").await;
     assert_eq!(r.location(), page);
+    assert_eq!(nombre(dentiste).await, 1);
+    let id = nombre("SELECT id FROM events WHERE google_event_id = 'dentiste'").await;
+    alice
+        .post(&format!("/calendar/events/{id}/delete"), &[])
+        .await;
+    assert_eq!(nombre(dentiste).await, 0);
     assert_eq!(nombre("SELECT count(*) FROM calendar_sources").await, 1);
 
     // Il est personnel : il ne se partage pas, et chaque compte n'a que le sien.
