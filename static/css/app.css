@@ -9885,8 +9885,7 @@ html:has(.cal-rendre) {
 .tab-h,
 .tab-fixe,
 .tab-soon,
-.tab-grip,
-.tab-limit {
+.tab-grip {
   display: none;
 }
 
@@ -19373,6 +19372,10 @@ li > .msg-boutons {
   font: 500 14px/1.3 var(--font-ui);
 }
 
+.msg-fil .card-head [data-sous-titre] {
+  font-weight: 400;
+}
+
 .msg-defile {
   /* Le texte caché (.sr-only) reste dans le fil : sans position, il sort et agrandit la page. */
   position: relative;
@@ -20873,6 +20876,10 @@ a.msg-carte:hover {
     line-clamp: 2;
   }
 
+  .dash:not(.editing) .dw .month-day {
+    min-height: var(--cible, 44px);
+  }
+
   .dash:not(.editing) .dw .task .live,
   .dash:not(.editing) .dw .task .space-of {
     display: inline-flex;
@@ -21901,6 +21908,10 @@ form.color-picks {
 }
 
 /* La salutation, en tête de la phrase du jour. */
+:is(.dash-semaine, .jour-resume) {
+  text-wrap: pretty;
+}
+
 :is(.dash-semaine, .jour-resume) b {
   color: var(--text);
   font-weight: 600;
