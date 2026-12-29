@@ -411,6 +411,8 @@ pub async fn entrer_dans_le_groupe(db: &SqlitePool, organisation_id: i64, user: 
         let Some((espace, _, proprietaire)) = groupe(db, organisation_id).await? else {
             return Ok(());
         };
+        // D'abord Perso : sinon le groupe prend la première place, et l'élève y arrive.
+        crate::spaces::ensure_defaults(db, user).await?;
         let invitation: i64 = sqlx::query_scalar(
             "INSERT INTO space_invitations (space_id, user_id, invited_by, created_at)
              VALUES (?, ?, ?, ?) RETURNING id",

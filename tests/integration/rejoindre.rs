@@ -1307,9 +1307,15 @@ async fn le_compte_neuf_entre_dans_le_groupe_de_sa_classe() {
     ] {
         assert_eq!(nombre(&p.app, &quoi).await, attendu, "{quoi}");
     }
+    // Il arrive chez lui, dans Perso, pas au milieu du groupe.
     let accueil = c.get("/").await.body;
+    assert!(
+        accueil.contains("<title>Accueil · Survol</title>")
+            || accueil.contains("<title>Accueil · Perso"),
+        "{accueil}"
+    );
     assert!(!accueil.contains("Ajoute ton agenda"), "{accueil}");
-    assert!(accueil.contains("data-rappel data-key="));
+    assert!(accueil.contains("data-rappel data-key="), "{accueil}");
 
     // Archivé, le groupe n'est plus ni promis ni rejoint ; le compte naît quand même.
     sqlx::query("UPDATE spaces SET archived_at = 1 WHERE id = ?")
