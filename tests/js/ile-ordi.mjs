@@ -121,6 +121,12 @@ try {
       await p.unrouteAll({ behavior: "ignoreErrors" });
     }
   }
+  // Une transition de page coupée par la suivante n'est pas une erreur.
+  await p.evaluate(() => {
+    document.startViewTransition(() => {});
+    document.startViewTransition(() => {});
+  });
+  await attendre(500);
   assert.deepEqual(erreurs, []);
   console.log("ile-ordi : ok");
 } catch (e) {

@@ -21,6 +21,17 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+  // Deux changements de page rapprochés : le second coupe l'animation du premier.
+  // C'est voulu, et htmx ne rattrape pas ce refus. Une vraie erreur de la page
+  // passe toujours, par `updateCallbackDone`.
+  const transition = document.startViewTransition;
+  if (transition)
+    document.startViewTransition = (...args) => {
+      const t = transition.apply(document, args);
+      t.ready.catch(() => {});
+      return t;
+    };
+
   // --------------------------------------- Page revue par « précédent »
 
   // Safari garde la page quittée telle quelle et la remontre sans rien
