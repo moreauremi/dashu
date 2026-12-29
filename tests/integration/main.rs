@@ -125,6 +125,7 @@ mod reglages_neutres;
 mod reinit;
 mod rejoindre;
 mod renommer;
+mod repetition_pilote;
 mod retour;
 mod revisions;
 mod signalements;
