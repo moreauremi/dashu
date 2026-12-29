@@ -501,16 +501,22 @@ try {
   await actions.getByRole("button", { name: "Fermer" }).click();
   const doigt = await entrer(ALINE, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await doigt.goto(`${s.base}/messages/${id}`);
-  const zone = await doigt.locator(".msg-reactions .chip").first().evaluate((e) => {
-    const r = e.getBoundingClientRect();
-    const x = r.left + r.width / 2;
-    const touche = (y) => e.contains(document.elementFromPoint(x, y));
-    // Le plus haut et le plus bas des points qui touchent la puce (dessin et ::after).
-    let haut = r.top, bas = r.bottom;
-    while (touche(haut - 1)) haut--;
-    while (touche(bas + 1)) bas++;
-    return bas - haut;
-  });
+  // Le fil peut se redessiner pendant la mesure (puce remplacée : 0 px) : on
+  // mesure de nouveau jusqu'à 44 px, au plus 5 secondes.
+  let zone = 0;
+  for (const fin = Date.now() + 5000; zone < 44 && Date.now() < fin; ) {
+    zone = await doigt.locator(".msg-reactions .chip").first().evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const touche = (y) => e.contains(document.elementFromPoint(x, y));
+      // Le plus haut et le plus bas des points qui touchent la puce (dessin et ::after).
+      let haut = r.top, bas = r.bottom;
+      while (touche(haut - 1)) haut--;
+      while (touche(bas + 1)) bas++;
+      return bas - haut;
+    });
+    if (zone < 44) await doigt.waitForTimeout(100);
+  }
   assert.ok(zone >= 44, `zone tactile d'une réaction : ${zone} px`);
   await doigt.context().close();
 
