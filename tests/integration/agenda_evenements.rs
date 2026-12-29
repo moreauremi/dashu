@@ -141,7 +141,10 @@ async fn fake_google() -> (String, Shared) {
         .route("/token", post(token))
         .route("/userinfo", get(userinfo))
         .route("/revoke", post(revoke))
-        .route("/calendar/v3/calendars/primary/events", post(insert))
+        .route(
+            "/calendar/v3/calendars/primary/events",
+            post(insert).get(liste),
+        )
         .route(
             "/calendar/v3/calendars/primary/events/{id}",
             put(update).delete(remove),
@@ -166,7 +169,13 @@ fn calls(fake: &Shared, method: &str, path: &str) -> Vec<Value> {
 
 /// Relie Google Agenda au compte de `client`, comme le ferait le navigateur.
 async fn connect(client: &mut Client, base: &str, code: &str) -> TestResponse {
-    let start = client.get("/settings/google-calendar/connect").await;
+    connect_vers(client, base, code, "").await
+}
+
+async fn connect_vers(client: &mut Client, base: &str, code: &str, vers: &str) -> TestResponse {
+    let start = client
+        .get(&format!("/settings/google-calendar/connect{vers}"))
+        .await;
     assert_eq!(start.status, StatusCode::SEE_OTHER);
     let location = start.location().to_string();
     assert!(location.starts_with(&format!("{base}/auth?")), "{location}");
@@ -756,4 +765,112 @@ async fn la_vue_de_l_agenda_rend_les_memes_lignes_qu_avant() {
         8 + 1,
         "7 cours visibles (Alice et Bob) et 2 événements"
     );
+}
+
+/// La liste de l'agenda principal : un rendez-vous, une séance d'une répétition,
+/// une journée entière, sur deux pages.
+async fn liste(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+    fake.lock()
+        .unwrap()
+        .calls
+        .push(("GET".into(), "/events".into(), json!(query)));
+    if bearer(&headers) != "Bearer acces-2" {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let jour = |j: i64| {
+        (chrono::Utc::now() + chrono::Days::new(j as u64))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+    let a = |j: i64, h: &str| json!({ "dateTime": format!("{}T{h}:00+01:00", jour(j)) });
+    if query.contains_key("pageToken") {
+        return Json(json!({ "items": [
+            { "iCalUID": "conge@google.com", "summary": "Congé", "start": { "date": jour(4) }, "end": { "date": jour(5) } },
+        ] }))
+        .into_response();
+    }
+    Json(json!({ "nextPageToken": "suite", "items": [
+        { "iCalUID": "dentiste@google.com", "summary": "Dentiste", "location": "Centre", "start": a(2, "09:00"), "end": a(2, "09:30") },
+        { "iCalUID": "sport@google.com", "summary": "Sport", "recurringEventId": "sport", "originalStartTime": a(3, "18:00"), "start": a(3, "18:30"), "end": a(3, "19:30") },
+    ] }))
+    .into_response()
+}
+
+#[tokio::test]
+async fn son_agenda_google_s_ajoute_en_un_geste() {
+    let (base, fake) = fake_google().await;
+    let app = TestApp::with_google(&base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let nombre = async |sql: &str| -> i64 {
+        sqlx::query_scalar(sql)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    assert!(
+        alice
+            .get("/calendar/ajouter")
+            .await
+            .body
+            .contains("connect?importer=1")
+    );
+
+    // Annulé chez Google : retour à la page d'ajout, rien n'est gardé.
+    let r = connect_vers(&mut alice, &base, "sans-permission", "?importer=1").await;
+    assert_eq!(r.location(), "/calendar/ajouter");
+    assert_eq!(nombre("SELECT count(*) FROM calendar_sources").await, 0);
+
+    let r = connect_vers(&mut alice, &base, "bon-code", "?importer=1").await;
+    let page = r.location().to_string();
+    assert!(page.starts_with("/calendar/sources/"), "{page}");
+    assert!(alice.get(&page).await.body.contains("3 dates trouvées"));
+    let lues: Vec<(String, String, bool)> =
+        sqlx::query_as("SELECT title, uid, all_day FROM calendar_events ORDER BY starts_at")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        lues[0],
+        ("Dentiste".into(), "dentiste@google.com".into(), false)
+    );
+    assert!(lues[1].1.starts_with("sport@google.com#"), "{lues:?}");
+    assert_eq!((lues[2].0.as_str(), lues[2].2), ("Congé", true));
+    // Ni invités, ni descriptions.
+    let champs = calls(&fake, "GET", "/events")[0]["fields"].to_string();
+    assert!(!champs.contains("attendees") && !champs.contains("description"));
+
+    // Une seconde fois : le même agenda, relu.
+    let r = connect_vers(&mut alice, &base, "bon-code", "?importer=1").await;
+    assert_eq!(r.location(), page);
+    assert_eq!(nombre("SELECT count(*) FROM calendar_sources").await, 1);
+
+    // Il est personnel : il ne se partage pas, et chaque compte n'a que le sien.
+    let ecole = app.space_id(ALICE, "ecole").await.to_string();
+    let r = alice
+        .post(&format!("{page}/partager"), &[("espace", &ecole)])
+        .await;
+    assert_ne!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        nombre("SELECT count(*) FROM calendar_sources WHERE partagee = 1").await,
+        0
+    );
+    let mut bob = app.logged_in(BOB).await;
+    let r = bob
+        .post(
+            "/calendar/ajouter",
+            &[("lien", dashu::calendar::google::SOURCE)],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Déconnecter l'enlève aussi de Survol.
+    alice
+        .post("/settings/google-calendar/disconnect", &[])
+        .await;
+    assert_eq!(nombre("SELECT count(*) FROM calendar_sources").await, 0);
+    assert_eq!(nombre("SELECT count(*) FROM calendar_events").await, 0);
 }

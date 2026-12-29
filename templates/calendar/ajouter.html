@@ -14,35 +14,29 @@
   </div>
 </header>
 
-<section class="card form-card">
+{% if let Some(r) = refus %}
+<div class="form-card stack">
+  <p id="edt-refus" class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span><strong>{{ r.titre() }}</strong> {{ r.conseil() }}</span></p>
+  {% if let Some(id) = r.deja() %}<div><a class="btn" href="/calendar/sources/{{ id }}">Voir cet agenda</a></div>{% endif %}
+</div>
+{% endif %}
+
+{% if google && groupe.is_none() %}
+<section class="card form-card" aria-labelledby="edt-google">
+  <header class="card-head"><h2 id="edt-google">Google Agenda</h2></header>
   <div class="card-body">
-    {% if let Some(r) = refus %}
-    <p id="edt-refus" class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span><strong>{{ r.titre() }}</strong> {{ r.conseil() }}</span></p>
-    {% if let Some(id) = r.deja() %}<div><a class="btn" href="/calendar/sources/{{ id }}">Voir cet agenda</a></div>{% endif %}
-    {% endif %}
-    <form id="edt-lien" class="stack" method="post" action="/calendar/ajouter" hx-disabled-elt="#edt-lien button">
-      {% if let Some((id, _)) = groupe %}<input type="hidden" name="espace" value="{{ id }}">{% endif %}
-      <label class="field">
-        <span class="field-label">Colle le lien de l'agenda</span>
-        <input type="text" inputmode="url" name="lien" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="https://… ou webcal://…" aria-describedby="edt-aide"{% if refus.is_some() %} aria-invalid="true" aria-errormessage="edt-refus"{% endif %}>
-      </label>
-      {% if groupe.is_some() %}
-      <p id="edt-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Tu verras d'abord ses dates, et rien n'est partagé avant ton accord.</p>
-      {% else %}
-      <p id="edt-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Ses dates iront dans l'espace {{ espace }}, tu pourras changer après.</p>
-      {% endif %}
-      <div class="edt-envoi">
-        <button class="btn btn-primary" type="submit">{% if groupe.is_some() %}Voir les dates{% else %}Ajouter{% endif %}</button>
-        <span class="edt-attente muted" role="status">Survol lit l'agenda…</span>
-      </div>
-    </form>
+    <p>Accepte chez Google, et tes rendez-vous arrivent tout seuls. Rien à copier.</p>
+    <div><a class="btn btn-primary" href="/settings/google-calendar/connect?importer=1" hx-boost="false">Connecter Google Agenda</a></div>
+    <p class="hint">Survol lit les titres, les lieux et les dates de ton agenda principal. Quand tu crées un événement dans Survol, une case dit s'il y est copié aussi. Tu peux déconnecter dans Réglages › Agenda et tâches.</p>
+    <p class="hint">Google peut afficher « Google n'a pas validé cette application » tant que sa vérification n'est pas finie.</p>
   </div>
 </section>
+{% endif %}
 
 <section class="card form-card" aria-labelledby="edt-ou">
-  <header class="card-head"><h2 id="edt-ou">Où trouver mon lien ?</h2></header>
+  <header class="card-head"><h2 id="edt-ou">Où est ton emploi du temps ?</h2></header>
   <div class="card-body edt-guide">
-    <p class="hint">Choisis où tu lis cet agenda.</p>
+    <p class="hint">Choisis ton agenda : ses étapes s'affichent. Copie le lien, puis colle-le plus bas.</p>
     <div>
       <details name="edt-ou">
         <summary>Hyperplanning, Pronote Campus{{ crate::assets::icon("chevron-down")|safe }}</summary>
@@ -62,13 +56,14 @@
         <p>Pas de bouton iCal ? C'est ton école qui l'active : demande-lui.</p>
       </details>
       <details name="edt-ou">
-        <summary>Google Agenda{{ crate::assets::icon("chevron-down")|safe }}</summary>
+        <summary>{% if google && groupe.is_none() %}Un autre agenda de Google{% else %}Google Agenda{% endif %}{{ crate::assets::icon("chevron-down")|safe }}</summary>
         <ol>
           <li>Sur un ordinateur, ouvre Google Agenda, puis « Paramètres », en haut à droite.</li>
           <li>À gauche, sous « Paramètres de mes agendas », choisis ton agenda, puis « Intégrer l'agenda ».</li>
           <li>Copie l'« Adresse secrète au format iCal ».</li>
         </ol>
-        <p>Tu ne la vois pas ? Avec un compte d'école, ton école peut l'avoir bloquée.</p>
+        <p><a class="btn" href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener noreferrer">Ouvrir les réglages de Google Agenda</a></p>
+        <p>Tu ne la vois pas ? Avec un compte d'école, ton école peut l'avoir bloquée.</p>
       </details>
       <details name="edt-ou">
         <summary>Outlook{{ crate::assets::icon("chevron-down")|safe }}</summary>
@@ -77,7 +72,8 @@
           <li>Dans « Calendriers partagés », sous « Publier un calendrier », choisis ton calendrier et ce qu'il montre, puis « Publier ».</li>
           <li>Copie le lien ICS, pas le lien HTML.</li>
         </ol>
-        <p>Tu ne peux pas publier ? Avec un compte d'école, ton école peut l'avoir bloqué.</p>
+        <p><a class="btn" href="https://outlook.office.com/calendar" target="_blank" rel="noopener noreferrer">Ouvrir Outlook</a></p>
+        <p>Tu ne peux pas publier ? Avec un compte d'école, ton école peut l'avoir bloqué.</p>
       </details>
       <details name="edt-ou">
         <summary>Calendrier Apple{{ crate::assets::icon("chevron-down")|safe }}</summary>
@@ -93,4 +89,37 @@
     <p class="hint">Ce lien est un secret : il ouvre l'agenda à qui l'a. Survol ne l'affiche jamais en entier.</p>
   </div>
 </section>
+
+<section class="card form-card" aria-labelledby="edt-coller">
+  <header class="card-head"><h2 id="edt-coller">{% if google && groupe.is_none() %}Ou colle un lien{% else %}Colle le lien{% endif %}</h2></header>
+  <div class="card-body">
+    <form id="edt-lien" class="stack" method="post" action="/calendar/ajouter" hx-disabled-elt="#edt-lien button">
+      {% if let Some((id, _)) = groupe %}<input type="hidden" name="espace" value="{{ id }}">{% endif %}
+      <label class="field">
+        <span class="field-label">Lien de l'agenda</span>
+        <input type="text" inputmode="url" name="lien" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="https://… ou webcal://…" aria-describedby="edt-aide"{% if refus.is_some() %} aria-invalid="true" aria-errormessage="edt-refus"{% endif %}>
+      </label>
+      {% if groupe.is_some() %}
+      <p id="edt-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Tu verras d'abord ses dates, et rien n'est partagé avant ton accord.</p>
+      {% else %}
+      <p id="edt-aide" class="hint">Une adresse en https:// ou webcal://, souvent appelée « lien iCal » ou « s'abonner ». Ses dates iront dans l'espace {{ espace }}, tu pourras changer après.</p>
+      {% endif %}
+      <div class="edt-envoi">
+        <button class="btn" type="button" data-coller="lien" hidden>Coller</button>
+        <button class="btn btn-primary" type="submit">{% if groupe.is_some() %}Voir les dates{% else %}Ajouter{% endif %}</button>
+        <span class="edt-attente muted" role="status">Survol lit l'agenda…</span>
+      </div>
+    </form>
+  </div>
+</section>
+
+{% if groupe.is_none() %}
+<section class="card form-card" aria-labelledby="edt-classe">
+  <header class="card-head"><h2 id="edt-classe">Toute la classe a le même ?</h2></header>
+  <div class="card-body">
+    <p>Une seule personne ajoute l'emploi du temps à un groupe. Tous ceux qui rejoignent le groupe l'ont, sans rien faire.</p>
+    <p class="hint">Ouvre ton groupe, puis « Membres », puis « Agenda du groupe ».</p>
+  </div>
+</section>
+{% endif %}
 {% endblock %}

@@ -1,6 +1,10 @@
 //! Google Agenda (SPEC, « Événements et Google Agenda ») : un compte dashu
 //! relie son agenda Google, puis ses événements créés dans dashu y sont
-//! copiés, modifiés et supprimés. Un seul sens, de dashu vers Google.
+//! copiés, modifiés et supprimés.
+//!
+//! Dans l'autre sens, son agenda principal se lit comme un agenda reçu par
+//! lien ([`SOURCE`], [`lire`]) : la même permission le permet, `calendar::sync`
+//! le relit toutes les heures. Rien n'y est modifié depuis Survol.
 //!
 //! Connexion (OAuth 2.0, flux « authorization code » avec PKCE) :
 //!   1. `/settings/google-calendar/connect` : on garde `state` et le secret
@@ -19,7 +23,7 @@
 
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -36,6 +40,10 @@ use crate::config::GoogleConfig;
 use crate::time;
 use crate::web::{AppError, AppResult, see_other};
 
+use super::ajout::{self, Refus};
+use super::ical::{Flux, ParsedEvent};
+use super::sync::{self, Echec};
+
 /// Permission demandée : créer, modifier et supprimer des événements. Plus
 /// l'adresse e-mail, pour montrer à quel compte l'agenda est relié.
 const SCOPE: &str = "openid email https://www.googleapis.com/auth/calendar.events";
@@ -44,6 +52,14 @@ const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events";
 const FLOW_KEY: &str = "google_calendar";
 /// Retour dans les réglages, sur la carte Google Agenda.
 const BACK: &str = "/settings/agenda";
+/// Retour quand on ajoutait son agenda Google à Survol.
+const AJOUTER: &str = "/calendar/ajouter";
+/// Le « lien » de l'agenda principal du compte relié : jamais demandé tel quel,
+/// `calendar::sync` appelle alors [`lire`]. Il ne désigne que l'agenda de la
+/// personne qui l'a, quel que soit le compte : il ne se partage pas.
+pub const SOURCE: &str = "https://calendar.google.com/agenda-relie-a-survol";
+/// Pages de 2 500 rendez-vous lues au plus.
+const PAGES_MAX: usize = 4;
 /// Nouvel essai de ce qui n'est pas passé.
 const RETRY_EVERY: Duration = Duration::from_secs(5 * 60);
 
@@ -117,6 +133,14 @@ struct Flow {
     state: String,
     verifier: String,
     user_id: i64,
+    /// L'espace où ranger l'agenda lu chez Google ; `None` : relier seulement.
+    #[serde(default)]
+    importer: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct ConnectQuery {
+    importer: Option<u8>,
 }
 
 fn random_token() -> String {
@@ -138,19 +162,32 @@ fn google(state: &AppState) -> AppResult<&GoogleConfig> {
     state.config.google.as_ref().ok_or(AppError::NotFound)
 }
 
-/// `GET /settings/google-calendar/connect` : part chez Google.
-pub async fn connect(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+/// `GET /settings/google-calendar/connect` : part chez Google. `?importer=1`
+/// (page « Ajouter un agenda ») : au retour, son agenda est aussi dans Survol.
+pub async fn connect(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(query): Query<ConnectQuery>,
+) -> AppResult<Response> {
     // Un GET qui écrit (le lien) : refusé à un compte dont l'essai est fini.
     if ctx.lecture_seule {
         return Err(AppError::LectureSeule);
     }
     let google = google(&state)?;
+    let importer = match query.importer {
+        Some(_) => {
+            ajout::permis(&ctx)?;
+            Some(ajout::espace(&state.db, &ctx).await?.id)
+        }
+        None => None,
+    };
     let verifier = random_token();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let flow = Flow {
         state: random_token(),
         verifier,
         user_id: ctx.user.id,
+        importer,
     };
     let query = form_urlencoded::Serializer::new(String::new())
         .append_pair("client_id", &google.client_id)
@@ -209,25 +246,59 @@ pub async fn finish_link(
     if crate::essai::termine(state.config.stripe.is_some(), essai, crate::time::now()) {
         return Err(AppError::LectureSeule);
     }
+    let retour = if flow.importer.is_some() {
+        AJOUTER
+    } else {
+        BACK
+    };
     let Some(code) = code else {
         set_flash(session, "error", "Connexion à Google Agenda annulée").await?;
-        return Ok(Some(see_other(BACK)));
+        return Ok(Some(see_other(retour)));
     };
     let message = match link(state, flow.user_id, code, &flow.verifier).await {
         Ok(email) => {
+            push_soon(state, flow.user_id);
+            if let Some(space) = flow.importer {
+                return importer(state, session, flow.user_id, space)
+                    .await
+                    .map(Some);
+            }
             set_flash(
                 session,
                 "ok",
                 format!("Google Agenda est relié au compte {email}"),
             )
             .await?;
-            push_soon(state, flow.user_id);
             return Ok(Some(see_other(BACK)));
         }
         Err(message) => message,
     };
     set_flash(session, "error", message).await?;
-    Ok(Some(see_other(BACK)))
+    Ok(Some(see_other(retour)))
+}
+
+/// Ajoute l'agenda du compte Google tout juste relié, ou le relit s'il y est déjà
+/// (un autre compte Google a pu être choisi), et mène à sa page.
+async fn importer(
+    state: &AppState,
+    session: &Session,
+    user: i64,
+    space: i64,
+) -> AppResult<Response> {
+    let id = match ajout::ajouter(state, user, space, SOURCE).await? {
+        Ok(id) => id,
+        Err(Refus::Deja(id)) => {
+            // Un échec est noté sur l'agenda, que sa page montre.
+            let _ = sync::sync_source(state, id, SOURCE).await;
+            id
+        }
+        Err(refus) => {
+            let message = format!("{} {}", refus.titre(), refus.conseil());
+            set_flash(session, "error", message).await?;
+            return Ok(see_other(AJOUTER));
+        }
+    };
+    Ok(see_other(&format!("/calendar/sources/{id}")))
 }
 
 /// Échange le code, vérifie la permission, garde le jeton chiffré.
@@ -314,7 +385,8 @@ async fn link(state: &AppState, user: i64, code: &str, verifier: &str) -> Result
 }
 
 /// `POST /settings/google-calendar/disconnect` : retire la permission chez
-/// Google (au mieux) et oublie le jeton. Les copies déjà dans Google restent.
+/// Google (au mieux), oublie le jeton et l'agenda lu chez Google. Les copies
+/// déjà dans Google restent.
 pub async fn disconnect(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     google(&state)?;
     if let Some(token) = refresh_token(&state, ctx.user.id).await? {
@@ -329,6 +401,11 @@ pub async fn disconnect(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
     )
     .execute(&state.db)
     .await?;
+    sqlx::query("DELETE FROM calendar_sources WHERE user_id = ? AND ical_empreinte = ?")
+        .bind(ctx.user.id)
+        .bind(super::liens::empreinte(SOURCE))
+        .execute(&state.db)
+        .await?;
     ctx.flash_ok("Google Agenda est déconnecté. Les événements déjà copiés y restent.")
         .await?;
     Ok(see_other(BACK))
@@ -599,6 +676,154 @@ async fn access_token(
         .await
         .map(|t| t.access_token)
         .map_err(|_| "Réponse de Google illisible".into())
+}
+
+// ------------------------------------------------------------- Lecture
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page {
+    #[serde(default)]
+    items: Vec<Item>,
+    next_page_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    #[serde(rename = "iCalUID", default)]
+    uid: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    location: String,
+    start: Option<Instant>,
+    end: Option<Instant>,
+    recurring_event_id: Option<String>,
+    original_start_time: Option<Instant>,
+}
+
+/// `date` pour une journée entière, `dateTime` (avec son décalage) sinon.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Instant {
+    date: Option<chrono::NaiveDate>,
+    date_time: Option<chrono::DateTime<chrono::FixedOffset>>,
+}
+
+impl Instant {
+    /// (instant, journée entière)
+    fn lire(&self) -> Option<(i64, bool)> {
+        match (self.date_time, self.date) {
+            (Some(heure), _) => Some((heure.timestamp(), false)),
+            (None, Some(date)) => Some((time::day_start(date), true)),
+            _ => None,
+        }
+    }
+}
+
+impl Item {
+    /// `None` : sans dates lisibles.
+    fn evenement(self) -> Option<ParsedEvent> {
+        let (starts_at, all_day) = self.start?.lire()?;
+        let (ends_at, _) = self.end?.lire()?;
+        // Les séances d'une répétition ont le même identifiant : comme dans un
+        // flux iCal (`ical::ParsedEvent`), l'instant prévu les distingue.
+        let uid = match (self.recurring_event_id, self.original_start_time) {
+            (Some(_), Some(prevu)) => format!("{}#{}", self.uid, prevu.lire()?.0),
+            _ => self.uid,
+        };
+        Some(ParsedEvent {
+            uid,
+            title: match self.summary.trim() {
+                "" => "Occupé".into(),
+                titre => titre.to_string(),
+            },
+            location: self.location,
+            starts_at,
+            ends_at: ends_at.max(starts_at),
+            all_day,
+        })
+    }
+}
+
+/// Lit l'agenda principal du compte Google relié : un an avant, un an après,
+/// comme un flux iCal. Titres, lieux et dates seulement (`fields`) : ni invités,
+/// ni description.
+pub async fn lire(state: &AppState, user: i64) -> Result<Flux, Echec> {
+    let refus = |message: &str| Echec::Google(message.to_string());
+    let google = state
+        .config
+        .google
+        .as_ref()
+        .ok_or_else(|| refus("Google n'est pas configuré"))?;
+    let refresh = refresh_token(state, user)
+        .await
+        .map_err(|_| refus("erreur interne"))?
+        .ok_or_else(|| refus("Google Agenda n'est plus relié : ajoute-le de nouveau"))?;
+    let access = access_token(state, google, &refresh)
+        .await
+        .map_err(Echec::Google)?;
+    let (debut, fin) = super::rrule::fenetre(time::now(), time::PARIS);
+    let borne = |date: chrono::NaiveDateTime| {
+        date.and_utc()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    };
+    let (debut, fin) = (borne(debut), borne(fin));
+    let mut flux = Flux {
+        events: Vec::new(),
+        annules: Vec::new(),
+        complet: true,
+    };
+    let mut suite: Option<String> = None;
+    for _ in 0..PAGES_MAX {
+        let mut query = vec![
+            ("singleEvents", "true"),
+            ("maxResults", "2500"),
+            ("timeMin", &debut),
+            ("timeMax", &fin),
+            (
+                "fields",
+                "nextPageToken,items(iCalUID,summary,location,start,end,recurringEventId,originalStartTime)",
+            ),
+        ];
+        if let Some(jeton) = &suite {
+            query.push(("pageToken", jeton));
+        }
+        let response = state
+            .http
+            .get(format!(
+                "{}/calendars/primary/events",
+                google.endpoints.calendar
+            ))
+            .query(&query)
+            .bearer_auth(&access)
+            .send()
+            .await
+            .map_err(sync::describe)?;
+        if !response.status().is_success() {
+            return Err(Echec::Google(format!(
+                "Google répond {}",
+                response.status().as_u16()
+            )));
+        }
+        let page: Page = response
+            .json()
+            .await
+            .map_err(|_| refus("réponse de Google illisible"))?;
+        for item in page.items {
+            match item.evenement() {
+                Some(event) => flux.events.push(event),
+                None => flux.complet = false,
+            }
+        }
+        suite = page.next_page_token;
+        if suite.is_none() {
+            return Ok(flux);
+        }
+    }
+    flux.complet = false;
+    Ok(flux)
 }
 
 /// Corps d'un événement pour l'API Google Agenda. Les heures partent avec le

@@ -2663,6 +2663,23 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     }
   });
 
+  // « Coller » (lien d'un agenda) : le presse-papiers va dans le champ nommé par
+  // data-coller, et le formulaire part. Refusé ou vide : le champ prend la main.
+  function collerPage() {
+    if (navigator.clipboard?.readText) $$("[data-coller]").forEach((b) => (b.hidden = false));
+  }
+  document.addEventListener("DOMContentLoaded", collerPage);
+  document.addEventListener("htmx:afterSettle", collerPage);
+  document.addEventListener("click", async (event) => {
+    const button = event.target instanceof Element && event.target.closest("[data-coller]");
+    const field = button && button.form.elements[button.dataset.coller];
+    if (!field) return;
+    const texte = await navigator.clipboard.readText().catch(() => "");
+    if (!texte.trim()) return field.focus();
+    field.value = texte.trim();
+    button.form.requestSubmit();
+  });
+
   // Choix d'un espace dans un formulaire (ajout d'une tâche) : la valeur et
   // le nom passent sur le bouton qui a ouvert le menu.
   document.addEventListener("click", (event) => {

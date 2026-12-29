@@ -73,6 +73,7 @@ impl Refus {
             Refus::Illisible(
                 Echec::Statut(_) | Echec::Delai | Echec::Injoignable | Echec::Reseau,
             ) => "Le site de ce lien ne répond pas.",
+            Refus::Illisible(Echec::Google(_)) => "Ton agenda Google n'a pas pu être lu.",
             Refus::TropDEssais(_) => "Trop d'essais d'affilée.",
         }
     }
@@ -94,7 +95,7 @@ impl Refus {
                 "Il a peut-être expiré ou été remplacé. Reprends un lien neuf sur le site de l'agenda, puis colle-le ici."
             }
             Refus::Illisible(Echec::PasUnCalendrier(_)) => {
-                "C'est sans doute l'adresse de la page où tu lis l'agenda. Il faut le lien iCal\u{a0}: «\u{a0}Où trouver mon lien\u{a0}?\u{a0}», plus bas, t'aide à le trouver."
+                "C'est sans doute l'adresse de la page où tu lis l'agenda. Il faut le lien iCal\u{a0}: choisis ton agenda plus haut, ses étapes t'aident à le trouver."
             }
             Refus::Illisible(Echec::Incomplet) => {
                 "Le lien est bon, mais le site n'a pas tout envoyé. Réessaie dans quelques minutes\u{a0}; si ça continue, reprends un lien neuf sur le site de l'agenda."
@@ -105,6 +106,7 @@ impl Refus {
             Refus::Illisible(Echec::Redirection(_)) => {
                 "Reprends le lien iCal sur le site de l'agenda, sans passer par un lien raccourci."
             }
+            Refus::Illisible(Echec::Google(_)) => "Réessaie dans quelques minutes.",
             Refus::Illisible(_) => {
                 "Vérifie que le lien est entier, ou réessaie dans quelques minutes."
             }
@@ -132,6 +134,8 @@ struct AjouterPage {
     /// Le lien vient de la page Membres, pour ce groupe : (espace, nom).
     groupe: Option<(i64, String)>,
     refus: Option<Refus>,
+    /// Google est réglé sur ce serveur : son agenda s'ajoute en un geste.
+    google: bool,
 }
 
 impl AjouterPage {
@@ -277,7 +281,7 @@ fn nom_devine(url: &str) -> &'static str {
 
 /// L'espace proposé : celui où l'on est, s'il est à soi seul. Depuis Perso, qui
 /// montre tout, un groupe ou un espace archivé : École s'il existe, sinon Perso.
-async fn espace<'a>(db: &SqlitePool, ctx: &'a Ctx) -> AppResult<&'a Space> {
+pub(super) async fn espace<'a>(db: &SqlitePool, ctx: &'a Ctx) -> AppResult<&'a Space> {
     let ici = &ctx.active;
     if ici.mine
         && !ici.is_overview()
@@ -359,7 +363,7 @@ pub async fn ajouter(
     if let Err(attente) = ratelimit::passer(&state.debit_flux, &user) {
         return Ok(Err(Refus::TropDEssais(attente)));
     }
-    let flux = match sync::lire(url).await {
+    let flux = match sync::lire(state, user, url).await {
         Ok(flux) => flux,
         Err(echec) => return Ok(Err(Refus::Illisible(echec))),
     };
@@ -410,6 +414,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         espace: espace(&state.db, &ctx).await?.name.clone(),
         groupe: None,
         refus: None,
+        google: state.config.google.is_some(),
         shell: ctx.shell("calendar").await?,
     }))
 }
@@ -448,6 +453,7 @@ pub async fn envoyer(
         espace: chez.name.clone(),
         groupe: groupe.map(|g| (g.id, g.name.clone())),
         refus: Some(refus),
+        google: state.config.google.is_some(),
         shell: ctx.shell("calendar").await?,
     };
     Ok((StatusCode::UNPROCESSABLE_ENTITY, web::html(page)).into_response())

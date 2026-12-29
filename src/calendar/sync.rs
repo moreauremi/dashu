@@ -14,6 +14,7 @@ use sqlx::SqlitePool;
 use url::{Host, Url};
 
 use super::changements::{self, AFFICHER_CHANGEMENTS, Comparaison};
+use super::google;
 use super::groupe::DATES_MAX;
 use super::ical::{self, Flux, ParsedEvent};
 use super::liens;
@@ -80,6 +81,8 @@ pub enum Echec {
     /// Plus de [`DATES_MAX`] dates, dans un agenda partagé.
     TropDeDates,
     PasUnCalendrier(String),
+    /// L'agenda relié (`google::lire`), avec ce qu'il faut en dire.
+    Google(String),
 }
 
 impl std::fmt::Display for Echec {
@@ -96,7 +99,7 @@ impl std::fmt::Display for Echec {
                 f,
                 "trop de dates pour un agenda partagé (plus de {DATES_MAX})"
             ),
-            Echec::PasUnCalendrier(message) => f.write_str(message),
+            Echec::PasUnCalendrier(message) | Echec::Google(message) => f.write_str(message),
         }
     }
 }
@@ -252,8 +255,14 @@ async fn noter_echec(db: &SqlitePool, id: i64, url: Option<&str>, now: i64, mess
     .await;
 }
 
-/// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`].
-pub async fn lire(url: &str) -> Result<Flux, Echec> {
+/// Télécharge et lit un flux, sans rien enregistrer. L'URL sort de [`validate_url`],
+/// ou désigne l'agenda Google relié au compte `user`.
+pub async fn lire(state: &AppState, user: i64, url: &str) -> Result<Flux, Echec> {
+    if url == google::SOURCE {
+        return tokio::time::timeout(DELAI_FLUX, google::lire(state, user))
+            .await
+            .map_err(|_| Echec::Delai)?;
+    }
     let text = tokio::time::timeout(DELAI_FLUX, fetch(&ICAL_HTTP, url))
         .await
         .map_err(|_| Echec::Delai)??;
@@ -270,7 +279,14 @@ pub async fn lire(url: &str) -> Result<Flux, Echec> {
 /// l'erreur est enregistrée sur la source pour être affichée.
 pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<usize, String> {
     let now = time::now();
-    let lu = match lire(url).await {
+    let user: i64 = sqlx::query_scalar("SELECT user_id FROM calendar_sources WHERE id = ?")
+        .bind(source_id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .ok_or("agenda retiré")?;
+    let lu = match lire(state, user, url).await {
         Ok(flux) if trop_pour_le_groupe(&state.db, source_id, &flux).await => {
             Err(Echec::TropDeDates)
         }
@@ -472,7 +488,7 @@ async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, Echec> {
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
-fn describe(error: reqwest::Error) -> Echec {
+pub(super) fn describe(error: reqwest::Error) -> Echec {
     if error.is_timeout() {
         Echec::Delai
     } else if error.is_connect() {

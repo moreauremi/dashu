@@ -199,6 +199,20 @@ pub async fn partager(
 ) -> AppResult<Response> {
     permis(&ctx)?;
     let espace = ouvert(&ctx, form.espace)?;
+    // Un agenda Google relié est lu avec l'accès de la personne : il reste à elle.
+    let personnel: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM calendar_sources WHERE id = ? AND user_id = ? AND ical_empreinte = ?)",
+    )
+    .bind(id)
+    .bind(ctx.user.id)
+    .bind(super::liens::empreinte(super::google::SOURCE))
+    .fetch_one(&state.db)
+    .await?;
+    if personnel {
+        return Err(AppError::BadRequest(
+            "Ton agenda Google est personnel : colle plutôt le lien de l'agenda du groupe.".into(),
+        ));
+    }
     // Une seule requête : l'accès, les plafonds et le doublon tiennent même si
     // deux membres partagent en même temps.
     let fait = sqlx::query(
