@@ -58,6 +58,7 @@ Mettre l'aile ailleurs, « pour faire joli », lui enlève son sens. **Le logo e
 - **Le nom d'abord** : dans un cours de la semaine, trois lignes au plus, puis l'heure, puis la salle ; dans une liste de l'Accueil, le nom, puis l'espace et la date dessous.
 - **Deux colonnes selon la largeur du widget** (760 px), jamais celle de la fenêtre.
 - **Rien ne transparaît derrière l'île** : une bande de papier passe sous elle.
+- **L'île coule d'un espace à l'autre** (Rémi, 29 décembre 2026) : la pastille s'étire vers le nouvel espace puis se referme, suit le geste au trackpad, et un second clic la détourne sans la couper (`frontend/js/ile.js`).
 
 ## Fichiers
 

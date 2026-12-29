@@ -814,10 +814,8 @@ html.app-android {
   letter-spacing: 0.02em;
   cursor: pointer;
   transition:
-    background-color var(--enter) var(--ease),
-    color var(--enter) var(--ease),
-    gap var(--enter) var(--ease),
-    padding var(--enter) var(--ease);
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
 }
 
 @media (hover: hover) {
@@ -833,12 +831,10 @@ html.app-android {
   color: var(--text);
   white-space: nowrap;
   opacity: 0;
-  transition:
-    max-width var(--enter) var(--ease),
-    opacity var(--fast) var(--ease);
 }
 
 .isl-btn[aria-current="true"] {
+  transition: none;
   gap: 8px;
   padding: 0 14px 0 12px;
   background: var(--text);
@@ -851,6 +847,51 @@ html.app-android {
   text-overflow: ellipsis;
   color: var(--bg);
   opacity: 1;
+}
+
+/* En mouvement (ile.js) : la pastille est un calque à part, sous les icônes, tenu par ses deux bords (--g, --d). Les
+   boutons ont déjà leur place d'arrivée ; leur contenu les rejoint (--dx) et prend la couleur du dessus à mesure que la
+   pastille le couvre (--c). */
+.island.is-mouv {
+  justify-content: center;
+  overflow: hidden;
+}
+
+.island.is-mouv > *,
+.island.is-mouv .isl-btn {
+  flex-shrink: 0;
+}
+
+.is-mouv .isl-btn {
+  position: relative;
+  background: transparent;
+  color: color-mix(in oklab, var(--bg) var(--c, 0%), color-mix(in oklab, var(--accent) 70%, var(--text-3)));
+  transition: none;
+}
+
+.is-mouv .isl-btn[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 var(--d, 0px) 0 var(--g, 0px);
+  border-radius: 999px;
+  background: var(--text);
+}
+
+.is-mouv :is(.isl-btn, .isl-plus) > * {
+  transform: translateX(var(--dx, 0px));
+}
+
+/* Le nom quitté s'efface sans tenir de place. */
+.is-mouv .isl-label {
+  color: var(--bg);
+  opacity: var(--nom, 0);
+}
+
+.is-mouv .isl-btn:not([aria-current="true"]) .isl-label {
+  position: absolute;
+  left: 36px;
+  max-width: min(20em, calc(22vw / var(--zoom, 1)));
 }
 
 /* « Inviter » et « Nouvel espace », après les espaces : hors du balayage. */
@@ -888,6 +929,11 @@ html.app-android {
 ::view-transition-old(tabbar),
 ::view-transition-new(tabbar) {
   animation: none;
+}
+
+/* Une seule île à la fois : la nouvelle, qui continue son mouvement. */
+::view-transition-old(island) {
+  display: none;
 }
 
 /* Ordinateur : une bande de papier derrière l'île, pour qu'aucun titre ne transparaisse coupé quand la page défile.

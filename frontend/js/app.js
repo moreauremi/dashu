@@ -1,6 +1,7 @@
 import { tirerDeclenche, tirerPas } from "./tirer.js";
 import { urlPrechargeable } from "./precharge.js";
 import { aRelier, marque } from "./notifications.js";
+import { basculer, etirer, initIle } from "./ile.js";
 import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
 // Comportements communs à toutes les pages de dashu.
@@ -741,6 +742,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   /** Après un changement, on attend ce calme pour réarmer (inertie du trackpad). */
   const REARM_MS = 250;
 
+  initIle();
+
   const spaceButtons = () => $$("[data-island] .isl-btn");
   const activeIndex = () =>
     spaceButtons().findIndex((b) => b.getAttribute("aria-current") === "true");
@@ -756,8 +759,10 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (!button || button.getAttribute("aria-current") === "true") return;
     document.documentElement.dataset.slide = dir > 0 ? "next" : "prev";
     // L'île bascule tout de suite ; la page suit quand le serveur répond.
-    spaceButtons().forEach((b) => b.toggleAttribute("aria-current", b === button));
-    button.setAttribute("aria-current", "true");
+    basculer(() => {
+      spaceButtons().forEach((b) => b.toggleAttribute("aria-current", b === button));
+      button.setAttribute("aria-current", "true");
+    });
     button.form.requestSubmit(button);
     setTimeout(() => delete document.documentElement.dataset.slide, 800);
   }
@@ -818,6 +823,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     el.classList.remove("is-releasing", "is-done");
     el.classList.toggle("is-on", gesture.progress > 0.04);
     setProgress(gesture.progress);
+    etirer(target, gesture.progress);
     if (gesture.progress >= 1) complete();
   }
 
@@ -825,6 +831,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     clearTimeout(gesture.releaseTimer);
     const el = $(".swipe-hint");
     gesture.progress = 0;
+    etirer(null, 0);
     if (!el) return;
     el.classList.add("is-releasing");
     el.classList.remove("is-on");
