@@ -1,0 +1,35 @@
+# La page du panneau : aucun droit, ni sur les fichiers ni sur les processus. Seul
+# `tailscale serve` (127.0.0.1) lui parle, et elle ne parle qu'à la socket de l'agent.
+[Unit]
+Description=Panneau du homelab : la page web
+After=panneau-agent.service tailscaled.service
+Wants=panneau-agent.service
+
+[Service]
+User=panneau
+Group=panneau
+EnvironmentFile=/etc/panneau.env
+ExecStart=/usr/local/lib/panneau/panneau-web
+Restart=always
+RestartSec=5
+MemoryMax=96M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

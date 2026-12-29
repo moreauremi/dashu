@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Homelab</title>
+<link rel="stylesheet" href="/panneau.css">
+<script src="/panneau.js" defer></script>
+</head>
+<body>
+<div class="page">
+<header>
+<div class="marque">
+<svg aria-hidden="true" width="34" height="34" viewBox="36 36 108 108" fill="currentColor"><path d="M47.89 40C100.84 63.65 139.06 85.58 139.06 104.09C139.06 125 91.41 137.85 40 140.77C55.43 128.43 103.41 106.49 103.41 90.38C103.41 76.16 75.99 55.59 47.89 40Z"/></svg>
+<h1>Homelab</h1>
+</div>
+<nav aria-label="Pages">
+<button type="button" data-vue="etat" aria-pressed="true">État</button>
+<button type="button" data-vue="travaux" aria-pressed="false">En cours</button>
+<button type="button" data-vue="commandes" aria-pressed="false">Commandes</button>
+</nav>
+</header>
+
+<p id="panne" class="alerte" role="alert" hidden></p>
+
+<main id="etat">
+<section id="lourd" class="bandeau" aria-label="Travail lourd" hidden></section>
+<section>
+<h2>Machines</h2>
+<div id="machines" class="machines"></div>
+</section>
+<section>
+<h2>Conteneurs</h2>
+<div id="conteneurs" class="liste"></div>
+</section>
+</main>
+
+<main id="travaux" hidden>
+<div class="titre">
+<div><h2 class="grand">Ce qui tourne</h2><p id="resume" class="doux"></p></div>
+<button type="button" id="tout" class="b stop" hidden>Tout arrêter</button>
+</div>
+<div id="liste-travaux" class="cartes"></div>
+<p class="doux petit">L'arrêt passe par le serveur Proxmox, et par le PC pour ses travaux : il marche même si Claude ne répond plus.</p>
+</main>
+
+<main id="commandes" hidden>
+<div><h2 class="grand">Commandes</h2><p class="doux">À copier, puis à coller dans la console indiquée.</p></div>
+<div class="champ"><label for="cherche">Chercher</label><input id="cherche" type="search" autocomplete="off"></div>
+<div id="liste-commandes" class="liste"></div>
+</main>
+
+<p id="message" role="status"></p>
+</div>
+
+<dialog id="demande" aria-labelledby="demande-titre">
+<h2 id="demande-titre"></h2>
+<p id="demande-texte" class="doux"></p>
+<form method="dialog"><button class="b" value="">Annuler</button><button id="demande-oui" class="b plein" value="oui"></button></form>
+</dialog>
+</body>
+</html>

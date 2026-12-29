@@ -176,8 +176,8 @@ PermitTunnel no"
   ct systemctl reload ssh </dev/null >/dev/null 2>&1 || true
   # Preuve que les réglages sont ceux de sshd (sshd_config.d lu ?), pas seulement écrits.
   actuel="$(ct sshd -T </dev/null 2>/dev/null || true)"
-  for voulu in "allowusers $UTIL" "authorizedkeysfile $AUTORISEES" "permitrootlogin no" "passwordauthentication no"; do
-    grep -qx -- "$voulu" <<<"$actuel" || erreur "sshd n'applique pas « $voulu » : sshd_config n'inclut pas sshd_config.d ?"
+  for voulu in "allowusers $UTIL" "authorizedkeysfile $AUTORISEES( /etc/ssh/panneau_authorized_keys)?" "permitrootlogin no" "passwordauthentication no"; do
+    grep -qxE -- "$voulu" <<<"$actuel" || erreur "sshd n'applique pas « $voulu » : sshd_config n'inclut pas sshd_config.d ?"
   done
 
   # 4. IP fixe du conteneur (nat=true la demande), puis le proxy.

@@ -1,0 +1,29 @@
+# L'agent du panneau : root sur l'hôte (il lit /proc et les groupes de contrôle, et envoie
+# un signal aux travaux de Claude). Aucune écriture hors de /run/panneau ; le seul réseau
+# permis est l'adresse du PC (pc.conf, posé par installer.sh --pc).
+[Unit]
+Description=Panneau du homelab : l'agent (état et arrêt d'un travail)
+After=pve-cluster.service
+
+[Service]
+ExecStart=/usr/local/lib/panneau/panneau-agent
+RuntimeDirectory=panneau
+RuntimeDirectoryMode=0755
+Restart=always
+RestartSec=5
+MemoryMax=128M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+# lvs écrit son verrou dans /run/lock/lvm.
+ReadWritePaths=/run/lock
+
+[Install]
+WantedBy=multi-user.target

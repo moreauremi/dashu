@@ -1,0 +1,113 @@
+#!/usr/bin/python3 -I
+"""La page du panneau du homelab : utilisateur « panneau », sans aucun droit sur la machine.
+
+Elle écoute sur 127.0.0.1 ; `tailscale serve` la publie en HTTPS sur le tailnet et ajoute
+l'en-tête Tailscale-User-Login (il retire celui qu'un client enverrait). Seul le compte de Rémi
+passe : une machine étiquetée (l'atelier, le PC) n'a pas de compte, donc Claude n'entre pas.
+
+Réglages, posés par installer.sh : PANNEAU_COMPTE (le compte Tailscale) et PANNEAU_ORIGINE
+(https://machine.tailnet.ts.net:port).
+"""
+import hmac
+import json
+import os
+import re
+import socket
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ICI = "/usr/local/lib/panneau"
+AGENT = "/run/panneau/agent.sock"
+PORT = 8091
+FICHIERS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/panneau.css": ("panneau.css", "text/css; charset=utf-8"),
+    "/panneau.js": ("panneau.js", "text/javascript; charset=utf-8"),
+    "/inter.woff2": ("inter.woff2", "font/woff2"),
+    "/plex.woff2": ("plex.woff2", "font/woff2"),
+}
+RE_TRAVAIL = re.compile(r"(pc-)?[1-9][0-9]{0,9}-[0-9]{1,20}")
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; "
+       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def agent(ordre):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(20)
+        s.connect(AGENT)
+        s.sendall(ordre.encode() + b"\n")
+        return json.loads(s.makefile("rb").readline(2_000_000))
+
+
+class Page(BaseHTTPRequestHandler):
+    compte = origine = ""
+    timeout = 15
+    server_version, sys_version = "panneau", ""
+
+    def rendre(self, code, corps, genre="application/json"):
+        if not isinstance(corps, bytes):
+            corps = json.dumps(corps).encode()
+        self.send_response(code)
+        for nom, valeur in (("Content-Type", genre), ("Content-Length", str(len(corps))), ("Cache-Control", "no-store"),
+                            ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
+                            ("Referrer-Policy", "no-referrer")):
+            self.send_header(nom, valeur)
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def permis(self):
+        """Le bon compte, à la bonne adresse (une autre page ne peut pas se faire passer pour elle)."""
+        recu = self.headers.get_all("Tailscale-User-Login") or []
+        bon = len(recu) == 1 and hmac.compare_digest(recu[0].encode(), self.compte.encode())
+        if bon and "https://" + self.headers.get("Host", "") == self.origine:
+            return True
+        self.rendre(403, {"erreur": "réservé au compte Tailscale de Rémi"})
+        return False
+
+    def demander(self, ordre):
+        try:
+            r = agent(ordre)
+        except (OSError, ValueError) as e:
+            print(f"agent injoignable : {e}", file=sys.stderr)
+            r = {"erreur": "l'agent du serveur ne répond pas"}
+        self.rendre(502 if "erreur" in r else 200, r)
+
+    def do_GET(self):
+        if not self.permis():
+            return
+        if self.path == "/etat":
+            self.demander("etat")
+        elif self.path in FICHIERS:
+            nom, genre = FICHIERS[self.path]
+            with open(f"{ICI}/{nom}", "rb") as f:
+                self.rendre(200, f.read(), genre)
+        else:
+            self.rendre(404, {"erreur": "page inconnue"})
+
+    def do_POST(self):
+        self.close_connection = True  # un refus peut laisser un corps non lu
+        if not self.permis():
+            return
+        if self.headers.get("Origin") != self.origine:
+            self.rendre(403, {"erreur": "demande venue d'une autre page"})
+            return
+        travail = self.path.removeprefix("/arreter/")
+        if travail == self.path or not RE_TRAVAIL.fullmatch(travail):
+            self.rendre(404, {"erreur": "action inconnue"})
+            return
+        print(f"arrêt demandé par la page : {travail}", file=sys.stderr)
+        self.demander(f"arreter {travail}")
+
+    def log_message(self, *_):
+        pass  # une lecture toutes les 3 secondes : seuls les arrêts et les erreurs vont au journal
+
+
+def main():
+    Page.compte, Page.origine = os.environ["PANNEAU_COMPTE"], os.environ["PANNEAU_ORIGINE"]
+    if "@" not in Page.compte or not Page.origine.startswith("https://"):
+        sys.exit("PANNEAU_COMPTE ou PANNEAU_ORIGINE invalide")
+    ThreadingHTTPServer(("127.0.0.1", PORT), Page).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

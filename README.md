@@ -1046,6 +1046,15 @@ docker compose exec dashu /dashu set-password toi@example.com
 
 Le `Dockerfile` compile d'abord les dépendances dans leur propre couche (sources factices, puis `COPY . .` et la vraie compilation) : une reconstruction qui ne touche pas `Cargo.toml`, `Cargo.lock` ni `build.rs` ne les recompile pas. Mise à jour : `git pull && docker compose up -d --build`. Sauvegarde : planifier [`scripts/backup.sh`](scripts/backup.sh) (`30 3 * * *` dans `crontab -e`) ; il explique aussi la restauration dans le volume.
 
+## Le panneau du homelab
+
+Une page à part de Survol (`deploy/panneau`) : l'état du serveur, des conteneurs et du PC, ce que Claude fait tourner, un bouton pour l'arrêter, et les commandes utiles.
+
+- **Accès** : Tailscale seulement, et un seul compte. Une machine étiquetée (l'atelier, le PC) n'a pas de compte : Claude ne peut pas l'ouvrir.
+- **Deux services sur l'hôte Proxmox** : la page (`panneau-web`, aucun droit) et l'agent (`panneau-agent`, root), qui ne connaît que « état » et « arrêter un travail de la liste ».
+- **Installer ou mettre à jour**, en root sur l'hôte, avec l'empreinte d'un commit relu : `C=<commit>; curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/panneau/installer.sh" | bash -s -- --commit "$C" --pc 192.168.1.76`. Le premier passage affiche la commande à lancer sur le PC ; relancer ensuite la même.
+- **Retirer** : la même commande avec `--retirer` seul (et `installer-pc.sh --retirer` sur le PC).
+
 ## Mémoire de Claude (conteneur memoire)
 
 **À quoi ça sert.** Claude (un seul compte depuis le 16 décembre 2026, sur le PC et dans l'atelier), sans mémoire propre, puise dans une mémoire commune : un **vault** (un dossier de notes Markdown, que l'application Obsidian ouvre telle quelle), les **runs** (le travail complet des sous-agents : tâche, transcription, captures d'écran, rapport) et un **gardien de quota** qui prévient avant qu'un compte atteigne sa limite d'usage. Le tout est un service à part, `dashu memoire` (même binaire que dashu), dans son propre conteneur LXC, joignable seulement par Tailscale. Claude s'y branche par MCP (le protocole qui lui donne des outils) ; dashu l'affiche en lecture seule dans l'outil « Mémoire ». Le détail est dans [SPEC.md](SPEC.md), « Mémoire de Claude ».

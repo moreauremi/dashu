@@ -465,6 +465,11 @@ jobs:
       # son chemin complet sous runuser, toutes installées par dashu-update.
       - name: Chemins des commandes du serveur
         run: bash tests/deploy/chemins.sh
+      # Le panneau du homelab (deploy/panneau) : l'agent sur de vrais processus, la page, shellcheck.
+      - name: Panneau du homelab
+        run: |
+          python3 tests/deploy/panneau.py
+          ! command -v shellcheck > /dev/null || shellcheck deploy/panneau/*.sh
       # La mémoire de Claude (deploy/memoire), partie statique : syntaxe, bits
       # d'exécution, unités systemd, install.sh, instantanés du vault en liens
       # durs. L'installation pour de vrai est dans le job « binaires ».

@@ -1,0 +1,435 @@
+#!/usr/bin/python3 -I
+"""L'agent du panneau du homelab, en root sur l'hôte Proxmox (README, « Le panneau du homelab »).
+
+Il écoute sur une socket locale que seul l'utilisateur « panneau » (la page web) peut ouvrir,
+et ne connaît que deux ordres, d'une ligne :
+
+    etat             l'hôte, les conteneurs et les travaux de Claude, en JSON
+    arreter <id>     arrête un travail de la liste (<pid>-<heure de début>, « pc- » devant pour
+                     ceux du PC), et rien d'autre
+
+Tout est lu dans /proc, /sys/fs/cgroup et /etc/pve : ni pct ni pvesh (lents), et rien ne tourne
+quand la page est fermée. Un travail = une commande lancée par Claude dans l'atelier, avec tout
+ce qu'elle a lancé. L'arrêt se fait d'ici : il marche même quand l'atelier est figé.
+
+Le même fichier est posé dans le conteneur « build » du PC (deploy/pc-build/installer-build.sh) :
+`panneau-agent build` y est la commande forcée de la clé SSH de l'hôte, sous l'utilisateur
+atelier, sans root ; il reçoit les deux mêmes ordres par SSH_ORIGINAL_COMMAND.
+"""
+import glob
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+PROC = "/proc"
+CGROUP = "/sys/fs/cgroup/lxc"
+LXC = "/etc/pve/lxc"
+SOCKET = "/run/panneau/agent.sock"
+UTILISATEUR = "panneau"
+ATELIER = "atelier"
+# Le PC, posé par installer.sh --pc : son adresse, la clé de l'hôte et la clé attendue en face.
+PC = "/etc/panneau/pc"
+SSH = ["/usr/bin/ssh", "-F", "none", "-T", "-p", "22022", "-l", "atelier", "-i", "/etc/panneau/cle",
+       "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+       "-o", "UserKnownHostsFile=/etc/panneau/connus", "-o", "ConnectTimeout=4", "-o", "LogLevel=ERROR"]
+RE_TRAVAIL = re.compile(r"([1-9][0-9]{0,9})-([0-9]{1,20})")
+# Une commande courte et légère ne s'affiche pas : la liste clignoterait.
+AGE_MIN, MEMOIRE_MIN = 20, 150 << 20
+ENVELOPPES = {"bash", "sh", "bwrap", "timeout", "xargs", "env", "socat", "tail", "sleep", "flock", "apply-seccomp",
+              "build-atelier"}
+TIC = os.sysconf("SC_CLK_TCK")
+
+
+def lire(chemin, defaut=""):
+    try:
+        with open(chemin, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return defaut
+
+
+def champs(texte):
+    """« nom valeur » ou « Nom:  valeur kB » par ligne : les premiers nombres."""
+    r = {}
+    for ligne in texte.splitlines():
+        m = re.match(r"(\w+):?\s+(\d+)", ligne)
+        if m:
+            r[m[1]] = int(m[2])
+    return r
+
+
+# ---------- Processus ----------
+
+def processus(pid):
+    """Un processus, ou None s'il est parti."""
+    stat = lire(f"{PROC}/{pid}/stat")
+    if ")" not in stat:
+        return None
+    # Le nom, entre parenthèses, peut contenir des espaces et des parenthèses.
+    nom = stat[stat.index("(") + 1:stat.rindex(")")]
+    reste = stat[stat.rindex(")") + 2:].split()
+    if reste[0] in "ZX":
+        return None
+    etat = champs(lire(f"{PROC}/{pid}/status"))
+    return {
+        "pid": pid, "nom": nom, "parent": int(reste[1]), "debut": int(reste[19]),
+        # Sans les pages de fichiers partagées : la somme d'un arbre reste juste.
+        "memoire": (etat.get("RssAnon", 0) + etat.get("RssShmem", 0)) * 1024,
+    }
+
+
+def du_conteneur(numero):
+    """Tous les processus d'un conteneur, par leur groupe de contrôle."""
+    r = {}
+    for dossier, _, _ in os.walk(f"{CGROUP}/{numero}"):
+        for pid in lire(f"{dossier}/cgroup.procs").split():
+            p = processus(int(pid))
+            if p:
+                r[p["pid"]] = p
+    return r
+
+
+def arbre(tous, racine, sauf=()):
+    """La racine et ses descendants."""
+    enfants = {}
+    for p in tous.values():
+        enfants.setdefault(p["parent"], []).append(p)
+    r, a_voir = [], [racine]
+    while a_voir:
+        p = a_voir.pop()
+        r.append(p)
+        a_voir += [e for e in enfants.get(p["pid"], []) if e["pid"] not in sauf]
+    return r
+
+
+def commande(p):
+    morceaux = lire(f"{PROC}/{p['pid']}/cmdline").split("\0")
+    return " ".join([os.path.basename(morceaux[0])] + morceaux[1:]).strip()[:160] or p["nom"]
+
+
+def depuis(p):
+    """Son âge en secondes, à l'horloge du noyau (dans un conteneur, /proc/uptime est le sien)."""
+    return max(0, int(time.clock_gettime(time.CLOCK_BOOTTIME) - p["debut"] / TIC))
+
+
+def nommer(texte):
+    if re.search(r"\bcargo\b.*\b(test|nextest)\b", texte):
+        return "Essais"
+    if re.search(r"\b(cargo|rustc|clippy-driver)\b", texte):
+        return "Compilation"
+    if re.search(r"chrom|headless", texte):
+        return "Navigateur de test"
+    if "ffmpeg" in texte:
+        return "Rendu vidéo"
+    return "Commande"
+
+
+def est_claude(p):
+    return p["nom"] == "claude" or commande(p).split(" ")[0] == "claude"
+
+
+def decrire(tous, racine):
+    """Un travail et ses processus ; None s'il est court et léger."""
+    groupe = arbre(tous, racine)
+    memoire = sum(p["memoire"] for p in groupe)
+    age = depuis(racine)
+    if age < AGE_MIN and memoire < MEMOIRE_MIN:
+        return None
+    # Le premier vrai programme, pas le shell ni le bac à sable qui l'entourent.
+    utiles = [p for p in groupe if p["nom"] not in ENVELOPPES] or [racine]
+    texte = commande(min(utiles, key=lambda p: (p["debut"], p["pid"])))
+    return {"id": f"{racine['pid']}-{racine['debut']}", "nom": nommer(texte), "commande": texte,
+            "memoire": memoire, "depuis": age, "session": False}, groupe
+
+
+def travaux(tous):
+    """Les commandes lancées par Claude, puis ses sessions : (description, processus)."""
+    claude = {n for n, p in tous.items() if est_claude(p)}
+    sessions = [tous[n] for n in claude if tous[n]["parent"] not in claude]
+    r = []
+    for s in sessions:
+        lances = [p for p in tous.values() if p["parent"] == s["pid"]]
+        r += filter(None, (decrire(tous, racine) for racine in lances))
+        seul = arbre(tous, s, {p["pid"] for p in lances})
+        r.append(({"id": f"{s['pid']}-{s['debut']}", "nom": "Session Claude", "commande": "claude",
+                   "memoire": sum(p["memoire"] for p in seul),
+                   "depuis": depuis(s), "session": True}, arbre(tous, s)))
+    r.sort(key=lambda t: (t[0]["session"], -t[0]["memoire"]))
+    return r
+
+
+# ---------- État ----------
+
+def conteneurs():
+    """Numéro, nom et réglages, dans /etc/pve/lxc (avant toute section d'instantané)."""
+    r = []
+    for f in sorted(glob.glob(f"{LXC}/*.conf")):
+        numero = os.path.basename(f)[:-5]
+        conf = {}
+        for ligne in lire(f).splitlines():
+            if ligne.startswith("["):
+                break
+            cle, sep, valeur = ligne.partition(":")
+            if sep and not cle.startswith("#"):
+                conf[cle.strip()] = valeur.strip()
+        if numero.isdigit():
+            r.append((numero, conf.get("hostname", numero), conf))
+    return r
+
+
+class Mesures:
+    """Les mesures qui demandent deux lectures (processeur) ou une commande (disques)."""
+
+    def __init__(self):
+        self.avant = {}
+        self.disques = (0.0, [])
+
+    def part(self, cle, occupe, total):
+        """La part occupée depuis la dernière lecture, en % ; None à la première."""
+        o, t = self.avant.get(cle, (None, None))
+        self.avant[cle] = (occupe, total)
+        if o is None or total <= t or occupe < o:
+            return None
+        return round(min(100.0, 100 * (occupe - o) / (total - t)), 1)
+
+    def lire_disques(self):
+        if time.monotonic() - self.disques[0] < 300 and self.disques[1]:
+            return self.disques[1]
+        d = shutil.disk_usage("/")
+        r = [{"nom": "système", "pris": d.used, "total": d.total}]
+        try:
+            s = subprocess.run(
+                ["/usr/sbin/lvs", "--reportformat", "json", "--units", "b", "--nosuffix",
+                 "-o", "lv_name,vg_name,lv_size,data_percent", "-S", "segtype=thin-pool"],
+                capture_output=True, text=True, timeout=10, check=True).stdout
+            for v in json.loads(s)["report"][0]["lv"]:
+                total = int(v["lv_size"])
+                r.append({"nom": v["vg_name"], "pris": int(total * float(v["data_percent"] or 0) / 100), "total": total})
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as e:
+            print(f"disques illisibles : {e}", file=sys.stderr)
+        self.disques = (time.monotonic(), r)
+        return r
+
+    def hote(self, disques=True):
+        cpu = [int(x) for x in lire(f"{PROC}/stat").split("\n", 1)[0].split()[1:9]]
+        memoire = champs(lire(f"{PROC}/meminfo"))
+        total = memoire.get("MemTotal", 0) * 1024
+        return {
+            "fils": os.cpu_count(), "cpu": self.part("hote", sum(cpu) - sum(cpu[3:5]), sum(cpu)),
+            "memoire": total - memoire.get("MemAvailable", 0) * 1024, "memoire_max": total,
+            "depuis": int(float(lire(f"{PROC}/uptime", "0").split()[0])), "disques": self.lire_disques() if disques else [],
+        }
+
+    def conteneur(self, numero, nom, conf):
+        base = f"{CGROUP}/{numero}"
+        r = {"id": numero, "nom": nom, "allume": os.path.isdir(base),
+             "memoire_max": int(conf.get("memory", "512")) << 20}
+        if not r["allume"]:
+            return r
+        cache = champs(lire(f"{base}/memory.stat")).get("inactive_file", 0)
+        r["memoire"] = max(0, int(lire(f"{base}/memory.current", "0") or 0) - cache)
+        usage = champs(lire(f"{base}/cpu.stat")).get("usage_usec", 0)
+        coeurs = int(conf.get("cores") or os.cpu_count())
+        r["cpu"] = self.part(numero, usage, int(time.monotonic() * 1e6) * coeurs)
+        r["depuis"] = max(0, int(time.time() - os.stat(base).st_ctime))
+        return r
+
+
+MESURES = Mesures()
+
+
+def travaux_atelier():
+    for numero, nom, _ in conteneurs():
+        if nom == ATELIER:
+            return travaux(du_conteneur(numero))
+    return []
+
+
+def etat():
+    pc, du_pc = PC_DISTANT.lire()
+    return {
+        "heure": int(time.time()), "hote": MESURES.hote(),
+        "conteneurs": [MESURES.conteneur(*c) for c in conteneurs()], "pc": pc,
+        "travaux": du_pc + [dict(t, lieu="atelier") for t, _ in travaux_atelier()],
+    }
+
+
+# ---------- Le PC ----------
+
+class PcDistant:
+    """Le dernier état du PC, relu en arrière-plan : un PC éteint ne ralentit pas la page."""
+
+    def __init__(self):
+        self.verrou, self.lu, self.valeur = threading.Lock(), -60.0, None
+
+    def ordre(self, ordre, delai):
+        adresse = lire(PC).strip()
+        s = subprocess.run([*SSH, "--", adresse, ordre], stdin=subprocess.DEVNULL, capture_output=True, timeout=delai, check=False)
+        return json.loads(s.stdout[:500_000])
+
+    def relire(self):
+        try:
+            # Ce qui vient du PC est repris champ par champ : une donnée, jamais plus.
+            d = self.ordre("etat", 10)
+            m = d["machine"]
+            pc = {"joignable": True, **{c: int(m[c]) for c in ("fils", "memoire", "memoire_max", "depuis")},
+                  "cpu": None if m["cpu"] is None else float(m["cpu"])}
+            t = [{"id": "pc-" + t["id"], "nom": str(t["nom"])[:60], "commande": str(t["commande"])[:160],
+                  "memoire": int(t["memoire"]), "depuis": int(t["depuis"]), "session": False, "lieu": "pc"}
+                 for t in d["travaux"][:50] if RE_TRAVAIL.fullmatch(str(t["id"]))]
+            self.valeur = pc, t
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            self.valeur = {"joignable": False}, []
+        finally:
+            self.lu = time.monotonic()
+            self.verrou.release()
+
+    def lire(self):
+        if not os.path.exists(PC):
+            return None, []
+        if time.monotonic() - self.lu > 5 and self.verrou.acquire(blocking=False):
+            fil = threading.Thread(target=self.relire, daemon=True)
+            fil.start()
+            fil.join(1.5)
+        return self.valeur or ({"joignable": None}, [])
+
+    def arreter(self, identifiant):
+        try:
+            r = self.ordre("arreter " + identifiant, 15)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return {"erreur": "le PC ne répond pas"}
+        self.lu = -60.0
+        return {"ok": True} if isinstance(r, dict) and r.get("ok") is True else {"erreur": "le PC n'a pas pu l'arrêter"}
+
+
+PC_DISTANT = PcDistant()
+
+
+def travaux_build():
+    """Dans le conteneur « build » : tout ce que tourne l'utilisateur atelier, sauf cette commande."""
+    miens = {}
+    for n in filter(str.isdigit, os.listdir(PROC)):
+        try:
+            p = processus(int(n)) if os.stat(f"{PROC}/{n}").st_uid == os.getuid() else None
+        except OSError:
+            continue
+        if p and not p["nom"].startswith(("sshd", "systemd", "(sd-pam")):
+            miens[p["pid"]] = p
+    racines = [p for p in miens.values() if p["parent"] not in miens]
+    r = [decrire(miens, p) for p in racines if all(q["pid"] != os.getpid() for q in arbre(miens, p))]
+    return sorted(filter(None, r), key=lambda t: -t[0]["memoire"])
+
+
+def build():
+    mots = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
+    if mots == ["etat"]:
+        MESURES.hote(disques=False)
+        time.sleep(0.3)
+        r = {"machine": MESURES.hote(disques=False), "travaux": [t for t, _ in travaux_build()]}
+    elif len(mots) == 2 and mots[0] == "arreter":
+        r = arreter(mots[1], travaux_build)
+    else:
+        r = {"erreur": "ordre inconnu"}
+    print(json.dumps(r))
+
+
+# ---------- Arrêt ----------
+
+def signaler(groupe, sig):
+    """Envoie le signal à ceux qui sont toujours les mêmes ; rend ceux qui vivaient encore."""
+    vivants = []
+    for p in groupe:
+        try:
+            fd = os.pidfd_open(p["pid"])
+        except OSError:
+            continue
+        try:
+            # Relu une fois le pidfd tenu : un numéro réattribué n'est jamais touché.
+            maintenant = processus(p["pid"])
+            if maintenant and maintenant["debut"] == p["debut"]:
+                signal.pidfd_send_signal(fd, sig)
+                vivants.append(p)
+        except ProcessLookupError:
+            pass
+        finally:
+            os.close(fd)
+    return vivants
+
+
+def arreter(identifiant, liste=travaux_atelier, attente=5.0):
+    if not RE_TRAVAIL.fullmatch(identifiant):
+        return {"erreur": "travail inconnu"}
+    groupe = next((g for t, g in liste() if t["id"] == identifiant), None)
+    if groupe is None:
+        return {"ok": True, "deja": True}
+    print(f"arrêt demandé : {identifiant}, {len(groupe)} processus", file=sys.stderr)
+    signaler(groupe, signal.SIGTERM)
+    fin = time.monotonic() + attente
+    while time.monotonic() < fin and signaler(groupe, 0):
+        time.sleep(0.2)
+    signaler(groupe, signal.SIGKILL)
+    time.sleep(0.3)
+    reste = len(signaler(groupe, 0))
+    print(f"arrêt de {identifiant} : {reste} processus encore là", file=sys.stderr)
+    return {"erreur": "le travail résiste encore, réessaie"} if reste else {"ok": True}
+
+
+# ---------- Socket ----------
+
+VERROU = threading.Lock()
+
+
+def repondre(ligne):
+    mots = ligne.split()
+    if mots == ["etat"]:
+        with VERROU:
+            return etat()
+    if len(mots) == 2 and mots[0] == "arreter":
+        if mots[1].startswith("pc-") and RE_TRAVAIL.fullmatch(mots[1][3:]):
+            return PC_DISTANT.arreter(mots[1][3:])
+        return arreter(mots[1])
+    return {"erreur": "ordre inconnu"}
+
+
+def servir(c):
+    with c:
+        try:
+            c.settimeout(5)
+            ligne = c.makefile("rb").readline(200).decode("ascii", "replace")
+            c.settimeout(20)
+            c.sendall(json.dumps(repondre(ligne)).encode() + b"\n")
+        except OSError as e:
+            print(f"connexion perdue : {e}", file=sys.stderr)
+        except Exception as e:  # une lecture ratée ne doit pas couper le panneau
+            print(f"erreur : {type(e).__name__} : {e}", file=sys.stderr)
+            try:
+                c.sendall(b'{"erreur": "lecture impossible"}\n')
+            except OSError:
+                pass
+
+
+def main():
+    if os.path.exists(SOCKET):
+        os.unlink(SOCKET)
+    s = socket.socket(socket.AF_UNIX)
+    ancien = os.umask(0o177)
+    s.bind(SOCKET)
+    os.umask(ancien)
+    os.chown(SOCKET, pwd.getpwnam(UTILISATEUR).pw_uid, -1)
+    s.listen(16)
+    etat()  # première lecture : la suivante donne déjà le processeur
+    while True:
+        c, _ = s.accept()
+        threading.Thread(target=servir, args=(c,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    build() if sys.argv[1:] == ["build"] else main()
