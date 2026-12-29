@@ -458,13 +458,10 @@ async fn quarante_inscriptions_au_meme_instant() {
     }
     let inscrire = |(mut c, jeton, csrf): (Client, String, String), n: usize| async move {
         // Dix élèves portent le même nom.
-        let nom = if n % 4 == 0 {
+        let nom = if n.is_multiple_of(4) {
             "Martin".to_string()
         } else {
-            format!(
-                "Nom{}",
-                ["a", "b", "c", "d", "e", "f", "g"][n % 7].repeat(n)
-            )
+            format!("Dupont-{}", (b'a' + n as u8 / 2) as char)
         };
         let form = [
             ("_csrf", csrf.as_str()),
@@ -494,7 +491,8 @@ async fn quarante_inscriptions_au_meme_instant() {
     organisations::groupe_regler(db, ecole, Some(groupe))
         .await
         .unwrap();
-    organisations::plafond(db, ecole, ELEVES as i64 - 1)
+    // L'administration compte pour une place : il en reste 38 pour 40.
+    organisations::plafond(db, ecole, ELEVES as i64)
         .await
         .unwrap();
 
@@ -509,16 +507,17 @@ async fn quarante_inscriptions_au_meme_instant() {
             assert_eq!(accueil, StatusCode::OK);
             inscrits += 1;
         } else {
-            assert!(page.contains("Essai complet"), "{statut} : {page}");
+            let raison = page.split("role=\"alert\"").nth(1).unwrap_or(&page);
+            assert!(page.contains("Essai complet"), "{statut} : {raison}");
             complets += 1;
         }
     }
     assert_eq!((inscrits, complets), (ELEVES - 2, 2));
     for (quoi, attendu) in [
-        ("comptes sans nom", "SELECT count(*) FROM users WHERE organisation_id IS NOT NULL AND username IS NULL", 0),
+        ("comptes sans nom", "SELECT count(*) FROM users WHERE organisation_id IS NOT NULL AND email <> 'direction@ecole-r.test' AND username IS NULL", 0),
         ("noms différents", "SELECT count(DISTINCT username) FROM users WHERE username LIKE 'camille.%'", ELEVES - 1),
         ("membres du groupe", "SELECT count(*) FROM space_members", ELEVES - 2),
-        ("sans espace à soi", "SELECT count(*) FROM users u WHERE u.organisation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM spaces s WHERE s.user_id = u.id)", 0),
+        ("sans espace à soi", "SELECT count(*) FROM users u WHERE u.organisation_id IS NOT NULL AND u.email <> 'direction@ecole-r.test' AND NOT EXISTS (SELECT 1 FROM spaces s WHERE s.user_id = u.id)", 0),
     ]
     .map(|(quoi, sql, n)| ((quoi, sql), n as i64))
     {
