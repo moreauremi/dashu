@@ -77,6 +77,16 @@
 .excalidraw {
   --ui-font: var(--font-ui);
 }
+
+/* Ses aides et les chiffres sous ses outils sont en gris trop clair (moins de 2 pour 1). */
+.excalidraw.excalidraw {
+  --keybinding-color: var(--text-2);
+}
+
+.excalidraw.excalidraw .HintViewer {
+  color: var(--text-2);
+}
+
 /* La barre de Survol a déjà pris la zone sûre du haut ; dans l'app, il n'y a pas
    de barre, et Excalidraw la prend lui-même. */
 .tab-page:not(.tab-app) .excalidraw {
