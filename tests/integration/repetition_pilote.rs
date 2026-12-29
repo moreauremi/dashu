@@ -399,7 +399,8 @@ async fn repetition_generale_du_pilote() {
         .unwrap();
     println!("RECIT clôture : {}", texte.trim());
     assert_eq!(classe[0].get("/").await.status, StatusCode::SEE_OTHER);
-    assert_eq!(c.get(&chemin).await.status, StatusCode::NOT_FOUND);
+    let ferme = ouvrir(&mut c, &chemin, &mut attentes).await;
+    assert_eq!(ferme.status, StatusCode::NOT_FOUND);
     println!(
         "RECIT fichiers sur le disque : {} avant, {} après",
         fichiers_avant,

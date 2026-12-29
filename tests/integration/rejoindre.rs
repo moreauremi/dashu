@@ -1252,11 +1252,8 @@ async fn le_compte_neuf_entre_dans_le_groupe_de_sa_classe() {
         .await
         .unwrap()
     };
-    let autre: i64 = sqlx::query_scalar("SELECT id FROM organisations WHERE id != ? LIMIT 1")
-        .bind(p.a)
-        .fetch_one(db)
-        .await
-        .unwrap();
+    let (autre, _) = ecole(&p.app, "École B", "ecole-b.test", ADMIN_B).await;
+    p.app.add_user(ADMIN_A).await;
     assert!(
         organisations::groupe_regler(db, autre, Some(groupe))
             .await
