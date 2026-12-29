@@ -3274,30 +3274,30 @@ EOF
     "**D'ici là, \`maj\` est refusé à \`claude\`**" '**La connexion de Claude est renouvelée, pas déplacée**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
     '**supprimé, pas effacé**' 'une **zone créée plus tard**' "\`$(sed -n 's/^TS_EMPREINTE=//p' deploy/pc-root/installer-pc.sh)\`, **non vérifiée**" \
     '`sudo pc-root image`' '`sudo pc-root pilote-installer`' '`sudo pc-root build-poser-cle' '`Bash(tailscale *)`'; do
-    grep -qF -- "$f" README.md || fail "README, séance unique du PC : « $f » manque"
+    grep -qF -- "$f" docs/ATELIER.md || fail "README, séance unique du PC : « $f » manque"
   done
   grep -qF 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' deploy/pc-root/installer-pc.sh || fail "installer-pc.sh : la règle sudoers du README"
-  ! grep -n 'raw\.githubusercontent\.com/moreauremi/dashu/\$C/deploy/pc-root' README.md deploy/pc-root/installer-pc.sh || fail "README : la commande du PC lit encore raw"
-  [ "$(grep -o 'export GIT_CONFIG_GLOBAL=/dev/null && d=.*--commit "$C"' deploy/pc-root/installer-pc.sh)" = "$(grep -o 'export GIT_CONFIG_GLOBAL=/dev/null && d=.*--commit "$C"' README.md)" ] ||
+  ! grep -n 'raw\.githubusercontent\.com/moreauremi/dashu/\$C/deploy/pc-root' docs/ATELIER.md deploy/pc-root/installer-pc.sh || fail "README : la commande du PC lit encore raw"
+  [ "$(grep -o 'export GIT_CONFIG_GLOBAL=/dev/null && d=.*--commit "$C"' deploy/pc-root/installer-pc.sh)" = "$(grep -o 'export GIT_CONFIG_GLOBAL=/dev/null && d=.*--commit "$C"' docs/ATELIER.md)" ] ||
     fail "README et installer-pc.sh : la commande diffère"
-  ! grep -qE 'sudo deploy/pc-(ci|build)/|~/dashu-ci|ci-pilote-github[^-]|Personal access tokens › Fine-grained' README.md ||
+  ! grep -qE 'sudo deploy/pc-(ci|build)/|~/dashu-ci|ci-pilote-github[^-]|Personal access tokens › Fine-grained' docs/ATELIER.md ||
     fail "README : un geste de l'ancienne CI (clone de Rémi, jeton fine-grained) est resté"
-  ! grep -qF 'Bash(systemd-creds:*)' README.md || fail "README : la règle deny de la session (remplacée par l'utilisateur claude) est encore là"
-  ! grep -qiE 'session (de )?Claude( du PC)?, sans sudo' README.md deploy/pc-ci/installer-ci.sh deploy/pc-build/installer-build.sh ||
+  ! grep -qF 'Bash(systemd-creds:*)' docs/ATELIER.md || fail "README : la règle deny de la session (remplacée par l'utilisateur claude) est encore là"
+  ! grep -qiE 'session (de )?Claude( du PC)?, sans sudo' docs/ATELIER.md deploy/pc-ci/installer-ci.sh deploy/pc-build/installer-build.sh ||
     fail "README ou installeurs : la session Claude du PC ne lance plus rien avec Incus"
-  c="$(grep -n '^\*\*a\. Dans le navigateur du PC\*\*' README.md | cut -d: -f1)"
-  d="$(grep -n '^\*\*b\. La commande unique\*\*' README.md | cut -d: -f1)"
-  e="$(grep -n '^2\. \*\*La session Claude du PC\*\* : `sudo pc-root image`' README.md | cut -d: -f1)"
+  c="$(grep -n '^\*\*a\. Dans le navigateur du PC\*\*' docs/ATELIER.md | cut -d: -f1)"
+  d="$(grep -n '^\*\*b\. La commande unique\*\*' docs/ATELIER.md | cut -d: -f1)"
+  e="$(grep -n '^2\. \*\*La session Claude du PC\*\* : `sudo pc-root image`' docs/ATELIER.md | cut -d: -f1)"
   [ -n "$c" ] && [ -n "$d" ] && [ -n "$e" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$e" ] || fail "README : l'App, puis la commande, puis l'image ($c, $d, $e)"
   ok "README : trois gestes de Rémi (l'App champ par champ et tag:pc-gaming, la commande unique sans sudo, l'iPhone) ; maj refusé à claude ; la session lance pc-root ; plus de jeton fine-grained ni de clone de Rémi"
 
   # ======== README : l'essai depuis une fork, après l'approbation des forks et avant CI_RUNNER.
-  c="$(grep -n 'Require approval for all outside collaborators' README.md | cut -d: -f1)"
-  d="$(grep -n "^4\. \*\*Essai depuis une fork, avant l'activation\*\*" README.md | cut -d: -f1)"
-  e="$(grep -n '^5\. \*\*L.interrupteur, sur GitHub\*\* .*`CI_RUNNER` = `pc-ci`' README.md | cut -d: -f1)"
+  c="$(grep -n 'Require approval for all outside collaborators' docs/ATELIER.md | cut -d: -f1)"
+  d="$(grep -n "^4\. \*\*Essai depuis une fork, avant l'activation\*\*" docs/ATELIER.md | cut -d: -f1)"
+  e="$(grep -n '^5\. \*\*L.interrupteur, sur GitHub\*\* .*`CI_RUNNER` = `pc-ci`' docs/ATELIER.md | cut -d: -f1)"
   [ -n "$c" ] && [ -n "$d" ] && [ -n "$e" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$e" ] ||
     fail "README : l'essai depuis une fork doit suivre l'approbation des forks et précéder CI_RUNNER ($c, $d, $e)"
-  sed -n "$d,${e}p" README.md > "$T/essai-fork"
+  sed -n "$d,${e}p" docs/ATELIER.md > "$T/essai-fork"
   for f in 'runs-on: pc-ci' 'second compte GitHub' 'Approve and run' 'pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/<n>/merge », événement « pull_request »)' \
     "ne pose pas \`CI_RUNNER\`" 'le message montre « refs/heads/v1 » ou « push »' 'le job échoue sans ce message'; do
     grep -qF -- "$f" "$T/essai-fork" || fail "README, essai depuis une fork : « $f » manque"
@@ -4374,7 +4374,7 @@ system_tray = disabled" ] || fail "sunshine.conf de Rémi : $(cat "$c")"
   for c in '| `sunshine-installer` |' "Sunshine-$(sed -n 's/^VERSION=//p' deploy/pc-root/sunshine.sh)-1.fc45.x86_64.rpm" "\`${v:0:8}…${v: -5}\`" \
     '`sudo /usr/local/sbin/pc-root maj <C>`' "GHSA-fp6g-27w5-489j" "\`system_tray = disabled\`" '`csrf_allowed_origins = https://' \
     'Redémarre le PC (ou ferme toutes tes sessions) avant le premier usage'; do
-    grep -qF -- "$c" README.md || fail "README : « $c » manque (§ « Sunshine sur le PC »)"
+    grep -qF -- "$c" docs/ATELIER.md || fail "README : « $c » manque (§ « Sunshine sur le PC »)"
   done
   ok "sunshine : 8 mutations (binaire 755, puis sans relire ses droits, capacités avant chown, membre de trop, sans règle riche, port ouvert ailleurs, nftables sans UDP, sans nocaps) arrêtées par le script"
 }
@@ -4764,7 +4764,7 @@ ls -lZ $R/var/lib/gnome-remote-desktop/rdp-tls.*" ] || fail "pc-root rdp-journal
   gitp checkout -q v1
   # pc1 colle la commande du README telle quelle (seule l'adresse du dépôt change), dans un shell vide.
   local LIGNE
-  LIGNE="$(grep -x 'export GIT_CONFIG_GLOBAL=/dev/null && d=.*--commit "$C"' README.md)"
+  LIGNE="$(grep -x 'export GIT_CONFIG_GLOBAL=/dev/null && d=.*--commit "$C"' docs/ATELIER.md)"
   LIGNE="${LIGNE/https:\/\/github.com\/moreauremi\/dashu.git/file://$T/depot-pc}"
   pc1() {
     printf '%s\n%s\n' "${1-12345}" "${4-192.168.1.40}" > "$T/tty"

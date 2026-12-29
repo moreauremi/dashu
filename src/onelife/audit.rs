@@ -664,7 +664,8 @@ fn too_long(estimate: u64) -> Option<String> {
 }
 
 /// Lien vers l'aide du README quand l'IA n'est pas configurée.
-pub const README_AI: &str = "https://github.com/moreauremi/dashu/blob/v1/README.md#ia-de-1life";
+pub const README_AI: &str =
+    "https://github.com/moreauremi/dashu/blob/v1/docs/INSTALLER.md#ia-de-1life";
 
 // ---------------------------------------------------------------------
 // La page d'un audit

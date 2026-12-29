@@ -58,7 +58,7 @@ for utilisateur in dashu memoire; do
     if grep -qE "(^|[ ;'\"])dashu( |$|')" <<<"$reste"; then
       fail "binaire appelé sans chemin complet : $ligne"
     fi
-  done < <(grep -rn "runuser -u $utilisateur" deploy README.md || true)
+  done < <(grep -rn "runuser -u $utilisateur" deploy README.md docs || true)
 done
 
 # 3. Installées par les deux scripts : exécutables, sans extension ; et les

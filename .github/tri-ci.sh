@@ -38,6 +38,7 @@ case "${1:-}" in
         src/demo/* | migrations/*) code=true rust=true demo=true ;;
         # Lus par tests/deploy/.
         src/main.rs | src/memoire/* | templates/confidentialite.html) code=true rust=true scripts=true ;;
+        docs/*.md) ;;
         src/* | templates/* | static/* | frontend/* | .sqlx/* | migrations_memoire/* | docs/*) code=true rust=true ;;
         */*) decider true ;;
         # La doc à la racine ne change aucun binaire.

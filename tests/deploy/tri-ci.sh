@@ -13,7 +13,7 @@ cas() {
   [ "$obtenu" = "$attendu" ] || fail "$* : « $obtenu » au lieu de « $attendu »"
 }
 TOUT="code rust scripts demo complet"
-cas "" README.md
+cas "" README.md docs/SERVEUR.md
 cas "" ios/Survol/App.swift SPEC.md
 cas "rust" ios/SurvolKit/Sources/SurvolKit/Essai/notes.json
 cas "rust" tests/integration/annonces.rs README.md
