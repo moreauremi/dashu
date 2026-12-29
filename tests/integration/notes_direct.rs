@@ -596,6 +596,53 @@ async fn claude_remplace_d_apres_une_lecture_depassee() {
     assert_eq!(rendu["body_md"], "Neuf");
 }
 
+/// Le serveur a redémarré depuis la lecture de Claude : il ne sait plus ce que d'autres ont ajouté, donc n'écrit rien
+/// d'après une révision dépassée.
+#[tokio::test]
+async fn claude_relit_si_sa_lecture_est_oubliee() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    let jeton = crate::common::token(&app, ALICE, "Claude").await;
+    let note = note_in(&app, ALICE, "ecole", "Bonjour").await;
+    ecrire(&app, note, json!({ "append": "Un mot d'Alice" })).await;
+    let app = app.restarted(&[]).await;
+    let remplacer = |revision: i64| {
+        let corps = json!({ "id": note, "body_md": "Bonjour à tous", "revision": revision });
+        crate::api_contenu::tool(&app, &jeton, "remplacer_note", corps)
+    };
+    let refus = remplacer(0).await;
+    assert_eq!(refus["isError"], true, "{refus}");
+    assert!(refus.to_string().contains("relis-la"), "{refus}");
+    assert_eq!(note_row(&app, note).await.1, "Bonjour\n\nUn mot d'Alice");
+    let rendu = remplacer(1).await;
+    assert_eq!(rendu["isError"], false, "{rendu}");
+    assert_eq!(note_row(&app, note).await.1, "Bonjour à tous");
+}
+
+/// Déplacée vers un espace partagé et réécrite d'un même envoi, la note encore ouverte : les nouveaux lecteurs ne
+/// reçoivent rien du texte d'avant, que la session gardait.
+#[tokio::test]
+async fn les_nouveaux_lecteurs_ne_recoivent_pas_le_texte_d_avant() {
+    let (app, addr, alice, bob, _) = setup().await;
+    let note = note_in(&app, ALICE, "perso", "Un secret").await;
+    let mut a = open_page(addr, &alice, note).await;
+    recv(&mut a).await;
+    ecrire(
+        &app,
+        note,
+        json!({ "space": "ecole", "body_md": "Pour tous" }),
+    )
+    .await;
+    assert!(!recv_type(&mut a, "reset").await.is_null());
+    let mut b = open_page(addr, &bob, note).await;
+    let init = recv(&mut b).await;
+    assert_eq!(
+        (&init["doc"], &init["steps"]),
+        (&json!("Pour tous"), &json!([]))
+    );
+    assert!(!init.to_string().contains("secret"));
+}
+
 /// Claude réécrit la note plusieurs fois de suite : chaque texte remplace le sien d'avant. Les mots d'une autre personne,
 /// eux, restent d'une écriture à l'autre, jusqu'à ce qu'il insiste.
 #[tokio::test]

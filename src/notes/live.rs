@@ -202,6 +202,8 @@ struct Room {
     /// Identifie cette session : une page qui se reconnecte sait si elle
     /// retrouve la même (et peut renvoyer ce qui n'était pas parti).
     epoch: String,
+    /// Sa première connexion : une page d'une session d'avant n'y écrit rien.
+    premiere: u64,
     /// Le Markdown de la note à l'ouverture de la session : la version 0.
     /// Vide dès que `photo` le remplace.
     base_md: String,
@@ -265,6 +267,7 @@ impl Room {
     fn new(note: &Loaded) -> Self {
         Self {
             epoch: epoch(),
+            premiere: 0,
             base_md: note.body_md.clone(),
             base: 0,
             photo: String::new(),
@@ -856,7 +859,20 @@ impl Live {
         if rooms.get(&note).is_some_and(autre) {
             self.doute(note);
         }
-        let room = rooms.entry(note).or_insert_with(|| Room::new(loaded));
+        let conn = self.id();
+        let neuve = || Room {
+            premiere: conn,
+            ..Room::new(loaded)
+        };
+        // Note effacée et son numéro repris par une autre, des pages encore ouvertes :
+        // elles n'ont rien à faire dans la nouvelle.
+        if let Some(room) = rooms.get_mut(&note)
+            && room.created_at < loaded.created_at
+        {
+            room.send_all(&json!({ "type": "gone" }));
+            *room = neuve();
+        }
+        let room = rooms.entry(note).or_insert_with(neuve);
         // Session vide (délai de grâce), mais note effacée et son numéro repris par
         // une autre, ou revenue à un ancien état : elle repart de la base. Modifiée
         // ailleurs depuis, elle continue (`rattraper`) : une page coupée y revient.
@@ -864,7 +880,7 @@ impl Live {
             && (room.created_at != loaded.created_at
                 || room.revision >= loaded.revision && room.en_base() != loaded.body_md)
         {
-            *room = Room::new(loaded);
+            *room = neuve();
         }
         let own = room.peers.values().filter(|p| p.user_id == who.user_id);
         if room.peers.len() >= MAX_PEERS
@@ -873,7 +889,6 @@ impl Live {
         {
             return None;
         }
-        let conn = self.id();
         room.sortis.remove(&who.user_id);
         room.peers.insert(
             conn,
@@ -1050,6 +1065,18 @@ impl Live {
         });
     }
 
+    /// L'écriture que [`Live::ecrite`] vient de noter n'a pas abouti.
+    pub(crate) fn annulee(&self, suivi: &Suivi, apres: (&str, &str)) {
+        let mut lues = self.lues();
+        let elle = lues.iter().rposition(|l| {
+            let ecrit = l.apres.as_ref().map(|(t, x)| (t.as_str(), x.as_str()));
+            l.suivi == *suivi && ecrit == Some(apres)
+        });
+        if let Some(i) = elle {
+            lues.remove(i);
+        }
+    }
+
     /// Ce dont `suivi` est parti pour écrire `envoi` : de ce qu'il a lu de la note,
     /// le plus proche. Deux conversations de Claude peuvent l'avoir lue à deux
     /// moments. S'il renvoie un texte déjà complété par les mots d'autres, il les a
@@ -1192,6 +1219,14 @@ impl Live {
             && let Some(mut room) = rooms.remove(&note)
         {
             room.send_all(message);
+        }
+    }
+
+    /// La note vient d'être réécrite devant de nouveaux lecteurs : sa session, qui garde
+    /// le texte d'avant, repart de la base. Ses pages se reconnectent.
+    pub(crate) fn repartir(&self, note: i64) {
+        if let Some(mut room) = self.rooms().remove(&note) {
+            room.send_all(&json!({ "type": "reset" }));
         }
     }
 
@@ -1493,11 +1528,17 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
     let _ = socket.send(Message::Close(None)).await;
 }
 
-/// La session de la note, si le compte n'en a pas été sorti ([`Live::sortir`]).
-fn session_de<'a>(rooms: &'a mut HashMap<i64, Room>, note: i64, who: &Who) -> Option<&'a mut Room> {
+/// La session de la note, si c'est toujours celle de la page `conn` et que le compte
+/// n'en a pas été sorti ([`Live::sortir`]).
+fn session_de<'a>(
+    rooms: &'a mut HashMap<i64, Room>,
+    note: i64,
+    conn: u64,
+    who: &Who,
+) -> Option<&'a mut Room> {
     rooms
         .get_mut(&note)
-        .filter(|room| !room.sortis.contains(&who.user_id))
+        .filter(|room| conn >= room.premiere && !room.sortis.contains(&who.user_id))
 }
 
 async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -> Flow {
@@ -1544,7 +1585,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             }
             let accepted = {
                 let mut rooms = state.live.rooms();
-                let Some(room) = session_de(&mut rooms, note, who) else {
+                let Some(room) = session_de(&mut rooms, note, conn, who) else {
                     return Flow::Close;
                 };
                 // La suite d'un départ refusé : elle s'appuie sur son début.
@@ -1618,7 +1659,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             }
             let title: String = title.trim().chars().take(TITLE_MAX_CHARS).collect();
             let mut rooms = state.live.rooms();
-            if let Some(room) = session_de(&mut rooms, note, who) {
+            if let Some(room) = session_de(&mut rooms, note, conn, who) {
                 room.title = title.clone();
                 room.titres_avant.clear();
                 room.send_others(conn, &json!({ "type": "title", "title": title }));
@@ -1634,7 +1675,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             if let Some(message) = refus(&state.db, who.user_id, note).await {
                 return gone(state, note, conn, &message);
             }
-            if let Some(room) = session_de(&mut state.live.rooms(), note, who) {
+            if let Some(room) = session_de(&mut state.live.rooms(), note, conn, who) {
                 room.take_photo(conn, version, doc);
             }
             Flow::Continue
@@ -1669,7 +1710,7 @@ async fn relayed(
     };
     let accepted = {
         let mut rooms = state.live.rooms();
-        let Some(room) = session_de(&mut rooms, note, who) else {
+        let Some(room) = session_de(&mut rooms, note, conn, who) else {
             return Flow::Close;
         };
         let allowed = allowed && author.is_some_and(|user| !room.sortis.contains(&user));
@@ -1737,7 +1778,8 @@ async fn save(
     for _ in 0..10 {
         let (expected, base, titre, ailleurs) = {
             let mut rooms = state.live.rooms();
-            let Some(room) = session_de(&mut rooms, note, who).filter(|r| r.epoch == epoch) else {
+            let Some(room) = session_de(&mut rooms, note, conn, who).filter(|r| r.epoch == epoch)
+            else {
                 return Flow::Close;
             };
             if version != room.version()
@@ -1865,7 +1907,7 @@ async fn posee(
 ) -> bool {
     let save_lock = {
         let mut rooms = state.live.rooms();
-        match session_de(&mut rooms, note, who) {
+        match session_de(&mut rooms, note, conn, who) {
             Some(room) if room.ailleurs.as_ref().is_some_and(|a| a.id == id) => {
                 Arc::clone(&room.save_lock)
             }
@@ -1875,7 +1917,7 @@ async fn posee(
     // Un enregistrement en cours finit d'abord : il porte sur le texte d'avant.
     let _saving = save_lock.lock().await;
     let mut rooms = state.live.rooms();
-    if let Some(room) = session_de(&mut rooms, note, who)
+    if let Some(room) = session_de(&mut rooms, note, conn, who)
         && room.poser(conn, id, version, texts(steps), more)
     {
         room.dire_enregistre(time::now());
@@ -2020,6 +2062,44 @@ mod tests {
         live.leave(1, pages[0].0);
         assert!(join(&live, 1, true).is_some());
         assert!(join(&live, 1, true).is_none());
+    }
+
+    #[test]
+    fn une_note_qui_reprend_un_numero_ne_recoit_pas_les_pages_d_avant() {
+        let live = Live::default();
+        let (ancienne, _, mut rx) = join(&live, 1, true).unwrap();
+        let (file, _rx) = File::new(FILE);
+        let loaded = Loaded {
+            title: String::new(),
+            body_md: "Une autre note".into(),
+            revision: 0,
+            created_at: 5,
+        };
+        let (conn, init) = live.join(1, &who(2, true), file, &loaded).unwrap();
+        let init: Value = serde_json::from_str(init.as_str()).unwrap();
+        assert_eq!(init["doc"], "Une autre note");
+        assert_eq!(init["peers"].as_array().unwrap().len(), 1);
+        assert_eq!(kinds(&mut rx).last().unwrap(), "gone");
+        // Un envoi parti juste avant n'entre pas dans la nouvelle.
+        let mut rooms = live.rooms();
+        assert!(session_de(&mut rooms, 1, ancienne, &who(1, true)).is_none());
+        assert!(session_de(&mut rooms, 1, conn, &who(2, true)).is_some());
+    }
+
+    #[test]
+    fn une_ecriture_qui_echoue_ne_compte_pas() {
+        let live = Live::default();
+        let suivi = Suivi {
+            note: 1,
+            creee: String::new(),
+            user: 1,
+            app: false,
+        };
+        live.lue(suivi.clone(), "T", "Lu", false);
+        live.ecrite(suivi.clone(), ("T", "Lu"), ("T", "Lu et complété"));
+        live.annulee(&suivi, ("T", "Lu et complété"));
+        let partie = live.partie_de(&suivi, "Lu et complété").unwrap();
+        assert_eq!(partie.texte, "Lu");
     }
 
     #[test]

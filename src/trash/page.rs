@@ -444,13 +444,14 @@ pub struct BackForm {
     annonce: Option<String>,
 }
 
-/// Ce que « Vider » effacerait, sorte et numéro de chaque élément, en une
-/// empreinte : le même nombre d'autres éléments en donne une autre.
+/// Ce que « Vider » effacerait, sorte, numéro et date de suppression de chaque
+/// élément, en une empreinte : d'autres éléments en donnent une autre, et le même
+/// aussi, s'il a été restauré, modifié puis supprimé de nouveau.
 fn empreinte(entries: &[Entry], user: i64) -> String {
     let mut cles: Vec<String> = entries
         .iter()
         .filter(|e| e.a_vider(user))
-        .map(|e| format!("{}:{}", e.kind_key(), e.id))
+        .map(|e| format!("{}:{}:{}", e.kind_key(), e.id, e.deleted_at))
         .collect();
     cles.sort();
     crate::auth::tokens::hash(&cles.join(" "))

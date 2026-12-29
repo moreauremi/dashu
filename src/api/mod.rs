@@ -1560,6 +1560,10 @@ pub(crate) struct NoteChanges {
     /// `revision` lue avec la note : si elle a changé depuis, rien n'est écrit
     /// (409). Absente : la modification passe, comme avant.
     pub(crate) revision: Option<i64>,
+    /// Le connecteur : la `revision` que Claude dit avoir lue. Elle ne sert que si le
+    /// serveur a oublié cette lecture (redémarrage). Jamais lu d'une requête.
+    #[serde(skip)]
+    pub(crate) lue: Option<i64>,
     /// Une version de l'historique, remise telle quelle ([`notes::historique::remettre`]) :
     /// ni réunion avec une lecture, ni limite de longueur. Jamais lu d'une requête.
     #[serde(skip)]
@@ -1710,6 +1714,8 @@ async fn note_ecrire(
         Some(t) => clean_title(t, notes::TITLE_MAX_CHARS, "title")?,
         None => current.title.clone(),
     };
+    // Le texte envoyé, s'il n'est pas écrit tel quel : à retenir une fois écrit.
+    let mut complete = None;
     let body = match (changes.body_md.as_deref(), changes.append.as_deref()) {
         (Some(body), _) if changes.remise => notes::normalize_newlines(body),
         (Some(body), _) => {
@@ -1724,9 +1730,15 @@ async fn note_ecrire(
                     }
                     let reuni = notes::fusion::fusion(&partie.texte, &current.body_md, &body);
                     if reuni != body {
-                        state.live.lue(suivi.clone(), &title, &body, true);
+                        complete = Some((title.clone(), body));
                     }
                     reuni
+                }
+                None if changes.lue.is_some_and(|r| r != current.revision) => {
+                    return Err(ApiError::new(
+                        StatusCode::CONFLICT,
+                        "la note a changé depuis ta lecture, rien n'a été écrit : relis-la avec lire_note, puis recommence",
+                    ));
                 }
                 _ => body,
             }
@@ -1774,8 +1786,14 @@ async fn note_ecrire(
         .execute(&mut *tx)
         .await?;
     }
+    let retenir = |suivi| {
+        if let Some((titre, envoi)) = &complete {
+            state.live.lue(suivi, titre, envoi, true);
+        }
+    };
     if title == current.title && body == current.body_md {
         tx.commit().await?;
+        retenir(suivi);
         return Ok(());
     }
     // Ici, et nulle part ailleurs pour l'API et le connecteur, `current` est encore le
@@ -1805,13 +1823,19 @@ async fn note_ecrire(
     }
     crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
     // Une version remise l'est par une personne, sur le site.
+    let apres = (title.as_str(), body.as_str());
     if !changes.remise {
         let avant = (current.title.as_str(), current.body_md.as_str());
-        state
-            .live
-            .ecrite(suivi, avant, (title.as_str(), body.as_str()));
+        state.live.ecrite(suivi.clone(), avant, apres);
     }
-    tx.commit().await?;
+    if let Err(error) = tx.commit().await {
+        state.live.annulee(&suivi, apres);
+        return Err(error.into());
+    }
+    if !garder {
+        state.live.repartir(id);
+    }
+    retenir(suivi);
     Ok(())
 }
 

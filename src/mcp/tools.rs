@@ -209,10 +209,11 @@ const TOOLS: &[Tool] = &[
             json!({
                 "id": id_prop("la note"),
                 "body_md": { "type": "string", "description": "Nouveau texte complet, en Markdown" },
+                "revision": { "type": "integer", "description": "La `revision` rendue avec le texte dont tu es parti (lire_note, ou ta dernière écriture)" },
                 "title": { "type": "string", "description": "Nouveau titre (facultatif)" },
             })
         },
-        required: &["id", "body_md"],
+        required: &["id", "body_md", "revision"],
     },
     Tool {
         name: "deplacer_note",
@@ -1096,6 +1097,9 @@ const MCP_FILE_MAX: usize = 10 * 1024 * 1024;
 struct NoteReplace {
     id: i64,
     body_md: String,
+    /// Demandée par le schéma, facultative ici : une conversation ouverte avant elle
+    /// ne la connaît pas.
+    revision: Option<i64>,
     title: Option<String>,
 }
 
@@ -1200,6 +1204,7 @@ async fn run(
             let changes = api::NoteChanges {
                 title: edit.title,
                 body_md: Some(edit.body_md),
+                lue: edit.revision,
                 ..Default::default()
             };
             to_value(api::note_update(state, user, edit.id, changes).await?)

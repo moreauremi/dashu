@@ -1494,3 +1494,12 @@ Maquette « Survol en grand » acceptée par Rémi le 26 décembre.
 - [x] Confidentialité : une phrase sur le logo et la signature (Brevo), mise à jour du 28 décembre.
 - [ ] Non vu dans de vraies messageries (Gmail, Apple Mail, Outlook, mode sombre) : lancer l'exemple après la mise en ligne.
 - [ ] Relecture des textes juridiques du 26 janvier : la phrase ajoutée à `confidentialite.html` (point Brevo) est à relire.
+
+## Écrire à plusieurs dans une note, suite (29 décembre 2026)
+
+- [x] `remplacer_note` donne la `revision` lue : si le serveur a oublié la lecture (redémarrage) et que la note a changé, rien n'est écrit et Claude relit.
+- [x] Une écriture de Claude qui échoue ne compte plus comme faite : réessayer n'efface pas les mots des autres.
+- [x] Une note qui reprend le numéro d'une note effacée ne reçoit plus les pages encore ouvertes sur l'ancienne.
+- [x] Déplacée devant de nouveaux lecteurs et réécrite d'un même envoi, une note ouverte repart de son nouveau texte.
+- [x] « Vider la corbeille » : un élément restauré puis supprimé de nouveau demande une nouvelle confirmation.
+- [ ] Limite : une note ouverte, déplacée sans être réécrite, garde en mémoire les étapes de la séance en cours, que reçoit un nouveau lecteur.

@@ -643,6 +643,25 @@ async fn supprimer_definitivement_et_vider_sur_le_site_seulement() {
         .get("/files?dossier=corbeille")
         .await;
     assert!(page.body.contains("hx-confirm=\"Vider la corbeille ?"));
+    // Restauré puis supprimé de nouveau depuis : ce n'est plus ce qui a été confirmé.
+    for requete in [
+        "UPDATE notes SET deleted_at = deleted_at + 1 WHERE deleted_at IS NOT NULL",
+        "UPDATE files SET deleted_at = deleted_at + 1 WHERE deleted_at IS NOT NULL",
+    ] {
+        sqlx::query(requete).execute(&app.state.db).await.unwrap();
+    }
+    let perimee = crate::common::annonce(&page.body);
+    let refuse = alice
+        .with_header("x-espace", "perso")
+        .post("/settings/trash/empty", &[("annonce", &perimee)])
+        .await;
+    assert!(
+        alice
+            .follow(refuse)
+            .await
+            .body
+            .contains("Rien n&#39;a été effacé")
+    );
     let emptied = alice.vider().await;
     assert!(
         alice
