@@ -2,11 +2,15 @@
 """L'agent du panneau du homelab, en root sur l'hôte Proxmox (README, « Le panneau du homelab »).
 
 Il écoute sur une socket locale que seul l'utilisateur « panneau » (la page web) peut ouvrir,
-et ne connaît que deux ordres, d'une ligne :
+et ne connaît que ces ordres, d'une ligne :
 
     etat             l'hôte, les conteneurs et les travaux de Claude, en JSON
     arreter <id>     arrête un travail de la liste (<pid>-<heure de début>, « pc- » devant pour
                      ceux du PC), et rien d'autre
+    defi <action> <numéro>    un défi à signer avec Face ID, pour cette action sur ce conteneur
+    signer <clientDataJSON> <authenticatorData> <signature>    vérifie, puis lance l'action
+    cle-defi, cle <clientDataJSON> <clé> <identifiant>    propose une clé Face ID ; elle ne compte
+                     qu'une fois acceptée en root à la console : `panneau-agent cle`
 
 Tout est lu dans /proc, /sys/fs/cgroup et /etc/pve : ni pct ni pvesh (lents), et rien ne tourne
 quand la page est fermée. Un travail = une commande lancée par Claude dans l'atelier, avec tout
@@ -16,16 +20,22 @@ Le même fichier est posé dans le conteneur « build » du PC (deploy/pc-build/
 `panneau-agent build` y est la commande forcée de la clé SSH de l'hôte, sous l'utilisateur
 atelier, sans root ; il reçoit les deux mêmes ordres par SSH_ORIGINAL_COMMAND.
 """
+import base64
+import binascii
 import glob
+import hashlib
+import hmac
 import json
 import os
 import pwd
 import re
+import secrets
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -309,8 +319,8 @@ def racines_atelier():
 def etat():
     pc, du_pc = PC_DISTANT.lire()
     return {
-        "heure": int(time.time()), "hote": MESURES.hote(),
-        "conteneurs": [MESURES.conteneur(*c) for c in conteneurs()], "pc": pc,
+        "heure": int(time.time()), "hote": MESURES.hote(), "face": os.path.exists(CLE), "action": GESTES.dernier,
+        "conteneurs": [dict(MESURES.conteneur(*c), actions=actions_de(c[1])) for c in conteneurs()], "pc": pc,
         "travaux": du_pc + [dict(t, lieu="atelier") for t in travaux(atelier())],
     }
 
@@ -474,6 +484,201 @@ def arreter(cible, relever=atelier, racines=racines_atelier, attente=5.0):
     return {"erreur": "le travail résiste encore, réessaie"} if reste else {"ok": True}
 
 
+# ---------- Actions, avec Face ID ----------
+
+# La clé acceptée à la console, et celle qui attend de l'être.
+CLE, CLE_ATTENTE = "/etc/panneau/face.json", "/run/panneau/face-attente.json"
+ORIGINE = os.environ.get("PANNEAU_ORIGINE", "")
+VIE_DEFI, VIE_ATTENTE = 180, 600
+# Début d'une clé P-256 non compressée (SPKI de 91 octets).
+SPKI_P256 = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+# Par nom de conteneur ; « redemarrer » vaut pour tous. Aucun mot ne vient de la page.
+SOIN = {
+    "dashu": {
+        "sauvegarder": ["/usr/local/sbin/dashu-admin", "backup"],
+        "mettre-a-jour": ["/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe", "--unit=dashu-update",
+                          "/usr/local/sbin/dashu-update"],
+    },
+    "memoire": {
+        "sauvegarder": ["/usr/local/sbin/memoire-admin", "backup"],
+        "mettre-a-jour": ["/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe", "--unit=memoire-update",
+                          "/usr/local/sbin/memoire-update"],
+    },
+}
+
+
+def actions_de(nom):
+    return ["redemarrer", *SOIN.get(nom, {})]
+
+
+def commande_action(action, numero, nom):
+    if action == "redemarrer":
+        return ["/usr/sbin/pct", "reboot", numero, "--timeout", "90"]
+    return ["/usr/sbin/pct", "exec", numero, "--", *SOIN[nom][action]]
+
+
+def b64u(octets):
+    return base64.urlsafe_b64encode(octets).rstrip(b"=").decode()
+
+
+def de_b64u(texte):
+    octets = base64.urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
+    if b64u(octets) != texte:
+        raise ValueError("base64url invalide")
+    return octets
+
+
+def empreinte(spki):
+    h = hashlib.sha256(spki).hexdigest()[:20]
+    return " ".join(h[i:i + 4] for i in range(0, 20, 4))
+
+
+def lire_client(cdj, genre):
+    """Le défi signé, si la demande vient bien de notre page."""
+    c = json.loads(cdj)
+    if c.get("type") != genre or c.get("origin") != ORIGINE or c.get("crossOrigin", False) is not False:
+        raise ValueError("demande signée pour une autre page")
+    return str(c["challenge"])
+
+
+def signature_bonne(spki, signe, signature):
+    """ECDSA P-256 par openssl : python3 n'a pas de quoi la vérifier seul."""
+    with tempfile.TemporaryDirectory() as t:
+        for nom, octets in (("cle", spki), ("signe", signe), ("sig", signature)):
+            with open(f"{t}/{nom}", "wb") as f:
+                f.write(octets)
+        return subprocess.run(
+            ["openssl", "dgst", "-sha256", "-verify", f"{t}/cle", "-keyform", "DER", "-signature", f"{t}/sig", f"{t}/signe"],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=10).returncode == 0
+
+
+class Gestes:
+    """Les défis en attente et l'action en cours : une seule à la fois."""
+
+    def __init__(self):
+        self.verrou, self.defis, self.dernier = threading.Lock(), {}, None
+
+    def defier(self, quoi, vie):
+        d = b64u(secrets.token_bytes(32))
+        with self.verrou:
+            maintenant = time.monotonic()
+            self.defis = {k: v for k, v in self.defis.items() if v[1] > maintenant}
+            # La page peut en demander sans fin : les plus anciens s'en vont.
+            while len(self.defis) >= 20:
+                del self.defis[next(iter(self.defis))]
+            self.defis[d] = quoi, maintenant + vie
+        return d
+
+    def prendre(self, d):
+        """Ce que ce défi permet, une seule fois."""
+        with self.verrou:
+            quoi, fin = self.defis.pop(d, (None, 0))
+        if quoi is None or fin <= time.monotonic():
+            raise ValueError("demande expirée, recommence")
+        return quoi
+
+    def defi(self, action, numero):
+        nom = {n: nom for n, nom, _ in conteneurs()}.get(numero)
+        if nom is None or action not in actions_de(nom):
+            return {"erreur": "action inconnue"}
+        try:
+            cle = json.loads(lire(CLE))
+        except ValueError:
+            return {"erreur": "Face ID n'est pas encore activé"}
+        return {"defi": self.defier((action, numero, nom), VIE_DEFI), "cle": cle["id"]}
+
+    def signer(self, cdj, ad, signature):
+        try:
+            cdj, ad, signature = map(de_b64u, (cdj, ad, signature))
+            quoi = self.prendre(lire_client(cdj, "webauthn.get"))
+            if quoi == "cle":
+                raise ValueError("défi d'un autre usage")
+            site = ORIGINE.removeprefix("https://").rsplit(":", 1)[0]
+            # Le site, puis les drapeaux : présence (1) et Face ID ou code (4), sans extension (128).
+            if len(ad) != 37 or not hmac.compare_digest(ad[:32], hashlib.sha256(site.encode()).digest()) or ad[32] & 133 != 5:
+                raise ValueError("Face ID n'a pas été vérifié")
+            spki = de_b64u(json.loads(lire(CLE))["spki"])
+            if not signature_bonne(spki, ad + hashlib.sha256(cdj).digest(), signature):
+                raise ValueError("signature refusée")
+        except (ValueError, KeyError, TypeError, AttributeError, binascii.Error) as e:
+            print(f"signature refusée : {e}", file=sys.stderr)
+            return {"erreur": str(e) if type(e) is ValueError else "signature illisible"}
+        return self.lancer(*quoi)
+
+    def lancer(self, action, numero, nom):
+        with self.verrou:
+            if self.dernier and self.dernier["en_cours"]:
+                return {"erreur": "une autre action est en cours"}
+            self.dernier = {"action": action, "id": numero, "nom": nom, "en_cours": True, "ok": None, "message": "",
+                            "heure": int(time.time())}
+        print(f"action signée : {action} {nom} ({numero})", file=sys.stderr)
+        threading.Thread(target=self.executer, args=(action, numero, nom), daemon=True).start()
+        return {"ok": True}
+
+    def executer(self, action, numero, nom):
+        # Hors du bac à sable de ce service, qui ne peut rien écrire : une unité à part, qui finit
+        # son travail même si l'agent redémarre.
+        ok, texte = False, ""
+        try:
+            r = subprocess.run(
+                ["systemd-run", "--quiet", "--collect", "--wait", "--pipe", "--property=RuntimeMaxSec=1800", "--",
+                 *commande_action(action, numero, nom)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1830)
+            ok, texte = r.returncode == 0, r.stdout[-4000:].decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            texte = type(e).__name__
+        lignes = [re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", x).strip() for x in texte.splitlines()]
+        message = next((x for x in reversed(lignes) if x), "")[:200]
+        print(f"action finie : {action} {nom} : {'réussie' if ok else 'ratée'} : {message}", file=sys.stderr)
+        with self.verrou:
+            self.dernier = dict(self.dernier, en_cours=False, ok=ok, message=message, heure=int(time.time()))
+
+    def proposer(self, cdj, spki, identifiant):
+        """Une clé venue de la page : gardée à part, sans aucun effet avant la console."""
+        try:
+            if os.path.exists(CLE):
+                raise ValueError("Face ID est déjà activé")
+            brut = de_b64u(spki)
+            de_b64u(identifiant)
+            if self.prendre(lire_client(de_b64u(cdj), "webauthn.create")) != "cle":
+                raise ValueError("défi d'un autre usage")
+            if len(brut) != 91 or not brut.startswith(SPKI_P256):
+                raise ValueError("cette clé n'est pas du type attendu")
+        except (ValueError, KeyError, TypeError, AttributeError, binascii.Error) as e:
+            return {"erreur": str(e) if type(e) is ValueError else "clé illisible"}
+        ecrire(CLE_ATTENTE, {"id": identifiant, "spki": spki})
+        return {"empreinte": empreinte(brut)}
+
+
+GESTES = Gestes()
+
+
+def ecrire(chemin, valeur):
+    """D'un coup, lisible par root seul."""
+    fd = os.open(chemin + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(valeur, f)
+    os.replace(chemin + ".tmp", chemin)
+
+
+def accepter():
+    """`panneau-agent cle`, en root à la console : la clé proposée devient la bonne."""
+    try:
+        recente = time.time() - os.stat(CLE_ATTENTE).st_mtime < VIE_ATTENTE
+        cle = json.loads(lire(CLE_ATTENTE)) if recente else None
+    except (OSError, ValueError):
+        cle = None
+    if cle is None:
+        sys.exit("Aucune clé en attente : sur l'iPhone, ouvre le panneau et touche « Activer Face ID ».")
+    print("Empreinte de la clé reçue :", empreinte(de_b64u(cle["spki"])))
+    if input("La même que sur l'iPhone ? (oui/non) ").strip().lower() != "oui":
+        os.unlink(CLE_ATTENTE)
+        sys.exit("Refusée : rien n'est changé.")
+    ecrire(CLE, cle)
+    os.unlink(CLE_ATTENTE)
+    print("✔ Face ID activé pour le panneau.")
+
+
 # ---------- Socket ----------
 
 VERROU = threading.Lock()
@@ -493,6 +698,14 @@ def repondre(ligne):
         if mots[1].startswith("pc-") and RE_TRAVAIL.fullmatch(mots[1][3:]):
             return PC_DISTANT.arreter(mots[1][3:])
         return arreter(mots[1])
+    if len(mots) == 3 and mots[0] == "defi":
+        return GESTES.defi(*mots[1:])
+    if len(mots) == 4 and mots[0] == "signer":
+        return GESTES.signer(*mots[1:])
+    if mots == ["cle-defi"]:
+        return {"erreur": "Face ID est déjà activé"} if os.path.exists(CLE) else {"defi": GESTES.defier("cle", VIE_ATTENTE)}
+    if len(mots) == 4 and mots[0] == "cle":
+        return GESTES.proposer(*mots[1:])
     return {"erreur": "ordre inconnu"}
 
 
@@ -500,7 +713,7 @@ def servir(c):
     with c:
         try:
             c.settimeout(5)
-            ligne = c.makefile("rb").readline(200).decode("ascii", "replace")
+            ligne = c.makefile("rb").readline(5000).decode("ascii", "replace")
             c.settimeout(20)
             c.sendall(json.dumps(repondre(ligne)).encode() + b"\n")
         except OSError as e:
@@ -528,4 +741,4 @@ def main():
 
 
 if __name__ == "__main__":
-    build() if sys.argv[1:] == ["build"] else main()
+    {"build": build, "cle": accepter}.get(" ".join(sys.argv[1:]), main)()

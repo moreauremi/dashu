@@ -118,6 +118,7 @@ main() {
   [ "$(id -u)" = 0 ] || die "À lancer en root, à la console de l'hôte Proxmox."
   command -v pct >/dev/null || die "pct introuvable : ce n'est pas un hôte Proxmox."
   command -v tailscale >/dev/null || die "Tailscale est nécessaire sur l'hôte."
+  command -v openssl >/dev/null || die "openssl est nécessaire sur l'hôte."
   if ! command -v python3 >/dev/null; then
     { apt-get update -q && apt-get install -y -q python3; } || die "Installation de python3 impossible."
   fi
@@ -159,6 +160,7 @@ main() {
   install -m 0644 "$TRAVAIL/panneau-agent.service" "$TRAVAIL/panneau-web.service" "$UNITES/"
   printf 'PANNEAU_COMPTE=%s\nPANNEAU_ORIGINE=https://%s:%s\nPANNEAU_APPAREILS=%s\n' "$compte" "$nom" "$PORT" "$appareils" >"$TRAVAIL/env"
   install -m 0600 "$TRAVAIL/env" /etc/panneau.env
+  install -d -m 0700 /etc/panneau
   systemctl daemon-reload
   systemctl enable panneau-agent panneau-web
   systemctl restart panneau-agent panneau-web
@@ -183,6 +185,9 @@ main() {
   echo "✔ Panneau installé (commit $commit), réservé à $compte, depuis :"
   json '"\n".join("    " + p.get("HostName", "?") + " (" + p.get("OS", "?") + ")" for p in (d.get("Peer") or {}).values() if set(p.get("TailscaleIPs") or []) & set("'"$appareils"'".split(",")))'
   echo "  Adresse, avec Tailscale allumé : https://$nom:$PORT"
+  [ -f /etc/panneau/face.json ] ||
+    echo "  Pour redémarrer, sauvegarder et mettre à jour : touche « Activer Face ID » dans la page, puis lance ici : $LIB/panneau-agent cle"
+  # Sans --pc : le PC déjà relié le reste.
   [ -z "$pc" ] || relier "$pc" "$commit"
 }
 

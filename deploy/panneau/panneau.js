@@ -1,4 +1,5 @@
-// La page du panneau : lit /etat toutes les 3 secondes tant qu'elle est visible, arrête un travail.
+// La page du panneau : lit /etat toutes les 3 secondes tant qu'elle est visible, arrête un travail,
+// et demande une action sur un conteneur, signée avec Face ID (l'agent du serveur vérifie).
 // Tout texte venu du serveur passe par textContent (jamais innerHTML).
 const $ = (id) => document.getElementById(id);
 
@@ -15,10 +16,17 @@ const COMMANDES = [
   ["Remplacer le jeton GitHub de la CI", "atelier", "atelier-secret GITHUB_TOKEN"],
   ["Épingler une note de la mémoire", "memoire", "memoire-epingler <note>"],
   ["Voir tous les conteneurs", "serveur Proxmox", "pct list"],
+  ["Accepter la clé Face ID du panneau", "serveur Proxmox", "/usr/local/lib/panneau/panneau-agent cle"],
   ["Entrer dans l’atelier", "serveur Proxmox", "pct enter 123"],
   ["Rendre au disque la place libérée par l’atelier", "serveur Proxmox", "pct fstrim 123"],
   ["Lire le journal du panneau", "serveur Proxmox", "journalctl -u panneau-agent -u panneau-web -n 50"],
 ];
+// Le bouton, la question, ce qui se passe, puis le résultat.
+const ACTIONS = {
+  redemarrer: ["Redémarrer", "Redémarrer", "Le conteneur s’éteint puis se rallume. Il ne répond plus pendant une minute environ.", "Redémarrage de", "redémarré"],
+  sauvegarder: ["Sauvegarder", "Sauvegarder", "Une sauvegarde de plus est faite maintenant. Rien n’est effacé et rien ne s’arrête.", "Sauvegarde de", "sauvegardé"],
+  "mettre-a-jour": ["Mettre à jour", "Mettre à jour", "La dernière version dont les essais sont verts est installée. Une sauvegarde est faite avant.", "Mise à jour de", "mis à jour"],
+};
 const LIEUX = { atelier: "dans l’atelier", pc: "sur le PC gaming" };
 const LOURD = 1.5 * 2 ** 30;
 
@@ -79,8 +87,69 @@ function dessinerConteneurs(liste) {
       el("span", { className: "voyant" + (c.allume ? " allume" : ""), textContent: c.allume ? "Allumé" : "Éteint" }),
       el("span", { className: "chiffre", textContent: c.allume ? go(c.memoire) + " sur " + go(c.memoire_max) : "" }),
       el("span", { className: "chiffre", textContent: c.allume ? "Processeur " + pourcent(c.cpu) : "" }),
-      el("span", { className: "chiffre", textContent: c.allume && c.depuis != null ? "Depuis " + duree(c.depuis) : "" }));
+      el("span", { className: "chiffre", textContent: c.allume && c.depuis != null ? "Depuis " + duree(c.depuis) : "" }),
+      ...(etat.face && c.allume ? [el("div", { className: "gestes" }, ...c.actions.filter((a) => ACTIONS[a]).map((a) => boutonAction(a, c, nom)))] : []));
   }));
+}
+
+const b64u = (octets) => btoa(String.fromCharCode(...new Uint8Array(octets))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deB64u = (texte) => Uint8Array.from(atob(texte.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const envoyer = (chemin, mots) => appeler(chemin, { method: "POST", ...(mots && { body: JSON.stringify(mots) }) });
+const erreurFace = (e) => (e.name === "NotAllowedError" ? "Face ID a été annulé" : e.message);
+
+function boutonAction(action, c, nom) {
+  const [texte, question, effet] = ACTIONS[action];
+  const b = el("button", { type: "button", className: "b", textContent: texte, disabled: !!etat.action?.en_cours });
+  b.dataset.cle = action + c.id;
+  b.setAttribute("aria-label", texte + " : " + nom);
+  b.addEventListener("click", async () => {
+    dire("");
+    try {
+      // Le défi d'abord : après le Oui, Face ID doit s'ouvrir tout de suite (iOS veut le geste).
+      const d = await envoyer("/defi/" + action + "/" + c.id);
+      const suite = action === "redemarrer" && c.nom === "atelier" ? " Ce que Claude est en train de faire s’arrête." : "";
+      if (!(await demander(question + " " + nom + " ?", effet + suite, texte))) return;
+      const r = (await navigator.credentials.get({ publicKey: {
+        challenge: deB64u(d.defi), rpId: location.hostname, userVerification: "required", timeout: 120000,
+        allowCredentials: [{ type: "public-key", id: deB64u(d.cle) }],
+      } })).response;
+      await envoyer("/signer", [b64u(r.clientDataJSON), b64u(r.authenticatorData), b64u(r.signature)]);
+      await lire();
+    } catch (e) {
+      dire(texte + " : " + erreurFace(e) + ".", true);
+    }
+  });
+  return b;
+}
+
+function dessinerAction(a) {
+  $("face").hidden = etat.face;
+  if (!a) return;
+  const nom = (ROLES[a.nom] || [a.nom])[0], [, , , encours, fait] = ACTIONS[a.action];
+  const heure = new Date(a.heure * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const texte = a.en_cours ? encours + " " + nom + " en cours…"
+    : a.ok ? nom + " " + fait + " à " + heure + "." : encours + " " + nom + " : raté à " + heure + (a.message ? " (" + a.message + ")." : ".");
+  // role=status : n'annoncer que ce qui change.
+  if ($("action").textContent !== texte) $("action").textContent = texte;
+  $("action").classList.toggle("rate", a.ok === false);
+}
+
+async function activerFace() {
+  dire("");
+  try {
+    const { defi } = await envoyer("/cle-defi");
+    const c = await navigator.credentials.create({ publicKey: {
+      rp: { id: location.hostname, name: "Homelab" },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "panneau", displayName: "Panneau du homelab" },
+      challenge: deB64u(defi), pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      authenticatorSelection: { residentKey: "preferred", userVerification: "required" }, attestation: "none", timeout: 120000,
+    } });
+    const r = await envoyer("/cle", [b64u(c.response.clientDataJSON), b64u(c.response.getPublicKey()), b64u(c.rawId)]);
+    $("face-texte").replaceChildren("Dernière étape, dans la console du serveur Proxmox (10 minutes au plus) : lance ",
+      el("code", { textContent: "/usr/local/lib/panneau/panneau-agent cle" }), " et vérifie que l’empreinte est bien ", el("strong", { textContent: r.empreinte }), ".");
+  } catch (e) {
+    dire("Activer Face ID : " + erreurFace(e) + ".", true);
+  }
 }
 
 function boutonArret(t) {
@@ -124,6 +193,7 @@ function dessiner() {
   const cle = actif?.dataset.cle, zone = actif?.closest("[id]")?.id;
   dessinerMachines(etat.hote, etat.pc);
   dessinerConteneurs(etat.conteneurs);
+  dessinerAction(etat.action);
   dessinerTravaux(etat.travaux);
   if (cle && zone) $(zone)?.querySelector('[data-cle="' + CSS.escape(cle) + '"]')?.focus();
 }
@@ -203,6 +273,7 @@ for (const b of document.querySelectorAll("[data-vue]")) {
     dire("");
   });
 }
+$("face-activer").addEventListener("click", activerFace);
 $("cherche").addEventListener("input", dessinerCommandes);
 $("tout").addEventListener("click", async () => {
   const liste = etat.travaux.filter((t) => !t.session);

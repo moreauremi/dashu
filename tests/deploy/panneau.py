@@ -4,6 +4,7 @@ un faux claude) et la page derrière de vraies requêtes. Sans root ni réseau.
 
     python3 tests/deploy/panneau.py
 """
+import hashlib
 import http.client
 import importlib.machinery
 import importlib.util
@@ -17,6 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 ICI = pathlib.Path(__file__).resolve().parents[2] / "deploy/panneau"
@@ -199,6 +201,108 @@ SSH_ORIGINAL_COMMAND="$2" exec python3 -I {ICI}/panneau-agent build
         self.assertIsNotNone(self.claude.wait(2))
 
 
+class Gestes(unittest.TestCase):
+    """Une action ne part que signée par la clé acceptée, pour elle seule, une seule fois."""
+
+    def setUp(self):
+        self.t = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.t)
+        agent.LXC, agent.ORIGINE = str(self.t / "lxc"), "https://" + HOTE
+        agent.CLE, agent.CLE_ATTENTE = str(self.t / "face.json"), str(self.t / "attente.json")
+        (self.t / "lxc").mkdir()
+        for numero, nom in ((101, "dashu"), (123, "atelier")):
+            (self.t / f"lxc/{numero}.conf").write_text(f"hostname: {nom}\n")
+        agent.GESTES = agent.Gestes()
+        self.lances, agent.GESTES.lancer = [], lambda *a: self.lances.append(a) or {"ok": True}
+        self.cle = self.nouvelle_cle("cle")
+
+    def nouvelle_cle(self, nom):
+        pem = self.t / nom
+        subprocess.run(["openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", pem], check=True, capture_output=True)
+        return pem
+
+    def spki(self, pem):
+        return subprocess.run(["openssl", "pkey", "-in", pem, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+
+    def client(self, defi, genre, origine=None, **plus):
+        return json.dumps({"type": genre, "challenge": defi, "origin": origine or agent.ORIGINE, "crossOrigin": False, **plus}).encode()
+
+    def activer(self, reponse="oui"):
+        defi = agent.repondre("cle-defi")["defi"]
+        mots = map(agent.b64u, (self.client(defi, "webauthn.create"), self.spki(self.cle), b"identifiant"))
+        r = agent.repondre("cle " + " ".join(mots))
+        self.assertFalse(os.path.exists(agent.CLE), "la page seule n'active rien")
+        with unittest.mock.patch("builtins.input", return_value=reponse), unittest.mock.patch("builtins.print") as dit:
+            agent.accepter()
+        self.assertIn(r["empreinte"], str(dit.call_args_list))
+
+    def signer(self, defi, pem=None, site="pve.exemple.ts.net", drapeaux=0x1D, genre="webauthn.get", origine=None, **plus):
+        cdj = self.client(defi, genre, origine, **plus)
+        ad = hashlib.sha256(site.encode()).digest() + bytes([drapeaux]) + b"\0\0\0\0"
+        (self.t / "signe").write_bytes(ad + hashlib.sha256(cdj).digest())
+        sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem or self.cle, self.t / "signe"], check=True, capture_output=True).stdout
+        return "signer " + " ".join(map(agent.b64u, (cdj, ad, sig)))
+
+    def test_action_signee_une_seule_fois(self):
+        self.activer()
+        self.assertEqual(os.stat(agent.CLE).st_mode & 0o777, 0o600)
+        d = agent.repondre("defi redemarrer 101")
+        self.assertEqual(agent.de_b64u(d["cle"]), b"identifiant")
+        ordre = self.signer(d["defi"])
+        self.assertLess(len(ordre), 5000)
+        self.assertEqual(agent.repondre(ordre), {"ok": True})
+        self.assertEqual(self.lances, [("redemarrer", "101", "dashu")])
+        self.assertIn("erreur", agent.repondre(ordre), "rejouée")
+        self.assertEqual(len(self.lances), 1)
+
+    def test_signatures_refusees(self):
+        self.activer()
+        pieges = ({"pem": self.nouvelle_cle("autre")}, {"site": "piege.test"}, {"drapeaux": 0x01}, {"drapeaux": 0x04}, {"drapeaux": 0x85},
+                  {"genre": "webauthn.create"}, {"origine": "https://piege.test"}, {"crossOrigin": True})
+        for piege in pieges:
+            defi = agent.repondre("defi redemarrer 101")["defi"]
+            self.assertIn("erreur", agent.repondre(self.signer(defi, **piege)), piege)
+        perime = agent.repondre("defi redemarrer 101")["defi"]
+        agent.GESTES.defis[perime] = agent.GESTES.defis[perime][0], 0
+        for defi in (perime, "inconnu", agent.GESTES.defier("cle", 60)):
+            self.assertIn("erreur", agent.repondre(self.signer(defi)), defi)
+        for ordre in ("signer a b c", "signer é b c", "signer e30 e30 e30", "signer W10 e30 e30"):
+            self.assertIn("erreur", agent.repondre(ordre))
+        self.assertEqual(self.lances, [])
+
+    def test_seulement_les_actions_prevues(self):
+        self.assertIn("erreur", agent.repondre("defi redemarrer 101"), "sans clé")
+        self.activer()
+        for ordre in ("defi mettre-a-jour 123", "defi redemarrer 999", "defi effacer 101", "defi redemarrer 101;ls"):
+            self.assertEqual(agent.repondre(ordre), {"erreur": "action inconnue"})
+        self.assertEqual(agent.commande_action("sauvegarder", "101", "dashu"),
+                         ["/usr/sbin/pct", "exec", "101", "--", "/usr/local/sbin/dashu-admin", "backup"])
+
+    def test_cle_refusee_ou_deja_la(self):
+        with self.assertRaises(SystemExit):
+            self.activer("non")
+        self.assertFalse(os.path.exists(agent.CLE) or os.path.exists(agent.CLE_ATTENTE))
+        self.activer()
+        self.assertIn("erreur", agent.repondre("cle-defi"))
+        with self.assertRaises(SystemExit):
+            agent.accepter()
+
+    def test_une_action_a_la_fois_et_son_resultat(self):
+        g = agent.Gestes()
+        faux = self.t / "systemd-run"
+        faux.write_text("#!/bin/sh\nsleep 0.3\nprintf 'debut\\nSauvegarde faite\\033[0m\\n\\n'\nexit ${CODE:-0}\n")
+        faux.chmod(0o755)
+        for code, ok in (("0", True), ("1", False)):
+            with unittest.mock.patch.dict(os.environ, {"PATH": f"{self.t}:{os.environ['PATH']}", "CODE": code}):
+                self.assertEqual(g.lancer("sauvegarder", "101", "dashu"), {"ok": True})
+                self.assertIn("erreur", g.lancer("redemarrer", "123", "atelier"))
+                for _ in range(100):
+                    if not g.dernier["en_cours"]:
+                        break
+                    time.sleep(0.05)
+            self.assertEqual((g.dernier["en_cours"], g.dernier["ok"], g.dernier["message"]), (False, ok, "Sauvegarde faite [0m"))
+
+
 class Page(unittest.TestCase):
     def setUp(self):
         web.Page.compte, web.Page.origine, web.ICI = COMPTE, "https://" + HOTE, str(ICI)
@@ -210,13 +314,15 @@ class Page(unittest.TestCase):
         self.addCleanup(self.s.server_close)
         self.addCleanup(self.s.shutdown)
 
-    def demander(self, methode, chemin, compte=COMPTE, hote=HOTE, origine=None, appareil=APPAREIL):
+    def demander(self, methode, chemin, compte=COMPTE, hote=HOTE, origine=None, appareil=APPAREIL, corps=None):
         c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
         c.putrequest(methode, chemin, skip_host=True)
         for nom, valeur in (("Host", hote), ("Tailscale-User-Login", compte), ("X-Forwarded-For", appareil), ("Origin", origine)):
             if valeur is not None:
                 c.putheader(nom, valeur)
-        c.endheaders()
+        if corps is not None:
+            c.putheader("Content-Length", str(len(corps)))
+        c.endheaders(corps)
         r = c.getresponse()
         r.read()
         c.close()
@@ -244,6 +350,20 @@ class Page(unittest.TestCase):
         self.assertEqual(self.ordres, ["arreter 12-34"])
         self.assertEqual(self.demander("POST", "/arreter/pc-12-34", origine="https://" + HOTE).status, 200)
         self.assertEqual(self.ordres[1:], ["arreter pc-12-34"])
+
+    def test_les_actions(self):
+        ici = {"origine": "https://" + HOTE}
+        self.assertEqual(self.demander("POST", "/defi/redemarrer/101", **ici).status, 200)
+        self.assertEqual(self.demander("POST", "/signer", corps=b'["a", "b-_", "c"]', **ici).status, 200)
+        self.assertEqual(self.ordres, ["defi redemarrer 101", "signer a b-_ c"])
+        self.ordres.clear()
+        for chemin in ("/defi/effacer/101", "/defi/redemarrer/101%0Aetat", "/defi/redemarrer/", "/defi/redemarrer/101/x"):
+            self.assertEqual(self.demander("POST", chemin, **ici).status, 404, chemin)
+        for corps in (None, b"", b"{}", b'["a", "b"]', b'["a", "b", "c d"]', b'["a", "b", 1]', b'["a", "b", "c\\n"]', b"[" * 4000, b'"' + b"a" * 5000):
+            self.assertEqual(self.demander("POST", "/signer", corps=corps, **ici).status, 400, corps)
+        for chemin in ("/defi/redemarrer/101", "/signer", "/cle", "/cle-defi"):
+            self.assertEqual(self.demander("POST", chemin, corps=b'["a", "b", "c"]', origine="https://piege.test").status, 403)
+        self.assertEqual(self.ordres, [])
 
 
 if __name__ == "__main__":

@@ -1,11 +1,14 @@
 # L'agent du panneau : root sur l'hôte (il lit /proc et les groupes de contrôle, et envoie
-# un signal aux travaux de Claude). Aucune écriture hors de /run/panneau ; le seul réseau
+# un signal aux travaux de Claude). Aucune écriture hors de /run/panneau ; les actions signées
+# avec Face ID tournent dans une unité à part (systemd-run) ; le seul réseau
 # permis est l'adresse du PC (pc.conf, posé par installer.sh --pc).
 [Unit]
 Description=Panneau du homelab : l'agent (état et arrêt d'un travail)
 After=pve-cluster.service
 
 [Service]
+# PANNEAU_ORIGINE : l'adresse pour laquelle Face ID doit avoir signé.
+EnvironmentFile=/etc/panneau.env
 ExecStart=/usr/local/lib/panneau/panneau-agent
 RuntimeDirectory=panneau
 RuntimeDirectoryMode=0755
