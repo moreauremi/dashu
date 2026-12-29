@@ -50,6 +50,15 @@
       <p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres.</p>
       <div><button class="btn btn-primary" type="submit">Inviter</button></div>
     </form>
+    {#- Sans compte : un coupon, avec ce groupe (src/parrainage.rs). -#}
+    {% for qui in essai.a_offrir %}
+    <form method="post" action="/inviter">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <input type="hidden" name="email" value="{{ qui }}">
+      <input type="hidden" name="groupe" value="{{ space.id }}">
+      <button class="btn" type="submit">Offrir un coupon à {{ qui }}</button>
+    </form>
+    {% endfor %}
     <div id="invite-results" aria-live="polite"></div>
     {% endif %}
     <ul class="space-list" role="list">

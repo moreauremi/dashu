@@ -466,6 +466,10 @@ async fn inviter(
         )
         .await;
     let status = response.status;
+    // Hors école, une adresse sans compte rend la page tout de suite, avec le coupon à offrir.
+    if status == StatusCode::OK {
+        return (status, String::new(), response.body);
+    }
     let location = response.location().to_string();
     let page = client.get(&location).await;
     (status, location, page.body)

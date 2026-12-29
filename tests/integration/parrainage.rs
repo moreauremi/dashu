@@ -19,6 +19,7 @@ const BONS: [(&str, &str); 4] = [
     ("cgu", "on"),
 ];
 const NEUTRE: &str = "Si cette adresse peut être invitée, un e-mail vient de partir.";
+const SANS_COUPON: &str = "Tes 3 coupons sont pris.";
 
 struct Banc {
     app: TestApp,
@@ -102,7 +103,7 @@ async fn l_envoi_part_vers_la_bonne_adresse_avec_le_lien() {
         "{corps}"
     );
     assert!(
-        corps.contains("Alice Martin (@alice.m) t'invite sur Survol"),
+        corps.contains("Alice Martin (@alice.m) t'offre une place sur Survol"),
         "{corps}"
     );
     assert!(
@@ -172,7 +173,7 @@ async fn l_invitation_en_exemple_ne_part_qu_a_l_administrateur_et_ne_cree_rien()
     assert!(messages[0].objet().starts_with("Exemple : "));
     let corps = a_plat(&messages[0].corps());
     let base = &banc.app.state.config.base_url;
-    assert!(corps.contains("Camille Durand (@camille.d) t'invite sur Survol"));
+    assert!(corps.contains("Camille Durand (@camille.d) t'offre une place sur Survol"));
     assert!(corps.contains("Rémi, fondateur de Survol"));
     assert!(corps.contains(&format!("{base}/static/courrier/signature.png")));
     assert!(!corps.contains("ne pas y répondre"));
@@ -445,56 +446,102 @@ async fn le_lien_expire_et_le_menage_efface_l_adresse() {
 }
 
 #[tokio::test]
-async fn cinq_par_jour_et_vingt_en_attente() {
+async fn trois_coupons_par_personne_et_aucun_pour_l_administrateur() {
     let banc = banc().await;
-    let mut alice = banc.app.logged_in(ALICE).await;
-    for n in 1..=5 {
-        let page = inviter(&mut alice, &format!("ami{n}@perso.test")).await;
+    let mut bob = banc.app.logged_in(BOB).await;
+    let page = texte(&bob.get("/inviter").await);
+    assert!(page.contains("Il te reste 3 coupons"), "{page}");
+    for n in 1..=3 {
+        let page = inviter(&mut bob, &format!("ami{n}@perso.test")).await;
         assert!(page.body.contains(NEUTRE), "{n} : {}", page.body);
+        assert_eq!(page.body.matches(">Envoyé</li>").count(), n);
+        assert_eq!(page.body.matches(">Libre</li>").count(), 3 - n);
     }
-    let page = inviter(&mut alice, "ami6@perso.test").await;
-    assert!(texte(&page).contains("Tu as déjà lancé 5 invitations aujourd'hui"));
-    attendre(&banc.faux, 5).await;
-    pas_plus_de(&banc.faux, 5).await;
+    // Plus de coupon : le formulaire s'en va, et la demande est refusée.
+    let page = inviter(&mut bob, "ami4@perso.test").await;
+    assert!(texte(&page).contains(SANS_COUPON), "{}", page.body);
+    assert!(!page.body.contains("Envoyer l'invitation"));
+    let recus = attendre(&banc.faux, 3).await;
+    pas_plus_de(&banc.faux, 3).await;
 
-    // Vingt en attente : les anciennes ne comptent plus dans « par jour »,
-    // mais attendent encore. Alice a déjà 5 lignes ; on en ajoute 15 anciennes.
-    let now = dashu::time::now();
-    let id = banc.app.user_id(ALICE).await;
-    for n in 0..15 {
-        sqlx::query(
-            "INSERT INTO invitations (token_hash, invitant_id, email, created_at, expires_at)
-             VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(format!("{n:064}"))
-        .bind(id)
-        .bind(format!("ancien{n}@perso.test"))
-        .bind(now - 3 * 86_400)
-        .bind(now + 11 * 86_400)
+    // Un compte créé garde le coupon ; les deux autres reviennent après 14 jours.
+    confirmer(&mut banc.app.client(), &jeton_du(&recus[0]), &BONS).await;
+    sqlx::query("UPDATE invitations SET expires_at = 1")
         .execute(&banc.app.state.db)
         .await
         .unwrap();
+    let page = bob.get("/inviter").await;
+    assert!(texte(&page).contains("Il te reste 2 coupons"));
+    assert_eq!(page.body.matches(">Utilisé</li>").count(), 1);
+
+    // Alice, l'administratrice, n'a pas de coupons : elle invite sans compter.
+    let mut alice = banc.app.logged_in(ALICE).await;
+    for n in 5..=9 {
+        let page = inviter(&mut alice, &format!("ami{n}@perso.test")).await;
+        assert!(page.body.contains(NEUTRE) && !page.body.contains("class=\"coupons\""));
     }
-    sqlx::query("UPDATE invitations SET created_at = ? WHERE email LIKE 'ami%'")
-        .bind(now - 2 * 86_400)
-        .execute(&banc.app.state.db)
-        .await
-        .unwrap();
-    let page = inviter(&mut alice, "ami7@perso.test").await;
+    attendre(&banc.faux, 8).await;
+}
+
+#[tokio::test]
+async fn le_petit_mot_part_dans_l_e_mail_sans_lien_et_n_est_pas_garde() {
+    let banc = banc().await;
+    let mut bob = banc.app.logged_in(BOB).await;
+    let long = "a".repeat(101);
+    for refuse in ["va sur faux-survol.dev", "appelle le 08 99 12 34 56", &long] {
+        bob.get("/inviter").await;
+        bob.post("/inviter", &[("email", NOUVEAU), ("mot", refuse)])
+            .await;
+        let page = texte(&bob.get("/inviter").await);
+        assert!(page.contains("Ton petit mot : 100 caractères au plus"));
+        assert!(page.contains("Il te reste 3 coupons"), "{refuse}");
+    }
+    bob.post(
+        "/inviter",
+        &[("email", NOUVEAU), ("mot", "On révise\nensemble ? <b> »")],
+    )
+    .await;
+    let recu = attendre(&banc.faux, 1).await[0].corps();
+    pas_plus_de(&banc.faux, 1).await;
+    let corps = a_plat(&recu);
+    assert!(
+        corps.contains("Son petit mot : « On révise ensemble ? <b> »"),
+        "{corps}"
+    );
+    let rendu = dashu::courrier::gabarits::invitation("b", "i", None, "<b>", "c", "l", 0, false);
+    assert!(!rendu.html.contains("«&nbsp;<b>"), "{}", rendu.html);
+    // Sans mot, rien ne le dit.
+    let rendu = dashu::courrier::gabarits::invitation("b", "i", None, "", "c", "l", 0, false);
+    assert!(!rendu.texte.contains("petit mot") && !rendu.html.contains("petit mot"));
+}
+
+/// Une adresse sans compte, dans l'écran d'un groupe : le bouton offre un coupon
+/// et garde le groupe.
+#[tokio::test]
+async fn le_bouton_du_groupe_offre_un_coupon_avec_ce_groupe() {
+    let banc = banc().await;
+    let groupe = asso(&banc.app).await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let page = alice
+        .post(
+            &format!("/settings/spaces/{groupe}/invitations"),
+            &[("membre", NOUVEAU)],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
     assert!(
         page.body
-            .contains("Tu as 20 invitations qui attendent une réponse"),
+            .contains(&format!("Offrir un coupon à {NOUVEAU}</button>")),
         "{}",
         page.body
     );
-    // Les plafonds sont ceux d'un compte : Bob invite sans gêne.
-    let mut bob = banc.app.logged_in(BOB).await;
     assert!(
-        inviter(&mut bob, "ami7@perso.test")
-            .await
-            .body
-            .contains(NEUTRE)
+        page.body
+            .contains(&format!("name=\"groupe\" value=\"{groupe}\""))
     );
+    inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
+    let corps = a_plat(&attendre(&banc.faux, 1).await[0].corps());
+    assert!(corps.contains("dans « Asso du quartier »"), "{corps}");
 }
 
 #[tokio::test]
@@ -588,7 +635,7 @@ async fn un_seul_renvoi_les_deux_liens_marchent_et_un_seul_sert() {
         let reponse = confirmer(&mut filleul, &liens[choisi], &BONS).await;
         assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
         assert_eq!(nombre(&banc.app, valables).await, 0);
-        assert_eq!(nombre(&banc.app, toutes).await, 3);
+        assert_eq!(nombre(&banc.app, toutes).await, 2);
         assert_eq!(
             statut_du_lien(&banc.app, &liens[1 - choisi]).await,
             StatusCode::NOT_FOUND
@@ -599,15 +646,15 @@ async fn un_seul_renvoi_les_deux_liens_marchent_et_un_seul_sert() {
 #[tokio::test]
 async fn un_renvoi_qui_ne_part_pas_garde_l_ancien_lien_et_compte_quand_meme() {
     let banc = banc().await;
-    let mut alice = banc.app.logged_in(ALICE).await;
-    inviter(&mut alice, NOUVEAU).await;
+    let mut bob = banc.app.logged_in(BOB).await;
+    inviter(&mut bob, NOUVEAU).await;
     let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
     // Moins de dix minutes après : le courrier refuse, la réponse ne le dit pas.
-    for _ in 2..=5 {
-        assert!(inviter(&mut alice, NOUVEAU).await.body.contains(NEUTRE));
+    for _ in 2..=3 {
+        assert!(inviter(&mut bob, NOUVEAU).await.body.contains(NEUTRE));
     }
-    let page = inviter(&mut alice, NOUVEAU).await;
-    assert!(texte(&page).contains("Tu as déjà lancé 5 invitations aujourd'hui"));
+    let page = inviter(&mut bob, NOUVEAU).await;
+    assert!(texte(&page).contains(SANS_COUPON));
     pas_plus_de(&banc.faux, 1).await;
     une_seule_valable(&banc.app).await;
     assert_eq!(statut_du_lien(&banc.app, &jeton).await, StatusCode::OK);
@@ -827,25 +874,24 @@ fn en_attente(page: &TestResponse) -> i64 {
 
 #[tokio::test]
 async fn le_compteur_en_attente_ne_dit_pas_si_l_adresse_est_inscrite() {
-    // Deux comptes qui font la même chose avec une adresse inscrite (Bob) ou
-    // une adresse libre : même compteur, même plafond, même réponse.
+    // Une adresse inscrite (Alice), une libre, la même encore : le même
+    // compteur, un coupon pris à chaque fois, la même réponse.
     let banc = banc().await;
-    let mut alice = banc.app.logged_in(ALICE).await;
-    let page = inviter(&mut alice, BOB).await;
-    assert!(page.body.contains(NEUTRE));
-    assert_eq!(en_attente(&page), 1);
-    let page = inviter(&mut alice, NOUVEAU).await;
-    assert_eq!(en_attente(&page), 2);
-    // Une adresse déjà invitée : le compteur monte aussi.
-    let page = inviter(&mut alice, NOUVEAU).await;
-    assert_eq!(en_attente(&page), 3);
-    // Le plafond du jour se décompte de la même façon : 2 de plus, puis refus.
-    inviter(&mut alice, BOB).await;
-    inviter(&mut alice, "a@perso.test").await;
-    let page = inviter(&mut alice, "b@perso.test").await;
-    assert!(texte(&page).contains("Tu as déjà lancé 5 invitations aujourd'hui"));
-    attendre(&banc.faux, 2).await;
-    pas_plus_de(&banc.faux, 2).await;
+    let mut bob = banc.app.logged_in(BOB).await;
+    for (n, adresse) in [(1, ALICE), (2, NOUVEAU), (3, NOUVEAU)] {
+        let page = inviter(&mut bob, adresse).await;
+        assert!(page.body.contains(NEUTRE), "{adresse}");
+        assert_eq!(page.body.matches(">Envoyé</li>").count(), n, "{adresse}");
+        if n < 3 {
+            assert_eq!(en_attente(&page), n as i64, "{adresse}");
+        }
+    }
+    for adresse in [ALICE, "b@perso.test"] {
+        let page = inviter(&mut bob, adresse).await;
+        assert!(texte(&page).contains(SANS_COUPON), "{adresse}");
+    }
+    attendre(&banc.faux, 1).await;
+    pas_plus_de(&banc.faux, 1).await;
 }
 
 #[tokio::test]
@@ -961,29 +1007,33 @@ async fn l_essai_dure_30_jours_et_ne_touche_que_les_comptes_invites() {
 }
 
 #[tokio::test]
-async fn un_compte_en_essai_n_invite_pas_et_la_reponse_ne_depend_pas_de_l_adresse() {
-    let mut banc = banc().await;
+async fn un_compte_invite_invite_a_son_tour_tant_que_le_paiement_est_ferme() {
+    let banc = banc().await;
     let (mut filleul, _) = filleul(&banc).await;
-    for refus in [
-        "Pour inviter quelqu'un sur Survol, écris à support@survol.dev",
-        "Tu pourras inviter quelqu'un une fois abonné.",
-    ] {
-        let page = filleul.get("/inviter").await;
-        assert!(texte(&page).contains(refus), "{}", page.body);
-        assert!(!page.body.contains("Envoyer l'invitation"));
-        // Inscrite ou libre : le même refus, rien n'est écrit, rien ne part.
-        for adresse in [ALICE, "libre@perso.test"] {
-            let page = inviter(&mut filleul, adresse).await;
-            assert!(texte(&page).contains(refus), "{adresse}");
-        }
-        // Le second refus : paiement allumé.
-        banc = allumer_le_paiement(banc, &mut filleul).await;
+    let page = inviter(&mut filleul, "suivante@perso.test").await;
+    assert!(page.body.contains(NEUTRE), "{}", page.body);
+    assert!(texte(&page).contains("Il te reste 2 coupons"));
+    let jeton = jeton_du(&attendre(&banc.faux, 2).await[1]);
+    confirmer(&mut banc.app.client(), &jeton, &BONS).await;
+    let chaine = "SELECT COUNT(*) FROM users c JOIN users b ON c.parraine_par = b.id
+                   JOIN users a ON b.parraine_par = a.id";
+    assert_eq!(nombre(&banc.app, chaine).await, 1);
+
+    // Paiement allumé : le même refus, adresse inscrite ou libre ; rien ne part.
+    let banc = allumer_le_paiement(banc, &mut filleul).await;
+    let refus = "Tu pourras inviter quelqu'un une fois abonné.";
+    let page = filleul.get("/inviter").await;
+    assert!(texte(&page).contains(refus), "{}", page.body);
+    assert!(!page.body.contains("Envoyer l'invitation"));
+    for adresse in [ALICE, "libre@perso.test"] {
+        let page = inviter(&mut filleul, adresse).await;
+        assert!(texte(&page).contains(refus), "{adresse}");
     }
     assert_eq!(
         nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
         0
     );
-    pas_plus_de(&banc.faux, 1).await;
+    pas_plus_de(&banc.faux, 2).await;
 }
 
 #[tokio::test]
@@ -1200,7 +1250,8 @@ async fn le_courriel_et_la_page_disent_gratuit_tant_que_le_paiement_est_ferme() 
             .client()
             .get(&format!("/invitation/confirmer?t={jeton}"))
             .await;
-        let rendu = dashu::courrier::gabarits::invitation("b", "i", None, "c", "l", 0, paiement);
+        let rendu =
+            dashu::courrier::gabarits::invitation("b", "i", None, "", "c", "l", 0, paiement);
         for corps in [&page.body, &rendu.texte, &rendu.html] {
             assert_eq!(corps.contains(dashu::essai::GRATUIT), !paiement, "{corps}");
             assert_eq!(corps.contains("Essai gratuit de 30"), paiement, "{corps}");
@@ -1268,7 +1319,7 @@ async fn une_adresse_suspendue_puis_supprimee_n_accepte_pas_d_invitation() {
     );
     // La même invitation, prise avec Google.
     let db = &b.app.state.db;
-    let cree = parrainage::inscrire_google(db, &jeton(suspendue), suspendue, "g1").await;
+    let cree = parrainage::inscrire_google(db, false, &jeton(suspendue), suspendue, "g1").await;
     assert!(!cree.unwrap());
     assert_eq!(nombre(&b.app, comptes).await, 0);
     let page = b.app.client().get("/login?e=adresse").await;
@@ -1276,7 +1327,7 @@ async fn une_adresse_suspendue_puis_supprimee_n_accepte_pas_d_invitation() {
         page.body
             .contains("Cette adresse ne peut pas ouvrir de compte pour le moment")
     );
-    let cree = parrainage::inscrire_google(db, &jeton(autre), autre, "g2").await;
+    let cree = parrainage::inscrire_google(db, false, &jeton(autre), autre, "g2").await;
     assert!(cree.unwrap());
 }
 
@@ -1343,7 +1394,7 @@ async fn le_groupe_choisi_attend_sur_le_premier_accueil_sans_membre_d_office() {
     let corps = a_plat(&recu.corps());
     assert!(
         corps.contains(
-            "Alice Martin (@alice.m) t'invite sur Survol, dans « Asso du quartier ». Survol est un espace de travail"
+            "Alice Martin (@alice.m) t'offre une place sur Survol, dans « Asso du quartier ». Survol est un espace de travail"
         ),
         "{corps}"
     );
@@ -1376,7 +1427,7 @@ async fn sans_groupe_l_e_mail_et_le_compte_ne_changent_pas() {
     let recu = attendre(&banc.faux, 1).await.remove(0);
     let corps = a_plat(&recu.corps());
     assert!(
-        corps.contains("t'invite sur Survol, un espace de travail tout-en-un"),
+        corps.contains("t'offre une place sur Survol, un espace de travail tout-en-un"),
         "{corps}"
     );
     assert!(!corps.contains("Asso du quartier"));
@@ -1397,16 +1448,19 @@ async fn un_droit_perdu_entre_temps_cree_le_compte_sans_la_carte() {
           WHERE name = 'Asso du quartier'",
         "UPDATE users SET suspended_at = 1 WHERE email = 'alice@example.test'",
         "DELETE FROM allowed_emails WHERE email = 'alice@example.test'",
-        // Son abonnement est fini : elle n'invite plus sur Survol non plus.
+        // Paiement ouvert, son abonnement est fini : elle n'invite plus sur Survol non plus.
         "UPDATE users SET essai_jusqu_au = 1 WHERE email = 'alice@example.test'",
     ] {
-        let banc = banc().await;
+        let mut banc = banc().await;
         let groupe = asso(&banc.app).await;
         let mut alice = banc.app.logged_in(ALICE).await;
         inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
         let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
         let fait = sqlx::query(perte).execute(&banc.app.state.db).await;
         assert_eq!(fait.unwrap().rows_affected(), 1, "{perte}");
+        if perte.contains("essai_jusqu_au") {
+            banc.app = banc.app.avec_paiement().await;
+        }
 
         let mut filleul = banc.app.client();
         let reponse = confirmer(&mut filleul, &jeton, &BONS).await;
@@ -1532,10 +1586,10 @@ async fn avec_google_la_carte_suit_la_seule_adresse_invitee() {
     inviter_dans(&mut alice, NOUVEAU, &groupe.to_string()).await;
     let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
     let db = &banc.app.state.db;
-    let autre = parrainage::inscrire_google(db, &jeton, "autre@perso.test", "g1").await;
+    let autre = parrainage::inscrire_google(db, false, &jeton, "autre@perso.test", "g1").await;
     assert!(!autre.unwrap());
     assert_eq!(nombre(&banc.app, CARTES).await, 0);
-    let bonne = parrainage::inscrire_google(db, &jeton, NOUVEAU, "g2").await;
+    let bonne = parrainage::inscrire_google(db, false, &jeton, NOUVEAU, "g2").await;
     assert!(bonne.unwrap());
     let carte: (i64, i64, i64) =
         sqlx::query_as("SELECT space_id, user_id, invited_by FROM space_invitations")
@@ -1625,7 +1679,7 @@ async fn une_adresse_inscrite_autrement_avant_le_lien_n_a_pas_de_carte() {
         reponse.body
     );
     let db = &banc.app.state.db;
-    let google = parrainage::inscrire_google(db, &jeton, NOUVEAU, "g1").await;
+    let google = parrainage::inscrire_google(db, false, &jeton, NOUVEAU, "g1").await;
     assert!(!google.unwrap());
     assert_eq!(nombre(&banc.app, CARTES).await, 0);
     // Le ménage efface l'adresse et le groupe ; le lien meurt.

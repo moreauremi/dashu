@@ -9959,6 +9959,28 @@ html:has(.cal-rendre) {
   opacity: 0.5;
 }
 
+/* Inviter sur Survol : trois tickets, plein trait tant qu'ils sont libres. */
+.coupons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 420px;
+  margin: 12px 0 16px;
+}
+
+.coupon {
+  padding: 16px 4px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  text-align: center;
+}
+
+.coupon[data-libre] {
+  border: 1px solid var(--text);
+  color: var(--text);
+}
+
 /* Réglages : espaces. Une ligne par espace, qui s'ouvre sur son formulaire. */
 .space-list {
   display: flex;

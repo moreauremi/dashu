@@ -10,8 +10,11 @@
 //!    ne bougent différemment selon l'adresse. Seule exception, tout aussi
 //!    muette : le même compte peut renvoyer une fois son invitation à la même
 //!    adresse ([`PAR_ADRESSE`]) ; les deux liens marchent, un seul sert.
-//!    Seuls les plafonds se disent : celui du compte qui invite (5 par jour,
-//!    20 en attente) et celui de l'instance, qui ne dépendent pas de l'adresse.
+//!    Seuls les plafonds se disent, et aucun ne dépend de l'adresse : les
+//!    [`COUPONS`] du compte qui invite, les places de Survol ([`PLACES`]) et les
+//!    envois du jour de l'instance. L'administrateur n'a que le dernier.
+//!    Un coupon est pris par une invitation en attente, puis par le compte
+//!    qu'elle a créé ; sans réponse, il revient après 14 jours.
 //! 2. Le jeton (64 hexadécimaux, 14 jours) n'existe en clair que dans le
 //!    courriel ; la base n'a que son empreinte (`invitations`). Le courriel part
 //!    en tâche de fond, après la réponse.
@@ -46,10 +49,13 @@ use crate::courrier::{Echec, Rang, gabarits};
 use crate::rejoindre::{lien_mort, message, prive};
 use crate::web::{self, AppError, AppResult, csrf, see_other};
 
-/// Invitations qu'un compte peut lancer en 24 heures.
-pub const PAR_JOUR: i64 = 5;
-/// Invitations d'un compte qui attendent encore une réponse.
-pub const EN_ATTENTE: i64 = 20;
+/// Personnes qu'un compte peut inviter, en tout (décision de Rémi du 29 déc. 2026).
+pub const COUPONS: i64 = 3;
+/// Comptes hors école que Survol accueille par invitation, celles en attente
+/// comprises : le disque du serveur est petit.
+pub const PLACES: i64 = 30;
+/// Longueur du petit mot joint à l'invitation (celle que garde `gabarits::nettoyer`).
+const MOT_MAX: usize = 100;
 /// Invitations valables d'un compte à une même adresse : la première et un renvoi.
 pub const PAR_ADRESSE: i64 = 2;
 /// Validité d'une invitation, et durée de garde de l'adresse invitée.
@@ -61,10 +67,12 @@ pub const SESSION: &str = "invitation";
 /// La réponse du formulaire, quelle que soit l'adresse.
 const NEUTRE: &str =
     "Si cette adresse peut être invitée, un e-mail vient de partir. Il est valable 14 jours.";
-const TROP_PAR_JOUR: &str = "Tu as déjà lancé 5 invitations aujourd'hui : réessaie demain.";
+const SANS_COUPON: &str = "Tes 3 coupons sont pris. Un coupon envoyé revient après 14 jours si la personne ne crée pas son compte.";
+const COMPLET: &str = "Survol est complet pour l'instant : les invitations reprendront quand il y aura de la place. Tes coupons restent à toi.";
+const MOT_REFUSE: &str =
+    "Ton petit mot : 100 caractères au plus, sans lien, numéro de téléphone ni insulte.";
 const TROP_PAR_INSTANCE: &str =
     "Beaucoup d'invitations sont parties aujourd'hui sur Survol : réessaie demain.";
-const TROP_EN_ATTENTE: &str = "Tu as 20 invitations qui attendent une réponse : patiente qu'elles soient acceptées ou expirées.";
 const ADRESSE_INVALIDE: &str = "Cette adresse e-mail n'est pas valable.";
 const GROUPE_REFUSE: &str = "Tu ne peux pas inviter dans ce groupe : choisis-en un autre.";
 const FERME: &str = "Les inscriptions ne sont pas ouvertes sur ce serveur.";
@@ -78,8 +86,9 @@ pub enum Demande {
     /// compte, ou deux fois par celui-ci), ou d'une école : une ligne leurre (adresse vide) prend la
     /// place d'une invitation, rien ne part, et la réponse ne le dit pas.
     Neutre,
-    ParJour,
-    EnAttente,
+    SansCoupon,
+    /// Plus de place sur Survol.
+    Complet,
     /// Le plafond de l'instance (un cinquième des envois du jour).
     Instance,
 }
@@ -118,10 +127,12 @@ pub async fn demander(
                        OR EXISTS (SELECT 1 FROM organisation_domaines WHERE domaine = ?8)
                      THEN '' ELSE ?3 END,
                 ?4, ?5
-          WHERE (SELECT COUNT(*) FROM invitations
-                  WHERE invitant_id = ?2 AND created_at > ?4 - 86400) < ?6
-            AND (SELECT COUNT(*) FROM invitations
-                  WHERE invitant_id = ?2 AND expires_at > ?4) < ?7
+          WHERE (EXISTS (SELECT 1 FROM users WHERE id = ?2 AND is_admin = 1)
+                 OR ((SELECT COUNT(*) FROM users WHERE parraine_par = ?2)
+                     + (SELECT COUNT(*) FROM invitations
+                         WHERE invitant_id = ?2 AND expires_at > ?4) < ?6
+                     AND (SELECT COUNT(*) FROM users WHERE organisation_id IS NULL)
+                     + (SELECT COUNT(*) FROM invitations WHERE expires_at > ?4) < ?7))
             AND (SELECT COUNT(*) FROM invitations
                   WHERE created_at > ?4 - 86400) < ?9
          RETURNING email",
@@ -131,8 +142,8 @@ pub async fn demander(
     .bind(email)
     .bind(now)
     .bind(now + VALIDITE)
-    .bind(PAR_JOUR)
-    .bind(EN_ATTENTE)
+    .bind(COUPONS)
+    .bind(PLACES)
     .bind(domaine)
     .bind(par_instance)
     .bind(PAR_ADRESSE)
@@ -144,21 +155,52 @@ pub async fn demander(
         None => {}
     }
     // Aucune ligne : un plafond. Lequel ne dépend pas de l'adresse.
-    let (jour, attente): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM invitations WHERE invitant_id = ?1 AND created_at > ?2 - 86400),
-                (SELECT COUNT(*) FROM invitations WHERE invitant_id = ?1 AND expires_at > ?2)",
-    )
-    .bind(invitant)
-    .bind(now)
-    .fetch_one(db)
-    .await?;
-    Ok(if jour >= PAR_JOUR {
-        Demande::ParJour
-    } else if attente >= EN_ATTENTE {
-        Demande::EnAttente
+    let carnet = carnet(db, invitant, now).await?;
+    Ok(if carnet.admin {
+        Demande::Instance
+    } else if carnet.libres() == 0 {
+        Demande::SansCoupon
+    } else if carnet.complet {
+        Demande::Complet
     } else {
         Demande::Instance
     })
+}
+
+/// Les coupons d'un compte.
+#[derive(sqlx::FromRow)]
+struct Carnet {
+    /// L'administrateur invite sans coupon.
+    admin: bool,
+    /// Comptes créés par ses invitations.
+    utilises: i64,
+    /// Invitations en attente, leurres compris.
+    envoyes: i64,
+    /// Plus de place sur Survol.
+    complet: bool,
+}
+
+impl Carnet {
+    fn libres(&self) -> i64 {
+        (COUPONS - self.utilises - self.envoyes).max(0)
+    }
+}
+
+async fn carnet(db: &SqlitePool, user: i64, now: i64) -> sqlx::Result<Carnet> {
+    sqlx::query_as(
+        "SELECT is_admin AS admin,
+                (SELECT COUNT(*) FROM users WHERE parraine_par = ?1) AS utilises,
+                (SELECT COUNT(*) FROM invitations
+                  WHERE invitant_id = ?1 AND expires_at > ?2) AS envoyes,
+                (SELECT COUNT(*) FROM users WHERE organisation_id IS NULL)
+                + (SELECT COUNT(*) FROM invitations WHERE expires_at > ?2) >= ?3 AS complet
+           FROM users WHERE id = ?1",
+    )
+    .bind(user)
+    .bind(now)
+    .bind(PLACES)
+    .fetch_one(db)
+    .await
 }
 
 /// Un compte né d'une invitation a 30 jours d'essai gratuit (`essai`), qui ne
@@ -236,6 +278,7 @@ async fn poser_le_groupe(
 ///
 /// Un renvoi ne coupe pas le premier lien : le relais peut livrer l'un ou l'autre
 /// en retard. Les deux vont à la même boîte, et [`consommer`] n'en laisse servir qu'un.
+#[allow(clippy::too_many_arguments)]
 async fn envoyer(
     state: &AppState,
     now: i64,
@@ -244,6 +287,7 @@ async fn envoyer(
     invitant: &str,
     court: &str,
     groupe: Option<&str>,
+    mot: &str,
 ) -> Result<(), Echec> {
     let base = &state.config.base_url;
     let lien = format!("{base}/invitation/confirmer?t={clair}");
@@ -251,6 +295,7 @@ async fn envoyer(
         base,
         invitant,
         groupe,
+        mot,
         court,
         &lien,
         now + VALIDITE,
@@ -282,6 +327,7 @@ pub async fn envoyer_exemple(state: &AppState, now: i64, email: &str) -> Result<
         base,
         "Camille Durand (@camille.d)",
         None,
+        "",
         "@camille.d",
         &format!("{base}/invitation/confirmer?t=exemple"),
         now + VALIDITE,
@@ -313,6 +359,10 @@ struct InviterPage {
     /// Rien ne peut partir : le motif, sans formulaire.
     ferme: Option<&'static str>,
     en_attente: i64,
+    /// Ses coupons, dans l'ordre : utilisés, envoyés, libres. Vide pour
+    /// l'administrateur, qui n'en a pas besoin.
+    coupons: Vec<&'static str>,
+    libres: i64,
     /// Où l'inviter aussi : numéro et nom.
     groupes: Vec<(i64, String)>,
 }
@@ -320,28 +370,36 @@ struct InviterPage {
 /// `GET /inviter`
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     pilote_ecole(&ctx)?;
-    let ferme = if ctx.essai.is_some() {
-        Some(crate::essai::sans_invitation(state.config.stripe.is_some()))
+    let carnet = carnet(&state.db, ctx.user.id, crate::time::now()).await?;
+    let ferme = if !crate::essai::peut_inviter(state.config.stripe.is_some(), ctx.essai) {
+        Some(crate::essai::SANS_INVITATION)
     } else if state.config.from_env.allowed_emails {
         Some(FERME)
     } else if !state.courrier.configure() {
         Some(
             "L'envoi d'e-mails n'est pas réglé sur ce serveur : on ne peut pas inviter pour l'instant.",
         )
+    } else if !carnet.admin && carnet.libres() == 0 {
+        Some(SANS_COUPON)
+    } else if !carnet.admin && carnet.complet {
+        Some(COMPLET)
     } else {
         None
     };
-    let en_attente: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM invitations WHERE invitant_id = ? AND expires_at > ?",
-    )
-    .bind(ctx.user.id)
-    .bind(crate::time::now())
-    .fetch_one(&state.db)
-    .await?;
+    let coupons = if carnet.admin {
+        Vec::new()
+    } else {
+        let mut etats = vec!["Utilisé"; carnet.utilises as usize];
+        etats.extend(vec!["Envoyé"; carnet.envoyes as usize]);
+        etats.resize(COUPONS as usize, "Libre");
+        etats
+    };
     Ok(web::html(InviterPage {
         shell: ctx.shell("settings").await?,
         ferme,
-        en_attente,
+        en_attente: carnet.envoyes,
+        coupons,
+        libres: carnet.libres(),
         groupes: crate::spaces::ou_inviter(&state.db, ctx.user.id).await?,
     }))
 }
@@ -352,6 +410,9 @@ pub struct InviterForm {
     /// Le numéro du groupe ; vide : aucun.
     #[serde(default)]
     groupe: String,
+    /// Un petit mot, dans l'e-mail seulement : il n'est gardé nulle part.
+    #[serde(default)]
+    mot: String,
 }
 
 /// `POST /inviter` : la protection CSRF est celle de tout `POST` connecté.
@@ -362,11 +423,10 @@ pub async fn inviter(
 ) -> AppResult<Response> {
     pilote_ecole(&ctx)?;
     let retour = || see_other("/inviter");
-    // Un compte en essai n'invite pas (pas de chaîne de comptes gratuits) :
-    // le refus ne dépend pas de l'adresse, donc ne dit rien d'elle.
-    if ctx.essai.is_some() {
-        ctx.flash_error(crate::essai::sans_invitation(state.config.stripe.is_some()))
-            .await?;
+    // Paiement ouvert, un compte en essai n'invite pas (pas de chaîne de comptes
+    // gratuits) : le refus ne dépend pas de l'adresse, donc ne dit rien d'elle.
+    if !crate::essai::peut_inviter(state.config.stripe.is_some(), ctx.essai) {
+        ctx.flash_error(crate::essai::SANS_INVITATION).await?;
         return Ok(retour());
     }
     if state.config.from_env.allowed_emails || !state.courrier.configure() {
@@ -376,6 +436,15 @@ pub async fn inviter(
         ctx.flash_error(ADRESSE_INVALIDE).await?;
         return Ok(retour());
     };
+    // Texte libre envoyé à un inconnu : ni lien, ni téléphone, ni insulte.
+    let mot = gabarits::nettoyer(&form.mot);
+    if form.mot.trim().chars().count() > MOT_MAX
+        || gabarits::cliquable(&mot)
+        || crate::mots::interdit(&mot)
+    {
+        ctx.flash_error(MOT_REFUSE).await?;
+        return Ok(retour());
+    }
     // Groupe choisi : le droit d'y inviter et le plafond des invitations à un
     // groupe (`noms`) se vérifient ici, avant de regarder l'adresse.
     let groupe = match form.groupe.as_str() {
@@ -398,8 +467,8 @@ pub async fn inviter(
     let username = crate::noms::reglages(&state.db, ctx.user.id).await?.0;
     let par_instance = plafond_instance(state.config.smtp.as_ref().map_or(0, |s| s.max_per_day));
     match demander(&state.db, ctx.user.id, &email, now, par_instance).await? {
-        Demande::ParJour => ctx.flash_error(TROP_PAR_JOUR).await?,
-        Demande::EnAttente => ctx.flash_error(TROP_EN_ATTENTE).await?,
+        Demande::SansCoupon => ctx.flash_error(SANS_COUPON).await?,
+        Demande::Complet => ctx.flash_error(COMPLET).await?,
         Demande::Instance => ctx.flash_error(TROP_PAR_INSTANCE).await?,
         Demande::Neutre => ctx.flash_ok(NEUTRE).await?,
         Demande::Creee(clair) => {
@@ -423,9 +492,8 @@ pub async fn inviter(
                         None
                     });
                 let groupe = groupe.as_deref();
-                if let Err(echec) =
-                    envoyer(&state, now, &email, &clair, &invitant, &court, groupe).await
-                {
+                let envoi = envoyer(&state, now, &email, &clair, &invitant, &court, groupe, &mot);
+                if let Err(echec) = envoi.await {
                     // Jamais l'adresse : seulement le code court.
                     tracing::warn!(code = echec.code(), "invitation : courriel non envoyé");
                 }
@@ -624,7 +692,8 @@ pub async fn confirmer(
     }
     crate::instance::allow(&mut *tx, &email, None).await?;
     tx.commit().await?;
-    inviter_au_groupe(&state.db, parrain, groupe, user, now)
+    let paiement = state.config.stripe.is_some();
+    inviter_au_groupe(&state.db, paiement, parrain, groupe, user, now)
         .await
         .unwrap_or_else(signaler);
 
@@ -641,6 +710,7 @@ pub async fn confirmer(
 /// la base refuse (autre école, blocage).
 async fn inviter_au_groupe(
     db: &SqlitePool,
+    paiement: bool,
     invitant: i64,
     groupe: Option<i64>,
     user: i64,
@@ -656,7 +726,7 @@ async fn inviter_au_groupe(
     .bind(invitant)
     .fetch_one(db)
     .await?;
-    if !actif || crate::essai::fin(db, invitant).await?.is_some() {
+    if !actif || !crate::essai::peut_inviter(paiement, crate::essai::fin(db, invitant).await?) {
         return Ok(());
     }
     let ouverts = crate::spaces::ou_inviter(db, invitant).await?;
@@ -682,8 +752,8 @@ async fn inviter_au_groupe(
 /// Consomme le jeton, une seule fois : l'adresse, l'invitant et le groupe, ou `None` s'il
 /// est inconnu, expiré, déjà pris, un leurre, ou d'une adresse devenue celle
 /// d'une école (son compte bloquerait `/rejoindre` et Microsoft). La ligne est
-/// effacée avec l'usage, et l'adresse retirée des autres lignes (un renvoi), qui
-/// deviennent des leurres : leurs liens meurent, les plafonds ne bougent pas.
+/// effacée avec l'usage, et celle d'un renvoi aussi : son lien meurt et son
+/// coupon revient.
 async fn consommer(
     db: &mut sqlx::SqliteConnection,
     clair: &str,
@@ -704,7 +774,7 @@ async fn consommer(
     .fetch_optional(&mut *db)
     .await?;
     if let Some((email, ..)) = &pris {
-        sqlx::query("UPDATE invitations SET email = '', space_id = NULL WHERE email = ?")
+        sqlx::query("DELETE FROM invitations WHERE email = ?")
             .bind(email)
             .execute(db)
             .await?;
@@ -756,6 +826,7 @@ pub async fn google(
 /// n'est écrit et le jeton reste intact.
 pub async fn inscrire_google(
     db: &SqlitePool,
+    paiement: bool,
     clair: &str,
     email: &str,
     sub: &str,
@@ -796,7 +867,7 @@ pub async fn inscrire_google(
     };
     crate::instance::allow(&mut *tx, email, None).await?;
     tx.commit().await?;
-    inviter_au_groupe(db, parrain, groupe, user, now)
+    inviter_au_groupe(db, paiement, parrain, groupe, user, now)
         .await
         .unwrap_or_else(signaler);
     tracing::info!("compte créé par une invitation, avec Google");
@@ -879,26 +950,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn les_plafonds_par_jour_en_attente_et_par_adresse() {
+    async fn les_coupons_les_places_et_les_adresses() {
         let (db, path) = base("plafonds").await;
         let now = 1_800_000_000;
-        // 5 par 24 heures, puis refus ; le lendemain, on reprend.
-        for n in 0..PAR_JOUR {
+        // 3 en tout, puis refus, le lendemain aussi.
+        for n in 0..COUPONS {
             let r = demander(&db, 1, &format!("p{n}@y.test"), now, GRAND)
                 .await
                 .unwrap();
             assert!(matches!(r, Demande::Creee(_)), "{n} : {r:?}");
         }
-        assert_eq!(
-            demander(&db, 1, "p9@y.test", now, GRAND).await.unwrap(),
-            Demande::ParJour
-        );
-        assert!(matches!(
-            demander(&db, 1, "p9@y.test", now + 86_401, GRAND)
-                .await
-                .unwrap(),
-            Demande::Creee(_)
-        ));
+        for quand in [now, now + 86_401] {
+            assert_eq!(
+                demander(&db, 1, "p9@y.test", quand, GRAND).await.unwrap(),
+                Demande::SansCoupon
+            );
+        }
         // Le plafond est celui du compte : un autre invite sans gêne.
         assert!(matches!(
             demander(&db, 2, "q@y.test", now, GRAND).await.unwrap(),
@@ -914,31 +981,54 @@ mod tests {
             demander(&db, 2, "a@x.test", now, GRAND).await.unwrap(),
             Demande::Neutre
         );
-        // 20 en attente : le plafond « par jour » ne joue plus (lignes anciennes).
-        sqlx::query("UPDATE invitations SET created_at = ? WHERE invitant_id = 1")
-            .bind(now - 2 * 86_400)
+        // Après 14 jours, les coupons reviennent et la même adresse aussi ; un
+        // compte créé en garde un pour toujours.
+        let plus_tard = now + VALIDITE + 1;
+        sqlx::query(
+            "INSERT INTO users (id, email, created_at, parraine_par) VALUES (3, 'f@y.test', 0, 1)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        for attendu in [true, true, false] {
+            let r = demander(&db, 1, "p0@y.test", plus_tard, GRAND)
+                .await
+                .unwrap();
+            assert_eq!(matches!(r, Demande::Creee(_)), attendu, "{r:?}");
+        }
+        // Survol plein : 3 comptes, 2 invitations en attente, le reste en
+        // comptes ordinaires. Un compte d'école n'y prend pas de place.
+        for sql in [
+            "INSERT INTO organisations (id, nom, created_at) VALUES (1, 'E', 0)".to_string(),
+            "INSERT INTO users (email, created_at, organisation_id) VALUES ('e@e.test', 0, 1)"
+                .to_string(),
+            format!(
+                "WITH RECURSIVE t(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM t WHERE i < {})
+                 INSERT INTO users (email, created_at) SELECT 'plein' || i || '@y.test', 0 FROM t",
+                PLACES - 6
+            ),
+        ] {
+            sqlx::query(&sql).execute(&db).await.unwrap();
+        }
+        assert!(matches!(
+            demander(&db, 2, "dernier@y.test", plus_tard, GRAND)
+                .await
+                .unwrap(),
+            Demande::Creee(_)
+        ));
+        assert_eq!(
+            demander(&db, 2, "trop@y.test", plus_tard, GRAND)
+                .await
+                .unwrap(),
+            Demande::Complet
+        );
+        // L'administrateur n'a ni coupon ni place à attendre.
+        sqlx::query("UPDATE users SET is_admin = 1 WHERE id = 1")
             .execute(&db)
             .await
             .unwrap();
-        for n in 0..(EN_ATTENTE - 6) {
-            sqlx::query("INSERT INTO invitations VALUES (?, 1, ?, ?, ?, NULL)")
-                .bind(format!("{n:064}"))
-                .bind(format!("z{n}@y.test"))
-                .bind(now - 2 * 86_400)
-                .bind(now + 5 * 86_400)
-                .execute(&db)
-                .await
-                .unwrap();
-        }
-        assert_eq!(
-            demander(&db, 1, "w@y.test", now + 86_401, GRAND)
-                .await
-                .unwrap(),
-            Demande::EnAttente
-        );
-        // Après 14 jours la ligne est expirée : la même adresse peut revenir.
         assert!(matches!(
-            demander(&db, 2, "p0@y.test", now + VALIDITE + 1, GRAND)
+            demander(&db, 1, "trop@y.test", plus_tard, GRAND)
                 .await
                 .unwrap(),
             Demande::Creee(_)
@@ -1040,9 +1130,8 @@ mod tests {
             .filter(|r| matches!(r.as_ref().unwrap(), Demande::Creee(_)))
             .count();
         assert_eq!(creees, 2);
-        // Les leurres comptent dans le plafond du jour : encore une, puis refus.
-        assert_eq!(demande().await.unwrap(), Demande::Neutre);
-        assert_eq!(demande().await.unwrap(), Demande::ParJour);
+        // Un renvoi et un leurre prennent chacun un coupon ; il n'en reste pas.
+        assert_eq!(demande().await.unwrap(), Demande::SansCoupon);
         // Les deux premières expirées, l'adresse peut être réinvitée.
         assert!(matches!(
             demander(&db, 1, "n@y.test", now + VALIDITE + 1, GRAND)
@@ -1118,7 +1207,7 @@ mod tests {
         assert!(consommer(&mut tx, &jeton, now).await.unwrap().is_none());
         drop(tx);
         assert!(
-            !inscrire_google(&db, &jeton, "e@ecole.test", "g")
+            !inscrire_google(&db, false, &jeton, "e@ecole.test", "g")
                 .await
                 .unwrap()
         );
@@ -1134,7 +1223,11 @@ mod tests {
             sqlx::query(sql).execute(&db).await.unwrap();
         };
         let cartes = async || -> i64 {
-            assert!(inviter_au_groupe(&db, 1, Some(7), 2, 0).await.is_ok());
+            assert!(
+                inviter_au_groupe(&db, false, 1, Some(7), 2, 0)
+                    .await
+                    .is_ok()
+            );
             sqlx::query_scalar("SELECT COUNT(*) FROM space_invitations")
                 .fetch_one(&db)
                 .await
@@ -1170,7 +1263,7 @@ mod tests {
         };
         // Une autre adresse chez Google : rien n'est écrit, le jeton reste.
         assert!(
-            !inscrire_google(&db, &jeton, "autre@y.test", "g1")
+            !inscrire_google(&db, false, &jeton, "autre@y.test", "g1")
                 .await
                 .unwrap()
         );
@@ -1184,7 +1277,7 @@ mod tests {
         assert_eq!((comptes, lignes), (0, 1));
         // La bonne adresse : compte personnel lié au parrain, adresse autorisée.
         assert!(
-            inscrire_google(&db, &jeton, "invitee@y.test", "g2")
+            inscrire_google(&db, false, &jeton, "invitee@y.test", "g2")
                 .await
                 .unwrap()
         );
@@ -1203,7 +1296,7 @@ mod tests {
         );
         // Une seule fois.
         assert!(
-            !inscrire_google(&db, &jeton, "invitee@y.test", "g3")
+            !inscrire_google(&db, false, &jeton, "invitee@y.test", "g3")
                 .await
                 .unwrap()
         );

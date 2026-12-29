@@ -21,6 +21,11 @@ async fn invite(app: &TestApp, alice: &mut Client, slug: &str, email: &str) -> S
             &[("email", email), ("nom", "BTS SIO 2")],
         )
         .await;
+    // Une adresse sans compte rend la page tout de suite, avec le coupon à offrir.
+    if response.status == StatusCode::OK {
+        assert!(response.body.contains("Offrir un coupon"));
+        return response.body;
+    }
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(
         response.location(),

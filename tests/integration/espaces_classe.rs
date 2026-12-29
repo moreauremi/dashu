@@ -252,7 +252,8 @@ async fn soixante_personnes_au_plus_et_chacune_compte() {
     assert_eq!(invitations(&app).await, 0);
 }
 
-/// Un compte invité n'invite pas sur Survol : on ne lui conseille pas de le faire.
+/// Paiement ouvert, un compte en essai n'invite pas sur Survol : on ne lui
+/// conseille pas de le faire, et on ne lui propose pas de coupon.
 #[tokio::test]
 async fn un_compte_invite_est_envoye_vers_le_support() {
     let app = TestApp::new().await;
@@ -263,6 +264,8 @@ async fn un_compte_invite_est_envoye_vers_le_support() {
         .execute(&app.state.db)
         .await
         .unwrap();
+    let app = app.avec_paiement().await;
+    alice.suivre(&app);
     let r = inviter(&mut alice, ecole, &[("membre", "p1@example.test"), NOM]).await;
     let seule = alice.follow(r).await.body;
     let deux = [("membre", "p1@example.test\np2@example.test"), NOM];
@@ -270,6 +273,7 @@ async fn un_compte_invite_est_envoye_vers_le_support() {
     for page in [seule, liste] {
         assert!(page.contains("demander une invitation à support@survol.dev"));
         assert!(!page.contains("Réglages › Inviter sur Survol"), "{page}");
+        assert!(!page.contains("Offrir un coupon"), "{page}");
     }
 }
 
@@ -286,8 +290,9 @@ async fn une_adresse_seule_compte_aussi_comme_une_recherche() {
             .unwrap()
     };
     // Une adresse inconnue, puis une connue : une place chacune, mêmes réponses qu'avant.
-    let r = inviter(&mut alice, ecole, &[("membre", "p1@example.test"), NOM]).await;
-    let page = alice.follow(r).await.body;
+    let page = inviter(&mut alice, ecole, &[("membre", "p1@example.test"), NOM])
+        .await
+        .body;
     assert!(page.contains("Aucun compte ne porte l&#39;adresse p1@example.test"));
     // Elle dit quoi faire.
     assert!(page.contains("Inviter sur Survol") && page.contains("support@survol.dev"));

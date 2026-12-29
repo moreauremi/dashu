@@ -25,13 +25,12 @@ pub const MESSAGE: &str =
 pub const GRATUIT: &str =
     "Basic est gratuit pour toi. Si cela change, on te prévient au moins 30 jours avant.";
 
-/// Ce que dit un compte en essai qui tente d'inviter.
-pub fn sans_invitation(paiement: bool) -> &'static str {
-    if paiement {
-        "Tu pourras inviter quelqu'un une fois abonné."
-    } else {
-        "Pour inviter quelqu'un sur Survol, écris à support@survol.dev avec les adresses e-mail des personnes."
-    }
+/// Ce que dit un compte en essai qui tente d'inviter, paiement ouvert.
+pub const SANS_INVITATION: &str = "Tu pourras inviter quelqu'un une fois abonné.";
+
+/// Un compte en essai (`fin`) n'invite sur Survol que tant que le paiement est fermé.
+pub fn peut_inviter(paiement: bool, fin: Option<i64>) -> bool {
+    !paiement || fin.is_none()
 }
 
 /// La fin de l'essai du compte, ou `None` (compte sans essai). Un abonnement

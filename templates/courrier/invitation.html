@@ -4,8 +4,9 @@
 {% block titre %}Une invitation pour toi{% endblock %}
 {% block corps %}
 <p>Bonjour,</p>
-<p>{{ invitant }} t'invite sur Survol{% if let Some(groupe) = groupe %}, dans {{ groupe }}. Survol est{% else %},{% endif %} un espace de travail tout-en-un : tes notes, tes tâches, ton emploi du temps et tes fichiers au même endroit.</p>
-<p>{% if paiement %}Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.{% else %}{{ crate::essai::GRATUIT }}{% endif %}</p>
+<p>{{ invitant }} t'offre une place sur Survol{% if let Some(groupe) = groupe %}, dans {{ groupe }}. Survol est{% else %},{% endif %} un espace de travail tout-en-un : tes notes, tes tâches, ton emploi du temps et tes fichiers au même endroit.</p>
+{% if !mot.is_empty() %}<p>Son petit mot&nbsp;: «&nbsp;{{ mot }}&nbsp;»</p>
+{% endif %}<p>{% if paiement %}Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.{% else %}{{ crate::essai::GRATUIT }}{% endif %}</p>
 {% let bouton = "Créer mon compte" %}{% include "courrier/_bouton.html" %}
 <p>Ce lien est personnel. Il marche une seule fois, jusqu'au {{ jusqu_au }} (14&nbsp;jours).</p>
 <p>Tu ne veux pas de compte&nbsp;? Ignore ce message.</p>{% endblock %}

@@ -1071,10 +1071,17 @@ La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de
 - **La carte, pas l'entrée** : le compte créé par ce lien (mot de passe ou Google, à l'adresse invitée seulement) trouve sur son premier Accueil l'invitation à ce groupe, à accepter ou à refuser. Jamais membre d'office.
 - **Quels groupes** : ceux où la personne peut déjà inviter depuis le site, donc les siens, ni Perso, ni archivés, ni encore nommés « École » ou « Entreprise » (`spaces::ou_inviter`). Sans aucun, le choix n'est pas montré.
 - **Droit relu** à l'envoi, puis à la création du compte : groupe archivé, supprimé ou passé à un autre, invitant suspendu, retiré de Survol ou qui n'y invite plus (essai, abonnement fini), blocage, autre école. Un groupe retiré par la modération quitte aussi les invitations en attente. Le compte se crée alors normalement, sans la carte.
-- **Plafonds** : ceux de Survol (5 par jour, 20 en attente), et un choix de groupe compte en plus comme une recherche (60 par heure).
+- **Plafonds** : les coupons (plus bas), et un choix de groupe compte en plus comme une recherche (60 par heure).
 - **Réponse neutre** : une adresse qui a déjà un compte n'est pas invitée au groupe, et rien ne le dit à la personne qui invite, ni sur cette page ni sur celle des membres.
 - **L'e-mail** dit qui invite et dans quel groupe. Un nom de groupe qui ressemble à une adresse web ou à un numéro de téléphone, que les messageries rendraient cliquable, est remplacé par « un de ses groupes » ; le prénom et le nom de la personne qui invite suivent la même règle, et son @nom s'écrit sans devenir un lien. L'objet reste fixe.
 - **Renvoi** : sans nouveau choix, il garde le groupe de la première invitation ; avec un autre, les deux liens mènent au nouveau. Le groupe s'efface avec l'invitation (inscription, 14 jours).
+
+**Les coupons** (29 décembre 2026) : chaque compte hors école invite 3 personnes sur Survol, en tout (`parrainage::COUPONS`), et chaque personne invitée a les siens. Une fois le paiement ouvert, un compte en essai n'invite plus.
+
+- **Un coupon est pris** par une invitation en attente, puis par le compte qu'elle a créé. Sans réponse, il revient après 14 jours. Un renvoi en prend un autre, rendu à l'inscription. Une adresse déjà inscrite en prend un aussi : le compteur ne dit pas qui a un compte.
+- **30 places** (`parrainage::PLACES`) : comptes hors école et invitations en attente ; au-delà, les invitations sont en pause. L'administrateur n'a ni coupon ni place à attendre, seulement le plafond d'envois du jour.
+- **Un petit mot** facultatif (100 caractères, sans lien, téléphone ni mot interdit) part dans l'e-mail et n'est gardé nulle part. Aucune relance automatique.
+- **Depuis un groupe** : une adresse sans compte, saisie dans « Inviter », propose « Offrir un coupon », avec ce groupe. Jamais dans une école.
 
 ## Sécurité
 

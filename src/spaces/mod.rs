@@ -1389,6 +1389,8 @@ struct Essai {
     message: String,
     /// (saisie, ce qui ne va pas).
     a_corriger: Vec<(String, String)>,
+    /// Adresses sans compte à qui offrir un coupon (`parrainage`).
+    a_offrir: Vec<String>,
 }
 
 /// Qui a accès à un espace.
@@ -1647,6 +1649,8 @@ pub(crate) enum Refus {
     Epuise(&'static str),
     /// Déjà propriétaire, membre ou invitée.
     Deja(String),
+    /// Aucun compte à cette adresse, dit seulement hors d'une école.
+    SansCompte(String),
     Autre(String),
 }
 
@@ -1654,7 +1658,7 @@ impl std::fmt::Display for Refus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Neutre(texte) | Self::Epuise(texte) => texte,
-            Self::Deja(texte) | Self::Autre(texte) => texte,
+            Self::Deja(texte) | Self::SansCompte(texte) | Self::Autre(texte) => texte,
         })
     }
 }
@@ -1739,14 +1743,15 @@ pub(crate) async fn invite_to(
         (false, Some(_)) => Refus::Neutre(INVITATION_NEUTRE),
         (false, None) => precis,
     };
-    // Un compte invité n'invite pas sur Survol (`parrainage`).
-    let conseil = if crate::essai::fin(&state.db, user_id).await?.is_some() {
-        "Dis-lui"
-    } else {
+    // Paiement ouvert, un compte en essai n'invite pas sur Survol (`parrainage`).
+    let fin = crate::essai::fin(&state.db, user_id).await?;
+    let conseil = if crate::essai::peut_inviter(state.config.stripe.is_some(), fin) {
         "Invite-la depuis Réglages › Inviter sur Survol, ou dis-lui"
+    } else {
+        "Dis-lui"
     };
     let unknown = || {
-        reponse(Refus::Autre(format!(
+        reponse(Refus::SansCompte(format!(
             "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord créer le sien. {conseil} de demander une invitation à support@survol.dev."
         )))
     };
@@ -1910,6 +1915,8 @@ async fn inviter_liste(
 ) -> AppResult<Essai> {
     let (mut envoyees, mut neutres, mut deja) = (0, 0, 0);
     let mut a_corriger: Vec<(String, String)> = Vec::new();
+    let mut a_offrir = Vec::new();
+    let coupon = crate::essai::peut_inviter(state.config.stripe.is_some(), ctx.essai);
     let mut arret = None;
     for (rang, qui) in liste.iter().enumerate() {
         let par_nom = qui.starts_with('@');
@@ -1934,15 +1941,18 @@ async fn inviter_liste(
             }
             Err(Refus::Neutre(_)) => neutres += 1,
             Err(Refus::Deja(_)) => deja += 1,
-            Err(Refus::Autre(_)) => a_corriger.push((
-                qui.clone(),
-                if ctx.essai.is_some() {
-                    "aucun compte à cette adresse : la personne peut demander une invitation à support@survol.dev"
-                } else {
+            Err(Refus::SansCompte(_)) => {
+                let conseil = if coupon {
+                    if a_offrir.len() < crate::parrainage::COUPONS as usize {
+                        a_offrir.push(qui.clone());
+                    }
                     "aucun compte à cette adresse : invite d'abord la personne (Réglages › Inviter sur Survol)"
-                }
-                .into(),
-            )),
+                } else {
+                    "aucun compte à cette adresse : la personne peut demander une invitation à support@survol.dev"
+                };
+                a_corriger.push((qui.clone(), conseil.into()));
+            }
+            Err(Refus::Autre(raison)) => a_corriger.push((qui.clone(), raison)),
             Err(Refus::Epuise(raison)) => {
                 arret = Some((raison, &liste[rang..]));
                 break;
@@ -1987,6 +1997,7 @@ async fn inviter_liste(
         membre: reste.join("\n"),
         message: bilan.join(" "),
         a_corriger,
+        a_offrir,
     })
 }
 
@@ -2080,6 +2091,13 @@ pub async fn invite(
                     .await?;
             }
             Ok(see_other(&retour))
+        }
+        Err(Refus::SansCompte(message))
+            if crate::essai::peut_inviter(state.config.stripe.is_some(), ctx.essai) =>
+        {
+            let mut essai = refaire(message);
+            essai.a_offrir = vec![qui.to_string()];
+            a_refaire(&ctx, &state.db, space, essai).await
         }
         // Perso n'a pas de page Membres : le message s'affiche dans les réglages.
         Err(refus) => {

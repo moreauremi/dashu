@@ -298,6 +298,7 @@ mod tests {
             "https://app.dashu.dev",
             "Sarah (@sarah)",
             Some("<a href=x>B&B</a>"),
+            "",
             "@sarah",
             "https://app.dashu.dev/invitation/confirmer?t=abc",
             0,
@@ -353,7 +354,7 @@ mod tests {
         let lien = lien.as_str();
         for (rendu, signature, lien) in [
             (
-                invitation(BASE, "Sarah (@sarah)", None, "@sarah", lien, 0, false),
+                invitation(BASE, "Sarah (@sarah)", None, "", "@sarah", lien, 0, false),
                 "Rémi, fondateur de Survol",
                 Some(lien),
             ),
@@ -409,6 +410,7 @@ mod tests {
 struct InvitationTexte<'a> {
     invitant: &'a str,
     groupe: Option<&'a str>,
+    mot: &'a str,
     court: &'a str,
     lien: &'a str,
     base: &'a str,
@@ -422,6 +424,7 @@ struct InvitationHtml<'a> {
     objet: &'a str,
     invitant: &'a str,
     groupe: Option<&'a str>,
+    mot: &'a str,
     court: &'a str,
     lien: &'a str,
     base: &'a str,
@@ -433,10 +436,13 @@ struct InvitationHtml<'a> {
 /// `parrainage::presentation`), comment il se nomme en bref (`court`), le lien
 /// et sa date d'expiration (14 jours). `paiement` : l'essai a une fin (`essai`).
 /// `groupe` : le nom de l'espace où la personne est aussi invitée, tel quel.
+/// `mot` : le petit mot de l'invitant, déjà nettoyé et sans lien, ou vide.
+#[allow(clippy::too_many_arguments)]
 pub fn invitation(
     base: &str,
     invitant: &str,
     groupe: Option<&str>,
+    mot: &str,
     court: &str,
     lien: &str,
     expire_le: i64,
@@ -447,10 +453,13 @@ pub fn invitation(
     let objet = "Une invitation à rejoindre Survol".to_string();
     let groupe = groupe.map(groupe_cite);
     let groupe = groupe.as_deref();
+    // Les guillemets sont ceux du message : le mot n'en sort pas.
+    let mot = mot.replace(['«', '»'], "");
     let jusqu_au = quand(expire_le);
     let texte = InvitationTexte {
         invitant,
         groupe,
+        mot: &mot,
         court,
         lien,
         base,
@@ -463,6 +472,7 @@ pub fn invitation(
         objet: &objet,
         invitant,
         groupe,
+        mot: &mot,
         court,
         lien,
         base,
