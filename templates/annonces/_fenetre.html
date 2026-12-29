@@ -1,0 +1,20 @@
+{#- Annonce à lire, en fenêtre à l'ouverture de l'Accueil (app.js, « Fenêtre d'une annonce »). Fermée par « Plus tard »,
+    elle revient à la prochaine ouverture ; sans JavaScript, le bandeau du haut suffit.
+    Variables : annonces, csrf. -#}
+{% for a in annonces %}
+{% if a.a_lire() %}
+<dialog class="profil-dialog" data-annonce="{{ a.id }}" data-animation="{{ a.animation }}" aria-labelledby="annonce-fenetre-{{ a.id }}">
+  <form class="profil-form" method="post" action="/annonces">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="id" value="{{ a.id }}">
+    <header class="profil-head"><h2 id="annonce-fenetre-{{ a.id }}">{{ a.titre }}</h2></header>
+    <p class="annonce-texte">{{ a.texte }}</p>
+    {% if let Some(lien) = a.lien %}<p><a href="{{ lien }}">Ouvrir la page</a></p>{% endif %}
+    <div class="annonce-gestes">
+      <button class="btn btn-primary" type="submit" autofocus>J'ai compris</button>
+      <button class="btn" type="button" data-annonce-fermer>Plus tard</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endfor %}

@@ -1,6 +1,7 @@
 import { tirerDeclenche, tirerPas } from "./tirer.js";
 import { urlPrechargeable } from "./precharge.js";
 import { aRelier, marque } from "./notifications.js";
+import { jouer } from "./effets.js";
 import { basculer, etirer, initIle } from "./ile.js";
 import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
@@ -2773,6 +2774,29 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (event.detail.target === document.body) profilPage();
   });
   document.addEventListener("htmx:historyRestore", profilPage);
+
+  // ------------------------------------------- Fenêtre d'une annonce
+
+  // Une annonce à lire (annonces/_fenetre.html) s'ouvre une fois par ouverture
+  // de Survol : cette liste vit autant que la page, que htmx ne recharge pas.
+  const annoncesMontrees = new Set();
+  function annoncePage() {
+    const dialog = $$("dialog[data-annonce]").find((d) => !annoncesMontrees.has(d.dataset.annonce));
+    if (!dialog || $("dialog:modal")) return;
+    // Après l'écran de lancement et la visite guidée.
+    const devant = $$("[data-splash], [data-tour]").some((el) => getComputedStyle(el).display !== "none");
+    if (devant) return void setTimeout(annoncePage, 300);
+    annoncesMontrees.add(dialog.dataset.annonce);
+    dialog.showModal();
+    jouer(dialog.dataset.animation);
+  }
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Element) event.target.closest("[data-annonce-fermer]")?.closest("dialog").close();
+  });
+  document.addEventListener("DOMContentLoaded", annoncePage);
+  document.addEventListener("htmx:afterSettle", (event) => {
+    if (event.detail.target === document.body) annoncePage();
+  });
 
   // ------------------------------------------ Notifications (Réglages)
 

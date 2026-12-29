@@ -785,7 +785,28 @@ const TOOLS: &[Tool] = &[
         properties: || json!({}),
         required: &[],
     },
+    Tool {
+        name: ANNONCE,
+        title: "Préparer une annonce à tous les comptes",
+        description: "Dépose un brouillon d'annonce, à la place du précédent, et prévient l'administrateur de Survol. Ne publie rien : lui seul relit et publie, sur le site.",
+        kind: Kind::Destructive,
+        properties: || {
+            json!({
+                "titre": { "type": "string", "maxLength": 100, "description": "Titre" },
+                "texte": { "type": "string", "maxLength": 3000, "description": "Texte simple, sans Markdown ; les retours à la ligne sont gardés" },
+                "lien": { "type": "string", "maxLength": 200, "description": "Page de Survol, comme /cgu (facultatif)" },
+                "effet": { "type": "string", "description": "Jour où le changement s'applique, AAAA-MM-JJ (facultatif)" },
+                "fin": { "type": "string", "description": "Dernier jour d'affichage, AAAA-MM-JJ, pas avant effet" },
+                "animation": { "type": "string", "enum": ["aucune", "confettis", "feux", "etoiles"], "description": "Animation à l'ouverture (aucune par défaut)" },
+            })
+        },
+        required: &["titre", "texte", "fin"],
+    },
 ];
+
+/// Réservé à l'administrateur de Survol : absent de la liste des autres, et refusé
+/// par `annonces::preparer`.
+const ANNONCE: &str = "preparer_annonce";
 
 pub fn exists(name: &str) -> bool {
     TOOLS.iter().any(|t| t.name == name) || memoire_outil(name).is_some()
@@ -935,8 +956,9 @@ pub fn module(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Réponse à `tools/list`, sans les outils des modules que le compte a coupés.
-pub fn list(cut: &[&str], memoire: bool) -> Value {
+/// Réponse à `tools/list`, sans les outils des modules que le compte a coupés
+/// ni, sauf `admin`, celui de l'administrateur de Survol.
+pub fn list(cut: &[&str], memoire: bool, admin: bool) -> Value {
     let memoire = if memoire {
         outils_memoire()
     } else {
@@ -946,6 +968,7 @@ pub fn list(cut: &[&str], memoire: bool) -> Value {
         TOOLS
             .iter()
             .filter(|t| module(t.name).is_none_or(|m| !cut.contains(&m)))
+            .filter(|t| admin || t.name != ANNONCE)
             .chain(&memoire),
     )
 }
@@ -1403,6 +1426,12 @@ async fn run(
         "retirer_avatar" => {
             crate::settings::profile::remove_avatar(&state.db, user.id).await?;
             Ok(json!({ "avatar": false }))
+        }
+        ANNONCE => {
+            crate::annonces::preparer(state, user, args(arguments)?).await?;
+            Ok(
+                json!({ "brouillon": true, "publiee": false, "a_relire": "/settings/instance/annonces" }),
+            )
         }
         _ => Err(ApiError::bad_request(format!("outil inconnu « {name} »"))),
     }

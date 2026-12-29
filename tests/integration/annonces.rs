@@ -6,10 +6,12 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use dashu::annonces::envoyer_a_tous;
 use dashu::courrier::{Echec, Plafond};
+use serde_json::json;
 
 use crate::app_connexion::telephone;
 use crate::common::smtp::FauxSmtp;
-use crate::common::{ALICE, BOB, TestApp, captured_logs};
+use crate::common::{ALICE, BOB, TestApp, between, captured_logs};
+use crate::mcp::{call, create_token, rpc};
 
 const ADMIN: &str = "/settings/instance/annonces";
 const TITRE: &str = "Survol change bientôt";
@@ -466,4 +468,118 @@ async fn les_dates_s_effacent_a_12_mois_et_ne_reviennent_pas() {
     );
     assert_eq!(nombre(&app, "SELECT courriels FROM annonces").await, 2);
     assert_eq!(nombre(&app, "SELECT comptes FROM annonces").await, 2);
+}
+
+#[tokio::test]
+async fn claude_depose_un_brouillon_que_seul_l_administrateur_publie() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let admin = create_token(&mut alice, "Claude").await;
+    let autre = create_token(&mut bob, "Claude").await;
+    let brouillon = json!({ "titre": TITRE, "texte": "Trois <coupons>", "fin": JAMAIS, "animation": "confettis" });
+
+    // Un autre compte : ni dans sa liste, ni permis.
+    for (jeton, vu) in [(&admin, true), (&autre, false)] {
+        let (_, corps) = rpc(&app, Some(jeton), "tools/list", json!({})).await;
+        assert_eq!(corps.to_string().contains("preparer_annonce"), vu);
+    }
+    let r = call(&app, &autre, "preparer_annonce", brouillon.clone()).await;
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        &app,
+        &admin,
+        "preparer_annonce",
+        json!({ "titre": "x", "texte": "x", "fin": JAMAIS, "animation": "neige" }),
+    )
+    .await;
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(
+        nombre(&app, "SELECT count(*) FROM annonce_brouillon").await,
+        0
+    );
+
+    let r = call(&app, &admin, "preparer_annonce", brouillon).await;
+    assert_eq!(r["isError"], false, "{r}");
+    // Rien n'est publié : personne ne le voit, sauf le formulaire.
+    assert_eq!(nombre(&app, "SELECT count(*) FROM annonces").await, 0);
+    assert!(!bob.get("/").await.body.contains(TITRE));
+    let page = alice.get(ADMIN).await.body;
+    assert!(page.contains(&format!("value=\"{TITRE}\"")), "{page}");
+    assert!(page.contains("value=\"confettis\" selected"), "{page}");
+    assert!(!page.contains("<coupons>"));
+
+    // Remplacé pendant la relecture : publier l'ancien laisse le nouveau.
+    let version = between(&page, "name=\"version\" value=\"", "\"")
+        .unwrap()
+        .to_string();
+    let second = json!({ "titre": "Autre", "texte": "Autre", "fin": JAMAIS });
+    call(&app, &admin, "preparer_annonce", second).await;
+    let form = [
+        ("titre", TITRE),
+        ("texte", "Trois coupons"),
+        ("fin", JAMAIS),
+        ("animation", "confettis"),
+        ("version", version.as_str()),
+    ];
+    let r = alice.post(ADMIN, &form).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(
+        nombre(&app, "SELECT count(*) FROM annonce_brouillon").await,
+        1
+    );
+
+    // La fenêtre de profil passe avant ; puis l'annonce, jusqu'à « J'ai compris ».
+    assert!(!bob.get("/").await.body.contains("data-animation"));
+    executer(
+        &app,
+        "UPDATE users SET username = 'bob.test' WHERE username IS NULL AND email LIKE 'bob%'",
+    )
+    .await;
+    let page = bob.get("/").await.body;
+    assert!(page.contains("data-animation=\"confettis\""), "{page}");
+    let id = nombre(&app, "SELECT max(id) FROM annonces")
+        .await
+        .to_string();
+    bob.post("/annonces", &[("id", &id)]).await;
+    assert!(!bob.get("/").await.body.contains("data-animation"));
+
+    let page = alice.get(ADMIN).await.body;
+    let version = between(&page, "name=\"version\" value=\"", "\"")
+        .unwrap()
+        .to_string();
+    let form = [
+        ("titre", "Autre"),
+        ("texte", "Autre"),
+        ("fin", JAMAIS),
+        ("version", version.as_str()),
+    ];
+    alice.post(ADMIN, &form).await;
+    assert_eq!(
+        nombre(&app, "SELECT count(*) FROM annonce_brouillon").await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn la_case_e_mail_lance_l_envoi_a_la_publication() {
+    let faux = FauxSmtp::demarrer().await;
+    let app = TestApp::with_smtp(faux.config()).await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get(ADMIN).await;
+    let form = [
+        ("titre", TITRE),
+        ("texte", "Texte"),
+        ("fin", JAMAIS),
+        ("courriel", "1"),
+    ];
+    assert_eq!(alice.post(ADMIN, &form).await.status, StatusCode::SEE_OTHER);
+    // L'envoi tourne en tâche de fond.
+    for _ in 0..50 {
+        if !faux.messages().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(faux.messages()[0].objet(), TITRE);
 }

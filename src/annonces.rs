@@ -8,6 +8,10 @@
 //!     sa date de fin ; acquittée, elle se réduit à une ligne jusqu'à sa date
 //!     d'effet ; elle reste toujours lisible sur `/annonces`. Un compte en
 //!     lecture seule ou suspendu la lit et l'acquitte aussi ;
+//!   * à l'ouverture de l'Accueil, elle s'ouvre aussi en fenêtre, avec une
+//!     animation au choix, tant que « J'ai compris » n'est pas touché ;
+//!   * Claude peut déposer un brouillon ([`preparer`], connecteur) ; seul le
+//!     formulaire de l'administrateur publie ;
 //!   * la preuve du préavis : pour chaque compte, la date du premier affichage
 //!     et celle de « J'ai compris » ; pour l'annonce, le nombre de comptes
 //!     prévenus par affichage et par courriel, qui survit à leur suppression
@@ -35,7 +39,8 @@ use crate::AppState;
 use crate::api::{ApiError, ApiResult, ApiUser, iso};
 use crate::auth::session::{Ctx, Shell};
 use crate::courrier::{Echec, Plafond, Rang, gabarits};
-use crate::settings::instance::require_admin;
+use crate::push;
+use crate::settings::instance::{is_admin, require_admin};
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
@@ -44,6 +49,13 @@ const ADMIN: &str = "/settings/instance/annonces";
 const TITRE_MAX: usize = 100;
 const TEXTE_MAX: usize = 3000;
 const LIEN_MAX: usize = 200;
+/// Les animations de la fenêtre (frontend/js/effets.js, `CHECK` de 0099).
+const ANIMATIONS: [(&str, &str); 4] = [
+    ("aucune", "Aucune"),
+    ("confettis", "Confettis"),
+    ("feux", "Feux d'artifice"),
+    ("etoiles", "Pluie d'étoiles"),
+];
 /// Un texte plus long se déplie dans le bandeau.
 const COURT: usize = 280;
 /// Les dates par compte (affichage, « J'ai compris », courriel) : 12 mois.
@@ -65,6 +77,8 @@ pub struct Annonce {
     pub effet_le: Option<i64>,
     /// Minuit, à la fin du dernier jour d'affichage.
     pub fin_le: i64,
+    /// L'une d'[`ANIMATIONS`].
+    pub animation: String,
     /// Premier affichage à ce compte.
     pub vue_le: Option<i64>,
     /// « J'ai compris ».
@@ -116,7 +130,7 @@ fn jour(ts: i64) -> String {
 async fn du_compte(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<Annonce>> {
     sqlx::query_as(
         "SELECT a.id, a.titre, a.texte, a.lien, a.publiee_le, a.effet_le, a.fin_le,
-                l.vue_le, l.lue_le
+                a.animation, l.vue_le, l.lue_le
            FROM annonces a
            JOIN users u ON u.id = ? AND u.created_at <= a.publiee_le
            LEFT JOIN annonce_lectures l ON l.annonce_id = a.id AND l.user_id = u.id
@@ -350,7 +364,21 @@ struct AdminPage {
     lien_max: usize,
     /// Pourquoi aucun courriel ne peut partir maintenant.
     blocage: Option<&'static str>,
+    brouillon: Option<Brouillon>,
+    animations: [(&'static str, &'static str); 4],
     shell: Shell,
+}
+
+/// Ce que Claude a préparé, tel que le formulaire le reprend.
+#[derive(sqlx::FromRow)]
+struct Brouillon {
+    titre: String,
+    texte: String,
+    lien: String,
+    effet: String,
+    fin: String,
+    animation: String,
+    version: String,
 }
 
 /// `GET /settings/instance/annonces`, pour l'administrateur.
@@ -378,6 +406,11 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
     let comptes = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&state.db)
         .await?;
+    let brouillon = sqlx::query_as(
+        "SELECT titre, texte, lien, effet, fin, animation, version FROM annonce_brouillon",
+    )
+    .fetch_optional(&state.db)
+    .await?;
     let courrier = &state.courrier;
     let blocage = if !courrier.configure() {
         Some(
@@ -402,10 +435,14 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
         texte_max: TEXTE_MAX,
         lien_max: LIEN_MAX,
         blocage,
+        brouillon,
+        animations: ANIMATIONS,
         shell: ctx.shell("settings").await?,
     }))
 }
 
+/// Le formulaire de l'administrateur, et les arguments de l'outil
+/// `preparer_annonce` (moins `version` et `courriel`, que son schéma n'a pas).
 #[derive(Deserialize)]
 pub struct PublierForm {
     titre: String,
@@ -417,6 +454,15 @@ pub struct PublierForm {
     effet: String,
     /// Dernier jour d'affichage, `AAAA-MM-JJ`.
     fin: String,
+    /// L'une d'[`ANIMATIONS`] ; vide : aucune.
+    #[serde(default)]
+    animation: String,
+    /// Le brouillon affiché dans le formulaire, à effacer une fois publié.
+    #[serde(default)]
+    version: String,
+    /// Case « Envoyer aussi par e-mail ».
+    #[serde(default)]
+    courriel: Option<String>,
 }
 
 /// Ce qui se range en base.
@@ -426,6 +472,7 @@ struct Valide {
     lien: Option<String>,
     effet_le: Option<i64>,
     fin_le: i64,
+    animation: &'static str,
 }
 
 /// Une page de Survol : un chemin, jamais une adresse d'un autre site.
@@ -477,16 +524,62 @@ fn valider(form: &PublierForm, aujourd_hui: NaiveDate) -> Result<Valide, &'stati
     let lendemain = fin
         .checked_add_days(Days::new(1))
         .ok_or("Date de fin invalide.")?;
+    let animation = match form.animation.as_str() {
+        "" => ANIMATIONS[0].0,
+        choisie => {
+            ANIMATIONS
+                .iter()
+                .find(|(nom, _)| *nom == choisie)
+                .ok_or("Animation inconnue.")?
+                .0
+        }
+    };
     Ok(Valide {
         titre,
         texte: texte.to_string(),
         lien: (!lien.is_empty()).then(|| lien.to_string()),
         effet_le: effet.map(time::day_start),
         fin_le: time::day_start(lendemain),
+        animation,
     })
 }
 
-/// `POST /settings/instance/annonces` : publie, sans aucun courriel.
+/// Dépose le brouillon (outil `preparer_annonce` du connecteur, administrateur
+/// de Survol seulement) à la place du précédent, et le prévient. Ne publie rien.
+pub async fn preparer(state: &AppState, user: &ApiUser, form: PublierForm) -> ApiResult<()> {
+    if !is_admin(&state.db, user.id).await? {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "outil inconnu"));
+    }
+    let valide = valider(&form, time::paris_date(time::now())).map_err(ApiError::bad_request)?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO annonce_brouillon
+           (id, titre, texte, lien, effet, fin, animation, version)
+         VALUES (1, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(8))))",
+    )
+    .bind(valide.titre)
+    .bind(valide.texte)
+    .bind(valide.lien.unwrap_or_default())
+    .bind(form.effet.trim())
+    .bind(form.fin.trim())
+    .bind(valide.animation)
+    .execute(&state.db)
+    .await?;
+    push::send_later(
+        state,
+        user.id,
+        push::Kind::Invitations,
+        push::Payload {
+            title: "Annonce prête".into(),
+            body: "Ouvre Survol pour la relire et la publier.".into(),
+            url: ADMIN.into(),
+            tag: "annonces".into(),
+        },
+    );
+    Ok(())
+}
+
+/// `POST /settings/instance/annonces` : publie ; le courriel ne part que si sa
+/// case est cochée.
 pub async fn publier(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -496,11 +589,12 @@ pub async fn publier(
     let now = time::now();
     let annonce =
         valider(&form, time::paris_date(now)).map_err(|m| AppError::BadRequest(m.into()))?;
-    let publiees = sqlx::query(
-        "INSERT INTO annonces (titre, texte, lien, publiee_le, effet_le, fin_le, comptes)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, (SELECT count(*) FROM users WHERE created_at <= ?4)
+    let publiee: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO annonces (titre, texte, lien, publiee_le, effet_le, fin_le, animation, comptes)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?8, (SELECT count(*) FROM users WHERE created_at <= ?4)
           WHERE NOT EXISTS (SELECT 1 FROM annonces
-                             WHERE titre = ?1 AND texte = ?2 AND publiee_le > ?4 - ?7)",
+                             WHERE titre = ?1 AND texte = ?2 AND publiee_le > ?4 - ?7)
+         RETURNING id",
     )
     .bind(annonce.titre)
     .bind(annonce.texte)
@@ -509,17 +603,32 @@ pub async fn publier(
     .bind(annonce.effet_le)
     .bind(annonce.fin_le)
     .bind(REPUBLIER)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if publiees == 0 {
+    .bind(annonce.animation)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(id) = publiee else {
         ctx.flash_error("Cette annonce est déjà publiée, depuis moins de 10 minutes.")
             .await?;
         return Ok(see_other(ADMIN));
-    }
+    };
     tracing::info!("annonce publiée");
-    ctx.flash_ok("Annonce publiée. Aucun e-mail n'est parti.")
+    // Un brouillon déposé entre-temps reste.
+    sqlx::query("DELETE FROM annonce_brouillon WHERE version = ?")
+        .bind(form.version)
+        .execute(&state.db)
         .await?;
+    if form.courriel.is_none() {
+        ctx.flash_ok("Annonce publiée. Aucun e-mail n'est parti.")
+            .await?;
+    } else if lancer_envoi(&state, id) {
+        ctx.flash_ok(
+            "Annonce publiée, envoi des e-mails commencé : recharge la page pour le suivre.",
+        )
+        .await?;
+    } else {
+        ctx.flash_error("Annonce publiée, mais un autre envoi est en cours : lance les e-mails plus bas quand il sera fini.")
+            .await?;
+    }
     Ok(see_other(ADMIN))
 }
 
@@ -539,9 +648,19 @@ pub async fn envoyer(
     .fetch_optional(&state.db)
     .await?;
     connue.ok_or(AppError::NotFound)?;
-    let Ok(tenu) = state.envoi_annonce.clone().try_lock_owned() else {
+    if lancer_envoi(&state, id) {
+        ctx.flash_ok("Envoi commencé : recharge la page pour le suivre.")
+            .await?;
+    } else {
         ctx.flash_error("Envoi déjà en cours.").await?;
-        return Ok(see_other(ADMIN));
+    }
+    Ok(see_other(ADMIN))
+}
+
+/// Envoie en tâche de fond. Faux si un envoi est déjà en cours.
+fn lancer_envoi(state: &AppState, id: i64) -> bool {
+    let Ok(tenu) = state.envoi_annonce.clone().try_lock_owned() else {
+        return false;
     };
     let fond = state.clone();
     tokio::spawn(async move {
@@ -555,9 +674,7 @@ pub async fn envoyer(
             }
         }
     });
-    ctx.flash_ok("Envoi commencé : recharge la page pour le suivre.")
-        .await?;
-    Ok(see_other(ADMIN))
+    true
 }
 
 /// Un courriel par compte concerné qui n'a pas encore sa ligne dans
@@ -683,6 +800,9 @@ mod tests {
                 lien: String::new(),
                 effet: effet.into(),
                 fin: fin.into(),
+                animation: String::new(),
+                version: String::new(),
+                courriel: None,
             };
             valider(&form, jour(1, 10))
         };

@@ -10590,6 +10590,31 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
+/* Sa fenêtre, à l'ouverture de l'Accueil, et le canevas de l'animation (effets.js). */
+.annonce-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.annonce-gestes .btn {
+  flex: 1;
+}
+
+.annonce-effet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+
 /* Invitation à un espace, en haut de l'Accueil (dashboard/_invitations.html) :
    un bloc aux couleurs inversées, le seul de la page. */
 .invite {

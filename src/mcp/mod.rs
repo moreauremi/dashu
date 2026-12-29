@@ -245,9 +245,10 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         "tools/list" => match (
             crate::registry::cut(&state.db, owner.user_id).await,
             tools::memoire_active(&state, owner.user_id).await,
+            crate::settings::instance::is_admin(&state.db, owner.user_id).await,
         ) {
-            (Ok(cut), Ok(memoire)) => {
-                rpc::result(&id, json!({ "tools": tools::list(&cut, memoire) }))
+            (Ok(cut), Ok(memoire), Ok(admin)) => {
+                rpc::result(&id, json!({ "tools": tools::list(&cut, memoire, admin) }))
             }
             _ => rpc::error(&id, INTERNAL_ERROR, "erreur interne"),
         },

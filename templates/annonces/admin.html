@@ -12,34 +12,48 @@
 
 <div class="settings">
   <section class="card" aria-labelledby="annonce-nouvelle">
-    <header class="card-head"><h2 id="annonce-nouvelle">Nouvelle annonce</h2></header>
+    <header class="card-head"><h2 id="annonce-nouvelle">{% if brouillon.is_some() %}Annonce prête à relire{% else %}Nouvelle annonce{% endif %}</h2></header>
     <div class="card-body">
-      <form class="stack form-narrow" method="post" action="/settings/instance/annonces" hx-confirm="Publier pour {{ comptes }} compte{% if comptes > 1 %}s{% endif %} ? Une annonce publiée ne se modifie plus.">
+      {% if brouillon.is_some() %}<p class="alert" role="status">Claude a préparé ce texte. Relis-le, change ce que tu veux, puis publie. Rien n'est encore visible.</p>{% endif %}
+      <form class="stack form-narrow" method="post" action="/settings/instance/annonces" hx-confirm="Publier pour {{ comptes }} compte{% if comptes > 1 %}s{% endif %} ? Une annonce publiée ne se modifie plus. Les e-mails partent aussi si la case est cochée.">
+        {% if let Some(b) = brouillon %}<input type="hidden" name="version" value="{{ b.version }}">{% endif %}
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <p class="hint">Elle s'affiche en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun e-mail ne part sans un second geste.</p>
+        <p class="hint">Elle s'ouvre en fenêtre à la prochaine ouverture de Survol, et reste en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun e-mail ne part si tu ne coches pas la case.</p>
         <label class="field">
           <span class="field-label">Titre</span>
-          <input type="text" name="titre" maxlength="{{ titre_max }}" autocomplete="off" required>
+          <input type="text" name="titre"{% if let Some(b) = brouillon %} value="{{ b.titre }}"{% endif %} maxlength="{{ titre_max }}" autocomplete="off" required>
         </label>
         <label class="field">
           <span class="field-label">Texte</span>
-          <textarea name="texte" rows="10" maxlength="{{ texte_max }}" required aria-describedby="annonce-texte-aide"></textarea>
+          <textarea name="texte" rows="10" maxlength="{{ texte_max }}" required aria-describedby="annonce-texte-aide">{% if let Some(b) = brouillon %}{{ b.texte }}{% endif %}</textarea>
           <span id="annonce-texte-aide" class="hint">Texte simple : ni Markdown ni HTML. Les retours à la ligne sont gardés.</span>
         </label>
         <label class="field">
           <span class="field-label">Lien vers une page de Survol (facultatif)</span>
-          <input type="text" name="lien" maxlength="{{ lien_max }}" placeholder="/cgu" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <input type="text" name="lien"{% if let Some(b) = brouillon %} value="{{ b.lien }}"{% endif %} maxlength="{{ lien_max }}" placeholder="/cgu" autocomplete="off" autocapitalize="none" spellcheck="false">
         </label>
         <label class="field">
           <span class="field-label">Date d'effet (facultatif)</span>
-          <input type="date" name="effet" min="{{ aujourd_hui }}" aria-describedby="annonce-effet-aide">
+          <input type="date" name="effet"{% if let Some(b) = brouillon %} value="{{ b.effet }}"{% endif %} min="{{ aujourd_hui }}" aria-describedby="annonce-effet-aide">
           <span id="annonce-effet-aide" class="hint">Le jour où le changement s'applique. Un changement des CGU demande 15 jours de préavis.</span>
         </label>
         <label class="field">
           <span class="field-label">Dernier jour d'affichage</span>
-          <input type="date" name="fin" min="{{ aujourd_hui }}" required aria-describedby="annonce-fin-aide">
+          <input type="date" name="fin"{% if let Some(b) = brouillon %} value="{{ b.fin }}"{% endif %} min="{{ aujourd_hui }}" required aria-describedby="annonce-fin-aide">
           <span id="annonce-fin-aide" class="hint">Pour ceux qui n'ont pas touché « J'ai compris ». Pas avant la date d'effet.</span>
         </label>
+        <label class="field">
+          <span class="field-label">Animation à l'ouverture</span>
+          <select name="animation">
+            {% for (nom, libelle) in animations %}<option value="{{ nom }}"{% if let Some(b) = brouillon %}{% if b.animation == *nom %} selected{% endif %}{% endif %}>{{ libelle }}</option>{% endfor %}
+          </select>
+          <span class="hint">Jamais jouée chez ceux qui réduisent les animations.</span>
+        </label>
+        {% if let Some(pourquoi) = blocage %}
+        <p class="hint">Pas d'e-mail possible maintenant. {{ pourquoi }}</p>
+        {% else %}
+        <label class="check-row"><input type="checkbox" name="courriel" value="1" autocomplete="off"><span>Envoyer aussi par e-mail</span></label>
+        {% endif %}
         <div><button class="btn btn-primary" type="submit">Publier</button></div>
       </form>
     </div>

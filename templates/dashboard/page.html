@@ -95,6 +95,7 @@
     </ul>
   </dialog>
 
+{% if profil.is_none() %}{% let csrf = shell.csrf.as_str() %}{% include "annonces/_fenetre.html" %}{% endif %}
 {#- Fenêtre de profil de la première connexion (src/profil.rs, app.js « Fenêtre de profil »).
     Sans JavaScript, `open` la montre quand même et le formulaire part tel quel ;
     app.js la rouvre en modale, sans Échap ni croix. `hx-boost="false"` : envoi
