@@ -477,6 +477,8 @@ try {
   await fini.goto(`${s.base}/messages/${id}`);
   await fini.locator(".msg-m:not(.mien) .msg-plus").last().click({ force: true });
   await fini.locator("dialog[data-actions]").getByRole("button", { name: "En faire une tâche" }).click();
+  // Un appel de fond sans session rechargerait la page avant la réponse attendue.
+  await fini.route("**/messages/api/**", (r) => r.abort());
   await fini.context().clearCookies();
   await fini.locator("dialog[data-actions]").getByRole("button", { name: "Ajouter" }).click();
   const alerte = fini.locator("dialog[data-actions] [role=alert]");
