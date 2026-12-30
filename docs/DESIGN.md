@@ -76,7 +76,7 @@ Notes et fichiers dans une seule liste. Code : `src/files/liste.rs`, `templates/
 - Un choix ne prend pas le curseur au texte.
 - Sur téléphone, le bouton de l'Accueil porte ses mots : un crayon seul ne dit pas ce qu'il fait. Dans Fichiers, un seul bouton, « + », et « Note rapide » en tête de sa feuille (Rémi, 27 décembre 2026).
 
-**Envoyer des fichiers** (`frontend/js/files.js`, `templates/files/_meme_nom.html`, `.upload-bilan`, `.meme-nom`, `.file-reste`) :
+**Ajouter des fichiers** (`frontend/js/files.js`, `templates/files/_meme_nom.html`, `.upload-bilan`, `.meme-nom`, `.file-reste`) :
 
 - Une question seulement quand un nom est déjà pris, une seule pour un lot, le choix qui ne perd rien en premier. Chaque choix dit ce qu'il fait ; ses phrases ne sont jamais coupées.
 - Après un envoi, un résumé à la place des lignes arrivées ; un envoi refusé garde la sienne.

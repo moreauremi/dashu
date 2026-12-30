@@ -440,8 +440,8 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             && claim(db, user.id, &format!("taches:{today_iso}"), now).await?
         {
             let titles = sqlx::query_scalar!(
-                r#"SELECT title FROM tasks
-                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                r#"SELECT title AS "title!" FROM taches_vues
+                   WHERE lecteur = ?1
                      AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
                      AND done = 0 AND due_date = ?2
                    ORDER BY created_at"#,
@@ -451,8 +451,8 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             .fetch_all(db)
             .await?;
             let late = sqlx::query_scalar!(
-                r#"SELECT COUNT(*) AS "n!: i64" FROM tasks
-                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                r#"SELECT COUNT(*) AS "n!: i64" FROM taches_vues
+                   WHERE lecteur = ?1
                      AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
                      AND done = 0 AND due_date < ?2"#,
                 user.id,

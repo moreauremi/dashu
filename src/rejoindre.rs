@@ -10,7 +10,7 @@
 //!    tâche de fond, après la réponse, pour que le délai ne dise rien non plus.
 //! 3. `GET /inscription/confirmer?t=` : vérifie le jeton **sans le consommer**
 //!    (les messageries ouvrent les liens avant la personne) et demande le mot
-//!    de passe, les 18 ans et la note d'information.
+//!    de passe, les 16 ans et la note d'information.
 //! 4. `POST /inscription/confirmer` : consomme le jeton et crée le compte dans
 //!    la même transaction, comme `organisations::creer` : organisation du
 //!    jeton (jamais celle d'un formulaire), plafond de 2 Go, adresse autorisée.
@@ -49,6 +49,8 @@ struct FormulairePage<'a> {
     jeton: &'a str,
     /// Le bouton « Se connecter avec Microsoft » (école avec un locataire).
     microsoft: bool,
+    /// « @ecole.fr » : la fin des adresses acceptées.
+    domaines: String,
 }
 
 #[derive(Template)]
@@ -60,6 +62,8 @@ struct MessagePage<'a> {
     connexion: bool,
     /// Propose le bouton « Aller à l'Accueil » (personne déjà connectée).
     accueil: bool,
+    /// Revenir au formulaire (même adresse de page) avec un autre e-mail.
+    changer: bool,
 }
 
 #[derive(Template)]
@@ -102,6 +106,7 @@ pub(crate) fn message(status: StatusCode, titre: &str, message: &str, connexion:
             message,
             connexion,
             accueil: false,
+            changer: false,
         }),
     )
 }
@@ -123,13 +128,23 @@ pub(crate) async fn lien_mort(state: &AppState, session: &Session) -> AppResult<
             },
             connexion: !connecte,
             accueil: connecte,
+            changer: false,
         }),
     ))
 }
 
 /// La réponse neutre : même statut, même corps, quoi qu'il se soit passé.
 fn neutre() -> Response {
-    message(StatusCode::OK, "Vérifie ta boîte mail", NEUTRE, false)
+    prive(
+        StatusCode::OK,
+        web::html(MessagePage {
+            titre: "Vérifie ta boîte mail",
+            message: NEUTRE,
+            connexion: false,
+            accueil: false,
+            changer: true,
+        }),
+    )
 }
 
 /// `GET /rejoindre/<jeton>` : 404 identique pour un lien inconnu, expiré,
@@ -149,6 +164,7 @@ pub async fn formulaire(
         ecole: &lien.ecole,
         jeton: &jeton,
         microsoft,
+        domaines: organisations::domaines(&state.db, lien.organisation_id).await?,
     });
     if microsoft {
         page = crate::auth::microsoft::avec_depart(&state, page);

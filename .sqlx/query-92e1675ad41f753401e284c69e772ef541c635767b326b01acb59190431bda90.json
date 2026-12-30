@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO coches_etapes (item_id, user_id, done)\n             SELECT id, lecteur, COALESCE(?1, NOT done) FROM etapes_vues\n              WHERE id = ?2 AND task_id = ?3 AND lecteur = ?4\n             ON CONFLICT (item_id, user_id) DO UPDATE SET done = excluded.done",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "92e1675ad41f753401e284c69e772ef541c635767b326b01acb59190431bda90"
+}

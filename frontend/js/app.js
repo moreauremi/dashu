@@ -2145,7 +2145,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     direRail();
     r.addEventListener("pointerenter", (event) => {
       clearTimeout(survolRail);
-      const replie = !$("#rail-panneau")?.getClientRects().length;
+      // Le panneau pas encore chargé n'est pas un rail replié.
+      const replie = !(railPousse() && $("#app").dataset.rail === "ouvert") && !$("#rail-panneau")?.getClientRects().length;
       if (event.pointerType !== "mouse" || event.buttons || !replie) return;
       survolRail = setTimeout(() => {
         r.classList.add("is-ouvert");
@@ -2269,7 +2270,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
     if (key === "g") {
       pendingG = Date.now();
-    } else if (key === "n") {
+    } else if (key === "n" && !location.pathname.startsWith("/settings")) {
       event.preventDefault();
       go("n");
     } else if (key === "?") {
@@ -2525,6 +2526,30 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     }
     showToast(texte, "ok", bouton);
     if (bouton) window.htmx?.process(bouton);
+  });
+
+  // Une tâche vient d'être cochée (en-tête X-Coche) : ce que ça a fait, et « Annuler », qui la décoche.
+  document.addEventListener("htmx:afterRequest", ({ detail: { xhr, target, requestConfig } }) => {
+    const dit = xhr?.getResponseHeader("X-Coche");
+    if (!dit || !target?.id) return;
+    $(".toast[data-coche]")?.remove();
+    const bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "toast-lien";
+    bouton.textContent = "Annuler";
+    bouton.addEventListener("click", () => {
+      bouton.closest(".toast").remove();
+      window.htmx.ajax("POST", requestConfig.path, { target: `#${target.id}`, swap: "outerHTML" });
+    });
+    showToast(decodeURIComponent(dit.replaceAll("+", " ")), "ok", bouton);
+    bouton.closest(".toast").dataset.coche = "";
+  });
+
+  // L'espace choisi dans un formulaire : qui verra ce qu'on y met.
+  document.addEventListener("change", ({ target }) => {
+    const dit = target.selectedOptions?.[0]?.dataset.vu;
+    const ligne = dit && target.form?.querySelector("[data-vu-par]");
+    if (ligne) ligne.textContent = dit;
   });
 
   // Les scripts d'une page (tasks.js) passent par cet événement pour dire une erreur.

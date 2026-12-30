@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO coches_etapes (item_id, user_id, done)\n             SELECT id, ?1, 1 FROM task_items WHERE task_id = ?2 AND done",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4a44fc18ca7afefe36d75b25b646d9ddcd6ae4a146fad77acc0a4a3b73baaaff"
+}

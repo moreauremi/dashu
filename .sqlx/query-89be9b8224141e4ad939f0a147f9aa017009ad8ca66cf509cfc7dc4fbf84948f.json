@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE task_items SET title = COALESCE(?1, title) WHERE id = ?2 AND task_id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "89be9b8224141e4ad939f0a147f9aa017009ad8ca66cf509cfc7dc4fbf84948f"
+}

@@ -6,6 +6,7 @@
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <p class="muted auth-lead">{{ ecole }} te propose d'essayer Survol. C'est facultatif.</p>
+    <p class="muted auth-lead">Tes cours, tes notes, tes devoirs et tes fichiers au même endroit. Survol est réservé aux 16 ans et plus.</p>
     {% if microsoft %}
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}/microsoft">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -21,7 +22,8 @@
       <div hidden aria-hidden="true"><input type="text" name="site" tabindex="-1" autocomplete="off"></div>
       <label class="field">
         <span class="field-label">Adresse e-mail de l'école</span>
-        <input type="email" name="email" autocomplete="email" inputmode="email" required autofocus>
+        <input type="email" name="email" autocomplete="email" inputmode="email" required autofocus{% if !domaines.is_empty() %} aria-describedby="email-fin"{% endif %}>
+        {% if !domaines.is_empty() %}<span id="email-fin" class="hint">Elle finit par {{ domaines }}.</span>{% endif %}
       </label>
       <button class="btn {% if !microsoft %}btn-primary {% endif %}btn-block" type="submit">Recevoir le lien de vérification</button>
     </form>

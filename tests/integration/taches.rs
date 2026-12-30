@@ -1061,3 +1061,169 @@ async fn bob_ne_deplace_pas_la_tache_d_alice_et_alice_ne_vise_pas_l_espace_de_bo
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(space_of(id).await, ecole);
 }
+
+/// Le statut que montre la fiche de la tâche à ce compte.
+async fn statut(client: &mut Client, id: i64) -> &'static str {
+    let page = client.get(&format!("/tasks/{id}")).await.body;
+    ["todo", "doing", "done"]
+        .into_iter()
+        .find(|s| page.contains(&format!("<option value=\"{s}\" selected>")))
+        .expect("un statut")
+}
+
+/// Dans le groupe de la classe, chacun a sa coche ; dans un autre groupe, et
+/// pour une tâche qui se répète, elle est commune.
+#[tokio::test]
+async fn a_chacun_sa_coche_dans_le_groupe_de_la_classe() {
+    let app = TestApp::new().await;
+    let (mut alice, mut bob) = (app.logged_in(ALICE).await, app.logged_in(BOB).await);
+    let db = &app.state.db;
+    let classe = app.space_id(ALICE, "ecole").await;
+    let slug = app.share_space(ALICE, "ecole", BOB).await;
+    let id = add_task(&app, classe, "Rendre le TP", Some(&day(0))).await;
+    let etape: i64 = sqlx::query_scalar(
+        "INSERT INTO task_items (task_id, title, position) VALUES (?, 'Schéma', 0) RETURNING id",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+    .unwrap();
+
+    // Un groupe ordinaire : une coche pour tous, et Survol le dit.
+    let r = alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
+    let dit = r.headers["x-coche"].to_str().unwrap().to_string();
+    assert!(dit.starts_with("Fait+pour+tout+le+groupe"), "{dit}");
+    assert_eq!(statut(&mut bob, id).await, "done");
+    let r = alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
+    assert!(!r.headers.contains_key("x-coche"));
+    set_status(&mut alice, id, "done").await;
+    let page = alice.get("/e/ecole/tasks").await.body;
+    assert!(page.contains("Fait pour tout le groupe") && page.contains("status?vers=todo"));
+    alice
+        .post(
+            &format!("/tasks/{id}/status?vers=todo"),
+            &[("next", "/tasks")],
+        )
+        .await;
+    assert_eq!(statut(&mut bob, id).await, "todo");
+
+    // Il devient celui de la classe.
+    sqlx::query("INSERT INTO organisations (nom, created_at, groupe_id) VALUES ('École', 0, ?)")
+        .bind(classe)
+        .execute(db)
+        .await
+        .unwrap();
+    let r = alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
+    assert_eq!(r.headers["x-coche"], "C%27est+fait.");
+    alice
+        .post(&format!("/tasks/{id}/items/{etape}/toggle"), &[])
+        .await;
+    assert_eq!(statut(&mut alice, id).await, "done");
+    assert_eq!(statut(&mut bob, id).await, "todo");
+    let fiche = |page: String| (page.contains("1/1"), page.contains("chacun a la sienne"));
+    assert_eq!(
+        fiche(alice.get(&format!("/tasks/{id}")).await.body),
+        (true, true)
+    );
+    assert_eq!(
+        fiche(bob.get(&format!("/tasks/{id}")).await.body),
+        (false, true)
+    );
+    let tableau = bob.get(&format!("/e/{slug}/tasks")).await.body;
+    assert!(column(&tableau, "todo").contains("Rendre le TP"));
+    assert!(
+        bob.get("/widgets/tasks")
+            .await
+            .body
+            .contains("aria-checked=\"false\"")
+    );
+    set_status(&mut bob, id, "doing").await;
+    assert_eq!(statut(&mut bob, id).await, "doing");
+    assert_eq!(statut(&mut alice, id).await, "done");
+    // Décochée puis recochée : la sienne seule change.
+    set_status(&mut alice, id, "todo").await;
+    assert_eq!(statut(&mut alice, id).await, "todo");
+    assert_eq!(statut(&mut bob, id).await, "doing");
+    set_status(&mut alice, id, "done").await;
+
+    // Une tâche qui se répète reste commune : la cocher crée la suivante.
+    let cours = add_task(&app, classe, "Relire le cours", Some(&day(0))).await;
+    sqlx::query("UPDATE tasks SET repeat = 'daily' WHERE id = ?")
+        .bind(cours)
+        .execute(db)
+        .await
+        .unwrap();
+    set_status(&mut bob, cours, "done").await;
+    assert_eq!(statut(&mut alice, cours).await, "done");
+    let suivantes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tasks WHERE title = 'Relire le cours'")
+            .fetch_one(db)
+            .await
+            .unwrap();
+    assert_eq!(suivantes, 2);
+
+    // Sortie du groupe, elle garde l'état de qui la déplace ; revenue, il est à lui seul.
+    let entreprise = app.space_id(ALICE, "entreprise").await;
+    let vers = |espace: i64| [("space_id", espace.to_string())];
+    let [(champ, valeur)] = vers(entreprise);
+    alice
+        .post(&format!("/tasks/{id}/move"), &[(champ, &valeur)])
+        .await;
+    assert!(task_row(&app, id).await.0);
+    let restes: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM coches) + (SELECT count(*) FROM coches_etapes)",
+    )
+    .fetch_one(db)
+    .await
+    .unwrap();
+    assert_eq!(restes, 0);
+    let [(champ, valeur)] = vers(classe);
+    alice
+        .post(&format!("/tasks/{id}/move"), &[(champ, &valeur)])
+        .await;
+    assert!(!task_row(&app, id).await.0);
+    assert_eq!(statut(&mut alice, id).await, "done");
+    assert_eq!(statut(&mut bob, id).await, "todo");
+
+    // Le compte supprimé emporte ses coches.
+    sqlx::query("DELETE FROM users WHERE email = ?")
+        .bind(BOB)
+        .execute(db)
+        .await
+        .unwrap();
+    let de_bob: i64 = sqlx::query_scalar("SELECT count(*) FROM coches WHERE etat = 'doing'")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(de_bob, 0);
+}
+
+/// « Rendre le TP vendredi » sans date choisie : celle du titre.
+#[tokio::test]
+async fn l_ajout_rapide_lit_le_jour_du_titre() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await.to_string();
+    for (titre, choisie, attendue) in [
+        ("Rendre le TP demain", String::new(), Some(day(1))),
+        ("Rendre le TP demain", day(4), Some(day(4))),
+        ("Demain, on verra", String::new(), None),
+    ] {
+        alice
+            .post(
+                "/tasks/quick",
+                &[
+                    ("title", titre),
+                    ("space_id", &ecole),
+                    ("due_date", &choisie),
+                ],
+            )
+            .await;
+        let (dite,): (Option<String>,) =
+            sqlx::query_as("SELECT due_date FROM tasks ORDER BY id DESC LIMIT 1")
+                .fetch_one(&app.state.db)
+                .await
+                .unwrap();
+        assert_eq!(dite, attendue, "{titre}");
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO coches (task_id, user_id, etat, done_at)\n             VALUES (?1, ?2, ?3, CASE WHEN ?3 = 'done' THEN ?4 END)\n             ON CONFLICT (task_id, user_id) DO UPDATE SET etat = excluded.etat,\n                 done_at = CASE WHEN excluded.etat = 'done' THEN COALESCE(coches.done_at, excluded.done_at) END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "3cce9643c81945e81b971c9cf80584814fab6fd123e344433a259f351f667290"
+}

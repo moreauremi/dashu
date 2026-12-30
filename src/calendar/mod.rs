@@ -114,6 +114,8 @@ struct CalendarPage {
     groupe_href: String,
     /// Un agenda iCal ou au moins un événement de dashu dans l'espace, ou une tâche datée dans la période.
     has_items: bool,
+    /// Rien ici, mais un agenda ailleurs : cette page dans Perso.
+    perso: Option<String>,
     /// « Nouvel événement », sur le jour affiché.
     new_href: String,
     /// « Ta semaine · le plus chargé : jeudi, 8 h · Mis à jour il y a 12 min »
@@ -545,6 +547,11 @@ pub async fn page(
             String::new()
         },
         has_items,
+        perso: if has_items {
+            None
+        } else {
+            crate::dashboard::jour::journee_dans_perso(&state.db, &ctx, "/calendar").await?
+        },
         new_href: format!("/calendar/events/new?date={}", date.format("%Y-%m-%d")),
         sous_titre: sous_titre.join(" · "),
         issues,

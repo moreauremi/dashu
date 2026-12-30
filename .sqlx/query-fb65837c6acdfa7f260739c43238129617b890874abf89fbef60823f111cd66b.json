@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM taches_a_chacun WHERE id = ?) AS \"oui!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "oui!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fb65837c6acdfa7f260739c43238129617b890874abf89fbef60823f111cd66b"
+}

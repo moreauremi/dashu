@@ -780,9 +780,8 @@ async fn choses(db: &SqlitePool, ctx: &Ctx, sujets: &Sujets, e: &Evenement) -> A
     let prochaine = date_prochaine(db, ctx, sujets, e).await?;
     let rows: Vec<ChoseLue> = sqlx::query_as(
         "SELECT t.id, t.title, t.done, t.due_date, COALESCE(t.done_at, 0), l.event_id, l.titre, l.debut
-         FROM moment_liens l JOIN tasks t ON t.id = l.task_id
+         FROM moment_liens l JOIN taches_vues t ON t.id = l.task_id AND t.lecteur = l.user_id
          WHERE l.user_id = ?1 AND t.space_id = ?2
-           AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
          ORDER BY t.due_date, t.created_at, t.id",
     )
     .bind(ctx.user.id)
@@ -1020,6 +1019,15 @@ struct Page {
     autres: Vec<(i64, String, String)>,
     /// Les fichiers posés dans la note du moment.
     fichiers: Vec<(i64, String)>,
+}
+
+impl Page {
+    fn titre(&self) -> &'static str {
+        match self.mot {
+            "Matière" => "Cours",
+            _ => "Événement",
+        }
+    }
 }
 
 /// `GET /moment` : la page d'un moment de l'agenda du compte.

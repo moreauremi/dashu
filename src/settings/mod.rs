@@ -77,7 +77,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         slug: "agenda",
         label: "Agenda et tâches",
-        hint: "Agendas reçus par lien, Google Agenda",
+        hint: "Ton emploi du temps, Google Agenda",
         icon: "calendar",
     },
     Menu {

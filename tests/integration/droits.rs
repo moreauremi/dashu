@@ -84,6 +84,8 @@ INSERT INTO folders (user_id, space_id, name, created_at) VALUES ({b}, {ea}, 'le
 INSERT INTO tasks (id, user_id, space_id, title, note, created_at) VALUES (9001, {b}, {pb}, 'zqtache', 'zqtachenote', 0);
 INSERT INTO tasks (user_id, space_id, title, created_at) VALUES ({b}, {ea}, 'legstache', 0);
 INSERT INTO task_items (task_id, title, position) VALUES (9001, 'zqetape', 0);
+INSERT INTO coches (task_id, user_id, etat, done_at) VALUES (9001, {b}, 'done', 0);
+INSERT INTO coches_etapes (item_id, user_id, done) SELECT id, {b}, 1 FROM task_items WHERE task_id = 9001;
 INSERT INTO task_envois (user_id, cle, task_id) VALUES ({b}, 'zqtacheenvoi', 9001);
 INSERT INTO uploads (id, user_id, space_id, name, size, created_at, updated_at) VALUES ('zqenvoi', {b}, {pb}, 'zqenvoinom', 1, 0, 0);
 INSERT INTO uploads_finis (id, user_id, fini_le) VALUES ('zqenvoifini', {b}, 0);

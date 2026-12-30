@@ -144,6 +144,18 @@ pub fn adresse_canonique(email: &str) -> Option<String> {
     (!local.is_empty()).then(|| format!("{local}@{domaine}"))
 }
 
+/// Les fins d'adresse acceptées, pour le dire avant : « @ecole.fr ou @eleves.ecole.fr ».
+pub async fn domaines(db: &SqlitePool, organisation_id: i64) -> sqlx::Result<String> {
+    // raccourci : requête sans macro, comme `groupe` plus bas.
+    let domaines: Vec<String> = sqlx::query_scalar(
+        "SELECT '@' || domaine FROM organisation_domaines WHERE organisation_id = ? ORDER BY domaine",
+    )
+    .bind(organisation_id)
+    .fetch_all(db)
+    .await?;
+    Ok(domaines.join(" ou "))
+}
+
 /// Le domaine de l'adresse (après le dernier `@`) est l'un de ceux de
 /// l'organisation : comparaison exacte, jamais `ends_with` ni `contains`
 /// (`x@ecole.test.pirate.com` et `x@mon-ecole.test` sont refusées).

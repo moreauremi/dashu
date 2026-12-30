@@ -339,14 +339,15 @@ pub async fn recherche_permise(db: &SqlitePool, user: i64) -> sqlx::Result<bool>
 /// une école, par nom exact pour les comptes sans organisation (un client ne
 /// doit pas pouvoir lister les autres). Jamais soi-même, ni un compte déjà
 /// membre ou invité, ni un compte sans nom ou qui a refusé d'être trouvé.
-/// Aucune autre donnée que le nom.
+/// Aucune autre donnée que le nom, avec le nom civil (vide sinon) de qui
+/// partage déjà un espace avec soi : la page Membres le montre déjà.
 pub async fn chercher(
     db: &SqlitePool,
     user: i64,
     organisation: Option<i64>,
     space: i64,
     q: &str,
-) -> sqlx::Result<Vec<String>> {
+) -> sqlx::Result<Vec<(String, String)>> {
     let Some(q) = normaliser(q) else {
         return Ok(Vec::new());
     };
@@ -357,8 +358,12 @@ pub async fn chercher(
     } else {
         q.clone()
     };
-    let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT u.username FROM users u
+    sqlx::query_as(
+        "SELECT u.username,
+                CASE WHEN EXISTS (SELECT 1 FROM space_access a JOIN space_access b ON b.space_id = a.space_id
+                                   WHERE a.user_id = ?2 AND b.user_id = u.id)
+                     THEN trim(u.first_name || ' ' || u.last_name) ELSE '' END
+           FROM users u
           WHERE u.organisation_id IS ?1 AND u.id != ?2
             AND u.trouvable = 1 AND u.username IS NOT NULL
             AND u.username >= ?3 AND u.username <= ?4
@@ -377,8 +382,7 @@ pub async fn chercher(
     .bind(space)
     .bind(if organisation.is_some() { RESULTATS } else { 1 })
     .fetch_all(db)
-    .await?;
-    Ok(rows.into_iter().map(|(nom,)| nom).collect())
+    .await
 }
 
 /// Le compte qui porte ce nom exactement, dans la même organisation que

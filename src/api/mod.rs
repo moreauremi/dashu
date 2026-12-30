@@ -662,10 +662,11 @@ pub(crate) async fn tasks_list(
 
     let rows = sqlx::query_as!(
         TaskRow,
-        r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id, t.done_at
-           FROM tasks t
-           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)
+        r#"SELECT t.id AS "id!", t.title AS "title!", t.done AS "done!: bool", t.doing AS "doing!: bool",
+                  t.due_date, t.due_time, t.priority AS "priority!", t.note AS "note!", t.repeat,
+                  t.space_id AS "space_id!", t.done_at AS "done_at?: i64"
+           FROM taches_vues t
+           WHERE t.lecteur = ?1 AND (?2 IS NULL OR t.space_id = ?2)
              AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)
            ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at
            LIMIT 500"#,
@@ -680,9 +681,9 @@ pub(crate) async fn tasks_list(
     let mut items: HashMap<i64, Vec<TaskItemOut>> = HashMap::new();
     let wanted: std::collections::HashSet<i64> = rows.iter().map(|t| t.id).collect();
     for item in sqlx::query!(
-        r#"SELECT i.task_id, i.id AS "id!", i.title, i.done AS "done!: bool"
-           FROM task_items i JOIN tasks t ON t.id = i.task_id
-           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)
+        r#"SELECT i.task_id AS "task_id!", i.id AS "id!", i.title AS "title!", i.done AS "done!: bool"
+           FROM etapes_vues i JOIN tasks t ON t.id = i.task_id
+           WHERE i.lecteur = ?1 AND (?2 IS NULL OR t.space_id = ?2)
            ORDER BY i.task_id, i.position, i.id"#,
         user.id,
         space
@@ -710,17 +711,18 @@ pub(crate) async fn tasks_list(
 async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskOut> {
     let task = sqlx::query_as!(
         TaskRow,
-        r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id, t.done_at
-           FROM tasks t
-           WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
+        r#"SELECT t.id AS "id!", t.title AS "title!", t.done AS "done!: bool", t.doing AS "doing!: bool",
+                  t.due_date, t.due_time, t.priority AS "priority!", t.note AS "note!", t.repeat,
+                  t.space_id AS "space_id!", t.done_at AS "done_at?: i64"
+           FROM taches_vues t
+           WHERE t.id = ? AND t.lecteur = ?"#,
         id,
         user.id
     )
     .fetch_optional(db)
     .await?
     .ok_or_else(|| ApiError::not_found("tâche"))?;
-    let items = crate::tasks::items_of(db, id)
+    let items = crate::tasks::items_of(db, user.id, id)
         .await?
         .into_iter()
         .map(|i| TaskItemOut {
@@ -1179,10 +1181,8 @@ pub(crate) async fn update_item(
     let title = changes.title.as_deref().map(item_title).transpose()?;
     fetch_task(&state.db, &user, id).await?;
     let changed = sqlx::query!(
-        "UPDATE task_items SET title = COALESCE(?1, title), done = COALESCE(?2, done)
-         WHERE id = ?3 AND task_id = ?4",
+        "UPDATE task_items SET title = COALESCE(?1, title) WHERE id = ?2 AND task_id = ?3",
         title,
-        changes.done,
         item,
         id
     )
@@ -1191,6 +1191,9 @@ pub(crate) async fn update_item(
     .rows_affected();
     if changed == 0 {
         return Err(ApiError::not_found("sous-tâche"));
+    }
+    if changes.done.is_some() {
+        crate::tasks::cocher_etape(&state.db, user.id, id, item, changes.done).await?;
     }
     Ok(Json(fetch_task(&state.db, &user, id).await?))
 }

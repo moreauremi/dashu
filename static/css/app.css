@@ -1154,6 +1154,11 @@ html.app-android {
   margin-right: -3px; /* sous celles de « Rechercher » et de « Note rapide » */
 }
 
+/* « G T » est un code pour qui débute : au survol ou au clavier seulement. */
+.nav a:not(:hover, :focus-visible) > kbd {
+  opacity: 0;
+}
+
 .nav a[aria-current="page"] > kbd {
   color: var(--text-2);
 }
@@ -10511,9 +10516,9 @@ ol.setup-hint {
   cursor: pointer;
 }
 
-/* Un téléphone n'est pas un ordinateur partagé : une question de moins à l'inscription. */
+/* Un téléphone n'est pas un ordinateur partagé : une question de moins à la connexion comme à l'inscription. */
 @media (max-width: 600px) and (pointer: coarse) {
-  .choix-nom ~ .partage {
+  .auth .partage {
     display: none;
   }
 }
@@ -12144,6 +12149,12 @@ ol.setup-hint {
 
 .sheet-group > * + * {
   border-top: 0.5px solid var(--glass-rim);
+}
+
+.sheet-vu {
+  padding: 10px 18px;
+  color: var(--text-2);
+  font: var(--f-sub);
 }
 
 .sheet-head {

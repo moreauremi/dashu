@@ -52,6 +52,8 @@ pub struct Space {
     /// Son propriétaire (« @nom », sinon son prénom), seulement pour un
     /// espace rejoint. Jamais une adresse.
     pub proprietaire: Option<String>,
+    /// Les personnes qui y ont accès, propriétaire compris.
+    pub personnes: i64,
 }
 
 /// Slug de Perso, l'espace « vue d'ensemble » : son agenda (page Agenda,
@@ -84,6 +86,31 @@ impl Space {
         match &self.proprietaire {
             Some(qui) => format!("{} · {qui}", self.name),
             None => self.name.clone(),
+        }
+    }
+
+    /// D'autres que soi y ont accès.
+    pub fn partage(&self) -> bool {
+        self.personnes > 1
+    }
+
+    /// Qui voit l'espace, sous son nom là où l'on change d'espace.
+    pub fn sous_titre(&self) -> String {
+        if self.is_overview() {
+            "Tout, réuni ici".into()
+        } else if self.partage() {
+            format!("Partagé\u{a0}: {} personnes", self.personnes)
+        } else {
+            "Rien qu'à toi".into()
+        }
+    }
+
+    /// Qui verra ce qu'on y ajoute.
+    pub fn vu_par(&self) -> String {
+        if self.partage() {
+            format!("Vu par les {} personnes de {}.", self.personnes, self.name)
+        } else {
+            "Visible que par toi.".into()
         }
     }
 
@@ -230,7 +257,8 @@ impl Retour {
 pub async fn list(db: &SqlitePool, user_id: i64) -> AppResult<Vec<Space>> {
     let spaces = sqlx::query_as(
         "SELECT id, slug, name, color, icon, archived, auto_mp4, auto_heic_jpeg,
-                owner_id, mine, proprietaire
+                owner_id, mine, proprietaire,
+                1 + (SELECT count(*) FROM space_members p WHERE p.space_id = e.id) AS personnes
            FROM (
                SELECT s.id, s.slug, s.name, s.color, s.icon,
                       s.archived_at IS NOT NULL AS archived, s.auto_mp4, s.auto_heic_jpeg,
@@ -247,7 +275,7 @@ pub async fn list(db: &SqlitePool, user_id: i64) -> AppResult<Vec<Space>> {
                FROM space_members m JOIN spaces s ON s.id = m.space_id
                                     JOIN users o ON o.id = s.user_id
                WHERE m.user_id = ?1 AND s.deleted_at IS NULL
-           )
+           ) e
            ORDER BY place, id",
     )
     .bind(user_id)
@@ -1576,8 +1604,9 @@ async fn page_membres(
 #[derive(Template)]
 #[template(path = "settings/_recherche.html")]
 struct SearchFragment {
-    /// `None` : la limite de recherches est atteinte.
-    noms: Option<Vec<String>>,
+    /// (nom d'utilisateur, nom civil ou vide) ; `None` : la limite de recherches
+    /// est atteinte.
+    noms: Option<Vec<(String, String)>>,
 }
 
 #[derive(Deserialize)]

@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT title AS \"title!\" FROM taches_vues\n                   WHERE lecteur = ?1\n                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)\n                     AND done = 0 AND due_date = ?2\n                   ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "title!",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2a90840eaa005cad4aba307ed77799925636e662343aae58107096aa7ea84a54"
+}

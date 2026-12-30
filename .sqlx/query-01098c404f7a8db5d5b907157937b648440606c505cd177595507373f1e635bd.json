@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM coches_etapes WHERE item_id IN (SELECT id FROM task_items WHERE task_id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "01098c404f7a8db5d5b907157937b648440606c505cd177595507373f1e635bd"
+}

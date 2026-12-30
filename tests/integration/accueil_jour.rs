@@ -478,7 +478,7 @@ async fn a_cote_d_un_moment_le_rail_ne_repete_pas_ses_boutons() {
     cours(&app, "ecole", "RESEAUX", -60, 60).await;
     let debut = cours(&app, "ecole", "CEJM", 86_400 * 8, 86_400 * 8 + 60).await;
     let accueil = rail(&mut alice, "/e/ecole/").await.unwrap();
-    assert!(accueil.contains("Prendre des notes") && accueil.contains(">Ouvrir</a>"));
+    assert!(accueil.contains("Prendre des notes") && accueil.contains(">Voir le cours</a>"));
     let ici = between(&accueil, r#"<h3 id="rail-now-t""#, "</h3>").unwrap();
     let ici = between(ici, r#"href=""#, "\"")
         .unwrap()
@@ -488,7 +488,7 @@ async fn a_cote_d_un_moment_le_rail_ne_repete_pas_ses_boutons() {
     assert_eq!(page.matches(">Prendre des notes</button>").count(), 1);
     let r = rail(&mut alice, &ici).await.unwrap();
     assert!(r.contains("rail-now is-now") && !r.contains("Prendre des notes"));
-    assert!(!r.contains(">Ouvrir</a>"));
+    assert!(!r.contains(">Voir le cours</a>"));
 
     // La page d'un autre moment : le rail garde le bouton du cours en cours.
     let espace = app.space_id(ALICE, "ecole").await;
@@ -497,7 +497,7 @@ async fn a_cote_d_un_moment_le_rail_ne_repete_pas_ses_boutons() {
         &dashu::auth::tokens::hash("CEJM")[..12]
     );
     let r = rail(&mut alice, &autre).await.unwrap();
-    assert!(r.contains("Prendre des notes") && r.contains(">Ouvrir</a>"));
+    assert!(r.contains("Prendre des notes") && r.contains(">Voir le cours</a>"));
 }
 
 /// Une note titrée de ce compte, dans cet espace.
@@ -810,7 +810,7 @@ async fn les_dernieres_notes_trois_au_plus_et_jamais_celles_mises_de_cote() {
     // Perso : de tous les espaces, la plus récente d'abord.
     let page = espace(&mut alice, "perso").await;
     assert_eq!(dernieres(&page), ["Réunion", "Droit", "Réseaux"]);
-    assert!(page.contains("<span>Fichiers</span>") && page.contains("/files?type=notes"));
+    assert!(page.contains("<span>Toutes mes notes</span>") && page.contains("/files?type=notes"));
     // Un autre espace : les siennes seulement.
     let page = espace(&mut alice, "ecole").await;
     assert_eq!(dernieres(&page), ["Droit", "Réseaux"]);

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET done = 0, doing = 0, done_at = NULL WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "cad43cfa663a925ef9fc0432749d0cd18157ddea7aad41ad43a2790570fa0495"
+}

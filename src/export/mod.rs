@@ -5,7 +5,8 @@
 //! * `notes/<espace>/<dossier>/…/<titre>.md` : chaque note, en Markdown
 //!   (le titre en `# Titre`, comme « Télécharger » d'une note) ;
 //! * `fichiers/<espace>/<dossier>/…/<nom>` : chaque fichier, tel quel ;
-//! * `taches.csv` (séparateur `;`, pour Excel en français) ;
+//! * `taches.csv` (séparateur `;`, pour Excel en français), et `coches.csv` (les
+//!   siennes dans le groupe de la classe) ;
 //! * `agenda.ics` : les événements créés dans dashu ;
 //! * `modeles/<nom>.md` : les modèles de notes ;
 //! * `moments.csv` : les notes et les tâches rattachées à un événement, et les
@@ -411,6 +412,37 @@ async fn write<W: AsyncWrite + Unpin>(
     }
     zip.add_bytes("taches.csv", stamp, csv.as_bytes()).await?;
 
+    // Ses coches dans le groupe de la classe, dont les tâches sont à un autre.
+    let coches: Vec<(String, String, String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT s.name, t.title, '', c.etat, c.done_at
+           FROM coches c JOIN tasks t ON t.id = c.task_id JOIN spaces s ON s.id = t.space_id
+          WHERE c.user_id = ?1
+         UNION ALL
+         SELECT s.name, t.title, i.title, iif(c.done, 'done', 'todo'), NULL
+           FROM coches_etapes c JOIN task_items i ON i.id = c.item_id
+           JOIN tasks t ON t.id = i.task_id JOIN spaces s ON s.id = t.space_id
+          WHERE c.user_id = ?1
+          ORDER BY 1, 2, 3",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    if !coches.is_empty() {
+        let mut csv = String::from("\u{feff}espace;tâche;étape;état;cochée le\r\n");
+        for (espace, tache, etape, etat, le) in coches {
+            let etat = match etat.as_str() {
+                "done" => "faite",
+                "doing" => "en cours",
+                _ => "à faire",
+            };
+            let le = le.map(|ts| time::paris(ts).format("%Y-%m-%d %H:%M").to_string());
+            let row = [espace, tache, etape, etat.into(), le.unwrap_or_default()];
+            csv.push_str(&row.map(|v| csv_field(&v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("coches.csv", stamp, csv.as_bytes()).await?;
+    }
+
     // Modèles de notes.
     let modeles: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT name, body_md, created_at FROM note_templates WHERE user_id = ? ORDER BY id",
@@ -773,6 +805,7 @@ fn readme(email: &str, now: i64) -> String {
          profil.csv  ton profil et tes réglages ; photo.jpg, ta photo, si tu en as mis une\r\n\
          etiquettes.csv  tes étiquettes, avec les notes et les fichiers de cette archive qu'elles marquent, si tu en as\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
+         coches.csv  tes coches sur les tâches du groupe de ta classe, s'il y en a\r\n\
          modeles/    tes modèles de notes, si tu en as\r\n\
          agenda.ics  les événements que tu as créés dans {app}, à importer dans un agenda\r\n\
          moments.csv  tes notes et tes tâches rattachées à un événement, et les sujets que tu as corrigés, s'il y en a\r\n\

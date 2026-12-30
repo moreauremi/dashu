@@ -115,8 +115,8 @@ try {
   assert.equal(await p.locator("#aide details[data-long]").first().evaluate((d) => d.open), false, "un groupe long est replié");
   assert.deepEqual(
     (await p.locator("#aide-contenu h2").allTextContents()).slice(0, 3),
-    ["Commandes", "Touches", "Pour commencer"],
-    "commandes, touches, questions",
+    ["Pour commencer", "Les questions", "Commandes"],
+    "questions, commandes, touches",
   );
   // Le filtre : sans accents ni majuscules, nombre annoncé, « Rien trouvé » et le renvoi vers la recherche générale.
   await p.fill("#aide-q", "TACHE");

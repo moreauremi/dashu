@@ -1063,7 +1063,7 @@ La colonne `user_id` des notes, fichiers, dossiers et tâches ne décide plus de
 **Réunir une classe** (26 décembre 2026) :
 
 - **Un vrai nom d'abord** : inviter depuis le site dans un espace encore nommé comme à sa création (« École », « Entreprise ») et que personne d'autre ne voit demande un nom, dans le même formulaire. L'API et l'app iPhone ne le demandent pas : leur contrat ne change pas.
-- **À qui est l'espace** : là où l'on choisit un espace (île, feuille du téléphone, tuiles de Fichiers, « Envoyer dans », fenêtre « Ranger », listes), un espace rejoint s'écrit toujours « École · @nom », avec le nom d'utilisateur de son propriétaire, sinon son prénom, jamais son adresse. L'API garde le nom seul.
+- **À qui est l'espace** : là où l'on choisit un espace (île, feuille du téléphone, tuiles de Fichiers, « Ranger dans », fenêtre « Ranger », listes), un espace rejoint s'écrit toujours « École · @nom », avec le nom d'utilisateur de son propriétaire, sinon son prénom, jamais son adresse. L'API garde le nom seul.
 - **Une liste** : le champ « Inviter » accepte jusqu'à 60 adresses ou @noms, un par ligne ou séparés par une virgule, un point-virgule ou un espace ; de « Nom <adresse> », seule l'adresse est gardée. Chaque personne passe par l'invitation à l'unité, avec ses droits, ses réponses neutres et ses plafonds, et compte une fois (60 invitations par jour dans une école, 60 recherches par heure ; hors d'une école, une adresse compte aussi comme une recherche, seule ou dans une liste). La page dit combien d'invitations sont parties, sans jamais les compter là où la réponse à l'unité est neutre, et garde dans le champ ce qui reste à corriger ou à inviter plus tard.
 
 **Inviter sur Survol et dans un groupe à la fois** (28 décembre 2026, migration 0094) : le formulaire « Inviter sur Survol » (`src/parrainage.rs`) porte un choix facultatif, « L'inviter aussi dans ».
@@ -2702,6 +2702,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests :
 ## Lot 2 — Page Tâches en Kanban
 
 - **Un outil Tâches** (registre : barre latérale, `/go taches`, barre du téléphone, masquable par espace) : `/e/<espace>/tasks`. Perso montre les tâches de tous les espaces, avec leur pastille.
+- **À chacun sa coche dans le groupe de la classe** (30 décembre 2026) : dans l'espace `organisations.groupe_id`, l'état d'une tâche et de ses sous-tâches est celui de chaque compte (`coches`, `coches_etapes`, lus par les vues `taches_vues` et `etapes_vues`) ; personne ne voit la coche d'un autre. Ailleurs, et pour une tâche qui se répète, la coche est commune : cocher le dit (« Fait pour tout le groupe… »), avec « Annuler ».
 - **Trois colonnes** : À faire, En cours, Fait. On glisse une carte d'une colonne à l'autre (souris et doigt) ; chaque carte a aussi un menu « Déplacer vers… » (clavier, lecteur d'écran). Fait montre les tâches cochées des 7 derniers jours, avec « Voir les plus anciennes ». Sur téléphone, une colonne à la fois, choisie par des onglets avec leur nombre.
 - **Filtres** : toutes, aujourd'hui, en retard, à venir, sans date. Dans une colonne : priorité haute d'abord, puis l'échéance.
 - **Une carte** : titre, échéance (jour et heure), priorité haute signalée, sous-tâches faites sur total, espace (dans Perso). Ajout rapide en haut d'À faire.

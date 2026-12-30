@@ -143,7 +143,7 @@ async fn un_espace_rejoint_montre_son_proprietaire_jamais_son_adresse() {
         let fichiers = bob.get("/e/perso/files?dossier=racine").await.body;
         assert!(fichiers.contains(&format!("{attendu}\n    </label>")));
         assert!(fichiers.contains(&format!(">{attendu}</option>")));
-        // L'île (deux fois), la feuille, la tuile, les deux « Envoyer dans ».
+        // L'île (deux fois), la feuille, la tuile, les deux « Ranger dans ».
         assert!(fichiers.matches(attendu).count() >= 6, "{attendu}");
         assert!(!accueil.contains(ALICE) && !fichiers.contains(ALICE));
         // Les siens gardent leur nom seul.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO coches (task_id, user_id, etat, done_at)\n             SELECT id, ?1, CASE WHEN done THEN 'done' ELSE 'doing' END, done_at\n               FROM tasks WHERE id = ?2 AND (done OR doing)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6e670d3bbfc8ed273a6335b1f52ce393d6a5433e47e6ca83d640c29a8d8edb03"
+}

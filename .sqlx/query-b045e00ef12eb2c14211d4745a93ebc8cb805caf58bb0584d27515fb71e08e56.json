@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT done AS \"done!: bool\" FROM taches_vues WHERE id = ? AND lecteur = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "done!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b045e00ef12eb2c14211d4745a93ebc8cb805caf58bb0584d27515fb71e08e56"
+}

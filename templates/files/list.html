@@ -61,7 +61,7 @@
     {#- Le champ est caché visuellement mais reste dans le label : un clic ou
         Entrée sur le bouton ouvre le sélecteur de fichiers. -#}
     <label class="btn btn-primary file-pick">
-      {{ crate::assets::icon("upload")|safe }}<span>Envoyer des fichiers</span>
+      {{ crate::assets::icon("upload")|safe }}<span>Ajouter des fichiers</span>
       <input class="sr-only" type="file" multiple data-upload-input>
     </label>
     {% endif %}
@@ -290,11 +290,11 @@
   {{ crate::assets::icon("upload")|safe }}
   <p>Glisse des fichiers n'importe où sur la page ({{ max_size }} au plus par fichier)</p>
   {% if upload_folder.is_some() %}
-  <p class="space-choices"><span class="space-choices-label">Envoyer dans</span><span class="space-choice is-fixed">{{ crate::assets::icon("folder")|safe }}{{ place }}</span></p>
+  <p class="space-choices"><span class="space-choices-label">Ranger dans</span><span class="space-choice is-fixed">{{ crate::assets::icon("folder")|safe }}{{ place }}</span></p>
   {% else %}
   {#- L'espace d'arrivée : tous les choix sur une ligne. -#}
-  <div class="space-choices" role="radiogroup" aria-label="Espace où envoyer">
-    <span class="space-choices-label">Envoyer dans</span>
+  <div class="space-choices" role="radiogroup" aria-label="Espace où ranger">
+    <span class="space-choices-label">Ranger dans</span>
     {%- for space in spaces %}
     <label class="space-choice" data-accent="{{ space.color }}">
       <input class="sr-only" type="radio" name="upload-space" value="{{ space.id }}" data-upload-space{% if space.id == upload_space %} checked{% endif %}>
@@ -323,7 +323,7 @@
     <form method="post" action="{{ action }}" data-note-rapide><button class="ios-row has-icon" type="submit" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Note rapide</span></span></button></form>
     {% endif %}
     {% if envoi && upload_folder.is_none() %}
-    <label class="ios-row"><span class="ios-n">Envoyer dans</span>
+    <label class="ios-row"><span class="ios-n">Ranger dans</span>
       <select data-upload-select autocomplete="off">
         {%- for space in spaces %}
         <option value="{{ space.id }}"{% if space.id == upload_space %} selected{% endif %}>{{ space.nom_complet() }}</option>
@@ -332,16 +332,13 @@
     </label>
     {% endif %}
     {% if envoi %}
-    <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Envoyer des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>
+    <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Ajouter des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>
     {% endif %}
     {% if new_note.is_some() %}
     <a class="ios-row has-icon" href="/notes/modeles" data-sheet-close>{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Note depuis un modèle</span></span></a>
     {% endif %}
     {% if new_folder.is_some() %}
     <button class="ios-row has-icon" type="button" data-sheet-open="sheet-dossier" aria-haspopup="dialog">{{ crate::assets::icon("folder")|safe }}<span class="ios-t"><span class="ios-n">Nouveau dossier</span></span></button>
-    {% endif %}
-    {% if convertir %}
-    <a class="ios-row has-icon" href="/tools" data-sheet-close>{{ crate::assets::icon("convert")|safe }}<span class="ios-t"><span class="ios-n">Convertir un fichier sans le ranger</span></span></a>
     {% endif %}
   </div>
   <div class="sheet-group">

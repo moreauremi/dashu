@@ -525,9 +525,12 @@ pub fn extrait(text: &str, mots: &[String], open: &str, close: &str, n: usize) -
         .iter()
         .position(|&(a, b)| trouve(&text[a..b], mots))
         .unwrap_or(0);
-    let debut = premier
-        .saturating_sub(n / 4)
-        .min(spans.len().saturating_sub(n));
+    // Deux mots avant, pas plus : un téléphone n'en montre qu'une ligne.
+    let debut = if premier <= (n / 2).min(4) {
+        0
+    } else {
+        premier - (n / 4).min(2)
+    };
     let fin = (debut + n).min(spans.len());
     let (from, to) = (spans[debut].0, spans[fin - 1].1);
     let mut out = String::new();

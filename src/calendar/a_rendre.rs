@@ -59,9 +59,9 @@ pub async fn entre(
     type Ligne = (i64, String, String, String, bool, i64);
     let lignes: Vec<Ligne> = sqlx::query_as(
         r#"SELECT id, title, due_date, COALESCE(due_time, ''), done, space_id
-           FROM tasks
+           FROM taches_vues
            WHERE due_date BETWEEN ?3 AND ?4
-             AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+             AND lecteur = ?1
              AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)
            ORDER BY due_date, due_time IS NULL, due_time, id"#,
     )

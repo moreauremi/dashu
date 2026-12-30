@@ -523,7 +523,7 @@ async fn convertir_s_ouvre_depuis_fichiers() {
     let pied = between(&page.body, "dropzone-pied", "\n</div>").expect("pied");
     assert!(pied.contains(r#"href="/tools""#), "{pied}");
     let feuille = between(&page.body, r#"id="sheet-fichiers""#, "</dialog>").expect("feuille");
-    assert!(feuille.contains(r#"href="/tools""#), "{feuille}");
+    assert!(!feuille.contains(r#"href="/tools""#), "{feuille}");
     assert!(
         page.body.contains("Convertir…</button>"),
         "action du fichier"

@@ -22,6 +22,7 @@
     {#- Ce bloc s'ouvre aussi dans la fenêtre de layout.html (#picker), avec son titre. -#}
     <div id="membres" class="stack">
     <p class="pop-dialog-title" id="picker-title">Personnes de « {{ space.name }} »</p>
+    <p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres ; seuls l'auteur et le créateur du groupe peuvent le supprimer.</p>
     {% if space.mine %}
     <form class="stack form-narrow" id="inviter" method="post" action="/settings/spaces/{{ space.id }}/invitations">
       {% if !essai.message.is_empty() %}
@@ -47,7 +48,7 @@
                   hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">{{ essai.membre }}</textarea>
         <span id="invite-hint" class="hint">Une personne par ligne.</span>
       </label>
-      <p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres.</p>
+      <div id="invite-results" aria-live="polite"></div>
       <div><button class="btn btn-primary" type="submit">Inviter</button></div>
     </form>
     {#- Sans compte : un coupon, avec ce groupe (src/parrainage.rs). -#}
@@ -59,7 +60,6 @@
       <button class="btn" type="submit">Offrir un coupon à {{ qui }}</button>
     </form>
     {% endfor %}
-    <div id="invite-results" aria-live="polite"></div>
     {% endif %}
     <ul class="space-list" role="list">
       <li class="space-archived-row">
@@ -68,9 +68,6 @@
           {% if let Some(nom) = owner.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = owner.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
         </span>
         <span class="space-tag">propriétaire</span>
-        {% if !space.mine && shell.signalement %}
-        <a class="btn" href="/signaler/profil/{{ owner.id }}" aria-label="Signaler ou bloquer {{ owner.name }}">Signaler ou bloquer</a>
-        {% endif %}
       </li>
       {% for member in members %}
       <li class="space-archived-row">
@@ -83,14 +80,9 @@
           <button class="btn btn-danger-outline" type="submit">Retirer du groupe</button>
         </form>
         {% endif %}
-        {#- L'adresse n'est là que pour soi-même : on ne se signale pas. -#}
-        {% if member.email.is_none() && shell.signalement %}
-        <a class="btn" href="/signaler/profil/{{ member.id }}" aria-label="Signaler ou bloquer {{ member.name }}">Signaler ou bloquer</a>
-        {% endif %}
       </li>
       {% endfor %}
     </ul>
-    {% if !space.mine %}<p class="hint">Dans un groupe, chaque membre peut modifier ou partager le contenu des autres ; seuls l'auteur et le créateur du groupe peuvent le supprimer.</p>{% endif %}
 
     {% if space.mine %}
     {% if !pending.is_empty() %}
@@ -112,6 +104,19 @@
     {% endif %}
 
     {% if let Some(agendas) = agendas %}{% include "settings/_agenda_groupe.html" %}{% endif %}
+
+    {% if shell.signalement && (!space.mine || !members.is_empty()) %}
+    <details class="membres-signaler">
+      <summary class="btn">Signaler ou bloquer quelqu'un</summary>
+      <ul class="space-list" role="list">
+        {% if !space.mine %}<li><a href="/signaler/profil/{{ owner.id }}">{{ owner.name }}</a></li>{% endif %}
+        {#- L'adresse n'est là que pour soi-même : on ne se signale pas. -#}
+        {% for member in members %}{% if member.email.is_none() %}
+        <li><a href="/signaler/profil/{{ member.id }}">{{ member.name }}</a></li>
+        {% endif %}{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
 
     {% if !space.mine %}
     <form method="post" action="/settings/spaces/{{ space.id }}/leave" hx-confirm="Quitter « {{ space.name }} » ? Tu n'y auras plus accès ; ce que tu y as créé reste dans le groupe.{% if let Some(depart) = depart %} {{ depart }}{% endif %}">

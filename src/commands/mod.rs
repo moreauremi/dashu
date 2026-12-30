@@ -542,6 +542,15 @@ const RELATIVE_DAYS: [(&str, i64); 4] = [
 /// `hier`, un jour de la semaine (le prochain, jamais aujourd'hui) ; trois
 /// lettres suffisent s'il n'y a pas d'ambiguïté. Ou une date : `14/11`
 /// (cette année), `14/11/2026`, `2026-11-14`.
+/// Le jour qui finit un titre (« Rendre le TP vendredi »), en toutes lettres.
+pub(crate) fn jour_final(titre: &str, today: NaiveDate) -> Option<NaiveDate> {
+    let mot = titre.split_whitespace().next_back()?;
+    let mot = fold(mot.trim_end_matches(['.', '!'])).replace(['\'', '’'], "");
+    let entier = ["aujourdhui", "demain"].contains(&mot.as_str())
+        || WEEKDAYS.iter().any(|(nom, _)| *nom == mot);
+    entier.then(|| parse_day(&mot, today)).flatten()
+}
+
 pub fn parse_day(word: &str, today: NaiveDate) -> Option<NaiveDate> {
     let word = fold(word).replace('\'', "");
     if word.len() >= 3 {
@@ -1020,6 +1029,7 @@ mod tests {
             owner_id: 1,
             mine: true,
             proprietaire: None,
+            personnes: 1,
         }
     }
 

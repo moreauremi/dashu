@@ -760,8 +760,8 @@ pub async fn home(
         }
     } else {
         let rows: Vec<(i64, String, String)> = sqlx::query_as(
-            "SELECT t.id, t.title, sp.name FROM tasks t JOIN spaces sp ON sp.id = t.space_id
-             WHERE t.done = 0 AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
+            "SELECT t.id, t.title, sp.name FROM taches_vues t JOIN spaces sp ON sp.id = t.space_id
+             WHERE t.done = 0 AND t.lecteur = ?
              ORDER BY t.doing DESC, t.due_date IS NULL, t.due_date, t.id LIMIT ?",
         )
         .bind(ctx.user.id)

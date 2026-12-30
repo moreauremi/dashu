@@ -184,8 +184,8 @@ async fn des_notes(
 async fn des_taches(ctx: &Ctx, state: &AppState, mots: &[String]) -> AppResult<Vec<Trouve>> {
     type Ligne = (i64, i64, String, bool, Option<String>, Option<String>);
     let lignes: Vec<Ligne> = sqlx::query_as(&format!(
-        "SELECT id, space_id, title, done, due_date, due_time FROM tasks
-          WHERE space_id IN {VISIBLES}
+        "SELECT id, space_id, title, done, due_date, due_time FROM taches_vues
+          WHERE lecteur = ?1 AND space_id IN {VISIBLES}
           ORDER BY done, CASE WHEN done = 1 THEN -COALESCE(done_at, 0) END,
                    due_date IS NULL, due_date, id DESC
           LIMIT ?2"

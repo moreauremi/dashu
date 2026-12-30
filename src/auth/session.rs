@@ -289,6 +289,16 @@ impl Shell {
         !self.active.is_overview() && !self.active.archived
     }
 
+    /// Qui voit ce qui est rangé dans cet espace du compte.
+    pub fn vu_par(&self, espace: &i64) -> String {
+        self.spaces
+            .iter()
+            .chain(&self.archived)
+            .find(|s| s.id == *espace)
+            .map(Space::vu_par)
+            .unwrap_or_default()
+    }
+
     /// Le compte peut inviter dans l'espace ouvert.
     pub fn peut_inviter(&self) -> bool {
         self.a_des_membres() && self.active.mine && !self.lecture_seule

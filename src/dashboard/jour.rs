@@ -493,7 +493,7 @@ pub async fn page(
     let autres = jour.iter().filter(|e| !e.all_day && !e.cours()).count();
     let deja_propose = agenda && !sources && super::depart::propose_l_agenda(&state, &ctx).await?;
     let perso = if agenda && !sources {
-        journee_dans_perso(db, &ctx).await?
+        journee_dans_perso(db, &ctx, "/").await?
     } else {
         None
     };
@@ -605,13 +605,17 @@ pub(crate) async fn a_un_agenda(db: &SqlitePool, ctx: &Ctx) -> AppResult<bool> {
 }
 
 /// Hors de Perso, sans agenda ici alors que le compte en a un ailleurs :
-/// l'adresse de Perso, où est sa journée.
-async fn journee_dans_perso(db: &SqlitePool, ctx: &Ctx) -> AppResult<Option<String>> {
+/// l'adresse de cette page dans Perso, où est sa journée.
+pub(crate) async fn journee_dans_perso(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    page: &str,
+) -> AppResult<Option<String>> {
     if ctx.active.is_overview() || !agenda_vu(db, ctx, true).await? {
         return Ok(None);
     }
     let perso = ctx.spaces.iter().find(|s| s.is_overview());
-    Ok(perso.map(|s| crate::spaces::url::prefixed(&s.slug, "/")))
+    Ok(perso.map(|s| crate::spaces::url::prefixed(&s.slug, page)))
 }
 
 /// Dans l'espace actif, ou `partout` (tous ceux que Perso réunit).
@@ -645,8 +649,8 @@ async fn taches_datees(
 ) -> AppResult<Vec<TacheDatee>> {
     let depuis = (ctx.user.done_tasks != "now").then(|| time::day_start(aujourdhui));
     let rows: Vec<(i64, i64, String, bool, String)> = sqlx::query_as(
-        r#"SELECT id, space_id, title, done, due_date FROM tasks
-           WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+        r#"SELECT id, space_id, title, done, due_date FROM taches_vues
+           WHERE lecteur = ?1
              AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)
              AND due_date IS NOT NULL
              AND (done = 0 AND due_date <= ?3 OR done = 1 AND ?4 IS NOT NULL AND COALESCE(done_at, 0) >= ?4)

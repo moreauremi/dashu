@@ -136,7 +136,7 @@ async fn vue_semaine() {
     let entreprise = alice.get("/calendar?date=2026-11-10").await;
     assert_eq!(entreprise.status, StatusCode::OK);
     assert!(!entreprise.body.contains("RESEAUX"));
-    assert!(entreprise.body.contains("Aucun agenda dans l"));
+    assert!(entreprise.body.contains("Ta journée est dans Perso"));
 
     // Perso est la vue d'ensemble : les cours d'École y sont, marqués « École ».
     alice.post("/space", &[("slug", "perso")]).await;

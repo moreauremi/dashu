@@ -291,9 +291,9 @@ pub async fn semaine(
              AND (?2 IS NULL AND NOT e.doublon AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
            UNION ALL
            SELECT 0, 0, 0, due_date
-           FROM tasks
+           FROM taches_vues
            WHERE ?7 AND done = 0 AND due_date BETWEEN ?5 AND ?6
-             AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+             AND lecteur = ?1
              AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
     )
     .bind(ctx.user.id)

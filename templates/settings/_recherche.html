@@ -1,12 +1,13 @@
 {#- Résultats de la recherche d'un compte à inviter (page Membres) : des noms
-    d'utilisateur seulement, jamais d'adresse ni de nom civil. Rien tant que
+    d'utilisateur, jamais d'adresse ; le nom civil seulement pour qui partage
+    déjà un groupe avec soi (il s'y lit déjà). Rien tant que
     la saisie fait moins de 3 signes. -#}
 {% if let Some(noms) = noms %}
 {% if !noms.is_empty() %}
 <ul class="space-list" role="list" aria-label="Comptes trouvés">
-  {% for nom in noms %}
+  {% for (nom, civil) in noms %}
   <li class="space-archived-row">
-    <span class="space-name">@{{ nom }}</span>
+    {% if civil.is_empty() %}<span class="space-name">@{{ nom }}</span>{% else %}<span class="annuaire-qui"><span class="space-name">{{ civil }}</span><span class="muted">@{{ nom }}</span></span>{% endif %}
     {#- Envoie le formulaire de la page, avec le nom de l'espace s'il le demande. -#}
     <button class="btn" type="submit" form="inviter" name="choisi" value="@{{ nom }}" aria-label="Inviter @{{ nom }}">Inviter</button>
   </li>

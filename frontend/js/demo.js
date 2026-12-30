@@ -149,7 +149,7 @@
         reset();
         return;
       }
-      // « Envoyer des fichiers », photo de profil : un label autour d'un
+      // « Ajouter des fichiers », photo de profil : un label autour d'un
       // champ de fichier (désactivé dans la démo, voir applyLook).
       const label = target.closest("label");
       if (target.closest("[data-demo-off]") || (label && label.control?.type === "file")) {

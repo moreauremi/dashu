@@ -66,11 +66,19 @@
 {% if !has_items %}
 <div class="empty-state">
   {% let hublot_pose = false %}{% include "_hublot.html" %}
+  {% if let Some(p) = perso %}
+  <p><strong>Ta journée est dans Perso</strong>L'espace {{ shell.active.name }} n'a pas d'agenda à lui.</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="{{ p }}">Ouvrir Perso</a>
+    <a class="btn" href="{{ new_href }}">Ajouter un événement</a>
+  </div>
+  {% else %}
   <p><strong>Aucun agenda dans l'espace {{ shell.active.name }}</strong>Colle le lien d'un agenda : ses dates arrivent ici et restent à jour.</p>
   <div class="cta-row">
     <a class="btn btn-primary" href="/calendar/ajouter">Ajouter un agenda</a>
     <a class="btn" href="{{ new_href }}">Ajouter un événement</a>
   </div>
+  {% endif %}
 </div>
 {% else if is_month %}
 {% include "calendar/_mois.html" %}

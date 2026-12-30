@@ -4,7 +4,8 @@
 //!
 //! Les tâches restent celles du widget du dashboard et de la barre de
 //! commandes : cocher ici vaut cocher là-bas. Une tâche cochée quitte « En
-//! cours » ; la colonne Fait montre les sept derniers jours. Toutes les
+//! cours » ; la colonne Fait montre les sept derniers jours. Dans le groupe de
+//! la classe, chacun a sa coche (vues `taches_vues`, `etapes_vues`). Toutes les
 //! écritures passent par `space_access` : une tâche d'un espace qu'on ne
 //! voit pas répond 404.
 
@@ -13,7 +14,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use chrono::NaiveDate;
 use serde::Deserialize;
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
@@ -104,6 +105,22 @@ pub async fn set_status(db: &SqlitePool, user: i64, id: i64, status: &str) -> Ap
         return Ok(false);
     };
     let now = time::now();
+    if a_chacun(&mut *tx, id).await? {
+        sqlx::query!(
+            "INSERT INTO coches (task_id, user_id, etat, done_at)
+             VALUES (?1, ?2, ?3, CASE WHEN ?3 = 'done' THEN ?4 END)
+             ON CONFLICT (task_id, user_id) DO UPDATE SET etat = excluded.etat,
+                 done_at = CASE WHEN excluded.etat = 'done' THEN COALESCE(coches.done_at, excluded.done_at) END",
+            id,
+            user,
+            status,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(true);
+    }
     // Dans le SET, les colonnes désignent encore les anciennes valeurs.
     let changed = sqlx::query!(
         "UPDATE tasks SET
@@ -134,13 +151,132 @@ pub async fn set_status(db: &SqlitePool, user: i64, id: i64, status: &str) -> Ap
 /// Si la tâche est cochée ; `None` si le compte n'y a pas accès.
 pub async fn done_of(db: impl SqliteExecutor<'_>, user: i64, id: i64) -> AppResult<Option<bool>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT done AS "done!: bool" FROM tasks
-           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
+        r#"SELECT done AS "done!: bool" FROM taches_vues WHERE id = ? AND lecteur = ?"#,
         id,
         user
     )
     .fetch_optional(db)
     .await?)
+}
+
+/// Chacun a sa coche sur cette tâche : celle du groupe de la classe, sans
+/// répétition (voir la migration 0101).
+pub(crate) async fn a_chacun(db: impl SqliteExecutor<'_>, id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM taches_a_chacun WHERE id = ?) AS "oui!: bool""#,
+        id
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// Change l'espace d'une tâche (déjà permis) : l'état que voit la personne qui
+/// la déplace la suit, quand la tâche entre dans le groupe de la classe ou en sort.
+pub(crate) async fn changer_d_espace(
+    tx: &mut SqliteConnection,
+    user: i64,
+    id: i64,
+    vers: i64,
+) -> sqlx::Result<()> {
+    let avant = a_chacun(&mut *tx, id).await?;
+    if avant {
+        // Elle en sort : son état devient celui de la tâche.
+        sqlx::query!(
+            "UPDATE tasks SET (done, doing, done_at) =
+                 (SELECT v.done, v.doing, v.done_at FROM taches_vues v WHERE v.id = tasks.id AND v.lecteur = ?1)
+              WHERE id = ?2",
+            user,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE task_items SET done =
+                 (SELECT v.done FROM etapes_vues v WHERE v.id = task_items.id AND v.lecteur = ?1)
+              WHERE task_id = ?2",
+            user,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM coches WHERE task_id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!(
+            "DELETE FROM coches_etapes WHERE item_id IN (SELECT id FROM task_items WHERE task_id = ?)",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query!("UPDATE tasks SET space_id = ? WHERE id = ?", vers, id)
+        .execute(&mut *tx)
+        .await?;
+    if a_chacun(&mut *tx, id).await? {
+        // Elle y entre : son état devient sa coche, les autres partent de zéro.
+        sqlx::query!(
+            "INSERT INTO coches (task_id, user_id, etat, done_at)
+             SELECT id, ?1, CASE WHEN done THEN 'done' ELSE 'doing' END, done_at
+               FROM tasks WHERE id = ?2 AND (done OR doing)",
+            user,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "INSERT INTO coches_etapes (item_id, user_id, done)
+             SELECT id, ?1, 1 FROM task_items WHERE task_id = ?2 AND done",
+            user,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE tasks SET done = 0, doing = 0, done_at = NULL WHERE id = ?",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("UPDATE task_items SET done = 0 WHERE task_id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Coche une sous-tâche, ou l'inverse sans précision (`None`). La tâche a déjà
+/// été lue par ce compte. Rend `false` si la sous-tâche n'existe pas.
+pub(crate) async fn cocher_etape(
+    db: &SqlitePool,
+    user: i64,
+    id: i64,
+    item: i64,
+    done: Option<bool>,
+) -> sqlx::Result<bool> {
+    let changed = if a_chacun(db, id).await? {
+        sqlx::query!(
+            "INSERT INTO coches_etapes (item_id, user_id, done)
+             SELECT id, lecteur, COALESCE(?1, NOT done) FROM etapes_vues
+              WHERE id = ?2 AND task_id = ?3 AND lecteur = ?4
+             ON CONFLICT (item_id, user_id) DO UPDATE SET done = excluded.done",
+            done,
+            item,
+            id,
+            user
+        )
+        .execute(db)
+        .await?
+    } else {
+        sqlx::query!(
+            "UPDATE task_items SET done = COALESCE(?1, NOT done) WHERE id = ?2 AND task_id = ?3",
+            done,
+            item,
+            id
+        )
+        .execute(db)
+        .await?
+    };
+    Ok(changed.rows_affected() > 0)
 }
 
 // ------------------------------------------------------------------ Kanban
@@ -216,6 +352,8 @@ struct BoardPage {
     /// Toutes les tâches faites, pas seulement celles des 7 derniers jours.
     all_done: bool,
     all_done_href: String,
+    /// Des tâches faites plus vieilles que la colonne : le lien pour les voir.
+    plus_anciennes: bool,
     /// Cette page, filtres compris : on y revient après une action.
     here: String,
     /// Espaces où ajouter une tâche ; l'espace actif choisi.
@@ -289,12 +427,12 @@ pub async fn board(
     let scope = ctx.scope(false);
 
     let rows = sqlx::query!(
-        r#"SELECT t.id AS "id!", t.title, t.space_id, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.done_at, t.repeat,
+        r#"SELECT t.id AS "id!", t.title AS "title!", t.space_id AS "space_id!", t.done AS "done!: bool", t.doing AS "doing!: bool",
+                  t.due_date, t.due_time, t.priority AS "priority!", t.done_at AS "done_at?: i64", t.repeat,
                   (SELECT count(*) FROM task_items i WHERE i.task_id = t.id) AS "items!: i64",
-                  (SELECT count(*) FROM task_items i WHERE i.task_id = t.id AND i.done = 1) AS "items_done!: i64"
-           FROM tasks t
-           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                  (SELECT count(*) FROM etapes_vues i WHERE i.task_id = t.id AND i.lecteur = t.lecteur AND i.done = 1) AS "items_done!: i64"
+           FROM taches_vues t
+           WHERE t.lecteur = ?1
              AND (?2 IS NULL AND t.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR t.space_id = ?2)
              AND (t.done = 0 OR COALESCE(t.done_at, 0) >= ?3)
              AND (?4 = 'toutes'
@@ -312,6 +450,18 @@ pub async fn board(
     )
     .fetch_all(&state.db)
     .await?;
+
+    let plus_anciennes: bool = !all_done
+        && sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM taches_vues t
+                WHERE t.lecteur = ?1 AND t.done = 1 AND COALESCE(t.done_at, 0) < ?3
+                  AND (?2 IS NULL AND t.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR t.space_id = ?2)) AS "oui!: bool""#,
+            ctx.user.id,
+            scope,
+            done_since
+        )
+        .fetch_one(&state.db)
+        .await?;
 
     let mut columns: Vec<Column> = COLUMNS
         .iter()
@@ -410,6 +560,7 @@ pub async fn board(
         column,
         all_done,
         all_done_href,
+        plus_anciennes,
         here,
         spaces: ctx.spaces.clone(),
         space_id: ctx.active.id,
@@ -418,8 +569,14 @@ pub async fn board(
 
 #[derive(Deserialize)]
 pub struct StatusForm {
-    status: String,
+    status: Option<String>,
     next: Option<String>,
+}
+
+/// La colonne dans l'adresse : l'« Annuler » d'un message n'a pas de champ.
+#[derive(Deserialize)]
+pub struct Vers {
+    vers: Option<String>,
 }
 
 /// `POST /tasks/{id}/status` : change la colonne (le glisser, le menu
@@ -428,13 +585,43 @@ pub async fn move_to(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(Vers { vers }): Query<Vers>,
     axum::Form(form): axum::Form<StatusForm>,
 ) -> AppResult<Response> {
-    let status = parse_status(&form.status).map_err(AppError::BadRequest)?;
+    let demande = form.status.or(vers).unwrap_or_default();
+    let status = parse_status(&demande).map_err(AppError::BadRequest)?;
+    let avant = task_of(&state.db, ctx.user.id, id).await?;
     if !set_status(&state.db, ctx.user.id, id, status).await? {
         return Err(AppError::NotFound);
     }
+    if status == "done"
+        && !avant.done
+        && let Some(texte) = fait_pour_le_groupe(&ctx, &state.db, id, avant.space_id).await?
+    {
+        let retour = format!(
+            "/tasks/{id}/status?vers={}",
+            status_of(avant.done, avant.doing)
+        );
+        ctx.flash_annuler(texte, retour, local_path(form.next.as_deref()))
+            .await?;
+    }
     Ok(see_other(local_path(form.next.as_deref())))
+}
+
+/// Ce qu'on dit après une coche commune ; `None` si elle ne regarde que soi.
+pub(crate) async fn fait_pour_le_groupe(
+    ctx: &Ctx,
+    db: &SqlitePool,
+    id: i64,
+    espace: i64,
+) -> AppResult<Option<String>> {
+    match ctx.space_by_id(espace).filter(|s| s.partage()) {
+        Some(space) if !a_chacun(db, id).await? => Ok(Some(format!(
+            "Fait pour tout le groupe « {} ».",
+            space.name
+        ))),
+        _ => Ok(None),
+    }
 }
 
 #[derive(Deserialize)]
@@ -456,6 +643,9 @@ pub async fn quick_add(
     let title: String = form.title.trim().chars().take(TITLE_MAX).collect();
     let due = parse_day(&form.due_date).map_err(AppError::BadRequest)?;
     if !title.is_empty() {
+        // Sans date choisie, celle que dit le titre.
+        let due =
+            due.or_else(|| crate::commands::jour_final(&title, time::paris_date(time::now())));
         let due = due.map(|d| d.format("%Y-%m-%d").to_string());
         let now = time::now();
         sqlx::query!(
@@ -505,6 +695,8 @@ struct DetailPage {
     days: Vec<(u32, &'static str, bool)>,
     /// « Chaque mois » : le jour rangé, s'il y en a un.
     month_day: Option<u32>,
+    /// Ce que vaut la coche dans un espace partagé ; vide dans un espace à soi.
+    coche: &'static str,
     items: Vec<Item>,
     items_done: usize,
     items_max: usize,
@@ -518,10 +710,10 @@ struct DetailPage {
 pub(crate) async fn task_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<TaskRow> {
     sqlx::query_as!(
         TaskRow,
-        r#"SELECT id AS "id!", title, space_id, due_date, due_time, priority, note, repeat,
-                  done AS "done!: bool", doing AS "doing!: bool", created_at
-           FROM tasks
-           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
+        r#"SELECT id AS "id!", title AS "title!", space_id AS "space_id!", due_date, due_time,
+                  priority AS "priority!", note AS "note!", repeat,
+                  done AS "done!: bool", doing AS "doing!: bool", created_at AS "created_at!"
+           FROM taches_vues WHERE id = ? AND lecteur = ?"#,
         id,
         user
     )
@@ -544,11 +736,12 @@ pub(crate) struct TaskRow {
     created_at: i64,
 }
 
-pub async fn items_of(db: &SqlitePool, task: i64) -> sqlx::Result<Vec<Item>> {
+pub async fn items_of(db: &SqlitePool, user: i64, task: i64) -> sqlx::Result<Vec<Item>> {
     Ok(sqlx::query!(
-        r#"SELECT id AS "id!", title, done AS "done!: bool" FROM task_items
-           WHERE task_id = ? ORDER BY position, id"#,
-        task
+        r#"SELECT id AS "id!", title AS "title!", done AS "done!: bool" FROM etapes_vues
+           WHERE task_id = ? AND lecteur = ? ORDER BY position, id"#,
+        task,
+        user
     )
     .fetch_all(db)
     .await?
@@ -598,7 +791,7 @@ async fn render_detail(
     values: Values,
     refus: Option<(&'static str, String)>,
 ) -> AppResult<Response> {
-    let items = items_of(db, task.id).await?;
+    let items = items_of(db, ctx.user.id, task.id).await?;
     let gardes = verrou::aux_autres(db, ctx.user.id, Sorte::Tache, &[task.id]).await?;
     let (champ, error) = refus.unzip();
     Ok(web::html(DetailPage {
@@ -623,6 +816,13 @@ async fn render_detail(
         month_day: match task.repeat.as_deref().and_then(repeat::Rule::parse) {
             Some(repeat::Rule::Monthly(day)) => Some(day),
             _ => None,
+        },
+        coche: if a_chacun(db, task.id).await? {
+            "Ta coche ne compte que pour toi : chacun a la sienne."
+        } else if ctx.space_by_id(task.space_id).is_some_and(|s| s.partage()) {
+            "Une seule coche pour tout le groupe."
+        } else {
+            ""
         },
         items_done: items.iter().filter(|i| i.done).count(),
         items,
@@ -858,15 +1058,7 @@ pub async fn toggle_item(
     Path((id, item)): Path<(i64, i64)>,
 ) -> AppResult<Response> {
     task_of(&state.db, ctx.user.id, id).await?;
-    let changed = sqlx::query!(
-        "UPDATE task_items SET done = NOT done WHERE id = ? AND task_id = ?",
-        item,
-        id
-    )
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if changed == 0 {
+    if !cocher_etape(&state.db, ctx.user.id, id, item, None).await? {
         return Err(AppError::NotFound);
     }
     Ok(see_other(&detail_url(id)))

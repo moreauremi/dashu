@@ -15,7 +15,7 @@ pub mod layout;
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::{Datelike, NaiveDate};
 use serde::Deserialize;
@@ -607,9 +607,9 @@ pub(crate) async fn day_tasks(
     };
     Ok(sqlx::query_as!(
         DayTask,
-        r#"SELECT id AS "id!", space_id, title, done AS "done!: bool", due_date
-           FROM tasks
-           WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)
+        r#"SELECT id AS "id!", space_id AS "space_id!", title AS "title!", done AS "done!: bool", due_date
+           FROM taches_vues
+           WHERE lecteur = ?1 AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)
              AND ((done = 0 AND (due_date IS NULL OR due_date <= ?3))
                OR (done = 1 AND ?4 IS NOT NULL AND COALESCE(done_at, 0) >= ?4))
            ORDER BY done, due_date, created_at"#,
@@ -742,18 +742,13 @@ pub(crate) async fn move_task_to(
 ) -> AppResult<()> {
     let mut tx = crate::files::quota::begin(db).await?;
     verrou::retirer(&mut *tx, user_id, Sorte::Tache, id, Some(target)).await?;
-    let moved = sqlx::query!(
-        "UPDATE tasks SET space_id = ? WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-        target,
-        id,
-        user_id
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if moved == 0 {
+    if crate::tasks::done_of(&mut *tx, user_id, id)
+        .await?
+        .is_none()
+    {
         return Err(AppError::NotFound);
     }
+    crate::tasks::changer_d_espace(&mut tx, user_id, id, target).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -785,14 +780,26 @@ pub async fn toggle_task(
     Path(id): Path<i64>,
     Query(Vue { vue }): Query<Vue>,
 ) -> AppResult<Response> {
+    let tache = crate::tasks::task_of(&state.db, ctx.user.id, id).await?;
     basculer(&state.db, ctx.user.id, id).await?;
-    if vue.as_deref() == Some("jour") {
-        return jour::section_a_rendre(&state.db, &ctx).await;
+    let mut reponse = if vue.as_deref() == Some("jour") {
+        jour::section_a_rendre(&state.db, &ctx).await?
+    } else if let Some(portee) = vue.as_deref().and_then(jour::rail::Portee::lire) {
+        jour::rail::section(&state.db, &ctx, portee).await?
+    } else {
+        tasks_widget(&state.db, &ctx, None).await?
+    };
+    if !tache.done {
+        // app.js en fait un message, avec « Annuler ».
+        let texte = crate::tasks::fait_pour_le_groupe(&ctx, &state.db, id, tache.space_id)
+            .await?
+            .unwrap_or_else(|| "C'est fait.".into());
+        let texte: String = form_urlencoded::byte_serialize(texte.as_bytes()).collect();
+        if let Ok(valeur) = HeaderValue::from_str(&texte) {
+            reponse.headers_mut().insert("x-coche", valeur);
+        }
     }
-    if let Some(portee) = vue.as_deref().and_then(jour::rail::Portee::lire) {
-        return jour::rail::section(&state.db, &ctx, portee).await;
-    }
-    tasks_widget(&state.db, &ctx, None).await
+    Ok(reponse)
 }
 
 /// Coche ou décoche une tâche du compte (404 sinon). Comme sur le Kanban : une
@@ -871,8 +878,8 @@ pub async fn tasks_overview(ctx: Ctx, State(state): State<AppState>) -> AppResul
              COALESCE(SUM(done = 0 AND due_date = ?3), 0),
              COALESCE(SUM(done = 0 AND doing = 1), 0),
              COALESCE(SUM(done = 1 AND COALESCE(done_at, 0) >= ?4), 0)
-           FROM tasks
-           WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
+           FROM taches_vues
+           WHERE lecteur = ?1 AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
     )
     .bind(ctx.user.id)
     .bind(ctx.scope(false))

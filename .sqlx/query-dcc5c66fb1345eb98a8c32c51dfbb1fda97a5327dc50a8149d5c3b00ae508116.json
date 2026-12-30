@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id, t.done_at\n           FROM tasks t\n           WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "query": "SELECT t.id AS \"id!\", t.title AS \"title!\", t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority AS \"priority!\", t.note AS \"note!\", t.repeat,\n                  t.space_id AS \"space_id!\", t.done_at AS \"done_at?: i64\"\n           FROM taches_vues t\n           WHERE t.lecteur = ?1 AND (?2 IS NULL OR t.space_id = ?2)\n             AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)\n           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at\n           LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -9,19 +9,19 @@
         "type_info": "Integer"
       },
       {
-        "name": "title",
+        "name": "title!",
         "ordinal": 1,
         "type_info": "Text"
       },
       {
         "name": "done!: bool",
         "ordinal": 2,
-        "type_info": "Bool"
+        "type_info": "Null"
       },
       {
         "name": "doing!: bool",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Null"
       },
       {
         "name": "due_date",
@@ -34,12 +34,12 @@
         "type_info": "Text"
       },
       {
-        "name": "priority",
+        "name": "priority!",
         "ordinal": 6,
         "type_info": "Text"
       },
       {
-        "name": "note",
+        "name": "note!",
         "ordinal": 7,
         "type_info": "Text"
       },
@@ -49,32 +49,32 @@
         "type_info": "Text"
       },
       {
-        "name": "space_id",
+        "name": "space_id!",
         "ordinal": 9,
         "type_info": "Integer"
       },
       {
-        "name": "done_at",
+        "name": "done_at?: i64",
         "ordinal": 10,
-        "type_info": "Integer"
+        "type_info": "Null"
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 4
     },
     "nullable": [
+      true,
       false,
-      false,
-      false,
-      false,
+      null,
+      null,
       true,
       true,
       false,
       false,
       true,
       false,
-      true
+      null
     ]
   },
-  "hash": "de016dda270ce19603b3159c9c90aa94423736d3a7ecea70854c991309d74cd6"
+  "hash": "dcc5c66fb1345eb98a8c32c51dfbb1fda97a5327dc50a8149d5c3b00ae508116"
 }

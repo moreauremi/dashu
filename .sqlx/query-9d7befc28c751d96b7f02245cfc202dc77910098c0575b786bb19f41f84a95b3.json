@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", title, done AS \"done!: bool\" FROM task_items\n           WHERE task_id = ? ORDER BY position, id",
+  "query": "SELECT id AS \"id!\", title AS \"title!\", done AS \"done!: bool\" FROM etapes_vues\n           WHERE task_id = ? AND lecteur = ? ORDER BY position, id",
   "describe": {
     "columns": [
       {
@@ -9,24 +9,24 @@
         "type_info": "Integer"
       },
       {
-        "name": "title",
+        "name": "title!",
         "ordinal": 1,
         "type_info": "Text"
       },
       {
         "name": "done!: bool",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Null"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
       false,
-      false
+      null
     ]
   },
-  "hash": "74b9d1159444dda188e47e27bab8c89b07dd2b5ed67efe28bc86dc0702bd6f8e"
+  "hash": "9d7befc28c751d96b7f02245cfc202dc77910098c0575b786bb19f41f84a95b3"
 }

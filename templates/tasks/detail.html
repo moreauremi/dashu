@@ -62,6 +62,7 @@
             {% if champ == "due_time" %}{% include "_erreur_champ.html" %}{% endif %}
           </label>
         </div>
+        {% if !coche.is_empty() %}<p class="hint">{{ coche }}</p>{% endif %}
         <p class="hint">Jour et heure sont facultatifs ; une heure demande un jour.</p>
 
         {#- Les jours ne servent qu'à « Chaque semaine » : cachés sinon (CSS, :has). -#}
@@ -90,9 +91,10 @@
           <select name="space_id">
             {#- La tâche d'un autre membre reste dans son espace (src/verrou.rs). -#}
             {% for space in spaces %}{% if supprimable || space.id == space_id %}
-            <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.nom_complet() }}</option>
+            <option value="{{ space.id }}" data-vu="{{ space.vu_par() }}"{% if space.id == space_id %} selected{% endif %}>{{ space.nom_complet() }}</option>
             {% endif %}{% endfor %}
           </select>
+          <span class="hint" data-vu-par aria-live="polite">{{ shell.vu_par(space_id) }}</span>
         </label>
 
         <label class="field">

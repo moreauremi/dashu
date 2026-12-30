@@ -68,7 +68,7 @@
         </form>
         {% endif %}
         {% endif %}
-        <a class="btn" href="{{ t.ligne.moment }}" aria-label="Ouvrir : {{ t.ligne.nom }}">Ouvrir</a>
+        <a class="btn" href="{{ t.ligne.moment }}" aria-label="{% if t.ligne.cours %}Voir le cours{% else %}Détails{% endif %} : {{ t.ligne.nom }}">{% if t.ligne.cours %}Voir le cours{% else %}Détails{% endif %}</a>
     </div>
   </section>
   {% else if let Some(p) = perso %}
@@ -115,7 +115,7 @@
   <section class="dw" aria-labelledby="jour-notes-t">
     <header class="card-head">
       <h2 id="jour-notes-t">Dernières notes</h2>
-      {% if notes_outil %}<a class="card-link" href="{{ crate::notes::LISTE }}"><span>Fichiers</span></a>{% endif %}
+      {% if notes_outil %}<a class="card-link" href="{{ crate::notes::LISTE }}"><span>Toutes mes notes</span></a>{% endif %}
     </header>
     <div class="widget-body">
       <ul class="jour-notes" role="list">

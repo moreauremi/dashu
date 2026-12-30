@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM taches_vues t\n                WHERE t.lecteur = ?1 AND t.done = 1 AND COALESCE(t.done_at, 0) < ?3\n                  AND (?2 IS NULL AND t.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR t.space_id = ?2)) AS \"oui!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "oui!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "195067f876df1c146ca7f9961bd7702021911758ef0ec6a7027c72e1337defe9"
+}

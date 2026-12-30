@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.task_id AS \"task_id!\", i.id AS \"id!\", i.title AS \"title!\", i.done AS \"done!: bool\"\n           FROM etapes_vues i JOIN tasks t ON t.id = i.task_id\n           WHERE i.lecteur = ?1 AND (?2 IS NULL OR t.space_id = ?2)\n           ORDER BY i.task_id, i.position, i.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "id!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title!",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "done!: bool",
+        "ordinal": 3,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "dd0153fb741e0975700a3bcdd34924983f27a500a36441b34e0569aea4fa83b1"
+}

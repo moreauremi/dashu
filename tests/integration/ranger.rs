@@ -304,7 +304,7 @@ async fn on_sait_toujours_dans_quel_espace_on_est() {
     ));
     // Le sélecteur nomme chaque espace, même ceux qui ne montrent que leur icône.
     for name in ["Perso", "École", "Entreprise"] {
-        assert!(notes.body.contains(&format!("title=\"{name}\"")), "{name}");
+        assert!(notes.body.contains(&format!("title=\"{name} · ")), "{name}");
         assert!(
             notes
                 .body

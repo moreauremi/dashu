@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET (done, doing, done_at) =\n                 (SELECT v.done, v.doing, v.done_at FROM taches_vues v WHERE v.id = tasks.id AND v.lecteur = ?1)\n              WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e88a6a06ee80ef0dbfa9170f0d69055330f1f1ad0be5a3f8afe563283de770d9"
+}

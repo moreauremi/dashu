@@ -44,14 +44,6 @@
 
 <div class="settings">
   {% if section == "compte" %}
-  {% if shell.signalement %}
-  <section class="card" id="signalements" aria-labelledby="s-signalements">
-    <header class="card-head"><h2 id="s-signalements">Signalements et blocages</h2></header>
-    <div class="card-body">
-      <a class="btn" href="/settings/signalements">Voir mes signalements et les personnes bloquées</a>
-    </div>
-  </section>
-  {% endif %}
   <section class="card" id="profil" aria-labelledby="s-profile">
     <header class="card-head"><h2 id="s-profile">Profil</h2></header>
     <div class="card-body">
@@ -94,7 +86,7 @@
           <input type="text" name="username" value="{% if let Some(nom) = username %}@{{ nom }}{% endif %}" minlength="3" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@ton.nom" aria-describedby="username-hint">
           <span id="username-hint" class="hint">{{ crate::noms::AIDE }} Les personnes qui t'invitent dans un espace te trouvent avec. Tu peux en changer une fois tous les 30 jours.</span>
         </label>
-        <div><button class="btn btn-primary" type="submit">Enregistrer le nom</button></div>
+        <div><button class="btn btn-primary" type="submit">Enregistrer le @nom</button></div>
       </form>
       {% if username.is_some() %}
       <form method="post" action="/settings/profil/trouvable" class="stack">
@@ -250,6 +242,14 @@
       <p class="hint">Les sessions ouvertes sur le site, et l'app iPhone (« App Survol »). « Tous les autres » coupe aussi une session ancienne qui ne serait pas dans la liste. Changer ton mot de passe déconnecte les autres appareils. Les jetons et le connecteur Claude se gèrent dans Connexions.</p>
     </div>
   </section>
+  {% if shell.signalement %}
+  <section class="card" id="signalements" aria-labelledby="s-signalements">
+    <header class="card-head"><h2 id="s-signalements">Signalements et blocages</h2></header>
+    <div class="card-body">
+      <a class="btn" href="/settings/signalements">Voir mes signalements et les personnes bloquées</a>
+    </div>
+  </section>
+  {% endif %}
   {% endif %}
 
   {% if section == "apparence" %}
@@ -566,6 +566,41 @@
 
   {% if section == "agenda" %}
   {#- Affichage de l'agenda et des tâches (src/settings/agenda.rs). -#}
+  <section class="card" id="agendas" aria-labelledby="s-calendars">
+    <header class="card-head"><h2 id="s-calendars">Ton emploi du temps</h2></header>
+    <div class="card-body">
+      {% if sources.is_empty() %}
+      <p class="hint">Aucun agenda pour l'instant. Colle le lien d'un agenda : on te montre où le trouver.</p>
+      {% else %}
+      <ul class="sources" role="list">
+        {% for source in sources %}
+        <li class="source">
+          <div class="source-main">
+            <strong>{{ source.name }}</strong>
+            <span class="pal-space" data-accent="{{ source.space_color }}"><span class="dot" aria-hidden="true"></span>{{ source.space_name }}</span>
+            {% if source.partagee %}<span class="space-tag">partagé avec le groupe</span>{% endif %}
+          </div>
+          {#- L'URL complète contient un jeton d'accès : seul le domaine est affiché. -#}
+          <code class="source-url">{{ source.masked_url }}</code>
+          {% if let Some(error) = source.error %}
+          <span class="with-icon status-warn">{{ crate::assets::icon("alert")|safe }}{{ error }}</span>
+          {% else %}
+          <span class="muted">{{ source.status }}</span>
+          {% endif %}
+          <form method="post" action="/settings/calendars/{{ source.id }}/delete" hx-confirm="Supprimer l'agenda « {{ source.name }} » et ses événements ?{% if source.partagee %} Ils disparaissent chez tout le groupe.{% endif %}">
+            <a class="icon-btn" href="/calendar/sources/{{ source.id }}" aria-label="Modifier l'agenda {{ source.name }}">{{ crate::assets::icon("pencil")|safe }}</a>
+            <button class="icon-btn icon-btn-danger" type="submit" aria-label="Supprimer l'agenda {{ source.name }}">{{ crate::assets::icon("trash")|safe }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      <div><a class="btn btn-primary" href="/calendar/ajouter">Ajouter un agenda</a></div>
+      <p class="hint">Survol relit tes agendas toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
+    </div>
+  </section>
+
   <section class="card" id="affichage-agenda" aria-labelledby="s-agenda-display">
     <header class="card-head"><h2 id="s-agenda-display">Affichage</h2></header>
     <div class="card-body">
@@ -611,40 +646,6 @@
     </div>
   </section>
 
-  <section class="card" id="agendas" aria-labelledby="s-calendars">
-    <header class="card-head"><h2 id="s-calendars">Agendas reçus par lien</h2></header>
-    <div class="card-body">
-      {% if sources.is_empty() %}
-      <p class="hint">Aucun agenda pour l'instant. Colle le lien d'un agenda : on te montre où le trouver.</p>
-      {% else %}
-      <ul class="sources" role="list">
-        {% for source in sources %}
-        <li class="source">
-          <div class="source-main">
-            <strong>{{ source.name }}</strong>
-            <span class="pal-space" data-accent="{{ source.space_color }}"><span class="dot" aria-hidden="true"></span>{{ source.space_name }}</span>
-            {% if source.partagee %}<span class="space-tag">partagé avec le groupe</span>{% endif %}
-          </div>
-          {#- L'URL complète contient un jeton d'accès : seul le domaine est affiché. -#}
-          <code class="source-url">{{ source.masked_url }}</code>
-          {% if let Some(error) = source.error %}
-          <span class="with-icon status-warn">{{ crate::assets::icon("alert")|safe }}{{ error }}</span>
-          {% else %}
-          <span class="muted">{{ source.status }}</span>
-          {% endif %}
-          <form method="post" action="/settings/calendars/{{ source.id }}/delete" hx-confirm="Supprimer l'agenda « {{ source.name }} » et ses événements ?{% if source.partagee %} Ils disparaissent chez tout le groupe.{% endif %}">
-            <a class="icon-btn" href="/calendar/sources/{{ source.id }}" aria-label="Modifier l'agenda {{ source.name }}">{{ crate::assets::icon("pencil")|safe }}</a>
-            <button class="icon-btn icon-btn-danger" type="submit" aria-label="Supprimer l'agenda {{ source.name }}">{{ crate::assets::icon("trash")|safe }}</button>
-          </form>
-        </li>
-        {% endfor %}
-      </ul>
-      {% endif %}
-
-      <div><a class="btn btn-primary" href="/calendar/ajouter">Ajouter un agenda</a></div>
-      <p class="hint">Survol relit tes agendas toutes les heures. Le lien est un secret : il n'est jamais réaffiché.</p>
-    </div>
-  </section>
 
   {#- Google Agenda : les événements créés dans dashu y sont copiés (un seul
       sens). Seulement si Google est configuré sur ce serveur. -#}

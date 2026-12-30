@@ -7,6 +7,9 @@
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <h2 class="setup-step">{{ titre }}</h2>
     <p class="alert" role="status">{{ message }}</p>
+    {% if changer %}
+    <a class="btn btn-block" href="?">Changer d'adresse</a>
+    {% endif %}
     {% if connexion %}
     <a class="btn btn-primary btn-block" href="/login">Se connecter</a>
     {% endif %}
