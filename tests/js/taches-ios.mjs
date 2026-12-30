@@ -213,7 +213,19 @@ try {
   assert.equal(await visible(p, ".space-actions"), false, "boutons du bureau cachés");
   const petitsDetail = await p.locator(".task-detail input:not([type=hidden]):not([type=checkbox]), .task-detail select, .task-detail textarea").evaluateAll((l) => l.filter((e) => e.offsetParent).map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((x) => x < 16));
   assert.deepEqual(petitsDetail, [], "champs de la tâche à 16 px au moins");
-  await p.fill("#tache-form input[name=title]", "Appeler la banque demain");
+  // Un titre long se lit en entier dans la tâche ouverte, et s'arrête à trois lignes dans la liste.
+  const titre = p.locator("#tache-form [name=title]");
+  const uneLigne = await titre.evaluate((e) => e.offsetHeight);
+  await titre.fill("Appeler la banque ".repeat(5) + "\n" + "Appeler la banque ".repeat(5));
+  assert.ok(await titre.evaluate((e, h) => e.offsetHeight > 2 * h && e.scrollHeight <= e.clientHeight + 1, uneLigne), "le titre long est entier");
+  await envoye(p, /\/tasks\/\d+$/, () => titre.press("Enter"));
+  assert.ok(JSON.stringify(await s.api("GET", "/tasks")).includes("Appeler la banque  Appeler"), "un titre collé sur deux lignes n'en a qu'une");
+  await p.goto(`${s.base}/e/perso/tasks`);
+  const longue = p.locator(".board-card-title:has-text('Appeler la banque') >> visible=true").first();
+  assert.ok(await longue.evaluate((e) => Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight))) === 3, "trois lignes au plus dans la liste");
+  await longue.tap();
+  await p.waitForSelector(".task-detail");
+  await p.fill("#tache-form [name=title]", "Appeler la banque demain");
   await envoye(p, /\/tasks\/\d+$/, () => p.tap(".mnav-r button[form=tache-form]"));
   const tout = await s.api("GET", "/tasks");
   assert.ok(JSON.stringify(tout).includes("Appeler la banque demain"), "Enregistrer enregistre le titre");

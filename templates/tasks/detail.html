@@ -30,7 +30,7 @@
       <form id="tache-form" class="stack" method="post" action="/tasks/{{ id }}">
         <label class="field">
           <span class="field-label">Titre</span>
-          <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off"{% if champ == "title" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+          <textarea class="task-titre" rows="1" name="title" maxlength="200" required autocomplete="off" enterkeyhint="done"{% if champ == "title" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>{{ title }}</textarea>
           {% if champ == "title" %}{% include "_erreur_champ.html" %}{% endif %}
         </label>
 

@@ -705,7 +705,9 @@ type Saisie = (String, Option<String>, Option<String>);
 
 /// Une saisie à enregistrer ; sinon le champ en cause et le message.
 fn check(form: &SaveForm) -> Result<Saisie, (&'static str, String)> {
-    let title: String = form.title.trim().chars().take(TITLE_MAX).collect();
+    // Un texte collé sur plusieurs lignes : le titre n'en a qu'une.
+    let title = form.title.trim().lines().collect::<Vec<_>>().join(" ");
+    let title: String = title.chars().take(TITLE_MAX).collect();
     if title.is_empty() {
         return Err(("title", "Donne un titre à la tâche.".into()));
     }

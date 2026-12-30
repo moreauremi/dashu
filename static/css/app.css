@@ -5654,8 +5654,22 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 /* Titre barré : un trait qui se dessine de gauche à droite, ligne par ligne
    (box-decoration-break), au lieu d'un line-through posé d'un coup. */
+/* Le titre d'une tâche ouverte, en entier : le champ prend les lignes qu'il lui faut. */
+.task-titre {
+  field-sizing: content;
+  width: 100%;
+  min-height: var(--control);
+  resize: none;
+}
+
 .task-title,
 .board-card-title {
+  /* Un titre très long s'arrête à trois lignes ; la tâche ouverte le montre en entier. */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   transition: color 240ms var(--ease);
 }
 

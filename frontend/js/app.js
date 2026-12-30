@@ -89,6 +89,12 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   }
   setInterval(veiller, 60_000);
   document.addEventListener("visibilitychange", () => document.hidden || veiller());
+  // Le titre d'une tâche ouverte s'affiche en entier, sur plusieurs lignes ; Entrée enregistre, comme dans un champ d'une ligne.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || !event.target.matches?.(".task-titre")) return;
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  });
   // Une page restée ouverte revient à l'écran un autre jour : c'est une visite (`appareils::retour`). Le jour
   // est UTC, comme en base ; un envoi raté se retente au retour suivant.
   const jourUtc = () => Math.floor(Date.now() / 86400_000);

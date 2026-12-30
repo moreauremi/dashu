@@ -301,7 +301,7 @@ async fn le_detail_enregistre_tout() {
 
     let page = alice.get(&url).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("value=\"Dossier d&#39;inscription\""));
+    assert!(page.body.contains(">Dossier d&#39;inscription</textarea>"));
     assert!(page.body.contains("<option value=\"normal\" selected>"));
 
     let entreprise_id = entreprise.to_string();
@@ -310,7 +310,7 @@ async fn le_detail_enregistre_tout() {
         .post(
             &url,
             &[
-                ("title", "Dossier d'inscription complet"),
+                ("title", "Dossier d'inscription\r\ncomplet"),
                 ("space_id", &entreprise_id),
                 ("due_date", &date),
                 ("due_time", "9:30"),
@@ -323,6 +323,11 @@ async fn le_detail_enregistre_tout() {
     assert_eq!(saved.status, StatusCode::SEE_OTHER);
     let page = alice.follow(saved).await;
     assert!(page.body.contains("Tâche enregistrée"));
+    // Collé sur deux lignes, le titre n'en a qu'une.
+    assert!(
+        page.body
+            .contains(">Dossier d&#39;inscription complet</textarea>")
+    );
     let (done, doing, priority, at, note) = task_row(&app, id).await;
     assert!(!done && doing);
     assert_eq!(priority, "high");
@@ -358,7 +363,7 @@ async fn le_detail_enregistre_tout() {
     let jour = between(&refused.body, " name=\"due_date\"", "</label>").unwrap();
     assert!(jour.contains("aria-invalid=\"true\"") && jour.contains("Une heure demande un jour"));
     assert!(refused.body.contains("Ma note tapée"));
-    assert!(refused.body.contains("value=\"Nouveau titre\""));
+    assert!(refused.body.contains(">Nouveau titre</textarea>"));
     assert_eq!(task_row(&app, id).await.2, "high", "rien n'a changé");
 
     // Une valeur inconnue (formulaire trafiqué) : 400.
