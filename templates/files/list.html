@@ -320,6 +320,9 @@
   <div class="sheet-group">
     {#- Le focus va au titre : sur la liste qui suit, l'iPhone la déplierait tout seul. -#}
     <p class="sheet-head"><b id="sheet-fichiers-t" tabindex="-1" autofocus>Ajouter</b>{% if upload_folder.is_some() || !envoi %}Dans {{ place }}{% endif %}{% if envoi %}{% if upload_folder.is_some() %} · {% endif %}{{ max_size }} au plus par fichier{% endif %}</p>
+    {% if let Some(action) = new_note %}
+    <form method="post" action="{{ action }}" data-note-rapide><button class="ios-row has-icon" type="submit" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Note rapide</span></span></button></form>
+    {% endif %}
     {% if envoi && upload_folder.is_none() %}
     <label class="ios-row"><span class="ios-n">Ranger dans</span>
       <select data-upload-select autocomplete="off">
@@ -328,9 +331,6 @@
         {%- endfor %}
       </select>
     </label>
-    {% endif %}
-    {% if let Some(action) = new_note %}
-    <form method="post" action="{{ action }}" data-note-rapide><button class="ios-row has-icon" type="submit" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Note rapide</span></span></button></form>
     {% endif %}
     {% if envoi %}
     <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Ajouter des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>

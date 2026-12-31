@@ -33,7 +33,7 @@ try {
 
   // ---- En-tête, segmenté, sections
   assert.equal(await p.locator(".mnav-t h1").innerText(), "Tâches");
-  assert.match(await p.locator(".mnav-t span").innerText(), /^7 à faire$/);
+  assert.equal(await p.locator(".mnav-t span").count(), 0, "le compte est dit une seule fois, dans l'onglet");
   assert.equal(await visible(p, ".page-head"), false, "l'en-tête du bureau est caché");
   assert.deepEqual(await p.locator(".board-tabs a").allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, " ").trim())), ["À faire 7", "En cours 2", "Fait 2"]);
   const sections = (statut) => p.locator(`.board-col[data-status=${statut}] .board-cards`).evaluate((ul) => {

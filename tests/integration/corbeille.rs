@@ -139,7 +139,7 @@ async fn une_note_supprimee_disparait_de_partout_puis_revient_a_sa_place() {
     assert!(trash.body.contains("École"));
     assert!(
         trash.body.contains("s&#39;efface dans 30 jours")
-            || trash.body.contains("effacé dans 29 jours")
+            || trash.body.contains("s&#39;efface dans 29 jours")
     );
     let settings = alice.get("/settings/donnees").await;
     assert!(settings.body.contains("Ouvrir la corbeille (1 élément)"));

@@ -184,7 +184,7 @@ try {
   const noms = await p.locator("#jour .jour-tete h2, #jour .jour-cours .jour-lien").evaluateAll((l) => l.map((e) => e.textContent.trim()));
   assert.deepEqual([...noms].sort(), [long, "Bloc 2", "Oral blanc"].sort(), "chaque chose une seule fois");
   const suite = await p.locator(".jour-ligne").first().boundingBox();
-  assert.ok(suite.height >= 44 && suite.height <= 60, `deux lignes de texte : ${suite.height}`);
+  assert.ok(suite.height >= 44 && suite.height <= 80, `trois lignes de texte au plus, le lieu entier : ${suite.height}`);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "un nom long ne déborde pas");
   const pli = p.locator(".jour-finis > summary");
   assert.equal((await pli.innerText()).trim(), "1 événement terminé");
