@@ -40,7 +40,7 @@
     <fieldset>
       <legend class="sr-only">Son à enregistrer</legend>
       <label class="re-choix"><input type="checkbox" id="micro" checked><span class="re-coche">{{ crate::assets::icon("check")|safe }}</span>{{ crate::assets::icon("mic")|safe }}Mon micro</label>
-      <label class="re-choix" id="choix-onglet" hidden><input type="checkbox" id="onglet"><span class="re-coche">{{ crate::assets::icon("check")|safe }}</span>{{ crate::assets::icon("monitor")|safe }}Un onglet : Teams, Meet…</label>
+      <label class="re-choix" id="choix-onglet" hidden><input type="checkbox" id="onglet"><span class="re-coche">{{ crate::assets::icon("check")|safe }}</span>{{ crate::assets::icon("monitor")|safe }}Un onglet&nbsp;: Teams, Meet…</label>
     </fieldset>
     <ul class="re-aide re-conseils" id="aide-onglet" hidden>
       <li>Le navigateur te fera choisir l'onglet : coche « Partager aussi l'audio de l'onglet ».</li>
@@ -55,7 +55,7 @@
   <section id="note" hidden aria-label="Résultat">
     <p class="re-aide"><span id="bilan"></span> Audio effacé. Texte fait par une IA : relis-le avant de t'en servir.</p>
     <section class="re-etape" id="qui" aria-labelledby="qui-t" hidden>
-      <h2 id="qui-t">Qui parle ?</h2>
+      <h2 id="qui-t">Qui parle&nbsp;?</h2>
       <div id="noms"></div>
     </section>
     {% if !shell.lecture_seule %}
@@ -94,7 +94,7 @@
 
 <dialog id="prevenir" class="re-dialogue" aria-labelledby="pt">
   <h2 id="pt">Préviens tout le monde avant d'enregistrer.</h2>
-  <p>Dis par exemple :</p>
+  <p>Dis par exemple&nbsp;:</p>
   <blockquote>« J'enregistre pour prendre des notes. L'audio sera effacé, je garde le texte, et une IA peut le résumer. Quelqu'un est contre&nbsp;?&nbsp;»</blockquote>
   <p>Si une personne refuse, n'enregistre pas. En entreprise, demande d'abord à ton responsable. En cours, demande à l'enseignant.</p>
   <p>Enregistrer quelqu'un en cachette peut être un délit.</p>

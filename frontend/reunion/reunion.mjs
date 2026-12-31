@@ -161,17 +161,17 @@ function demander(titre, texte, oui, danger = false) {
   return new Promise(ok => { d.onclose = () => ok(d.returnValue === 'oui'); });
 }
 $('effacer').onclick = async () => {
-  if (!await demander('Arrêter et tout effacer ?', 'L’enregistrement s’arrête. Rien n’est gardé : ni le son, ni le texte.', 'Tout effacer', true)) return;
+  if (!await demander('Arrêter et tout effacer\u00a0?', 'L’enregistrement s’arrête. Rien n’est gardé : ni le son, ni le texte.', 'Tout effacer', true)) return;
   if (!['rec', 'pause'].includes(corps.dataset.etat)) return; // la réunion s'est terminée seule pendant la question
   fermer(); texte.postMessage({ type: 'effacer' }); if (avecVoix) voix.postMessage({ type: 'effacer' });
   remettre();
 };
 function remettre() {
   oublier(); mots = []; moments = []; niveaux = []; paquet = []; taille = recu = 0; resultat = null;
-  for (const id of ['texte', 'noms', 'moments', 'resume']) $(id).replaceChildren();
+  for (const id of ['texte', 'noms', 'moments', 'resume']) $(id)?.replaceChildren(); // en lecture seule, pas de résumé
   $('temps').textContent = '00:00'; $('pause').textContent = 'Pause'; etat('accueil', pret ? INVITE : 'Préparation…');
 }
-$('nouvelle').onclick = async () => { if (await demander('Commencer une nouvelle réunion ?', 'Le texte affiché ici sera effacé.', 'Effacer et recommencer', true)) remettre(); };
+$('nouvelle').onclick = async () => { if (await demander('Commencer une nouvelle réunion\u00a0?', 'Le texte affiché ici sera effacé.', 'Effacer et recommencer', true)) remettre(); };
 addEventListener('beforeunload', e => { if (['rec', 'pause', 'calcul'].includes(corps.dataset.etat)) e.preventDefault(); });
 
 async function terminer() {
@@ -205,6 +205,7 @@ function montrer(tours, noms, phrase, erreur, resume) {
 }
 // Le HTML vient du serveur, déjà nettoyé comme celui d'une note reçue.
 function montrerResume() {
+  if (!$('resume')) return;
   $('resume').innerHTML = resultat.resume?.html || ''; $('resume').hidden = !resultat.resume;
   if ($('resumer')) $('resumer').textContent = resultat.resume ? 'Refaire le résumé' : 'Résumer la réunion';
 }
@@ -237,7 +238,7 @@ if ($('ranger')) {
   };
 }
 if ($('resumer')) $('resumer').onclick = async () => {
-    if (!await demander('Envoyer le texte à l’IA ?', 'Le texte de la réunion part à l’IA d’Anthropic (Claude) pour être résumé. Le son n’est jamais envoyé. Les participants doivent être au courant.', 'Envoyer et résumer')) return;
+    if (!await demander('Envoyer le texte à l’IA\u00a0?', 'Le texte de la réunion part à l’IA d’Anthropic (Claude) pour être résumé. Le son n’est jamais envoyé. Les participants doivent être au courant.', 'Envoyer et résumer')) return;
   const reunion = resultat, boutons = [$('resumer'), $('creer'), $('nouvelle')], dire = (phrase, erreur = false) => { $('etat-resume').textContent = phrase; $('etat-resume').classList.toggle('re-erreur', erreur); };
   boutons.forEach(b => { b.disabled = true; }); dire('Je résume… Cela peut prendre une minute.'); $('resume').hidden = true; $('attente-resume').hidden = false;
   try {
