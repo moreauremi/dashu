@@ -57,7 +57,7 @@
         <div class="plan-corps">
           <ul class="puces"><li>Notes, tâches, agenda et emploi du temps</li><li>2 Go pour tes cours et tes fichiers</li></ul>
           <p class="manque-titre">Avec Premium et Ultra</p>
-          <ul class="puces manque"><li><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+          <ul class="puces manque"><li><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li><s>Réunion : transcription et résumé</s><span class="sr-only"> (non inclus)</span></li><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
         </div>
         <p><a href="ecoles">Voir la page Écoles</a></p>
         <button type="button" class="gros" disabled aria-disabled="true">Bientôt disponible</button>
@@ -68,7 +68,7 @@
         <p class="plan-acces">Abonnement personnel</p>
         <div class="plan-corps">
           <p class="herite">Tout Basic, et en plus :</p>
-          <ul class="puces"><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li></ul>
+          <ul class="puces"><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li><li>Réunion, en préparation : tu enregistres, Survol écrit qui a dit quoi, puis une IA résume si tu le demandes</li></ul>
           <p class="manque-titre">Avec Ultra</p>
           <ul class="puces manque"><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
         </div>
@@ -111,6 +111,10 @@
           <tr><th scope="row">Mémoire RAG (vectorielle + plein texte)</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
         </tbody>
         <tbody>
+          <tr><th colspan="4" scope="rowgroup" class="groupe">Pour tes réunions</th></tr>
+          <tr><th scope="row">Réunion : transcription et résumé (en préparation)</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+        </tbody>
+        <tbody>
           <tr><th colspan="4" scope="rowgroup" class="groupe">En avance</th></tr>
           <tr><th scope="row">Modules en avant-première</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
         </tbody>
@@ -127,7 +131,8 @@
     <div>
       <div class="faq">
         <details><summary>Quand puis-je m'abonner ?</summary><p>Bientôt. Aujourd'hui rien n'est à acheter et aucun paiement n'est demandé. Les prix seront affichés ici avant l'ouverture.</p></details>
-        <details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas.</p></details>
+        <details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas. Réunion n'en aura pas besoin.</p></details>
+        <details><summary>Comment marchera Réunion ?</summary><p>Tu préviens les participants, puis tu enregistres avec ton micro ou, dans Chrome et Edge sur ordinateur, le son d'un onglet (Teams, Meet). La transcription et la séparation des voix se font sur ton appareil : le son n'est ni envoyé ni gardé. Si tu demandes un résumé, le texte part à l'IA d'Anthropic. Le nombre de résumés sera limité et affiché ici avant l'ouverture. Réunion est encore à l'essai.</p></details>
         <details><summary>Mon école paie-t-elle Premium ou Ultra ?</summary><p>Non. Basic est offert avec ton école, ou sur invitation. Premium et Ultra sont des abonnements personnels, que tu choisis toi-même.</p></details>
         <details><summary>C'est quoi, la mémoire RAG ?</summary><p>Une base de notes que ton Claude lit et complète par MCP. Chaque note est découpée en morceaux et transformée en vecteurs (modèle multilingual-e5-small, calculé sur le serveur de Survol, sans service extérieur). Claude la consulte par recherche hybride : par le sens (vecteurs) et par les mots exacts (plein texte), les deux résultats étant fusionnés. Concrètement, ce que tu lui expliques une fois (ta formation, ton alternance, tes projets), il le retrouve dans les conversations suivantes, et tu peux relire ces notes à tout moment.</p></details>
         <details><summary>Que se passera-t-il si j'arrête ?</summary><p>Tu reviendras en Basic, et rien ne sera supprimé. Tu pourras exporter tes données à tout moment.</p></details>
