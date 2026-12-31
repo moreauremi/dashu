@@ -45,12 +45,12 @@
       <div class="event-times">
         <label class="field">
           <span class="field-label">Début</span>
-          <input type="time" name="start" value="{{ start }}" step="300"{% if champ == "start" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+          <input type="time" name="start" value="{{ start }}"{% if champ == "start" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
           {% if champ == "start" %}{% include "_erreur_champ.html" %}{% endif %}
         </label>
         <label class="field">
           <span class="field-label">Fin</span>
-          <input type="time" name="end" value="{{ end }}" step="300"{% if champ == "end" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+          <input type="time" name="end" value="{{ end }}"{% if champ == "end" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
           {% if champ == "end" %}{% include "_erreur_champ.html" %}{% endif %}
         </label>
       </div>

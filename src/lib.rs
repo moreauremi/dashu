@@ -957,7 +957,11 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Événements créés dans dashu, copiés dans Google Agenda si relié.
         .route("/calendar/events/new", get(calendar::events::new_page))
-        .route("/calendar/events", post(calendar::events::create))
+        .route(
+            "/calendar/events",
+            // Recharger la page après une erreur du formulaire : un formulaire neuf, pas une erreur 405.
+            get(|| async { web::see_other("/calendar/events/new") }).post(calendar::events::create),
+        )
         .route(
             "/calendar/events/{id}",
             get(calendar::events::edit_page).post(calendar::events::update),

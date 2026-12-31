@@ -58,7 +58,7 @@
           </label>
           <label class="field">
             <span class="field-label">Heure</span>
-            <input type="time" name="due_time" value="{{ due_time }}" step="300"{% if champ == "due_time" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+            <input type="time" name="due_time" value="{{ due_time }}"{% if champ == "due_time" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
             {% if champ == "due_time" %}{% include "_erreur_champ.html" %}{% endif %}
           </label>
         </div>

@@ -58,6 +58,36 @@ try {
   // Une seule tâche par ajout, malgré les deux validations.
   const tasks = await s.api("GET", "/tasks");
   assert.equal(tasks.filter((t) => t.title === "Apporter-la-maquette-1280").length, 1);
+
+  // Deux fois Entrée, ou un double clic : un seul envoi. Recharger après une erreur : le formulaire, pas une erreur.
+  const ctx = await s.nav.newContext({ viewport: { width: 1280, height: 844 }, storageState: s.etat, serviceWorkers: "block" });
+  const p = await ctx.newPage();
+  await p.route("**/*", async (r) => { if (r.request().method() === "POST") await new Promise((f) => setTimeout(f, 300)); await r.continue(); });
+  await p.goto(`${s.base}/e/ecole/tasks`, { waitUntil: "load" });
+  await p.locator(".board-add [name=title]").evaluate((champ) => {
+    champ.value = "Une seule fois";
+    champ.form.requestSubmit();
+    champ.form.requestSubmit();
+  });
+  await p.waitForTimeout(1500);
+  assert.equal((await s.api("GET", "/tasks")).filter((t) => t.title === "Une seule fois").length, 1, "deux fois Entrée : une tâche");
+  await p.goto(`${s.base}/calendar/events/new`, { waitUntil: "load" });
+  await p.fill("#evenement-form [name=title]", "Fin avant le début");
+  await p.fill("#evenement-form [name=start]", "15:02");
+  await p.fill("#evenement-form [name=end]", "14:00");
+  const envoyer = p.locator("#evenement-form button[type=submit]").locator("visible=true").first();
+  await envoyer.click();
+  await p.waitForSelector("#erreur-champ");
+  assert.equal((await p.reload()).status(), 200, "recharger après une erreur");
+  await p.fill("#evenement-form [name=title]", "Double clic");
+  await p.fill("#evenement-form [name=start]", "15:02");
+  await p.fill("#evenement-form [name=end]", "16:07");
+  await envoyer.dblclick();
+  await p.waitForURL(/view=week/);
+  await p.waitForTimeout(800);
+  await p.goto(`${s.base}/e/ecole/calendar?view=day`, { waitUntil: "load" });
+  assert.equal(await p.locator("article.ev", { hasText: "Double clic" }).count(), 1, "double clic : un événement");
+  await ctx.close();
   console.log("formulaires : ok");
 } finally {
   await s.arreter();

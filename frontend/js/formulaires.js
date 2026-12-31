@@ -19,6 +19,23 @@
     retenu = { form: event.target, bouton: event.submitter };
   });
 
+  // Deux fois Entrée, ou un double clic : le même contenu déjà en route par htmx ne repart pas. Un autre contenu passe.
+  const enRoute = new WeakMap();
+  let valide = null;
+  addEventListener("submit", (event) => {
+    const form = event.target;
+    const contenu = new URLSearchParams(new FormData(form, event.submitter)).toString();
+    if (enRoute.get(form) === contenu) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else valide = { form, contenu };
+  }, true);
+  addEventListener("htmx:beforeSend", ({ detail }) => {
+    if (valide?.form === detail.elt) enRoute.set(valide.form, valide.contenu);
+    valide = null;
+  });
+  addEventListener("htmx:afterRequest", ({ detail }) => enRoute.delete(detail.elt));
+
   // « Afficher le mot de passe » : les champs du même formulaire, le temps qu'elle est cochée.
   addEventListener("change", ({ target }) => {
     if (!target.matches?.("[data-voir]")) return;
