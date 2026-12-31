@@ -1,7 +1,7 @@
 // Réunion (frontend/reunion) : des mots et des tours de parole au texte de la note. Sans navigateur ni modèle :
 //   node tests/js/reunion.mjs
 import assert from "node:assert/strict";
-import { fusionner, heure, markdown } from "../../frontend/reunion/fusion.mjs";
+import { extraits, fusionner, heure, markdown } from "../../frontend/reunion/fusion.mjs";
 import { choisir } from "../../frontend/reunion/voix.mjs";
 
 const mot = (text, start, end) => ({ text, start, end });
@@ -14,6 +14,14 @@ assert.equal(fusionner([mot("a", 1.5, 1.8), mot("b", 2.1, 2.3), mot("c", 1.7, 1.
 // Sans voix : personne n'est nommé, une longue pause coupe le paragraphe.
 assert.deepEqual(fusionner([mot("un", 0, 1), mot("deux", 9, 10)], []).tours.map((t) => t.personne), [0, 0]);
 assert.equal(heure(3725), "1:02:05");
+
+// Pour nommer une voix : sa première vraie phrase, coupée à un mot ; sinon sa plus longue prise de parole.
+const long = "Je propose de commencer par le calendrier puis de passer au budget et enfin à la répartition des tâches de chacun.";
+const dits = [{ personne: 1, debut: 0, texte: "Oui." }, { personne: 2, debut: 3, texte: "Bon, d'accord." }, { personne: 1, debut: 5, texte: long }, { personne: 2, debut: 9, texte: "Non." }];
+const [un, deux] = extraits(dits, 2);
+assert.equal(un.debut, 5);
+assert.ok(un.texte.length <= 91 && un.texte.endsWith("…") && long.startsWith(un.texte.slice(0, -1)) && long[un.texte.length - 1] === " ", un.texte);
+assert.deepEqual(deux, { debut: 3, texte: "Bon, d'accord." });
 
 // Rien de ce qui est dit ne devient un lien ni une mise en forme de la note.
 const md = markdown({ duree: 65, moments: [12], tours: [{ personne: 1, debut: 0, texte: "[[Note]] <b> *gras*" }], nom: () => "Léa_B" });

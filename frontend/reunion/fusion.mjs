@@ -20,6 +20,12 @@ export function fusionner(mots, tours) {
   }
   return { personnes: voix.size, tours: r.map(({ cle, ...t }) => t) };
 }
+// Pour reconnaître une voix avant de la nommer : sa première vraie phrase (cinq mots au moins), sinon sa plus longue.
+export const extraits = (tours, personnes) => Array.from({ length: personnes }, (_, i) => {
+  const siens = tours.filter(t => t.personne === i + 1), mots = t => t.texte.split(' ').length;
+  const t = siens.find(t => mots(t) >= 5) || siens.reduce((a, b) => (mots(b) > mots(a) ? b : a));
+  return { debut: t.debut, texte: t.texte.length > 90 ? t.texte.slice(0, 90).replace(/\s+\S*$/, '') + '…' : t.texte };
+});
 export const heure = s => { const n = Math.floor(s), h = Math.floor(n / 3600), d = x => String(x).padStart(2, '0'); return (h ? h + ':' : '') + d(Math.floor(n / 60) % 60) + ':' + d(n % 60); };
 // Ce qu'une personne a dit, ou le nom qu'on lui donne, ne devient jamais une mise en forme ni un lien de la note.
 const brut = t => t.replace(/[\\`*_[\]<>#|~]/g, '\\$&').replace(/^(\d+)([.)])/, '$1\\$2').replace(/^([-+])/, '\\$1');
