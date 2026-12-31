@@ -98,7 +98,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `FILES_QUOTA` | non | Plafond de stockage d'un compte sans plafond à lui : `2G` par défaut (2 × 1024³ octets), ou `500M`, `1T`… Un plafond personnel se change avec `dashu-quota` sur le serveur (voir « 7. Fichiers (v2) »). |
 | `WORK_DIR` | non | Active la compression : dossier de travail partagé avec le service de conversion (`/srv/dashu/tmp` en production). Demande `FILES_DIR`. |
 | `DOWNLOADER_EMAIL` | non | Le seul compte qui a le téléchargeur de liens (page Convertir). Sans elle, l'outil n'existe pas. Posée par `dashu-telechargeur activer` (voir « Téléchargeur de liens »). Demande `FILES_DIR` et `WORK_DIR`. |
-| `ANTHROPIC_API_KEY` | non | Clé de l'API d'Anthropic, pour « Générer l'audit » dans 1Life (voir « IA de 1Life »). Tapée sur le serveur, jamais affichée ni journalisée. Sans elle, le bouton est grisé : « IA non configurée ». |
+| `ANTHROPIC_API_KEY` | non | Clé de l'API d'Anthropic, pour « Résumer la réunion » (outil Réunion) et « Générer l'audit » dans 1Life (voir « IA de 1Life »). Tapée sur le serveur, jamais affichée ni journalisée. Sans elle, le bouton est grisé : « IA non configurée ». |
 | `ONELIFE_AI_MODELS` | non | Modèles d'IA proposés, séparés par des virgules ; le premier est le défaut. Par défaut `claude-haiku-5-5,claude-sonnet-5-5`. |
 | `ANTHROPIC_BASE_URL` | non | Adresse de l'API d'Anthropic, `https://api.anthropic.com` par défaut. Ne sert qu'aux tests. |
 | `PORTFOLIO_URL` | avec `PORTFOLIO_TOKEN` | Module Portfolio : adresse du pilote du portfolio, par Tailscale (`https://portfolio.<tailnet>.ts.net`, sans chemin). Sinon, Réglages › Instance. Voir « Module Portfolio ». |

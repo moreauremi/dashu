@@ -51,6 +51,11 @@
   <section id="note" hidden aria-label="Résultat">
     <p class="re-aide">Audio effacé. Texte fait par une IA : relis-le avant de t'en servir.</p>
     <div id="noms"></div>
+    {% if !shell.lecture_seule %}
+    <div class="re-actions"><button class="btn" type="button" id="resumer">Résumer la réunion</button></div>
+    <p class="re-aide" id="etat-resume" role="status">Donne d'abord un nom aux voix. Le texte, jamais le son, part à l'IA d'Anthropic (Claude).</p>
+    {% endif %}
+    <section id="resume" class="prose" aria-label="Résumé" hidden></section>
     <p id="moments"></p>
     <div id="texte"></div>
     {% if !shell.lecture_seule %}
@@ -73,7 +78,7 @@
 
 <dialog id="prevenir" class="re-dialogue" aria-labelledby="pt">
   <h2 id="pt">Préviens tout le monde avant d'enregistrer.</h2>
-  <p>Dis par exemple : « J'enregistre pour prendre des notes. L'audio sera effacé, je garde le texte. Quelqu'un est contre&nbsp;?&nbsp;»</p>
+  <p>Dis par exemple : « J'enregistre pour prendre des notes. L'audio sera effacé, je garde le texte, et une IA peut le résumer. Quelqu'un est contre&nbsp;?&nbsp;»</p>
   <p>Si une personne refuse, n'enregistre pas. En entreprise, demande d'abord à ton responsable. En cours, demande à l'enseignant.</p>
   <p>Enregistrer quelqu'un en cachette peut être un délit.</p>
   <label><input type="checkbox" id="accord"> J'ai prévenu tout le monde et personne n'est contre.</label>

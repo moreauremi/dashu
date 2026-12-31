@@ -23,8 +23,9 @@ export function fusionner(mots, tours) {
 export const heure = s => { const n = Math.floor(s), h = Math.floor(n / 3600), d = x => String(x).padStart(2, '0'); return (h ? h + ':' : '') + d(Math.floor(n / 60) % 60) + ':' + d(n % 60); };
 // Ce qu'une personne a dit, ou le nom qu'on lui donne, ne devient jamais une mise en forme ni un lien de la note.
 const brut = t => t.replace(/[\\`*_[\]<>#|~]/g, '\\$&').replace(/^(\d+)([.)])/, '$1\\$2').replace(/^([-+])/, '\\$1');
-export const markdown = ({ duree, moments, tours, nom }) => [
+export const markdown = ({ duree, moments, tours, nom, resume }) => [
   'Durée : ' + heure(duree) + '. Transcription faite par une IA, à relire.',
+  ...(resume ? ['', resume] : []),
   ...(moments.length ? ['', '## Moments marqués', '', ...moments.map(m => '- ' + heure(m))] : []),
   '', '## Transcription',
   ...tours.flatMap(t => ['', `**${[brut(nom(t.personne)), heure(t.debut)].filter(Boolean).join(' · ')}**`, '', brut(t.texte)]),

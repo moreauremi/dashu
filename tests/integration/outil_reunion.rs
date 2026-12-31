@@ -3,6 +3,8 @@
 
 use crate::common::{ALICE, API_TOKEN, BOB, TestApp, command_node};
 use axum::http::StatusCode;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 
 const PAGES: &[&str] = &[
     "/reunion",
@@ -28,6 +30,8 @@ async fn invisible_sans_autorisation() {
     let perso = app.space_id(BOB, "perso").await.to_string();
     let note = [("titre", "a"), ("texte", "b"), ("space_id", perso.as_str())];
     let refus = bob.post("/reunion/note", &note).await;
+    assert_eq!(refus.status, StatusCode::NOT_FOUND);
+    let refus = bob.post("/reunion/resume", &[("texte", "b")]).await;
     assert_eq!(refus.status, StatusCode::NOT_FOUND);
     // Ni menu, ni réglages, ni Plus, ni barre de commandes ne le nomment.
     for page in ["/", "/plus", "/settings/espaces", "/settings/outils"] {
@@ -119,4 +123,82 @@ async fn la_commande_suffit_et_la_note_est_rangee() {
         let form: Vec<(&str, &str)> = form.iter().map(|(a, b)| (*a, b.as_str())).collect();
         assert_eq!(alice.post("/reunion/note", &form).await.status, attendu);
     }
+}
+
+/// Un faux Anthropic : garde les demandes, rend toujours le même résumé.
+async fn fausse_ia() -> (String, Arc<Mutex<Vec<Value>>>) {
+    let vues = Arc::new(Mutex::new(Vec::new()));
+    let garde = vues.clone();
+    let routes = axum::Router::new().route(
+        "/v1/messages",
+        axum::routing::post(move |axum::Json(corps): axum::Json<Value>| async move {
+            garde.lock().unwrap().push(corps);
+            axum::Json(json!({
+                "content": [{ "type": "text", "text": "## En bref\n\nLe budget. <script>x</script>![i](https://exemple.fr/i.png)" }],
+                "stop_reason": "end_turn",
+                "usage": { "input_tokens": 1, "output_tokens": 1 },
+            }))
+        }),
+    );
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", ecoute.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(ecoute, routes).await.unwrap() });
+    (base, vues)
+}
+
+#[tokio::test]
+async fn le_resume_part_a_la_demande_et_revient_nettoye() {
+    let (base, vues) = fausse_ia().await;
+    let app = TestApp::with_ai(&base).await;
+    dashu::registry::grant(&app.state.db, ALICE, "reunion")
+        .await
+        .unwrap();
+    let mut alice = app.logged_in(ALICE).await;
+
+    // Vide ou trop long : rien ne part.
+    let long = "mot ".repeat(70_000);
+    for texte in [" ", long.as_str()] {
+        let r = alice.post("/reunion/resume", &[("texte", texte)]).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert!(vues.lock().unwrap().is_empty());
+
+    let r = alice
+        .post("/reunion/resume", &[("texte", "Léa : le budget.")])
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let rendu: Value = serde_json::from_str(&r.body).unwrap();
+    let texte = rendu["texte"].as_str().unwrap();
+    assert!(texte.contains("Haiku 5.5") && texte.contains("## En bref"));
+    let html = rendu["html"].as_str().unwrap();
+    assert!(html.contains("Le budget."), "{html}");
+    assert!(
+        !html.contains("<script") && !html.contains("<img"),
+        "{html}"
+    );
+    let demande = vues.lock().unwrap()[0].clone();
+    let envoye = demande["messages"][0]["content"].as_str().unwrap();
+    assert_eq!(
+        envoye,
+        "<transcription>\nLéa : le budget.\n</transcription>"
+    );
+
+    // Au-delà de 20, plus rien ne part.
+    let id = app.user_id(ALICE).await;
+    while app.state.debit_resume.check_key(&id).is_ok() {}
+    let r = alice.post("/reunion/resume", &[("texte", "encore")]).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(vues.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn sans_cle_le_resume_dit_quoi_faire() {
+    let app = TestApp::with_ai_without_key("http://127.0.0.1:9").await;
+    dashu::registry::grant(&app.state.db, ALICE, "reunion")
+        .await
+        .unwrap();
+    let mut alice = app.logged_in(ALICE).await;
+    let r = alice.post("/reunion/resume", &[("texte", "a")]).await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY);
+    assert!(r.body.contains("ANTHROPIC_API_KEY"), "{}", r.body);
 }

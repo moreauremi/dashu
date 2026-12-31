@@ -27,6 +27,7 @@
 .re-fichier:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 #note { text-align: left; }
 #note .re-aide { margin-inline: 0; }
+#resume { margin: 16px 0 24px; padding: 4px 20px 12px; border: 1px solid var(--border-strong); border-radius: 16px; }
 #note .re-actions { justify-content: flex-start; }
 #noms { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 #noms input { width: 150px; }

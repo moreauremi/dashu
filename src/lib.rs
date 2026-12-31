@@ -155,6 +155,8 @@ pub struct AppState {
     pub debit_recherche: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Agendas lus à la demande, par compte (voir `calendar::ajout::debit`).
     pub debit_flux: Arc<governor::DefaultKeyedRateLimiter<i64>>,
+    /// Résumés de réunion, par compte (voir `reunion::debit`).
+    pub debit_resume: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// L'app iPhone : billets de l'éditeur, limites par adresse IP.
     pub porte: Arc<appli::Porte>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
@@ -243,6 +245,7 @@ impl AppState {
             debit_api: Arc::new(api::debit()),
             debit_recherche: Arc::new(commands::recherche::debit()),
             debit_flux: Arc::new(calendar::ajout::debit()),
+            debit_resume: Arc::new(reunion::debit()),
             porte: Arc::default(),
             push: Arc::new(push::Push::new()?),
         })
@@ -281,6 +284,7 @@ pub fn build_router(state: AppState) -> Router {
     let debit_api = state.debit_api.clone();
     let debit_recherche = state.debit_recherche.clone();
     let debit_flux = state.debit_flux.clone();
+    let debit_resume = state.debit_resume.clone();
     let messages = state.messages.clone();
     let porte = state.porte.clone();
     tokio::spawn(async move {
@@ -293,6 +297,7 @@ pub fn build_router(state: AppState) -> Router {
             debit_api.retain_recent();
             debit_recherche.retain_recent();
             debit_flux.retain_recent();
+            debit_resume.retain_recent();
             messages.debit.retain_recent();
             messages.mentions.retain_recent();
             porte.retain_recent();
@@ -758,6 +763,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/reunion/note",
             post(reunion::note).fallback(web::error::not_found),
+        )
+        .route(
+            "/reunion/resume",
+            post(reunion::resume).fallback(web::error::not_found),
         )
         .route("/1life", get(onelife::home).fallback(web::error::not_found))
         // 1Life › Clients : mêmes contrôles ; une autre méthode répond 404,

@@ -20,6 +20,11 @@ const md = markdown({ duree: 65, moments: [12], tours: [{ personne: 1, debut: 0,
 assert.ok(md.includes("- 00:12") && md.includes("**Léa\\_B · 00:00**"), md);
 assert.ok(md.includes("\\[\\[Note\\]\\] \\<b\\> \\*gras\\*"), md);
 
+// Le résumé passe avant la transcription, sans être échappé ; sans résumé, rien ne change.
+const avec = markdown({ duree: 65, moments: [], tours: [], nom: () => "", resume: "## En bref" });
+assert.ok(avec.indexOf("\n## En bref\n") > 0 && avec.indexOf("## En bref") < avec.indexOf("## Transcription"), avec);
+assert.ok(!md.includes("undefined"));
+
 // La mémoire des voix garde toujours 264 trames, avec les deux personnes entendues.
 const garde = choisir(Array.from({ length: 300 }, (_, t) => Float32Array.from({ length: 8 }, (_, p) => (p === (t < 150 ? 0 : 1) ? 0.95 : 0.02))));
 assert.equal(garde.length, 264);

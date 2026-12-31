@@ -7,7 +7,7 @@ const BROUILLON = 'reunion';
 let texte, voix = null, voixPrete = false, pret = false, prise = null, recu = 0, paquet = [], taille = 0, moments = [], mots = [], attente = null, avecVoix = false, niveaux = [], resultat = null;
 
 function garder() {
-  try { sessionStorage.setItem(BROUILLON, JSON.stringify({ mots, moments, duree: recu / 16000, tours: resultat?.voix || [], noms: resultat?.noms || {} })); } catch { /* plein : la réunion continue */ }
+  try { sessionStorage.setItem(BROUILLON, JSON.stringify({ mots, moments, duree: recu / 16000, tours: resultat?.voix || [], noms: resultat?.noms || {}, resume: resultat?.resume })); } catch { /* plein : la réunion continue */ }
 }
 function oublier() { try { sessionStorage.removeItem(BROUILLON); } catch { /* rien à effacer */ } }
 
@@ -54,7 +54,7 @@ async function preparer() {
 }
 async function separer() {
   libre(false);
-  try { if ($('separer').checked && !voixPrete) await preparerVoix(); $('moteur').textContent = 'Prêt. Tout se passe sur cet appareil.'; }
+  try { if ($('separer').checked && !voixPrete) await preparerVoix(); $('moteur').textContent = 'Prêt. Le son reste sur cet appareil.'; }
   catch (e) { $('separer').checked = false; $('moteur').textContent = 'Séparation des voix indisponible : ' + e.message; }
   libre(true);
 }
@@ -154,7 +154,7 @@ $('effacer').onclick = () => {
 };
 function remettre() {
   oublier(); mots = []; moments = []; niveaux = []; paquet = []; taille = recu = 0; resultat = null;
-  for (const id of ['texte', 'noms', 'moments', 'mesures']) $(id).replaceChildren();
+  for (const id of ['texte', 'noms', 'moments', 'mesures', 'resume']) $(id).replaceChildren();
   $('temps').textContent = '00:00'; $('pause').textContent = 'Pause'; etat('accueil', 'Appuie pour enregistrer');
 }
 $('nouvelle').onclick = () => { if (confirm('Commencer une nouvelle réunion ? Le texte affiché ici sera effacé.')) remettre(); };
@@ -173,8 +173,8 @@ async function terminer() {
   garder();
 }
 const nom = p => (p ? resultat.noms[p] || 'Personne ' + p : '');
-function montrer(tours, noms, phrase) {
-  resultat = { ...fusionner(mots, tours), voix: tours, noms };
+function montrer(tours, noms, phrase, resume) {
+  resultat = { ...fusionner(mots, tours), voix: tours, noms, resume };
   $('noms').replaceChildren(...Array.from({ length: resultat.personnes }, (_, i) => {
     const c = document.createElement('input');
     c.type = 'text'; c.maxLength = 60; c.placeholder = 'Personne ' + (i + 1); c.value = noms[i + 1] || ''; c.setAttribute('aria-label', 'Nom de la personne ' + (i + 1));
@@ -183,7 +183,12 @@ function montrer(tours, noms, phrase) {
   $('moments').textContent = moments.length ? 'Moments marqués : ' + moments.map(heure).join(', ') : '';
   $('temps').textContent = heure(recu / 16000);
   if ($('titre')) $('titre').value = 'Réunion du ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-  ecrire(); etat('note', phrase);
+  ecrire(); montrerResume(); etat('note', phrase);
+}
+// Le HTML vient du serveur, déjà nettoyé comme celui d'une note reçue.
+function montrerResume() {
+  $('resume').innerHTML = resultat.resume?.html || ''; $('resume').hidden = !resultat.resume;
+  if ($('resumer')) $('resumer').textContent = resultat.resume ? 'Refaire le résumé' : 'Résumer la réunion';
 }
 function ecrire() {
   $('texte').replaceChildren(...resultat.tours.map(t => {
@@ -191,9 +196,16 @@ function ecrire() {
     b.textContent = [nom(t.personne), heure(t.debut)].filter(Boolean).join(' · '); p.append(b, t.texte); return p;
   }));
 }
-const enMarkdown = () => markdown({ duree: recu / 16000, moments, tours: resultat.tours, nom });
+const enMarkdown = resume => markdown({ duree: recu / 16000, moments, tours: resultat.tours, nom, resume });
+async function poster(chemin, champs, echec) {
+  const r = await fetch(chemin, { method: 'POST', headers: { 'X-CSRF-Token': corps.dataset.csrf }, body: new URLSearchParams(champs) });
+  // Session finie : une page de connexion arrive à la place du JSON.
+  const m = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
+  if (!r.ok || !m) throw new Error(m?.erreur || echec);
+  return m;
+}
 $('copier').onclick = async () => {
-  await navigator.clipboard.writeText(enMarkdown()); $('copier').textContent = 'Copié'; setTimeout(() => { $('copier').textContent = 'Copier le texte'; }, 2000);
+  await navigator.clipboard.writeText(enMarkdown(resultat.resume?.texte)); $('copier').textContent = 'Copié'; setTimeout(() => { $('copier').textContent = 'Copier le texte'; }, 2000);
 };
 if ($('ranger')) {
   const vu = () => { $('vu').textContent = $('espace').selectedOptions[0]?.dataset.vu || ''; };
@@ -201,13 +213,22 @@ if ($('ranger')) {
   $('creer').onclick = async () => {
     $('creer').disabled = true;
     try {
-      const r = await fetch('/reunion/note', { method: 'POST', headers: { 'X-CSRF-Token': corps.dataset.csrf }, body: new URLSearchParams({ titre: $('titre').value, texte: enMarkdown(), space_id: $('espace').value }) });
-      const m = r.headers.get('content-type')?.includes('json') ? await r.json() : {};
-      if (!r.ok || !m.url) throw new Error(m.erreur || 'La note n’a pas été créée. Le texte reste ici : copie-le, puis recharge la page.');
+      const m = await poster('/reunion/note', { titre: $('titre').value, texte: enMarkdown(resultat.resume?.texte), space_id: $('espace').value }, 'La note n’a pas été créée. Le texte reste ici : copie-le, puis recharge la page.');
       oublier(); location.href = m.url;
     } catch (e) { $('vu').textContent = e instanceof TypeError ? 'Pas de réseau : le texte reste ici, réessaie.' : e.message; $('creer').disabled = false; }
   };
 }
+if ($('resumer')) $('resumer').onclick = async () => {
+  if (!mots.length) { $('etat-resume').textContent = 'Il n’y a rien à résumer.'; return; }
+  if (!confirm('Envoyer le texte de la réunion à l’IA d’Anthropic (Claude) pour le résumer ?\n\nLe son n’est jamais envoyé. Les participants doivent être au courant.')) return;
+  const reunion = resultat, boutons = [$('resumer'), $('creer'), $('nouvelle')];
+  boutons.forEach(b => { b.disabled = true; }); $('etat-resume').textContent = 'Je résume… Cela peut prendre une minute.';
+  try {
+    reunion.resume = await poster('/reunion/resume', { texte: enMarkdown() }, 'Le résumé n’a pas abouti. Le texte reste ici : réessaie, ou recharge la page.');
+    montrerResume(); garder(); $('etat-resume').textContent = 'Résumé prêt. Relis-le : il sera placé en tête de la note.';
+  } catch (e) { $('etat-resume').textContent = e instanceof TypeError ? 'Pas de réseau : rien n’est perdu, réessaie.' : e.message; }
+  boutons.forEach(b => { b.disabled = false; });
+};
 $('fichier').onchange = async () => {
   const f = $('fichier').files[0]; $('fichier').value = ''; if (!f) return;
   etat('calcul', 'Je lis le fichier…');
@@ -244,5 +265,5 @@ function dessiner() {
 // Un téléphone n'a pas toujours la mémoire des deux moteurs à la fois : les voix y restent au choix.
 $('separer').checked = matchMedia('(pointer: fine)').matches;
 let reste = null; try { reste = JSON.parse(sessionStorage.getItem(BROUILLON)); } catch { /* illisible : rien à reprendre */ }
-if (reste?.mots?.length) { mots = reste.mots; moments = reste.moments; recu = reste.duree * 16000; montrer(reste.tours, reste.noms, 'Réunion retrouvée. Range-la, ou commences-en une nouvelle.'); }
+if (reste?.mots?.length) { mots = reste.mots; moments = reste.moments; recu = reste.duree * 16000; montrer(reste.tours, reste.noms, 'Réunion retrouvée. Range-la, ou commences-en une nouvelle.', reste.resume); }
 dessiner(); preparer();
