@@ -25,7 +25,10 @@
     {% if liste.messages %}
     <form method="post" action="/messages/ecrire/{{ p.id }}"><button class="btn" type="submit" aria-label="Écrire à {{ p.nom }}">Écrire</button></form>
     {% endif %}
-    {% if liste.signalement %}<a class="btn" href="/signaler/profil/{{ p.id }}" aria-label="Signaler ou bloquer {{ p.nom }}">Signaler ou bloquer</a>{% endif %}
+    {% if liste.signalement %}
+    <button class="icon-btn" type="button" popovertarget="pm-personne-{{ p.id }}" title="Plus" aria-label="Plus d'actions pour {{ p.nom }}">{{ crate::assets::icon("more")|safe }}</button>
+    <div id="pm-personne-{{ p.id }}" class="pop-menu" popover><a href="/signaler/profil/{{ p.id }}" aria-label="Signaler ou bloquer {{ p.nom }}">{{ crate::assets::icon("alert")|safe }}Signaler ou bloquer</a></div>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

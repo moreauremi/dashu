@@ -17,7 +17,7 @@ async function charger(nom) {
   let r = await cache.match(url);
   if (!r) {
     r = await fetch(url);
-    if (r.status === 404) throw new Error('le moteur n’est pas installé sur le serveur.');
+    if (r.status === 404) throw new Error('elle est indisponible pour l’instant.');
     if (!r.ok) throw new Error(nom + ' : ' + r.status);
     await cache.put(url, r.clone());
   }

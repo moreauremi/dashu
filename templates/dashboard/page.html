@@ -86,8 +86,8 @@
         <span class="dash-option-name"><strong>{{ kind.title }}</strong><span class="muted">{{ kind.tool }}</span></span>
         <span class="dash-option-used muted">Déjà sur l'Accueil</span>
         <span class="dash-sizes" role="group" aria-label="Taille de {{ kind.title }}">
-          {% for (letter, label, w, h) in crate::dashboard::layout::SIZES %}
-          <button class="btn" type="button" data-dash-pick data-kind="{{ kind.key }}" data-w="{{ w }}" data-h="{{ kind.clamp_h(*h) }}" title="{{ label }}" aria-label="Ajouter {{ kind.title }}, taille {{ label|lower }}">{{ letter }}</button>
+          {% for (_, label, w, h) in crate::dashboard::layout::SIZES %}
+          <button class="btn" type="button" data-dash-pick data-kind="{{ kind.key }}" data-w="{{ w }}" data-h="{{ kind.clamp_h(*h) }}" aria-label="Ajouter {{ kind.title }}, taille {{ label|lower }}">{{ label }}</button>
           {% endfor %}
         </span>
       </li>

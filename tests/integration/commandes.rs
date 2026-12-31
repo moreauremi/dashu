@@ -397,7 +397,7 @@ async fn ouvrir_une_note_ou_un_fichier() {
         format!("/files/{file}")
     );
     let refused = alice.command("/open introuvable", "/").await;
-    assert!(refused.body.contains("Rien ne correspond"));
+    assert!(refused.body.contains("Aucun résultat"));
 
     // Rien pour Bob.
     let mut bob = app.logged_in(BOB).await;

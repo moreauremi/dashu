@@ -794,7 +794,7 @@ async fn ranger_pendant_la_suppression_ne_perd_rien() {
     }
 }
 
-/// « Déplacer vers… » ne propose à chacun que ce que le serveur accepte : à qui
+/// « Ranger… » ne propose à chacun que ce que le serveur accepte : à qui
 /// n'est ni l'auteur ni le créateur, les dossiers du groupe seulement.
 #[tokio::test]
 async fn deplacer_vers_ne_propose_que_ce_qui_passe() {
@@ -1136,7 +1136,7 @@ async fn cocher_a_deux_garde_une_seule_suivante() {
     );
 }
 
-/// « Déplacer vers… » d'un élément qu'un autre a fermé : rien n'est proposé, et
+/// « Ranger… » d'un élément qu'un autre a fermé : rien n'est proposé, et
 /// la fenêtre dit pourquoi.
 #[tokio::test]
 async fn deplacer_vers_ne_propose_rien_pour_un_element_ferme() {
@@ -1344,7 +1344,7 @@ async fn remplacer_l_original_emmene_la_conversion_de_la_copie() {
     assert_eq!(places, [(perso, Some(920)); 2]);
 }
 
-/// Une fenêtre « Déplacer vers… » vide dit pourquoi : un groupe archivé n'est pas
+/// Une fenêtre « Ranger… » vide dit pourquoi : un groupe archivé n'est pas
 /// un élément fermé.
 #[tokio::test]
 async fn deplacer_vers_dit_pourquoi_rien_n_est_propose() {

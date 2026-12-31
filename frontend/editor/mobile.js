@@ -69,7 +69,7 @@ export function mobileMode({ page, title, view, flush, canEdit }) {
     const edit = editing || !mq.matches;
     page.dataset.mode = edit ? "edition" : "lecture";
     if (title) title.readOnly = !edit;
-    if (toggle) toggle.textContent = editing ? "OK" : "Modifier";
+    if (toggle) toggle.textContent = editing ? "Terminé" : "Modifier";
     if (bar) bar.hidden = !(mq.matches && editing);
     const v = view();
     v?.setProps({ editable: () => canEdit() && edit });

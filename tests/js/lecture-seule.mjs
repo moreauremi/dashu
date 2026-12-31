@@ -93,7 +93,7 @@ try {
     return page.$$eval("#pm-actions-note button", (t) => t.filter((x) => x.checkVisibility()).map((x) => x.innerText.trim()));
   };
   const b0 = await ouvrir(sacha, "/e/commun/files");
-  assert.deepEqual(await choix(b0), ["Déplacer vers…", "Épingler"]);
+  assert.deepEqual(await choix(b0), ["Ranger…", "Épingler"]);
   // Un clic entre deux choix ne le fait pas revenir.
   await b0.locator("#pm-actions-note").click({ position: { x: 2, y: 2 } });
   assert.equal(await b0.isVisible('#pm-actions-note [data-act="delete"]'), false);

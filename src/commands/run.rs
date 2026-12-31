@@ -80,7 +80,7 @@ pub async fn run(
                 .await?
                 .into_iter()
                 .next()
-                .ok_or_else(|| refuse(format!("Rien ne correspond à « {arg} ».")))?;
+                .ok_or_else(|| refuse(format!("Aucun résultat pour « {arg} ».")))?;
             go(&hit.href, &hit.slug)
         }
         Action::Space => {

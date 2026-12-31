@@ -25,7 +25,7 @@
       {% if !coupons.is_empty() %}
       <p>{% if libres > 0 %}Il te reste {{ libres }} coupon{% if libres > 1 %}s{% endif %} : chacun offre une place sur Survol à une personne de ton choix.{% else %}Tu n'as plus de coupon libre.{% endif %}</p>
       <ul class="coupons" role="list" aria-label="Tes coupons">
-        {% for etat in coupons %}<li class="coupon"{% if etat.starts_with("Libre") %} data-libre{% endif %}>{{ etat }}</li>{% endfor %}
+        {% for etat in coupons %}<li class="coupon"{% if etat.ends_with("libre") %} data-libre{% endif %}>{{ etat }}</li>{% endfor %}
       </ul>
       {% endif %}
       {% if let Some(motif) = ferme %}

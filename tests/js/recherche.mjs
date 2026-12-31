@@ -118,7 +118,7 @@ try {
     ["Pour commencer", "Les questions", "Commandes"],
     "questions, commandes, touches",
   );
-  // Le filtre : sans accents ni majuscules, nombre annoncé, « Rien trouvé » et le renvoi vers la recherche générale.
+  // Le filtre : sans accents ni majuscules, nombre annoncé, « Aucun résultat » et le renvoi vers la recherche générale.
   await p.fill("#aide-q", "TACHE");
   await p.waitForFunction(() => /^\d+ résultats?\.$/.test(document.querySelector("#aide-live").textContent.replaceAll("\u00a0", " ")));
   assert.equal(await p.locator("#aide details[data-long]:not([hidden])").first().evaluate((d) => d.open), true, "un groupe long s'ouvre sur ce qu'il garde");
@@ -147,7 +147,7 @@ try {
   assert.equal(await p.locator("#aide-contenu details[data-u]:visible").count(), 1, "une question se trouve par son texte");
   await p.fill("#aide-q", "zzqxw");
   await p.locator("[data-aide-rien]").waitFor();
-  await p.waitForFunction(() => document.querySelector("#aide-live").textContent === "Rien trouvé.");
+  await p.waitForFunction(() => document.querySelector("#aide-live").textContent === "Aucun résultat.");
   assert.equal(await p.locator("#aide-contenu h2:visible").count(), 0, "plus aucun titre vide");
   // « ? » dans le champ de recherche s'écrit, et la fenêtre reste ouverte.
   await p.focus("#aide-q");

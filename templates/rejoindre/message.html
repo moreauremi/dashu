@@ -6,7 +6,7 @@
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <h2 class="setup-step">{{ titre }}</h2>
-    <p class="alert" role="status">{{ message }}</p>
+    <p class="muted" role="status">{{ message }}</p>
     {% if changer %}
     <a class="btn btn-block" href="?">Changer d'adresse</a>
     {% endif %}
@@ -16,7 +16,7 @@
     {% if accueil %}
     <a class="btn btn-primary btn-block" href="/">Aller à l'Accueil</a>
     {% endif %}
-    <p class="muted auth-foot"><a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/cgu">CGU</a> · <a href="/mentions-legales">Mentions légales</a></p>
+    <p class="muted auth-foot"><a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/cgu">CGU</a> · <a href="/mentions-legales">Mentions légales</a></p>
   </div>
 </main>
 {% endblock %}

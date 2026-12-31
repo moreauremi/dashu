@@ -1440,7 +1440,7 @@ import { mentions } from "./mentions.js";
       const lieux = espaces()
         .filter((o) => sans(o.textContent).includes(m))
         .slice(0, 4)
-        .map((o) => ({ cle: `e${o.value}`, nom: o.textContent, detail: "Espace", sigle: "E", texte: `${location.origin}/spaces/${o.value} ` }));
+        .map((o) => ({ cle: `e${o.value}`, nom: o.textContent, detail: "Espace", sigle: [...o.textContent.trim()][0]?.toUpperCase() ?? "E", texte: `${location.origin}/spaces/${o.value} ` }));
       return [...gens, ...lieux];
     }
     async function actualiser() {

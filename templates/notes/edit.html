@@ -185,7 +185,7 @@
     <p class="sheet-head"><b id="sheet-note-t">{{ nom }}</b>{% if let Some(space) = space %}{{ space.name }}{% else %}{{ shell.active.name }}{% endif %}</p>
     {% if !verrou.ferme %}<button class="ios-row has-icon" type="button" data-pin-row hx-post="/notes/{{ id }}/pin" hx-target="#pin-btn" hx-swap="outerHTML" data-sheet-close>{{ crate::assets::icon("pin")|safe }}<span class="ios-t"><span class="ios-n" data-pin-label>{% if pinned %}Désépingler{% else %}Épingler{% endif %}</span></span></button>{% endif %}
     <button class="ios-row has-icon" type="button" data-share hidden>{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Partager</span></span></button>
-    {% if !verrou.ferme %}<button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">Déplacer vers un dossier</span></span></button>{% endif %}
+    {% if !verrou.ferme %}<button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">Ranger…</span></span></button>{% endif %}
     {% if pdf %}
     <button class="ios-row has-icon" type="button" data-sheet-open="sheet-pdf" aria-haspopup="dialog">{{ crate::assets::icon("download")|safe }}<span class="ios-t"><span class="ios-n">Télécharger en PDF</span></span></button>
     {% endif %}

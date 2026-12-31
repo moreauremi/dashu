@@ -25,11 +25,13 @@
 
 <p class="muted files-hint">{% if shell.active.mine %}Chaque élément reste {{ keep_days }} jours, puis s'efface.{% else %}Le propriétaire de l'espace choisit quand chaque élément s'efface.{% endif %}</p>
 
+{% if !rows.is_empty() || !filters[0].active %}
 <nav class="chips" aria-label="Filtrer par sorte">
   {% for filter in filters %}
   <a class="chip" href="{{ filter.href }}"{% if filter.active %} aria-current="true"{% endif %}>{{ filter.label }}</a>
   {% endfor %}
 </nav>
+{% endif %}
 
 <section class="card trash-card"{% if rows.is_empty() %} aria-label="Éléments"{% else %} aria-labelledby="trash-title"{% endif %}>
   {% if !rows.is_empty() %}<header class="card-head"><h2 id="trash-title">Éléments</h2><span class="chip-count">{{ rows.len() }}</span></header>{% endif %}
@@ -45,7 +47,7 @@
           <span class="pal-space" data-accent="{{ row.entry.origin_color }}"><span class="dot" aria-hidden="true"></span>{{ row.origin }}</span>
           {% if !row.entry.contents.is_empty() %}<span class="space-tag">{{ row.entry.contents }}</span>{% endif %}
         </div>
-        <span class="muted">{{ row.entry.label() }} supprimé{% if row.entry.kind_key() == "note" %}e{% endif %} {{ row.when }} par {{ row.entry.who }}, depuis {{ row.entry.via }} · {{ row.left }}</span>
+        <span class="muted">{{ row.entry.label() }} supprimé{% if row.entry.kind_key() == "note" %}e{% endif %} {{ row.when }} par {{ row.entry.who }}, depuis {% if row.entry.via == crate::trash::VIA_SITE %}Survol{% else %}{{ row.entry.via }}{% endif %} · {{ row.left }}</span>
         {% if row.entry.ferme %}
         <span class="muted file-ferme">{{ crate::assets::icon("lock")|safe }}Lecture seule : l'auteur ou le propriétaire de l'espace peut le restaurer ou l'effacer</span>
         {% else %}
@@ -57,7 +59,7 @@
           {% if !row.entry.garde %}
           <form method="post" action="/settings/trash/{{ row.entry.kind_key() }}/{{ row.entry.id }}/erase" hx-confirm="Supprimer définitivement « {{ row.entry.name }} »{% if row.entry.who != "toi" %}, supprimé par {{ row.entry.who }}{% endif %} ? Ce sera sans retour possible.">
             <input type="hidden" name="next" value="{{ here }}">
-            <button class="btn btn-danger-outline" type="submit" aria-label="Supprimer définitivement {{ row.entry.name }}">{{ crate::assets::icon("trash")|safe }}</button>
+            <button class="btn btn-danger-outline" type="submit" aria-label="Supprimer définitivement {{ row.entry.name }}">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
           </form>
           {% endif %}
         </div>

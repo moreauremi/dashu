@@ -1,14 +1,18 @@
 {% extends "layout.html" %}
 {% block title %}{% if id.is_some() %}Modifier l'événement{% else %}Nouvel événement{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
-{% let ios_back_href = "/calendar" %}
-{% let ios_back_label = "Retour à l'agenda" %}
-{% let ios_title = "Événement" %}
-{% let ios_sub = "" %}
-{% include "_ios_en_tete.html" %}
+{#- Téléphone : « < », « Événement » et « Enregistrer » dans l'en-tête de verre, comme une tâche. -#}
+<div class="ios-head">
+  <header class="mnav">
+    <div class="mnav-l"><a class="gbtn glass" href="/calendar" data-retour aria-label="Retour à l'agenda">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Événement</h1></div>
+    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="evenement-form">Enregistrer</button></div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <header class="page-head">
   <div>
+    <a class="back-link" href="{{ back }}">{{ crate::assets::icon("arrow-left")|safe }}Agenda</a>
     <h1>{% if id.is_some() %}Modifier l'événement{% else %}Nouvel événement{% endif %}</h1>
   </div>
 </header>
@@ -20,10 +24,10 @@
     {% endif %}
 
     {#- « Journée entière » cochée : les heures se cachent (CSS, :has). -#}
-    <form class="stack event-form" method="post" action="{% if let Some(id) = id %}/calendar/events/{{ id }}{% else %}/calendar/events{% endif %}">
+    <form id="evenement-form" class="stack event-form" method="post" action="{% if let Some(id) = id %}/calendar/events/{{ id }}{% else %}/calendar/events{% endif %}">
       <label class="field">
         <span class="field-label">Titre</span>
-        <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off"{% if id.is_none() %} autofocus{% endif %}{% if champ == "title" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>
+        <textarea class="task-titre" rows="1" name="title" maxlength="200" required autocomplete="off" enterkeyhint="done"{% if id.is_none() %} autofocus{% endif %}{% if champ == "title" %} aria-invalid="true" aria-describedby="erreur-champ"{% endif %}>{{ title }}</textarea>
         {% if champ == "title" %}{% include "_erreur_champ.html" %}{% endif %}
       </label>
 
@@ -64,7 +68,7 @@
           {% endfor %}
         </select>
         {% if champ == "space_id" %}{% include "_erreur_champ.html" %}{% endif %}
-        <span class="hint event-prive">L'événement n'est visible que par toi.</span>
+        <span class="hint event-prive">Visible par toi seul.</span>
       </label>
 
       {#- Seulement pour un espace partagé (CSS, :has) ; ailleurs, le serveur ignore ce choix. -#}

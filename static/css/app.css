@@ -1334,6 +1334,12 @@ html.app-android {
   grid-column: 1 / -1;
 }
 
+@media (max-width: 860px) {
+  .profile-names {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .main {
   width: 100%;
   max-width: 1160px;
@@ -1910,7 +1916,7 @@ textarea::placeholder {
 }
 
 /* Zone de texte sans habillage propre (Journal, modèles…) : sinon celle du navigateur, blanche ou grise. */
-.field > textarea:not([class]) {
+.field > :is(textarea:not([class]), .task-titre) {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--field-border);
@@ -1924,7 +1930,7 @@ textarea::placeholder {
 /* Focus : le contour passe à l'accent, avec un halo léger au lieu d'un second cadre. */
 input:focus-visible,
 select:focus-visible,
-.field > textarea:not([class]):focus-visible {
+.field > :is(textarea:not([class]), .task-titre):focus-visible {
   border-color: var(--accent);
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
@@ -2723,10 +2729,18 @@ form:not(.htmx-request) > .edt-envoi > .edt-attente {
   white-space: nowrap;
 }
 
-/* Le titre passe avant le lien : en étroit, le lien ne garde que sa flèche
+/* Le titre passe avant le lien : le lien se réduit d'abord, avec « … » ; en étroit, il ne garde que sa flèche
    (son texte reste lu par les lecteurs d'écran). */
 .dw .card-link {
-  flex: none;
+  flex: 0 1000 auto;
+  min-width: 24px;
+}
+
+.dw .card-link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @container dw (max-width: 300px) {
@@ -3631,6 +3645,13 @@ ul.note-links {
   padding: 6px 10px 4px;
   color: var(--text-3);
   font-size: 12px;
+}
+
+/* « Ranger « un nom de fichier très long » » : une ligne, dans la fenêtre. */
+.pop-title#picker-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pop-menu form {
@@ -4855,6 +4876,13 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   max-width: 100%;
 }
 
+/* Dessous ou à côté, le bouton reste au bord droit. */
+@media (min-width: 861px) {
+  .space-archived-row > form:last-child {
+    margin-left: auto;
+  }
+}
+
 /* Téléphone : le nom et son @nom, puis les boutons, dans le même ordre pour chaque personne. */
 @media (max-width: 860px) {
   .space-archived-row > .annuaire-qui {
@@ -5662,8 +5690,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 /* Le titre d'une tâche ouverte, en entier : le champ prend les lignes qu'il lui faut. */
 .task-titre {
   field-sizing: content;
-  width: 100%;
   min-height: var(--control);
+  resize: none;
+}
+
+.field > .task-titre {
   resize: none;
 }
 
@@ -6150,7 +6181,7 @@ input.note-title[type="text"],
   font-weight: 500;
 }
 
-/* Ordinateur : un <textarea> (frontend/editor.js), sur deux lignes au plus ; au-delà, il défile. */
+/* Ordinateur : un <textarea> (frontend/editor.js), sur trois lignes au plus ; au-delà, il défile. */
 @media (min-width: 861px) {
   h1.note-title,
   input.note-title[type="text"],
@@ -6166,7 +6197,7 @@ input.note-title[type="text"],
 
   .app textarea.note-title {
     field-sizing: content;
-    max-height: 80px;
+    max-height: 120px;
     overflow-y: auto;
     resize: none;
     scrollbar-width: none;
@@ -7447,6 +7478,18 @@ input.note-title[type="text"],
 }
 }
 
+/* Le titre d'une note dans le fil : une ligne, puis « … ». */
+.crumbs:has(> .crumb-long) {
+  flex-wrap: nowrap;
+}
+
+.crumb-long {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .crumb-sep {
   display: inline-grid;
   color: var(--text-3);
@@ -7788,7 +7831,7 @@ input.note-title[type="text"],
 /* Un long chemin se coupe ; le nom garde sa place. */
 .file-section .file-meta > :is(.file-place, .space-of) {
   display: block;
-  max-width: 200px;
+  max-width: 130px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -9275,8 +9318,8 @@ html:has(.cal-rendre) {
 
 /* Vue d'ensemble (Perso) : l'espace d'origine d'un cours, dans sa couleur. */
 .ev-space {
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--ev-fg);
+  font-weight: 600;
 }
 
 /* Selon la hauteur du cours : une ligne (moins de 50 min), deux lignes
@@ -9977,25 +10020,22 @@ html:has(.cal-rendre) {
   opacity: 0.5;
 }
 
-/* Inviter sur Survol : trois tickets, plein trait tant qu'ils sont libres. */
+/* Inviter sur Survol : trois lignes de texte, pas des boutons ; l'encre pour un coupon libre. */
 .coupons {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
   max-width: 420px;
-  margin: 12px 0 16px;
+  margin: 4px 0 8px;
 }
 
 .coupon {
-  padding: 16px 4px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
+  padding: 8px 0;
   color: var(--text-2);
-  text-align: center;
+}
+
+.coupon + .coupon {
+  border-top: 1px solid var(--border);
 }
 
 .coupon[data-libre] {
-  border: 1px solid var(--text);
   color: var(--text);
 }
 
@@ -10294,8 +10334,25 @@ html:has(.cal-rendre) {
 }
 
 .source-url {
+  overflow: hidden;
   color: var(--text-2);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Un avertissement prend toute la largeur, sous la rangée et ses boutons. */
+.source > .status-warn {
+  grid-column: 1 / -1;
+}
+
+.source:has(> .status-warn) form {
+  grid-row: 1 / span 2;
+}
+
+.trash-row .pal-space {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .source form {
@@ -10488,6 +10545,13 @@ html:has(.cal-rendre) {
 .setup-step:first-of-type {
   padding-top: 0;
   border-top: 0;
+}
+
+/* Une page de porte (mot de passe oublié, message) n'a qu'une étape : c'est son titre. */
+.auth-card > .setup-step:only-of-type {
+  color: var(--text);
+  font: 600 20px/26px var(--font-ui);
+  letter-spacing: -0.01em;
 }
 
 .setup-hint {
@@ -12329,6 +12393,37 @@ ol.setup-hint {
   cursor: pointer;
 }
 
+/* Une question, un « Tout lire » : le chevron de l'app, pas le triangle du navigateur. */
+:is(details[data-u], .msg-tout, .plier) > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--cible, 44px);
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+:is(details[data-u], .msg-tout, .plier) > summary::-webkit-details-marker {
+  display: none;
+}
+
+:is(details[data-u], .msg-tout, .plier) > summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 2px solid var(--text-3);
+  border-bottom: 2px solid var(--text-3);
+  transform: rotate(45deg);
+}
+
+:is(details[data-u], .msg-tout, .plier)[open] > summary::after {
+  margin-top: 6px;
+  transform: rotate(225deg);
+}
+
 .aide-groupe + .aide-groupe {
   margin-top: 4px;
 }
@@ -13339,6 +13434,14 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   gap: 6px;
 }
 
+.share-links li > span > span:not(.muted) {
+  white-space: nowrap;
+}
+
+.share-links li > span > span > .muted {
+  display: block;
+}
+
 .share-links .i,
 .file-shared .i {
   width: 14px;
@@ -13364,6 +13467,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   font-size: 1.25rem;
   line-height: 28px;
   font-weight: 500;
+  text-align: left;
   overflow-wrap: anywhere;
 }
 
@@ -15557,6 +15661,10 @@ ol.month-grid {
   min-height: 96px;
 }
 
+.journal-form legend {
+  padding: 0;
+}
+
 /* La largeur d'une note (.note-sheet), pas celle de l'écran. */
 @media (min-width: 861px) {
   .journal-form .field {
@@ -15566,8 +15674,15 @@ ol.month-grid {
 .journal-save {
   position: sticky;
   bottom: 0;
-  padding: 12px 0;
-  background: var(--bg);
+  margin-bottom: -16px;
+  padding: 12px 0 16px;
+  background: var(--surface);
+}
+
+@media (max-width: 860px) {
+  .journal-save {
+    background: var(--group);
+  }
 }
 
 .journal-save .btn,
@@ -15629,16 +15744,12 @@ ol.month-grid {
 .annuaire-recherche .field { flex: 1 1 220px; }
 .annuaire-recherche .hint { flex-basis: 100%; }
 .annuaire-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; }
-@media (min-width: 861px) {
-  /* Sans place, « Signaler ou bloquer » passe dessous, à droite sous les autres boutons. */
-  .annuaire-ligne > a.btn { margin-left: auto; }
-}
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }
 .annuaire-inviter { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .annuaire-inviter select { min-height: var(--cible, 44px); width: 170px; min-width: 0; }
 @media (max-width: 560px) {
-  .annuaire-inviter { flex: 1 1 100%; }
+  .annuaire-inviter { order: 1; flex: 1 1 100%; } /* « Écrire » et « … » restent à côté du nom */
   .annuaire-inviter select { flex: 1 1 auto; width: auto; }
   /* Le champ de recherche prend toute la largeur, le bouton dessous. */
   .annuaire-recherche .field, .annuaire-recherche .btn { flex-basis: 100%; }}
@@ -15754,6 +15865,11 @@ html {
   .note-meta .tag-add input {
     height: var(--cible, 44px);
     margin-block: -10px;
+  }
+
+  /* L'étiquette d'un fichier s'écrit comme celle d'une note : sans fond tant qu'on n'y touche pas. */
+  .main:has(> .ios-head) .file-tags .tag-add input:not(:focus) {
+    background: transparent;
   }
 
   .tag-removable button::after {
@@ -16760,6 +16876,10 @@ html {
     border-radius: 0 0 25px 25px;
   }
 
+  .tab-fixe:has(+ .tab-fixe) {
+    border-radius: 0;
+  }
+
   .tab-fixe .i,
   .tab-soon .i {
     width: 24px;
@@ -17048,6 +17168,12 @@ html {
 
   .tuiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 359px) {
+    .tuiles {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .tuile {
@@ -17574,10 +17700,10 @@ html {
   .field > :is(textarea:not([class]), input[type="number"]) {
     width: 100%;
     min-height: var(--control);
-    padding: 10px 12px;
-    border: 1px solid var(--field-border);
-    border-radius: var(--radius);
-    background: var(--field);
+    padding: 10px 14px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--fill);
   }
 
   .check-row > [type="radio"] {
@@ -17712,6 +17838,10 @@ html {
     color: var(--text-2);
     font: inherit;
     padding: 0;
+  }
+
+  .board-tabs > [aria-current="true"] .chip-count {
+    color: inherit;
   }
 
   .board-col {
@@ -18038,6 +18168,7 @@ html {
   }
 
   .task-detail .space-actions,
+  .event-form > .space-actions,
   .task-detail #details-title {
     display: none;
   }
@@ -18466,6 +18597,12 @@ html {
     background: var(--ev-bg);
     color: var(--ev-fg);
     font: 600 13px/18px var(--font-sys);
+  }
+
+  .cal-page a.cal-allday {
+    display: flex;
+    align-items: center;
+    min-height: var(--cible, 44px);
   }
 
   .cal-page .cal-rendre {
@@ -20509,6 +20646,16 @@ a.msg-carte:hover {
     max-width: 50%;
   }
 
+  /* Le cours en cours : « en cours · le lieu » a sa ligne, l'espace passe dessous. */
+  .jour-cours > .is-now .jour-detail:has(> .space-of) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .jour-cours > .is-now .jour-detail > span:not(.space-of) {
+    flex: 1 1 calc(100% - 20px);
+  }
+
   .jour-detail > span,
   .jour .task .jour-detail > span,
   .moment .moment-date,
@@ -22526,6 +22673,7 @@ form.color-picks {
   }
 
   .jour .card-link [data-suite] {
+    flex: none;
     color: var(--text-2);
   }
 

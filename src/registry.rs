@@ -298,7 +298,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         id: "revisions",
         name: "Révisions",
-        icon: "school",
+        icon: "book",
         route: "/revisions",
         scoped: true,
         key: "",

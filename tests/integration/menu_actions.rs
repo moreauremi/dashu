@@ -70,7 +70,7 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     for (icon, label) in [
         ("download", "Télécharger"),
         ("pencil", "Renommer"),
-        ("move", "Déplacer vers…"),
+        ("move", "Ranger…"),
         ("link", "Partager…"),
         ("convert", "Convertir…"),
         ("trash", "Supprimer"),
@@ -99,7 +99,7 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     .unwrap();
     for (icon, label) in [
         ("pencil", "Renommer"),
-        ("move", "Déplacer"),
+        ("move", "Ranger…"),
         ("trash", "Supprimer"),
     ] {
         assert!(menu.contains(&choice(icon, label)), "{label} : {menu}");
@@ -119,7 +119,7 @@ async fn un_menu_par_ligne_avec_icone_et_texte() {
     only_more_button(line, "pm-actions-note");
     assert!(line.contains(&format!("data-note=\"{note}\"")));
     let menu = between(&page, "id=\"pm-actions-note\"", "</div>\n").unwrap();
-    assert!(menu.contains(&choice("move", "Déplacer vers…")));
+    assert!(menu.contains(&choice("move", "Ranger…")));
     assert!(menu.contains("data-note-move=\"/destinations?next="));
 
     // Dans Temporaire, le fichier se garde dans un dossier.

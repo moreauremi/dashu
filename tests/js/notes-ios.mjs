@@ -72,7 +72,7 @@ try {
   // ---- Modifier / OK
   await p.tap("[data-edit-toggle]");
   await p.waitForFunction(() => document.querySelector(".editor-page").dataset.mode === "edition");
-  assert.equal((await p.locator("[data-edit-toggle]").innerText()).trim(), "OK");
+  assert.equal((await p.locator("[data-edit-toggle]").innerText()).trim(), "Terminé");
   await p.locator(".tabbar").waitFor({ state: "hidden", timeout: 3000 }); // elle glisse vers le bas, puis visibility: hidden (420 ms)
   assert.equal(await visible(p, ".tabbar"), false, "la barre d'onglets se cache en édition");
   assert.ok(await visible(p, ".fmt-bar"));
@@ -105,7 +105,7 @@ try {
   await p.tap("[data-sheet-open=sheet-note]");
   await p.waitForSelector("#sheet-note[open]");
   const lignes = await p.locator("#sheet-note .ios-n").allInnerTexts();
-  assert.deepEqual(lignes, ["Désépingler", "Partager", "Déplacer vers un dossier", "Télécharger en PDF", "Exporter en Word", "Historique", "Supprimer"]);
+  assert.deepEqual(lignes, ["Désépingler", "Partager", "Ranger…", "Télécharger en PDF", "Exporter en Word", "Historique", "Supprimer"]);
   // Partager : la feuille de partage reçoit le titre et le Markdown.
   await p.tap("#sheet-note [data-share]");
   const partage = await p.evaluate(() => window.__partage);

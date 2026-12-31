@@ -82,7 +82,7 @@ pub async fn demander(
     }
     Ok(message(
         StatusCode::OK,
-        "Vérifie ta boîte mail",
+        "Vérifie tes e-mails",
         NEUTRE,
         false,
     ))

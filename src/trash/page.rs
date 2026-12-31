@@ -376,9 +376,9 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
                 origin,
                 when: time::ago(entry.deleted_at, now),
                 left: match days {
-                    0 => "effacé dans moins d'un jour".to_string(),
-                    1 => "effacé dans 1 jour".to_string(),
-                    n => format!("effacé dans {n} jours"),
+                    0 => "s'efface dans moins d'un jour".to_string(),
+                    1 => "s'efface dans 1 jour".to_string(),
+                    n => format!("s'efface dans {n} jours"),
                 },
                 entry,
             }

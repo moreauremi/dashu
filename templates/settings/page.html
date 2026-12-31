@@ -44,7 +44,8 @@
 
 <div class="settings">
   {% if section == "compte" %}
-  <section class="card" id="profil" aria-labelledby="s-profile">
+  {#- Une case s'enregistre au toucher ; ce qui est en train de s'écrire dans les noms reste (hx-preserve). -#}
+  <section class="card" id="profil" aria-labelledby="s-profile" hx-swap="innerHTML show:none">
     <header class="card-head"><h2 id="s-profile">Profil</h2></header>
     <div class="card-body">
       <div class="profile-photo">
@@ -69,11 +70,11 @@
       <form class="profile-names" method="post" action="/settings/profile">
         <label class="field">
           <span class="field-label">Prénom</span>
-          <input type="text" name="first_name" value="{{ first_name }}" maxlength="{{ profile_max }}" autocomplete="given-name">
+          <input id="profil-prenom" hx-preserve type="text" name="first_name" value="{{ first_name }}" maxlength="{{ profile_max }}" autocomplete="given-name">
         </label>
         <label class="field">
           <span class="field-label">Nom</span>
-          <input type="text" name="last_name" value="{{ last_name }}" maxlength="{{ profile_max }}" autocomplete="family-name">
+          <input id="profil-nom" hx-preserve type="text" name="last_name" value="{{ last_name }}" maxlength="{{ profile_max }}" autocomplete="family-name">
         </label>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
       </form>
@@ -83,29 +84,26 @@
       <form class="stack form-narrow" method="post" action="/settings/profil/nom">
         <label class="field">
           <span class="field-label">Nom d'utilisateur</span>
-          <input type="text" name="username" value="{% if let Some(nom) = username %}@{{ nom }}{% endif %}" minlength="3" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@ton.nom" aria-describedby="username-hint">
+          <input id="profil-arobase" hx-preserve type="text" name="username" value="{% if let Some(nom) = username %}@{{ nom }}{% endif %}" minlength="3" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@ton.nom" aria-describedby="username-hint">
           <span id="username-hint" class="hint">{{ crate::noms::AIDE }} Les personnes qui t'invitent dans un espace te trouvent avec. Tu peux en changer une fois tous les 30 jours.</span>
         </label>
-        <div><button class="btn btn-primary" type="submit">Enregistrer le @nom</button></div>
+        <div><button class="btn" type="submit">Enregistrer le @nom</button></div>
       </form>
       {% if username.is_some() %}
-      <form method="post" action="/settings/profil/trouvable" class="stack">
+      <form method="post" action="/settings/profil/trouvable" class="stack" hx-trigger="change, submit">
         <label class="check-row"><input type="checkbox" name="trouvable" value="1"{% if trouvable %} checked{% endif %}><span>{% if shell.has_ecole %}Me montrer dans l'annuaire de mon école, et me trouver par mon nom d'utilisateur{% else %}Me trouver par mon nom d'utilisateur{% endif %}</span></label>
-        <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
       {% if !messages.absente() %}
       {% if messages.ouverte() %}
-      <form method="post" action="/settings/profil/messages-lus" class="stack">
+      <form method="post" action="/settings/profil/messages-lus" class="stack" hx-trigger="change, submit">
         <label class="check-row"><input type="checkbox" name="lus" value="1" aria-describedby="lus-aide"{% if messages_lus %} checked{% endif %}><span>Montrer quand j'ai lu un message</span></label>
         <p class="hint" id="lus-aide">Décoché, tu ne vois plus non plus si les autres ont lu les tiens. Si tu recoches, les autres voient aussi ce que tu as lu entre-temps.</p>
-        <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% if let Some(recevoir) = messages_demandes %}
-      <form method="post" action="/settings/profil/messages-demandes" class="stack">
+      <form method="post" action="/settings/profil/messages-demandes" class="stack" hx-trigger="change, submit">
         <label class="check-row"><input type="checkbox" name="demandes" value="1" aria-describedby="demandes-aide"{% if recevoir %} checked{% endif %}><span>Recevoir des demandes par @nom</span></label>
         <p class="hint" id="demandes-aide">{{ crate::messagerie::demandes::AIDE }}{% if !trouvable %} Coche aussi « Me trouver par mon nom d'utilisateur » : sans cette case, aucune demande n'arrive.{% endif %}</p>
-        <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
       <form method="post" action="/messages/retrait" class="stack" hx-confirm="Fermer Messages ? Tu quittes tes groupes.">
@@ -125,10 +123,9 @@
       {% endif %}
       {% endif %}
       {% if shell.has_ecole || annuaire_photo %}
-      <form method="post" action="/settings/profil/annuaire-photo" class="stack">
+      <form method="post" action="/settings/profil/annuaire-photo" class="stack" hx-trigger="change, submit">
         <label class="check-row"><input type="checkbox" name="photo" value="1"{% if annuaire_photo %} checked{% endif %}><span>Montrer ma photo dans l'annuaire de mon école</span></label>
         <p class="hint">Sans cette case, les personnes de ton école voient tes initiales. La photo n'est montrée qu'à elles, et seulement si tu es dans l'annuaire.</p>
-        <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
       {#- Pour soi seulement (Compte), et rien tant que personne n'a accepté. -#}
@@ -172,7 +169,7 @@
           <span class="field-label">Confirmer le nouveau mot de passe</span>
           <input type="password" name="confirm" autocomplete="new-password" minlength="{{ min_password }}" required>
         </label>
-        <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les jetons créés à la main restent valables ; ils se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
+        <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les clés créées à la main restent valables ; elles se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
         <div><button class="btn btn-primary" type="submit">{% if has_password %}Changer le mot de passe{% else %}Définir le mot de passe{% endif %}</button></div>
       </form>
       {% endif %}
@@ -748,8 +745,8 @@
           <legend>Aussi</legend>
           <label class="check-row"><input type="checkbox" name="invitations"{% if reminders.invitations %} checked{% endif %}><span>Invitations aux espaces (reçue, acceptée)</span></label>
           <label class="check-row"><input type="checkbox" name="jobs"{% if reminders.jobs %} checked{% endif %}><span>Compressions, conversions et téléchargements terminés ou en échec</span></label>
-          {% if shell.messages.is_some() %}<label class="check-row"><input type="checkbox" name="messages"{% if reminders.messages %} checked{% endif %}><span>Messages reçus (sans leur texte)</span></label>{% endif %}
           <p class="hint">Seulement ceux qui ont duré plus de 20 secondes.</p>
+          {% if shell.messages.is_some() %}<label class="check-row"><input type="checkbox" name="messages"{% if reminders.messages %} checked{% endif %}><span>Messages reçus (sans leur texte)</span></label>{% endif %}
         </fieldset>
         <p class="hint">Chaque notification ne part qu'une fois, vers tous les appareils activés.</p>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>

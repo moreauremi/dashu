@@ -12,8 +12,14 @@
 
 <div class="settings">
   {% for (titre, fiches) in groupes %}
+  {% if fiches.is_empty() %}
+  <section class="card">
+    <header class="card-head"><h2>{{ titre }}</h2></header>
+    <div class="card-body"><p>Aucun signalement.</p></div>
+  </section>
+  {% else %}
   <h2>{{ titre }}</h2>
-  {% if fiches.is_empty() %}<p>Aucun signalement.</p>{% endif %}
+  {% endif %}
   {% for f in fiches %}
   <section class="card" aria-labelledby="sig-{{ f.id }}">
     <header class="card-head"><h3 id="sig-{{ f.id }}">{{ f.genre }} « {{ f.libelle }} »</h3></header>

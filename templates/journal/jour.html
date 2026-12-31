@@ -15,8 +15,8 @@
     <p class="hint ios-masque">Journal, {% if aujourdhui %}aujourd'hui, {% endif %}{{ titre }}</p>
   </div>
   <nav class="btn-group" aria-label="Changer de jour">
-    {% if let Some(href) = precedent %}<a class="btn" href="{{ href }}" aria-label="Jour précédent">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
-    {% if let Some(href) = suivant %}<a class="btn" href="{{ href }}" aria-label="Jour suivant">{{ crate::assets::icon("chevron-right")|safe }}</a>{% endif %}
+    {% if let Some(href) = precedent %}<a class="btn" href="{{ href }}"{% if !aujourdhui %} aria-label="Jour précédent"{% endif %}>{% if aujourdhui %}Hier{% else %}Précédent{% endif %}</a>{% endif %}
+    {% if let Some(href) = suivant %}<a class="btn" href="{{ href }}" aria-label="Jour suivant">Suivant</a>{% endif %}
     <a class="btn" href="{{ semaine }}">{{ crate::assets::icon("calendar")|safe }}<span>Semaine</span></a>
   </nav>
 </header>
@@ -25,7 +25,8 @@
 
 {% include "journal/_bandeau.html" %}
 
-<form class="stack journal-form" method="post" action="/journal/{{ entree.jour }}">
+<form class="card form-card journal-form" method="post" action="/journal/{{ entree.jour }}">
+  <div class="card-body stack">
   <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
   <fieldset class="journal-lieux">
     <legend class="field-label">Où ?</legend>
@@ -50,6 +51,7 @@
   </label>
   <div class="journal-save">
     <button class="btn btn-primary" type="submit">Enregistrer</button>
+  </div>
   </div>
 </form>
 

@@ -2,7 +2,7 @@
 <section class="card" id="raccourcis" aria-labelledby="s-tabs">
   <header class="card-head"><h2 id="s-tabs">Raccourcis du téléphone</h2></header>
   <div class="card-body">
-    <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; {% if tab_messagerie %}les onglets « Messages » et « Plus » restent toujours à droite{% else %}l'onglet « Plus » reste toujours à droite{% endif %}.</p>
+    <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; {% if tab_messagerie %}les onglets «&nbsp;Messages&nbsp;» et «&nbsp;Plus&nbsp;» restent toujours à droite{% else %}l'onglet «&nbsp;Plus&nbsp;» reste toujours à droite{% endif %}.</p>
     <form class="tab-picker" method="post" action="/settings/tabs" data-tab-picker data-max="{{ tab_max }}">
       {#- Téléphone : l'aperçu de la barre, « Dans la barre » (cases cochées, ordre au glisser ou aux flèches de la
           poignée), « Autres raccourcis », et « Messages » qui s'affiche sans se choisir. Ordinateur : les mêmes cases

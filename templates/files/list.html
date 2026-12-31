@@ -157,6 +157,7 @@
         {%- if let Some((href, actif, _)) = f.seul %}
         <a href="{{ href }}"{% if *actif %} aria-current="true"{% endif %}>Seulement {{ shell.active.name }}</a>
         {%- endif %}
+        {% if !chips.is_empty() %}<p class="pop-title">Étiquettes</p>{% endif %}
         {% for chip in chips %}
         <a href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>#{{ chip.name }}<span class="chip-count">{{ chip.count }}</span></a>
         {% endfor %}
@@ -202,7 +203,7 @@
         <div id="pm-actions-folder-{{ id }}" class="pop-menu" popover aria-label="Actions sur le dossier « {{ folder.name }} »">
           <button type="button" popovertarget="pm-rename-{{ id }}">{{ crate::assets::icon("pencil")|safe }}Renommer</button>
           {% if let Some(picker) = folder.picker %}
-          <button type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}Déplacer</button>
+          <button type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}Ranger…</button>
           {% endif %}
           {% if folder.garde != Some(true) %}
           <div class="pop-sep" role="separator"></div>
@@ -255,7 +256,7 @@
   <div class="empty-state">
     {% if searching %}
     {{ crate::assets::icon("search")|safe }}
-    <p role="status"><strong>Rien ne correspond à « {{ q }} »</strong>La recherche lit le nom des fichiers et le texte des notes, dans {% if view == "racine" %}tous tes espaces{% else %}{{ place }} et ses dossiers{% endif %}.</p>
+    <p role="status"><strong>Aucun résultat pour « {{ q }} ».</strong>La recherche lit le nom des fichiers et le texte des notes, dans {% if view == "racine" %}tous tes espaces{% else %}{{ place }} et ses dossiers{% endif %}.</p>
     {% if sans_filtre.is_some() || partout.is_some() %}
     <div class="cta-row">
       {% if let Some(href) = sans_filtre %}<a class="btn" href="{{ href }}">Retirer les filtres</a>{% endif %}
@@ -307,7 +308,7 @@
 </div>
 {% endif %}
 
-{% if let Some(usage) = quota %}{% if !neuf && !usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
+{% if let Some(usage) = quota %}{% if !neuf && !searching && !usage.alert() %}{% include "files/_quota.html" %}{% endif %}{% endif %}
 
 {% if view != "temporaire" %}
 {#- Téléphone : « + » rond et sa feuille, « Note rapide » en premier. L'espace d'arrivée choisi ici est celui des
@@ -319,9 +320,6 @@
   <div class="sheet-group">
     {#- Le focus va au titre : sur la liste qui suit, l'iPhone la déplierait tout seul. -#}
     <p class="sheet-head"><b id="sheet-fichiers-t" tabindex="-1" autofocus>Ajouter</b>{% if upload_folder.is_some() || !envoi %}Dans {{ place }}{% endif %}{% if envoi %}{% if upload_folder.is_some() %} · {% endif %}{{ max_size }} au plus par fichier{% endif %}</p>
-    {% if let Some(action) = new_note %}
-    <form method="post" action="{{ action }}" data-note-rapide><button class="ios-row has-icon" type="submit" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Note rapide</span></span></button></form>
-    {% endif %}
     {% if envoi && upload_folder.is_none() %}
     <label class="ios-row"><span class="ios-n">Ranger dans</span>
       <select data-upload-select autocomplete="off">
@@ -330,6 +328,9 @@
         {%- endfor %}
       </select>
     </label>
+    {% endif %}
+    {% if let Some(action) = new_note %}
+    <form method="post" action="{{ action }}" data-note-rapide><button class="ios-row has-icon" type="submit" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Note rapide</span></span></button></form>
     {% endif %}
     {% if envoi %}
     <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Ajouter des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>

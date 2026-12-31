@@ -162,7 +162,7 @@ async fn un_endroit_montre_tout_ce_qu_il_contient_par_date() {
     let page = alice.get("/e/perso/files").await.body;
     assert_eq!(lignes(&page), [perso.as_str()]);
     let page = alice.get("/e/perso/files?dossier=racine&q=vlan").await.body;
-    assert!(page.contains("Rien ne correspond à «") && !page.contains(&vlan));
+    assert!(page.contains("Aucun résultat pour «") && !page.contains(&vlan));
 }
 
 #[tokio::test]
@@ -256,7 +256,7 @@ async fn les_filtres_et_la_recherche() {
     // Un filtre garde la recherche, et la recherche garde le filtre.
     assert!(page.contains("name=\"type\" value=\"fichiers\""));
     let page = alice.get("/files?type=fichiers&q=routage").await.body;
-    assert!(page.contains("Rien ne correspond") && page.contains("Retirer les filtres"));
+    assert!(page.contains("Aucun résultat") && page.contains("Retirer les filtres"));
 
     // Le texte des notes se cherche ; le mot trouvé est surligné, le reste échappé.
     let page = alice.get("/files?q=routage").await.body;
@@ -270,7 +270,7 @@ async fn les_filtres_et_la_recherche() {
     assert!(page.contains("<mark>cours</mark>"));
     // Ailleurs : rien ici, et le chemin pour chercher partout.
     let page = alice.get("/files?q=tarte").await.body;
-    assert!(page.contains("Rien ne correspond"));
+    assert!(page.contains("Aucun résultat"));
     assert!(page.contains("Chercher dans tous les espaces"));
     let page = alice.get("/files?dossier=racine&q=tarte").await.body;
     assert_eq!(lignes(&page).len(), 1);

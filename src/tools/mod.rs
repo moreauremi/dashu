@@ -1786,7 +1786,9 @@ struct ToolsPage {
 /// Temps restant avant une échéance : « 23 h », « 40 min » (arrondi au-dessus).
 pub fn time_left(expires_at: i64, now: i64) -> String {
     let left = (expires_at - now).max(0);
-    if left >= 3600 {
+    if left > 48 * 3600 {
+        format!("{} jours", (left + 43_200) / 86_400)
+    } else if left >= 3600 {
         format!("{} h", (left + 3599) / 3600)
     } else {
         format!("{} min", ((left + 59) / 60).max(1))

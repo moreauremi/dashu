@@ -138,7 +138,7 @@ fn neutre() -> Response {
     prive(
         StatusCode::OK,
         web::html(MessagePage {
-            titre: "Vérifie ta boîte mail",
+            titre: "Vérifie tes e-mails",
             message: NEUTRE,
             connexion: false,
             accueil: false,

@@ -2012,7 +2012,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     clearTimeout(aideAnnonce);
     const live = $("#aide-live");
     if (!mots.length) live.textContent = "";
-    else aideAnnonce = setTimeout(() => (live.textContent = n ? `${n}\u00a0résultat${n > 1 ? "s" : ""}.` : "Rien trouvé."), 300);
+    else aideAnnonce = setTimeout(() => (live.textContent = n ? `${n}\u00a0résultat${n > 1 ? "s" : ""}.` : "Aucun résultat."), 300);
   }
 
   // ------------------------------------------- Notes : retour, partage, épingle
@@ -2517,7 +2517,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       bouton = document.createElement("button");
       bouton.type = "button";
       bouton.className = "toast-lien";
-      bouton.textContent = "Déplacer vers…";
+      bouton.textContent = "Ranger…";
       bouton.dataset.picker = "";
       bouton.setAttribute("popovertarget", "picker");
       bouton.setAttribute("hx-get", `/destinations?note=${adresse.split("/").pop()}&next=${encodeURIComponent(currentPage())}`);

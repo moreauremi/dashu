@@ -6,16 +6,16 @@
   <header class="card-head"><h2 id="s-connexions">Connexions</h2></header>
   <div class="card-body">
     <p class="hint">Donne accès à tes espaces à un programme, comme Claude.</p>
-    <details>
+    <details class="plier">
       <summary>Ce qu'il peut faire, et comment le brancher</summary>
-      <p class="hint">Il a tes droits : tes espaces et les espaces partagés que tu as rejoints. Pour claude.ai et l'app iPhone, ajoute un connecteur personnalisé à l'adresse <code>{{ mcp_url }}</code> : Claude te demandera de l'autoriser ici. Un jeton sert à Claude Code ou à un script.</p>
+      <p class="hint">Il a tes droits : tes espaces et les espaces partagés que tu as rejoints. Pour claude.ai et l'app iPhone, ajoute un connecteur personnalisé à l'adresse <code>{{ mcp_url }}</code> : Claude te demandera de l'autoriser ici. Une clé sert à Claude Code ou à un script.</p>
     </details>
 
     {%- if let Some(token) = new_token %}
     <div class="share-new token-new" role="status">
-      <p>Jeton « {{ new_name }} » créé. Copie-le maintenant : il ne sera plus affiché.</p>
+      <p>Clé « {{ new_name }} » créée. Copie-la maintenant : elle ne sera plus affichée.</p>
       <div class="share-copy">
-        <input id="new-token" type="text" value="{{ token }}" readonly aria-label="Nouveau jeton" spellcheck="false">
+        <input id="new-token" type="text" value="{{ token }}" readonly aria-label="Nouvelle clé" spellcheck="false">
         <button class="btn btn-primary" type="button" data-copy="new-token">Copier</button>
       </div>
       <p>Pour Claude Code, la commande prête à coller dans un terminal :</p>
@@ -49,17 +49,17 @@
     {%- endif %}
 
     {%- if tokens.is_empty() && grants.is_empty() %}
-    <p class="hint">Aucun accès pour l'instant : un accès apparaît quand tu autorises Claude ou que tu crées un jeton.</p>
+    <p class="hint">Aucun accès pour l'instant : un accès apparaît quand tu autorises Claude ou que tu crées une clé.</p>
     {%- else if !tokens.is_empty() %}
     <ul class="sources tokens" role="list">
       {%- for token in tokens %}
       <li class="source">
         <div class="source-main">
           <strong>{{ token.name }}</strong>
-          {%- if token.expired %}<span class="space-tag token-expired">expiré</span>{% endif %}
+          {%- if token.expired %}<span class="space-tag token-expired">expirée</span>{% endif %}
         </div>
         <span class="muted">{{ token.created }} · {{ token.used }}{% if !token.expired %} · {{ token.expires }}{% endif %}</span>
-        <form hx-post="/settings/tokens/{{ token.id }}/revoke" hx-target="#connexions" hx-swap="outerHTML"{% if !token.expired %} hx-confirm="Révoquer le jeton « {{ token.name }} » ? Ce qui s'en sert perdra l'accès tout de suite."{% endif %}>
+        <form hx-post="/settings/tokens/{{ token.id }}/revoke" hx-target="#connexions" hx-swap="outerHTML"{% if !token.expired %} hx-confirm="Révoquer la clé « {{ token.name }} » ? Ce qui s'en sert perdra l'accès tout de suite."{% endif %}>
           <button class="btn" type="submit">{% if token.expired %}Supprimer{% else %}Révoquer{% endif %}</button>
         </form>
       </li>
@@ -69,7 +69,7 @@
 
     <form class="source-add" hx-post="/settings/tokens" hx-target="#connexions" hx-swap="outerHTML">
       <label class="field field-grow">
-        <span class="field-label">Nom du jeton</span>
+        <span class="field-label">Nom de la clé</span>
         <input type="text" name="name" maxlength="{{ name_max }}" required placeholder="Claude Code du Mac" autocomplete="off">
       </label>
       <label class="field">
@@ -80,7 +80,7 @@
           {%- endfor %}
         </select>
       </label>
-      <button class="btn btn-primary" type="submit">Nouveau jeton</button>
+      <button class="btn btn-primary" type="submit">Nouvelle clé</button>
     </form>
 
     {%- if !tokens.is_empty() || !grants.is_empty() %}
@@ -88,6 +88,6 @@
       <button class="btn btn-danger-outline" type="submit">Tout révoquer</button>
     </form>
     {%- endif %}
-    <p class="hint">{{ max_tokens }} jetons au plus. Un jeton expiré ne marche plus ; il reste dans la liste jusqu'à ce que tu le supprimes.</p>
+    <p class="hint">{{ max_tokens }} clés au plus. Une clé expirée ne marche plus ; elle reste dans la liste jusqu'à ce que tu la supprimes.</p>
   </div>
 </section>

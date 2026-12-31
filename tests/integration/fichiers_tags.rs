@@ -172,11 +172,11 @@ async fn rechercher_par_le_nom_dans_l_endroit_montre() {
     assert!(found.contains("cours-vlan.pdf") && found.contains("tp-ospf.pdf"));
     assert!(!found.contains("Planning-"));
     let found = alice.get(&format!("/files?dossier={tp}&q=vlan")).await.body;
-    assert!(found.contains("Rien ne correspond"));
+    assert!(found.contains("Aucun résultat"));
 
     // Un autre espace n'est pas cherché depuis École ; la racine cherche partout.
     let found = alice.get("/files?dossier=espace&q=vacances").await.body;
-    assert!(found.contains("Rien ne correspond"));
+    assert!(found.contains("Aucun résultat"));
     let found = alice.get("/files?dossier=racine&q=vacances").await.body;
     assert!(found.contains("photo-vacances.png") && found.contains("Perso"));
 
@@ -204,7 +204,7 @@ async fn rechercher_par_le_nom_dans_l_endroit_montre() {
             .get("/files?dossier=espace&q=ospf")
             .await
             .body
-            .contains("Rien ne correspond")
+            .contains("Aucun résultat")
     );
 }
 

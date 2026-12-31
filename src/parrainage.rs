@@ -389,9 +389,9 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
     let coupons = if carnet.admin {
         Vec::new()
     } else {
-        let mut etats = vec!["Utilisé"; carnet.utilises as usize];
-        etats.extend(vec!["Envoyé"; carnet.envoyes as usize]);
-        etats.resize(COUPONS as usize, "Libre");
+        let mut etats = vec!["Coupon utilisé"; carnet.utilises as usize];
+        etats.extend(vec!["Coupon envoyé"; carnet.envoyes as usize]);
+        etats.resize(COUPONS as usize, "Coupon libre");
         etats
     };
     Ok(web::html(InviterPage {

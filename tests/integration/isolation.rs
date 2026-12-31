@@ -65,7 +65,7 @@ async fn les_notes_d_alice_sont_invisibles_et_intouchables_pour_bob() {
     // Recherche du mot exact, dans la liste et dans /open : aucun résultat.
     // (Le mot lui-même réapparaît dans le champ de recherche de Bob, c'est normal.)
     let list = bob.get(&format!("/files?type=notes&q={SECRET}")).await;
-    assert!(list.body.contains("Rien ne correspond"));
+    assert!(list.body.contains("Aucun résultat"));
     assert!(!list.body.contains("note-file-row") && !list.body.contains("Journal"));
     let open = bob.get_fragment(&format!("/cmd/suggest?q={SECRET}")).await;
     assert_eq!(open.body, r#"{"items":[]}"#);

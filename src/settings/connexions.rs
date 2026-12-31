@@ -199,7 +199,7 @@ pub async fn create(
     .await?;
 
     let refused = if name.is_empty() {
-        Some("Donne un nom au jeton, pour le reconnaître dans la liste.".to_string())
+        Some("Donne un nom à la clé, pour la reconnaître dans la liste.".to_string())
     } else if name.chars().count() > NAME_MAX_CHARS {
         Some(format!(
             "Nom trop long ({NAME_MAX_CHARS} caractères au plus)."
@@ -208,7 +208,7 @@ pub async fn create(
         Some("Durée inconnue.".to_string())
     } else if count >= MAX_TOKENS {
         Some(format!(
-            "{MAX_TOKENS} jetons au plus : supprime-en un avant d'en créer un autre."
+            "{MAX_TOKENS} clés au plus : supprimes-en une avant d'en créer une autre."
         ))
     } else {
         None

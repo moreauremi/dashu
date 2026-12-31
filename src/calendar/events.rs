@@ -126,7 +126,8 @@ pub(crate) fn validate_in(
     spaces: &[crate::spaces::Space],
     form: &EventForm,
 ) -> Result<Valid, Refus> {
-    let title: String = form.title.trim().chars().take(TITLE_MAX_CHARS).collect();
+    let title = form.title.trim().lines().collect::<Vec<_>>().join(" ");
+    let title: String = title.chars().take(TITLE_MAX_CHARS).collect();
     if title.is_empty() {
         return Err(refus("title", "Donne un titre à l'événement."));
     }

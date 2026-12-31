@@ -110,7 +110,7 @@ impl Space {
         if self.partage() {
             format!("Vu par les {} personnes de {}.", self.personnes, self.name)
         } else {
-            "Visible que par toi.".into()
+            "Visible par toi seul.".into()
         }
     }
 

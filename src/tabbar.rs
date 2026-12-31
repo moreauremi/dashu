@@ -78,7 +78,7 @@ pub const ALL: [Tab; 12] = [
     Tab {
         key: "revisions",
         label: "Révisions",
-        icon: "school",
+        icon: "book",
         href: "/revisions",
     },
     Tab {

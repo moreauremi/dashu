@@ -9,7 +9,7 @@
     <h1 class="wordmark wordmark-lg">{{ crate::assets::logo()|safe }}</h1>
     {% if let Some(file) = file %}
     <p class="muted auth-lead">On t'a partagé un fichier</p>
-    <p class="share-file">{{ crate::assets::icon("file")|safe }}<span>{{ file.name }}</span></p>
+    <p class="share-file">{{ crate::assets::icon("file")|safe }}<span>{% for bout in file.name.split_inclusive('_') %}{{ bout }}<wbr>{% endfor %}</span></p>
     <p class="muted">{{ file.size }} · lien valable {{ file.until }}</p>
     <a class="btn btn-primary btn-block" href="/s/{{ token }}/fichier" download>{{ crate::assets::icon("download")|safe }}<span>Télécharger</span></a>
     {% else %}

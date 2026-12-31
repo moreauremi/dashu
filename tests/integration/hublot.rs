@@ -39,7 +39,7 @@ async fn fichiers_vide_un_hublot_rempli_ou_recherche_aucun() {
     assert_eq!(hublots(&alice.get("/e/perso/files").await.body), 0);
     // Une recherche sans résultat n'est pas une page vide.
     let rien = alice.get("/e/perso/files?q=introuvable").await.body;
-    assert!(rien.contains("Rien ne correspond"));
+    assert!(rien.contains("Aucun résultat"));
     assert_eq!(hublots(&rien), 0);
 }
 

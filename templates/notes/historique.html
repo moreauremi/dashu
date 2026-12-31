@@ -13,7 +13,7 @@
 <header class="page-head">
   <div>
     <nav class="crumbs" aria-label="Emplacement">
-      <a class="crumb" href="/notes/{{ id }}">{{ nom }}</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+      <a class="crumb crumb-long" href="/notes/{{ id }}">{{ nom }}</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
       {% if lue.is_some() %}<a class="crumb" href="/notes/{{ id }}/historique">Historique</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>{% endif %}
     </nav>
     <h1>{% if let Some(v) = lue %}{{ v.ligne.quand }}{% else %}Historique{% endif %}</h1>

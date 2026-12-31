@@ -14,7 +14,7 @@
   <div class="file-view-title">
     {#- Retour à la page d'où l'on vient (app.js, « Retour à la bonne
         place », qui retrouve aussi le défilement). -#}
-    <a class="back-link" href="{{ back }}" data-retour>{{ crate::assets::icon("arrow-left")|safe }}<span>{{ back_label }}</span></a>
+    <a class="back-link" href="{{ back }}" data-retour>{{ crate::assets::icon("arrow-left")|safe }}<span>{{ back_label.replace(" / ", " › ") }}</span></a>
     <h1 title="{{ name }}">{{ name }}</h1>
     {#- Ouvert depuis Perso, le fichier garde son espace : on le rappelle. -#}
     {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
@@ -33,7 +33,7 @@
     {#- Renommer : la partie avant l'extension ; l'extension (et donc le type
         du fichier) ne change pas. -#}
     {% if !verrou.ferme %}
-    <button class="btn" type="button" popovertarget="pm-rename-file">{{ crate::assets::icon("pencil")|safe }}<span>Renommer</span></button>
+    <button class="btn" type="button" popovertarget="pm-rename-file" title="Renommer">{{ crate::assets::icon("pencil")|safe }}<span class="sr-only">Renommer</span></button>
     <div id="pm-rename-file" class="pop-menu" popover>
       <p class="pop-title">Renommer le fichier</p>
       <form class="pop-pages rename-file" method="post" action="/files/{{ id }}/rename">
@@ -96,7 +96,7 @@
     {% if verrou.supprimable() %}
     <form method="post" action="/files/{{ id }}/delete"{% if expires.is_some() %} hx-confirm="Supprimer « {{ name }} » ? Un fichier pas encore rangé ne passe pas par la corbeille."{% else if verrou.partage %} hx-confirm="Mettre « {{ name }} » à la corbeille ? Il disparaît pour tout le groupe."{% endif %}>
       <input type="hidden" name="next" value="{{ after_delete }}">
-      <button class="btn" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Supprimer</span></button>
+      <button class="btn" type="submit" title="Supprimer">{{ crate::assets::icon("trash")|safe }}<span class="sr-only">Supprimer</span></button>
     </form>
     {% endif %}
   </div>
@@ -116,7 +116,7 @@
     <a class="ios-row has-icon" href="/files/{{ id }}/download" download hx-boost="false" data-sheet-close>{{ crate::assets::icon("download")|safe }}<span class="ios-t"><span class="ios-n">Télécharger</span></span></a>
     {% else %}
     <button class="ios-row has-icon" type="button" popovertarget="pm-rename-file" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Renommer</span></span></button>
-    <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">{% if expires.is_some() %}Garder dans un dossier{% else %}Déplacer vers…{% endif %}</span></span></button>
+    <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">{% if expires.is_some() %}Garder dans un dossier{% else %}Ranger…{% endif %}</span></span></button>
     {% endif %}
     {% if !conversions.is_empty() %}<button class="ios-row has-icon" type="button" data-sheet-open="sheet-convertir" aria-haspopup="dialog">{{ crate::assets::icon("convert")|safe }}<span class="ios-t"><span class="ios-n">Convertir…</span></span></button>{% endif %}
     {% if let Some(job) = replace_job %}

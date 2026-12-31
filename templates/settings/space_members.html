@@ -38,8 +38,8 @@
       {% if a_nommer %}
       <label class="field">
         <span class="field-label">Donne d'abord un nom à cet espace</span>
-        <input type="text" name="nom" value="{{ essai.nom }}" required maxlength="{{ crate::spaces::NAME_MAX_CHARS }}" autocomplete="off" placeholder="BTS SIO 2" aria-describedby="nom-hint{% if !essai.message.is_empty() %} invite-bilan{% endif %}"{% if !essai.message.is_empty() %} autofocus{% endif %}>
-        <span id="nom-hint" class="hint">Tout le monde a un espace « {{ space.name }} » : avec un vrai nom, chacun reconnaît le tien.</span>
+        <input type="text" name="nom" value="{{ essai.nom }}" required maxlength="{{ crate::spaces::NAME_MAX_CHARS }}" autocomplete="off" placeholder="BTS SIO 2" aria-describedby="{% if essai.message.is_empty() %}nom-hint{% else %}invite-bilan{% endif %}"{% if !essai.message.is_empty() %} autofocus{% endif %}>
+        {% if essai.message.is_empty() %}<span id="nom-hint" class="hint">Tout le monde a un espace « {{ space.name }} » : avec un vrai nom, chacun reconnaît le tien.</span>{% endif %}
       </label>
       {% endif %}
       <label class="field">

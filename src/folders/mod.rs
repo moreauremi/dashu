@@ -1094,9 +1094,9 @@ pub async fn picker(
             .ok_or(AppError::NotFound)?;
             let note_title = crate::notes::cle::cle().titre(id, &note.title)?;
             let title = if note_title.trim().is_empty() {
-                "Déplacer la note".to_string()
+                "Ranger la note".to_string()
             } else {
-                format!("Déplacer « {note_title} »")
+                format!("Ranger « {note_title} »")
             };
             // Retour à la note par défaut : elle s'ouvre dans son nouvel espace.
             let next = if next.is_empty() {
@@ -1135,7 +1135,7 @@ pub async fn picker(
                 )
             } else {
                 (
-                    format!("Déplacer « {} »", file.name),
+                    format!("Ranger « {} »", file.name),
                     format!("/files/{id}/move"),
                     Reach {
                         here: Some((file.space_id, file.folder_id)),
@@ -1156,7 +1156,7 @@ pub async fn picker(
             // tenir sous la destination.
             let reach_depth = MAX_DEPTH.saturating_sub(height(&folders, id));
             (
-                format!("Déplacer le dossier « {} »", folder.name),
+                format!("Ranger le dossier « {} »", folder.name),
                 format!("/folders/{id}/move"),
                 Reach {
                     here: Some((folder.space_id, folder.parent_id)),

@@ -7,7 +7,7 @@
 {% let ios_back_href = "/plus" %}
 {% let ios_back_label = "Retour à Plus" %}
 {% let ios_title = "Alternance" %}
-{% let ios_sub = format!("{} à envoyer", self.onglets[0].count) %}
+{% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head ios-keep">
   <h1>Alternance</h1>
@@ -15,7 +15,7 @@
 
 {% include "_alternance.html" %}
 
-<p class="hint cand-prive">Visibles de toi seul, jamais lues par une IA. Nom et e-mail d'un recruteur : <strong>facultatifs</strong>. <a href="/confidentialite">Confidentialité</a></p>
+<p class="hint cand-prive">Visibles par toi seul, jamais lues par une IA. Nom et e-mail d'un recruteur : <strong>facultatifs</strong>. <a href="/confidentialite">Confidentialité</a></p>
 
 {%- if !relances.is_empty() %}
 <section class="card cand-relances" aria-labelledby="cand-relances-t">

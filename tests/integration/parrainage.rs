@@ -454,8 +454,8 @@ async fn trois_coupons_par_personne_et_aucun_pour_l_administrateur() {
     for n in 1..=3 {
         let page = inviter(&mut bob, &format!("ami{n}@perso.test")).await;
         assert!(page.body.contains(NEUTRE), "{n} : {}", page.body);
-        assert_eq!(page.body.matches(">Envoyé</li>").count(), n);
-        assert_eq!(page.body.matches(">Libre</li>").count(), 3 - n);
+        assert_eq!(page.body.matches(">Coupon envoyé</li>").count(), n);
+        assert_eq!(page.body.matches(">Coupon libre</li>").count(), 3 - n);
     }
     // Plus de coupon : le formulaire s'en va, et la demande est refusée.
     let page = inviter(&mut bob, "ami4@perso.test").await;
@@ -472,7 +472,7 @@ async fn trois_coupons_par_personne_et_aucun_pour_l_administrateur() {
         .unwrap();
     let page = bob.get("/inviter").await;
     assert!(texte(&page).contains("Il te reste 2 coupons"));
-    assert_eq!(page.body.matches(">Utilisé</li>").count(), 1);
+    assert_eq!(page.body.matches(">Coupon utilisé</li>").count(), 1);
 
     // Alice, l'administratrice, n'a pas de coupons : elle invite sans compter.
     let mut alice = banc.app.logged_in(ALICE).await;
@@ -881,7 +881,11 @@ async fn le_compteur_en_attente_ne_dit_pas_si_l_adresse_est_inscrite() {
     for (n, adresse) in [(1, ALICE), (2, NOUVEAU), (3, NOUVEAU)] {
         let page = inviter(&mut bob, adresse).await;
         assert!(page.body.contains(NEUTRE), "{adresse}");
-        assert_eq!(page.body.matches(">Envoyé</li>").count(), n, "{adresse}");
+        assert_eq!(
+            page.body.matches(">Coupon envoyé</li>").count(),
+            n,
+            "{adresse}"
+        );
         if n < 3 {
             assert_eq!(en_attente(&page), n as i64, "{adresse}");
         }
