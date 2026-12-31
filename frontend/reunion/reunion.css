@@ -4,6 +4,7 @@
 .re-tete { display: flex; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 8px) 16px 8px 8px; border-bottom: 1px solid var(--border); }
 .re-tete .icon-btn { width: 44px; height: 44px; }
 .re-tete h1 { margin: 0; font-size: 17px; }
+@media (max-width: 860px) { .re-tete .icon-btn { border-radius: 50%; background: var(--group); } }
 /* Avant et pendant : tout tient au milieu de l'écran. Le résultat, lui, se lit depuis le haut. */
 .reunion main { display: flex; flex: 1; flex-direction: column; justify-content: safe center; width: 100%; max-width: 680px; margin: 0 auto; padding: 16px 20px calc(env(safe-area-inset-bottom) + 48px); text-align: center; }
 [data-etat="note"] main { justify-content: flex-start; padding-top: 32px; text-align: left; }

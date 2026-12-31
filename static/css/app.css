@@ -6754,6 +6754,15 @@ input.note-title[type="text"],
   cursor: pointer;
 }
 
+@media (max-width: 860px) {
+  .note-body.ProseMirror .li-check {
+    top: 2px;
+    left: -1.6em;
+    width: 22px;
+    height: 22px;
+  }
+}
+
 @media (min-width: 861px) {
   .note-body.ProseMirror .li-check {
     top: calc((1.625em - 16px) / 2);
@@ -10883,6 +10892,10 @@ ol.setup-hint {
   .depart-carte {
     border: 0;
     border-radius: 25px;
+  }
+
+  .invite {
+    margin-top: 16px;
   }
 
   .depart-carte {
