@@ -135,7 +135,7 @@ async fn une_note_supprimee_disparait_de_partout_puis_revient_a_sa_place() {
         .get("/files?dossier=corbeille")
         .await;
     assert!(trash.body.contains("Théorème"));
-    assert!(trash.body.contains("par toi, depuis le site"));
+    assert!(trash.body.contains("par toi, depuis Survol"));
     assert!(trash.body.contains("École"));
     assert!(
         trash.body.contains("effacé dans 30 jours") || trash.body.contains("effacé dans 29 jours")

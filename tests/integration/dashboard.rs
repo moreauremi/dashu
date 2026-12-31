@@ -905,7 +905,7 @@ async fn widget_partages_actifs() {
         page.body.find("tard.txt").unwrap(),
     );
     assert!(tot < tard);
-    assert!(page.body.contains("dans 2 h") && page.body.contains("dans 72 h"));
+    assert!(page.body.contains("dans 2 h") && page.body.contains("dans 3 jours"));
     assert!(!page.body.contains("expire.txt") && !page.body.contains("revoque.txt"));
     // 2×1 : deux lignes sur quatre, le compteur dit le reste.
     share_link(&app, uid, file_id(&app, "tard.txt").await, 5 * 86400, false).await;

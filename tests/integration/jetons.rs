@@ -84,7 +84,7 @@ async fn nom_vide_duree_inconnue_et_vingt_et_unieme_jeton_refuses() {
     let response = alice
         .post("/settings/tokens", &[("name", "   "), ("duree", "90")])
         .await;
-    assert!(response.body.contains("Donne un nom au jeton"));
+    assert!(response.body.contains("Donne un nom à la clé"));
     let response = alice
         .post("/settings/tokens", &[("name", "Script"), ("duree", "7")])
         .await;
@@ -102,7 +102,7 @@ async fn nom_vide_duree_inconnue_et_vingt_et_unieme_jeton_refuses() {
     let response = alice
         .post("/settings/tokens", &[("name", "Jeton 21"), ("duree", "30")])
         .await;
-    assert!(response.body.contains("20 jetons au plus"));
+    assert!(response.body.contains("20 clés au plus"));
     assert!(!response.body.contains("new-token"));
     assert_eq!(count_tokens(&app).await, 20);
 }

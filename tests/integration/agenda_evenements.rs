@@ -250,7 +250,7 @@ async fn creer_modifier_supprimer_un_evenement() {
     // Le formulaire s'ouvre avec ses valeurs ; on le modifie.
     let form = alice.get(&format!("/calendar/events/{id}")).await;
     assert_eq!(form.status, StatusCode::OK);
-    assert!(form.body.contains("value=\"Réunion projet\""));
+    assert!(form.body.contains(">Réunion projet</textarea>"));
     assert!(form.body.contains("value=\"14:00\""));
     let space = ecole.to_string();
     let saved = alice

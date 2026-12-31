@@ -93,7 +93,7 @@ async fn le_retour_ramene_a_la_page_d_origine() {
         back_of(&mut alice, &format!("/e/ecole/files/{file}")).await,
         (
             format!("/e/ecole/files?dossier={reseaux}"),
-            "École / Réseaux".into()
+            "École › Réseaux".into()
         )
     );
 
@@ -105,7 +105,7 @@ async fn le_retour_ramene_a_la_page_d_origine() {
         ),
         (
             format!("/e/ecole/files?dossier={reseaux}&tag=r%C3%A9seau"),
-            "École / Réseaux · #réseau".to_string(),
+            "École › Réseaux · #réseau".to_string(),
         ),
         ("/e/ecole/files?dossier=espace".into(), "École".into()),
         (
@@ -154,7 +154,7 @@ async fn une_origine_douteuse_est_ignoree() {
     } = setup().await;
     let folder = (
         format!("/e/ecole/files?dossier={reseaux}"),
-        "École / Réseaux".to_string(),
+        "École › Réseaux".to_string(),
     );
     for depuis in [
         "https://exemple.test/piege",

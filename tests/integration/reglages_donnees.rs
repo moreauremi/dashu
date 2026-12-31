@@ -205,7 +205,10 @@ async fn les_messages_et_la_corbeille_donnent_la_vraie_duree() {
     );
     let page = alice.get("/files?dossier=corbeille").await;
     assert!(page.body.contains("Chaque élément reste 7 jours"));
-    assert!(page.body.contains("effacé dans 7 jours") || page.body.contains("effacé dans 6 jours"));
+    assert!(
+        page.body.contains("s&#39;efface dans 7 jours")
+            || page.body.contains("s&#39;efface dans 6 jours")
+    );
 
     // Bob supprime dans l'espace d'Alice : la durée d'Alice.
     let shared = note(&app, ALICE, "ecole", "Commune").await;
