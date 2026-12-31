@@ -117,6 +117,13 @@ pub fn modules(state: &AppState) -> Vec<Module> {
             commande: "ANTHROPIC_API_KEY dans /etc/dashu/dashu.env",
         },
         Module {
+            nom: "Réunion",
+            detail: "À l'essai : la transcription se fait dans le navigateur, le serveur donne le moteur (156 Mo).",
+            etat: etat(c.reunion_dir.join("nemotron.onnx").exists()),
+            acces: acces(state, "reunion"),
+            commande: "dashu-reunion activer toi@example.com",
+        },
+        Module {
             nom: "Journal d'alternance",
             detail: "Dans le binaire : chaque compte l'allume lui-même (Réglages › Outils).",
             etat: Etat::Installe,

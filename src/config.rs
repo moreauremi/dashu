@@ -51,6 +51,9 @@ pub struct Config {
     /// Dossier de travail partagé avec le service de conversion
     /// (`/srv/dashu/tmp`). `None` : pas de compression (bouton absent).
     pub work_dir: Option<std::path::PathBuf>,
+    /// Le moteur de l'outil Réunion, posé par `dashu-reunion` (`REUNION_DIR`,
+    /// `/opt/dashu/reunion` sinon). Absent : la page le dit.
+    pub reunion_dir: std::path::PathBuf,
     /// `DOWNLOADER_EMAIL` : le seul compte qui a le téléchargeur de liens
     /// (SPEC v2, « Outils : téléchargeur de liens »). `None` : l'outil
     /// n'existe pas sur ce serveur.
@@ -995,6 +998,9 @@ impl Config {
                 .as_ref()
                 .and(env.get("WORK_DIR"))
                 .map(|dir| dir.trim().into()),
+            reunion_dir: env
+                .get("REUNION_DIR")
+                .map_or_else(|| "/opt/dashu/reunion".into(), |dir| dir.trim().into()),
             downloader_email: env
                 .get("DOWNLOADER_EMAIL")
                 .map(|email| email.trim().to_lowercase())

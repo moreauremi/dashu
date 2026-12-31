@@ -258,6 +258,7 @@ const icons = {
   // Lecteur de PDF : zoom.
   "zoom-in": "zoom-in",
   "zoom-out": "zoom-out",
+  mic: "mic",
 };
 
 let sprite =

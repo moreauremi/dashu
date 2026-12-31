@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Outil Réunion (src/reunion.rs), réservé et à l'essai, en root dans le
+# conteneur :
+#
+#   dashu-reunion activer <email>      pose le moteur, puis ouvre l'outil à ce compte
+#   dashu-reunion desactiver <email>   ferme l'outil à ce compte (le moteur reste)
+#   dashu-reunion installer            pose ou répare le moteur seulement
+#
+# Le moteur (156 Mo) tourne dans le navigateur ; Survol ne fait que le servir aux
+# comptes autorisés. Chaque fichier vient de son éditeur, à une version figée,
+# et n'est posé que si son empreinte SHA-256 est la bonne :
+#   - TinyASR (texte, Apache 2.0) et Silero VAD (MIT) : github.com/dkaraush/tinyasr ;
+#   - Nemotron 3 Diarization (voix, NVIDIA, OpenMDW 1.1), converti par
+#     sherpa-onnx (Apache 2.0) : github.com/k2-fsa/sherpa-onnx ;
+#   - ONNX Runtime Web (MIT) : registry.npmjs.org.
+#
+# Changer un fichier demande une nouvelle adresse (« moteur-2 », src/reunion.rs) :
+# les navigateurs gardent ceux-ci.
+set -euo pipefail
+
+DOSSIER="${REUNION_DIR:-/opt/dashu/reunion}"
+TINYASR=https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+ORT=https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.31.1.tgz
+VOIX_NOM=sherpa-onnx-nemotron-3-diarization-int8-2026-12-21
+VOIX=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/$VOIX_NOM.tar.bz2
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+EMPREINTES="c21d9c326d453a4a61398270c804d5979e118540597cb0c07f7b3d64e6098234  ort.wasm.min.mjs
+30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3  ort-wasm-simd-threaded.mjs
+4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d  ort-wasm-simd-threaded.wasm
+feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7  tinyasr.wasm
+02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d  tinyasr-relaxed.wasm
+bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226  fr-de.tzf.gz
+4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13  silero_vad.onnx.gz
+e8b35212b43fd673de7fd86ced813fe44a2b126132a52b1c394d227e04917f4c  tinypar.tpar.gz
+f8080df07a3d4f9410cca87d2af09f07d0d71eb293665a7913ae13a262af3040  nemotron.onnx"
+
+usage() {
+  sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2
+  exit 2
+}
+
+die() {
+  echo "erreur : $*" >&2
+  exit 1
+}
+
+verifier() { (cd "$1" 2>/dev/null && sha256sum -c --status <<<"$EMPREINTES" 2>/dev/null); }
+
+telecharger() { curl -fsSL --retry 2 -o "$1" "$2" || die "téléchargement impossible : $2"; }
+
+installer() {
+  if verifier "$DOSSIER"; then
+    echo "Le moteur est déjà en place ($DOSSIER)."
+    return
+  fi
+  local parent libre f
+  parent="$(dirname "$DOSSIER")"
+  mkdir -p "$parent"
+  libre="$(df -Pm "$parent" | awk 'NR == 2 { print $4 }')"
+  [ "$libre" -ge 1024 ] || die "il reste $libre Mo sur le disque : il en faut 1024 le temps de l'installation."
+  command -v bzip2 >/dev/null || apt-get install -y -q bzip2 >/dev/null
+  # Sur le même disque que la destination : la mise en place est un renommage.
+  TRAVAIL="$(mktemp -d "$parent/.reunion.XXXXXX")"
+  trap 'rm -rf "$TRAVAIL"' EXIT
+  mkdir "$TRAVAIL/prets" "$TRAVAIL/ort" "$TRAVAIL/voix"
+  echo "Texte (TinyASR, 36 Mo)…"
+  for f in web/tinyasr.wasm web/tinyasr-relaxed.wasm models/fr-de.tzf.gz models/silero_vad.onnx.gz models/tinypar.tpar.gz; do
+    telecharger "$TRAVAIL/prets/$(basename "$f")" "$TINYASR/$f"
+  done
+  echo "ONNX Runtime Web…"
+  telecharger "$TRAVAIL/ort.tgz" "$ORT"
+  tar -xzf "$TRAVAIL/ort.tgz" -C "$TRAVAIL/ort" --no-same-owner
+  for f in ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
+    mv "$TRAVAIL/ort/package/dist/$f" "$TRAVAIL/prets/"
+  done
+  echo "Voix (Nemotron, 68 Mo)…"
+  telecharger "$TRAVAIL/voix.tar.bz2" "$VOIX"
+  tar -xjf "$TRAVAIL/voix.tar.bz2" -C "$TRAVAIL/voix" --no-same-owner
+  mv "$TRAVAIL/voix/$VOIX_NOM/nemotron-3-diarization.int8.onnx" "$TRAVAIL/prets/nemotron.onnx"
+  verifier "$TRAVAIL/prets" || die "une empreinte ne correspond pas : rien n'est installé."
+  # Lisible par le service, modifiable par root seulement.
+  chmod 755 "$TRAVAIL/prets"
+  chmod 644 "$TRAVAIL/prets"/*
+  [ ! -e "$DOSSIER" ] || mv "$DOSSIER" "$TRAVAIL/ancien"
+  mv "$TRAVAIL/prets" "$DOSSIER"
+  echo "Moteur en place ($DOSSIER)."
+}
+
+[ "$(id -u)" -eq 0 ] || die "à lancer en root dans le conteneur."
+case "${1:-}:$#" in
+  activer:2)
+    installer
+    dashu-tools grant "$2" reunion
+    ;;
+  desactiver:2) dashu-tools revoke "$2" reunion ;;
+  installer:1) installer ;;
+  *) usage ;;
+esac

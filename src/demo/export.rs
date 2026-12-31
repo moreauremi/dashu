@@ -54,6 +54,7 @@ const SKIP: &[&str] = &[
     "/s/",
     "/settings/google-calendar",
     "/1life",
+    "/reunion",
     "/journal",
     "/candidatures",
     "/minuteur",

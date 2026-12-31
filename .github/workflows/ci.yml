@@ -187,7 +187,7 @@ jobs:
         run: node tests/js/tirer.mjs
       # Messages : quand la demande par @nom est la seule suite de la feuille.
       - name: Test JS des demandes de message
-        run: node tests/js/demandes.mjs && node tests/js/ile.mjs
+        run: node tests/js/demandes.mjs && node tests/js/ile.mjs && node tests/js/reunion.mjs
       # Notifications : un navigateur ne les relie qu'au compte qui les a activées.
       - name: Test JS des notifications après une reconnexion
         run: node tests/js/notifications.mjs

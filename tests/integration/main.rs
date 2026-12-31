@@ -103,6 +103,7 @@ mod organisations;
 mod outil_1life;
 mod outil_1life_audit;
 mod outil_1life_clients;
+mod outil_reunion;
 mod outils_par_espace;
 mod parcours;
 mod parrainage;

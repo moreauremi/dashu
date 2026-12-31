@@ -1007,5 +1007,14 @@ Points qui demandent plus qu'un renvoi :
   déjà dans le binaire (pas d'aws-lc, pas de native-tls). Non vérifié : les avis de copyright de ces
   quatre crates, à reprendre dans la sortie de cargo about avec les autres.
 
+Moteur de l'outil Réunion (31 décembre 2026) : posé sur le serveur par `dashu-reunion`, hors des archives,
+puis donné au navigateur des comptes autorisés, sans modification.
+- TinyASR (github.com/dkaraush/tinyasr, commit c2e03f2) : Apache-2.0. capture.js en reprend la
+  capture du micro.
+- Silero VAD (github.com/snakers4/silero-vad) : MIT.
+- Nemotron 3 Diarization (NVIDIA) : OpenMDW 1.1 ; conversion int8 et algorithme de voix.mjs repris de
+  sherpa-onnx (github.com/k2-fsa/sherpa-onnx) : Apache-2.0.
+- ONNX Runtime Web 1.31.1 (Microsoft) : MIT.
+
 Outils lancés sur le serveur (ffmpeg, pandoc, Typst, yt-dlp, cloudflared) : installés à part,
 programmes séparés, non redistribués avec dashu ; leurs licences ne figurent pas ici.

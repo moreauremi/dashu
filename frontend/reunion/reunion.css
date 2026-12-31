@@ -1,0 +1,42 @@
+/* La page Réunion (templates/reunion.html) : les jetons et les boutons viennent d'app.css. */
+.reunion { min-height: 100dvh; margin: 0; background: var(--bg); color: var(--text); --c-onde: var(--orange); --c-calme: var(--text-2); }
+.reunion [hidden] { display: none !important; }
+.re-tete { display: flex; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 8px) 16px 8px 8px; border-bottom: 1px solid var(--border); }
+.re-tete h1 { margin: 0; font-size: 17px; }
+.re-tete p { flex: 1; margin: 0; text-align: right; color: var(--text-2); font-size: 13px; }
+.reunion main { max-width: 760px; margin: 0 auto; padding: 16px 20px calc(env(safe-area-inset-bottom) + 64px); text-align: center; }
+.re-scene { position: relative; display: grid; place-items: center; height: 260px; margin: 16px 0 8px; }
+#onde { position: absolute; inset: 0; width: 100%; height: 100%; }
+#rec { position: relative; display: grid; place-items: center; width: 112px; height: 112px; padding: 0; border: 3px solid var(--text); border-radius: 50%; background: var(--bg); cursor: pointer; }
+#rec:disabled { opacity: .4; cursor: default; }
+.re-point { width: 76px; height: 76px; border-radius: 50%; background: var(--danger); transition: border-radius .24s, width .24s, height .24s; }
+:is([data-etat="rec"], [data-etat="pause"]) .re-point { width: 40px; height: 40px; border-radius: 10px; }
+[data-etat="pause"] .re-point { background: var(--text-2); }
+[data-etat="note"] .re-scene { display: none; }
+#temps { margin: 0; line-height: 1.3; font-size: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#etat { margin: 4px 0 20px; color: var(--text-2); }
+.re-actions { display: flex; flex-wrap: wrap; gap: 12px 16px; justify-content: center; align-items: center; margin-top: 16px; }
+.reunion .btn { min-height: 44px; }
+.reunion .re-danger { color: var(--danger); }
+.reunion label:not(.btn) { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
+.reunion fieldset { display: flex; flex-wrap: wrap; gap: 0 24px; justify-content: center; margin: 0; padding: 0; border: 0; }
+.reunion legend { width: 100%; padding: 0; color: var(--text-2); font-size: 13px; }
+.re-aide { max-width: 60ch; margin: 8px auto; color: var(--text-2); font-size: 13px; }
+.re-fichier { position: relative; }
+.re-fichier input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.re-fichier:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+#note { text-align: left; }
+#note .re-aide { margin-inline: 0; }
+#note .re-actions { justify-content: flex-start; }
+#noms { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+#noms input { width: 150px; }
+.reunion :is(input[type="text"], select) { min-height: 44px; padding: 6px 10px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--field); color: var(--text); font: inherit; }
+.re-tour { margin: 0 0 16px; }
+.re-tour b { display: block; color: var(--accent); font-size: 13px; }
+.re-dialogue { max-width: 480px; padding: 24px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg); color: var(--text); }
+.re-dialogue::backdrop { background: rgb(0 0 0 / .5); }
+.re-dialogue p { margin: 0 0 12px; }
+.re-dialogue h2 { margin: 0 0 12px; font-size: 20px; }
+/* La toile lit des couleurs déjà résolues : une propriété enregistrée rend le calcul, pas « light-dark(…) ». */
+@property --c-onde { syntax: "<color>"; inherits: true; initial-value: #b83c0a; }
+@property --c-calme { syntax: "<color>"; inherits: true; initial-value: #888278; }

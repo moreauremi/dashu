@@ -169,7 +169,8 @@ try {
   await p.waitForSelector("text=te voient en rose");
   assert.equal(await p.locator(".moi-apercu").getAttribute("data-accent"), "rose");
   assert.equal(await p.locator(".moi-apercu .live-name").textContent(), "Camille");
-  const accent = (sel) => p.locator(sel).evaluate((e) => getComputedStyle(e).getPropertyValue("--accent").trim());
+  // Lu d'un seul coup dans la page : un élément remplacé entre-temps rendrait une couleur vide.
+  const accent = (sel) => p.evaluate((q) => getComputedStyle(document.querySelector(q)).getPropertyValue("--accent").trim(), sel);
   assert.equal(await accent("#tabbar"), await accent("#app"), "sur téléphone, Réglages a la couleur de l'espace, comme la barre");
   assert.notEqual(await accent("#app"), await p.evaluate(() => getComputedStyle(document.body).color), "l'accent n'est pas le texte (neutre du bureau)");
   // Un interrupteur allumé prend l'accent, le bouton principal l'habit du thème (une sonde les résout).

@@ -1,0 +1,86 @@
+<!doctype html>
+{#- Réunion (src/reunion.rs). Page à part, sans l'habillage du site ni htmx : sa CSP
+    laisse tourner WebAssembly, et une réunion en cours ne doit pas être démontée par
+    une navigation. Le texte ne s'affiche qu'à la fin, jamais pendant. -#}
+<html lang="fr"{% if !shell.theme.is_empty() %} data-theme="{{ shell.theme }}"{% endif %}{% if let Some(palette) = shell.palette.attribut() %} data-palette="{{ palette }}"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Réunion · {{ crate::assets::APP_NAME }}</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="{{ crate::assets::url("css/app.css") }}">
+<link rel="stylesheet" href="/reunion/app/reunion.css">
+<link rel="icon" href="{{ crate::assets::url("favicon.svg") }}" type="image/svg+xml">
+<script type="module" src="/reunion/app/reunion.mjs"></script>
+</head>
+<body class="reunion" data-etat="accueil" data-accent="{{ shell.active.color }}" data-csrf="{{ shell.csrf }}">
+<header class="re-tete">
+  <a class="icon-btn" href="{{ retour }}" aria-label="Retour à l'accueil">{{ crate::assets::icon("chevron-left")|safe }}</a>
+  <h1>Réunion</h1>
+  <p id="moteur" role="status">Préparation…</p>
+</header>
+<main>
+  <section class="re-scene" aria-label="Enregistrement">
+    <canvas id="onde" aria-hidden="true"></canvas>
+    <button id="rec" type="button" disabled aria-label="Enregistrer"><span class="re-point"></span></button>
+  </section>
+  <p id="temps" aria-hidden="true">00:00</p>
+  <p id="etat" role="status">Appuie pour enregistrer</p>
+
+  <div class="re-actions" id="pendant" hidden>
+    <button class="btn" type="button" id="marquer">Marquer ce moment</button>
+    <button class="btn" type="button" id="pause">Pause</button>
+    <button class="btn re-danger" type="button" id="effacer">Arrêter et effacer</button>
+  </div>
+
+  <div id="avant">
+    <fieldset>
+      <legend>Son à enregistrer</legend>
+      <label><input type="checkbox" id="micro" checked> Mon micro</label>
+      <label id="choix-onglet" hidden><input type="checkbox" id="onglet"> Le son d'un onglet (Teams, Meet…)</label>
+    </fieldset>
+    <p class="re-aide" id="aide-onglet" hidden>Le navigateur te fera choisir l'onglet : coche « Partager aussi l'audio de l'onglet ». Pour l'application Teams sur Windows, choisis l'écran entier et le son du système. Mets un casque, sinon ton micro entend les autres une deuxième fois.</p>
+    <p class="re-aide" id="sans-onglet" hidden>Pour le son d'un onglet, ouvre cette page dans Chrome ou Edge, sur un ordinateur.</p>
+    <div class="re-actions">
+      <label><input type="checkbox" id="separer" disabled> Dire qui parle</label>
+      <label class="btn re-fichier">Choisir un fichier audio<input type="file" id="fichier" accept="audio/*,video/*" disabled></label>
+    </div>
+  </div>
+
+  <section id="note" hidden aria-label="Résultat">
+    <p class="re-aide">Audio effacé. Texte fait par une IA : relis-le avant de t'en servir.</p>
+    <div id="noms"></div>
+    <p id="moments"></p>
+    <div id="texte"></div>
+    {% if !shell.lecture_seule %}
+    <div id="ranger" class="re-actions" role="group" aria-label="Ranger dans une note">
+      <label>Titre <input type="text" id="titre" maxlength="200" autocomplete="off"></label>
+      <label>Espace <select id="espace">{% for s in spaces %}<option value="{{ s.id }}" data-vu="{{ s.vu_par() }}"{% if s.id == shell.active.id %} selected{% endif %}>{{ s.nom_complet() }}</option>{% endfor %}</select></label>
+      <button class="btn btn-primary" type="button" id="creer">Créer la note</button>
+    </div>
+    <p class="re-aide" id="vu" role="status"></p>
+    {% endif %}
+    <p class="re-aide">Ce texte contient les propos d'autres personnes. Partage-le seulement avec celles qui étaient là, ou avec leur accord.</p>
+    <div class="re-actions">
+      <button class="btn" type="button" id="copier">Copier le texte</button>
+      <button class="btn" type="button" id="nouvelle">Nouvelle réunion</button>
+    </div>
+    <p class="re-aide" id="mesures"></p>
+  </section>
+  <noscript>Réunion a besoin de JavaScript.</noscript>
+</main>
+
+<dialog id="prevenir" class="re-dialogue" aria-labelledby="pt">
+  <h2 id="pt">Préviens tout le monde avant d'enregistrer.</h2>
+  <p>Dis par exemple : « J'enregistre pour prendre des notes. L'audio sera effacé, je garde le texte. Quelqu'un est contre&nbsp;?&nbsp;»</p>
+  <p>Si une personne refuse, n'enregistre pas. En entreprise, demande d'abord à ton responsable. En cours, demande à l'enseignant.</p>
+  <p>Enregistrer quelqu'un en cachette peut être un délit.</p>
+  <label><input type="checkbox" id="accord"> J'ai prévenu tout le monde et personne n'est contre.</label>
+  <div class="re-actions">
+    <button class="btn" type="button" id="annuler">Annuler</button>
+    <button class="btn btn-primary" type="button" id="commencer" disabled>Commencer</button>
+  </div>
+</dialog>
+</body>
+</html>

@@ -388,6 +388,7 @@ impl TestApp {
                 default_quota_bytes: dashu::config::DEFAULT_QUOTA_BYTES,
             }),
             work_dir: files.then(|| work_dir.clone()),
+            reunion_dir: work_dir.join("reunion"),
             downloader_email: None,
             ai: AiConfig::default(),
             portfolio: None,

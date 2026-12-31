@@ -49,6 +49,7 @@ pub mod registry;
 pub mod reinit;
 pub mod rejoindre;
 pub mod restart;
+pub mod reunion;
 pub mod revisions;
 pub mod settings;
 pub mod setup;
@@ -741,6 +742,23 @@ pub fn build_router(state: AppState) -> Router {
             post(revisions::pages::repondre_page).fallback(web::error::not_found),
         )
         // 1Life : outil réservé, 404 pour tout compte non autorisé
+        // Réunion : réservé et à l'essai, 404 sans autorisation (src/reunion.rs).
+        .route(
+            "/reunion",
+            get(reunion::page).fallback(web::error::not_found),
+        )
+        .route(
+            "/reunion/app/{nom}",
+            get(reunion::app).fallback(web::error::not_found),
+        )
+        .route(
+            "/reunion/moteur-1/{nom}",
+            get(reunion::moteur).fallback(web::error::not_found),
+        )
+        .route(
+            "/reunion/note",
+            post(reunion::note).fallback(web::error::not_found),
+        )
         .route("/1life", get(onelife::home).fallback(web::error::not_found))
         // 1Life › Clients : mêmes contrôles ; une autre méthode répond 404,
         // comme une adresse qui n'existe pas.

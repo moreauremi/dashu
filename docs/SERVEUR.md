@@ -95,7 +95,7 @@ Ce qui est installé :
 | `dashu.service` | Le service, sous l'utilisateur `dashu`, 512 Mo de mémoire au plus (ralenti au-delà de 384 Mo plutôt que tué), durci (`deploy/lxc/hardening.conf` : système en lecture seule sauf `/var/lib/dashu`, aucune capacité). |
 | `dashu-tunnel.service` | Le tunnel Cloudflare, si cet accès est choisi. Son jeton est dans `/etc/dashu/tunnel.env` (root seulement). |
 | `dashu-backup.timer` | La sauvegarde, chaque nuit à 3 h 30. |
-| `dashu-update`, `dashu-backup`, `dashu-restore`, `dashu-admin`, `dashu-compte`, `dashu-quota`, `dashu-tools`, `dashu-telechargeur`, `dashu-validation` | Les scripts d'exploitation, dans `/usr/local/sbin` : tous les fichiers `dashu-*` sans extension de `deploy/lxc`, remis à jour par `dashu-update`. |
+| `dashu-update`, `dashu-backup`, `dashu-restore`, `dashu-admin`, `dashu-compte`, `dashu-quota`, `dashu-tools`, `dashu-telechargeur`, `dashu-reunion`, `dashu-validation` | Les scripts d'exploitation, dans `/usr/local/sbin` : tous les fichiers `dashu-*` sans extension de `deploy/lxc`, remis à jour par `dashu-update`. |
 
 Après une modification de `/etc/dashu/dashu.env` : `systemctl restart dashu`.
 

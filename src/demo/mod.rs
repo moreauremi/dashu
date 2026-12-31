@@ -96,6 +96,7 @@ async fn run(
         // Un dossier de travail : l'onglet Outils et ses conversions restent
         // visibles (désactivés dans la page par demo.js).
         work_dir: Some(scratch.join("travail")),
+        reunion_dir: scratch.join("reunion"),
         // Le téléchargeur de liens est montré au compte démo, désactivé de
         // la même façon : il n'existe pas de service pour le faire tourner.
         downloader_email: Some(fixtures.user.email.clone()),

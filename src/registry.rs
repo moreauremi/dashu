@@ -206,6 +206,23 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: true,
         avant_premiere: false,
     },
+    // Réservé et à l'essai (src/reunion.rs) : affiché dès l'autorisation, la
+    // commande suffit.
+    Tool {
+        id: "reunion",
+        name: "Réunion",
+        icon: "mic",
+        route: "/reunion",
+        scoped: true,
+        key: "",
+        command: "réunion",
+        aliases: &["reunion"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Autorises,
+        actif_par_defaut: true,
+        avant_premiere: false,
+    },
     // Réservé aussi : la mémoire de Claude, en lecture seule (src/memoire).
     // Pas d'espace dans l'adresse : la mémoire est commune à tous les espaces.
     Tool {

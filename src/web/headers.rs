@@ -52,6 +52,12 @@ pub fn csp_with_form_origin(origin: &str) -> String {
     )
 }
 
+/// La même CSP, où WebAssembly peut tourner (jamais `eval`) : l'outil Réunion
+/// (src/reunion.rs), et lui seul.
+pub fn csp_with_wasm() -> String {
+    CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+}
+
 pub async fn security_headers(
     State(state): State<AppState>,
     request: Request,
@@ -80,10 +86,12 @@ pub async fn security_headers(
         );
     }
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    headers.insert(
-        HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
-    );
+    // Réunion ouvre le micro pour ses pages (src/reunion.rs).
+    headers
+        .entry(HeaderName::from_static("permissions-policy"))
+        .or_insert(HeaderValue::from_static(
+            "camera=(), microphone=(), geolocation=(), payment=()",
+        ));
     headers.insert(
         HeaderName::from_static("cross-origin-opener-policy"),
         HeaderValue::from_static("same-origin"),
