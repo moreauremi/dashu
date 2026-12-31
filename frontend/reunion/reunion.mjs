@@ -1,9 +1,10 @@
 // La page Réunion : le son (micro, onglet, fichier) va aux deux moteurs, le texte n'apparaît qu'à la fin.
-import { fusionner, heure, markdown } from './fusion.mjs';
+import { extraits, fusionner, heure, markdown } from './fusion.mjs';
 const $ = id => document.getElementById(id), corps = document.body;
 const PAQUET = 16000; // une seconde de son par envoi aux deux moteurs
 // Le texte déjà reconnu survit à un rechargement ; il disparaît avec l'onglet et à la déconnexion.
 const BROUILLON = 'reunion';
+const INVITE = 'Appuie pour enregistrer', EN_COURS = 'J’enregistre. Appuie sur le carré pour terminer.', PROMESSE = 'Survol écrit qui a dit quoi. Le son reste sur cet appareil.';
 let texte, voix = null, voixPrete = false, pret = false, prise = null, recu = 0, paquet = [], taille = 0, moments = [], mots = [], attente = null, avecVoix = false, niveaux = [], resultat = null;
 
 function garder() {
@@ -16,7 +17,7 @@ async function charger(nom) {
   let r = await cache.match(url);
   if (!r) {
     r = await fetch(url);
-    if (r.status === 404) throw new Error('le moteur n’est pas installé sur le serveur (dashu-reunion).');
+    if (r.status === 404) throw new Error('le moteur n’est pas installé sur le serveur.');
     if (!r.ok) throw new Error(nom + ' : ' + r.status);
     await cache.put(url, r.clone());
   }
@@ -28,7 +29,7 @@ const attendrePret = w => new Promise((ok, non) => {
 });
 const ouvrirWorker = (nom, options) => new Worker(new URL(nom, import.meta.url), options);
 async function preparerVoix() {
-  $('moteur').textContent = 'Chargement des voix (105 Mo, une seule fois)…';
+  $('moteur').textContent = 'Je charge les voix (105 Mo, une seule fois)…';
   voix = ouvrirWorker('voix-worker.mjs', { type: 'module' });
   try {
     const attendu = attendrePret(voix), modele = await charger('nemotron.onnx');
@@ -39,22 +40,23 @@ async function preparerVoix() {
 function libre(oui) {
   pret = oui; $('fichier').disabled = $('separer').disabled = !oui;
   $('rec').disabled = !oui || ['calcul', 'note'].includes(corps.dataset.etat); corps.toggleAttribute('data-pret', oui);
+  if (corps.dataset.etat === 'accueil' && !(oui && $('etat').classList.contains('re-erreur'))) etat('accueil', oui ? INVITE : 'Préparation…');
 }
 async function preparer() {
   libre(false);
   try {
-    $('moteur').textContent = 'Chargement du français (32 Mo, une seule fois)…';
+    $('moteur').textContent = 'Je charge le français (32 Mo, une seule fois)…';
     texte = ouvrirWorker('texte-worker.js');
     const attendu = attendrePret(texte);
     const [relax, simple, modele, vad, para] = await Promise.all(['tinyasr-relaxed.wasm', 'tinyasr.wasm', 'fr-de.tzf.gz', 'silero_vad.onnx.gz', 'tinypar.tpar.gz'].map(charger));
     texte.postMessage({ type: 'init', wasm: WebAssembly.validate(relax) ? relax : simple, modele, vad, para }, [modele, vad, para]);
     await attendu; texte.onmessage = ({ data: m }) => recevoir('texte', m);
-  } catch (e) { $('moteur').textContent = 'Réunion ne peut pas démarrer : ' + e.message; return; }
+  } catch (e) { $('moteur').textContent = ''; etat('accueil', 'Réunion ne peut pas démarrer : ' + e.message, true); return; }
   await separer();
 }
 async function separer() {
   libre(false);
-  try { if ($('separer').checked && !voixPrete) await preparerVoix(); $('moteur').textContent = 'Prêt. Le son reste sur cet appareil.'; }
+  try { if ($('separer').checked && !voixPrete) await preparerVoix(); $('moteur').textContent = PROMESSE; }
   catch (e) { $('separer').checked = false; $('moteur').textContent = 'Séparation des voix indisponible : ' + e.message; }
   libre(true);
 }
@@ -63,7 +65,7 @@ $('separer').onchange = separer;
 function recevoir(qui, m) {
   if (m.type === 'mots') { mots.push(...m.mots); garder(); }
   else if (m.type === 'fini') attente?.[qui](m);
-  else if (m.type === 'erreur') { if (attente) attente[qui]({ erreur: m.texte }); else $('etat').textContent = 'Erreur : ' + m.texte; }
+  else if (m.type === 'erreur') { if (attente) attente[qui]({ erreur: m.texte }); else etat(corps.dataset.etat, 'Erreur : ' + m.texte, true); }
 }
 function debuter() {
   mots = []; moments = []; recu = 0; paquet = []; taille = 0; niveaux = []; resultat = null;
@@ -85,8 +87,8 @@ function son(x) {
   $('temps').textContent = heure(recu / 16000);
   if (taille >= PAQUET) envoyer();
 }
-function etat(e, phrase) {
-  corps.dataset.etat = e; $('etat').textContent = phrase;
+function etat(e, phrase, erreur = false) {
+  corps.dataset.etat = e; $('etat').textContent = phrase; $('etat').classList.toggle('re-erreur', erreur);
   $('pendant').hidden = e !== 'rec' && e !== 'pause'; $('avant').hidden = e !== 'accueil'; $('note').hidden = e !== 'note';
   $('rec').disabled = !pret || e === 'calcul' || e === 'note';
   $('rec').setAttribute('aria-label', e === 'rec' || e === 'pause' ? 'Terminer' : 'Enregistrer');
@@ -130,34 +132,46 @@ function finDePiste(onglet) {
 
 $('rec').onclick = () => {
   if (corps.dataset.etat !== 'accueil') return terminer();
-  if (!$('micro').checked && !$('onglet').checked) { $('etat').textContent = 'Choisis au moins un son à enregistrer.'; return; }
+  if (!$('micro').checked && !$('onglet').checked) return etat('accueil', 'Choisis au moins un son à enregistrer.', true);
   $('accord').checked = false; $('commencer').disabled = true; $('prevenir').showModal();
 };
 $('accord').onchange = () => { $('commencer').disabled = !$('accord').checked; };
 $('annuler').onclick = () => $('prevenir').close();
 $('commencer').onclick = async () => {
   $('prevenir').close(); $('rec').disabled = true;
-  try { await ouvrir($('micro').checked, $('onglet').checked); debuter(); etat('rec', 'Enregistrement en cours'); }
-  catch (e) { fermer(); etat('accueil', e.name === 'NotAllowedError' ? 'Accès refusé : autorise le micro, ou choisis un onglet à partager.' : 'Son indisponible : ' + e.message); }
+  try { await ouvrir($('micro').checked, $('onglet').checked); debuter(); etat('rec', EN_COURS); }
+  catch (e) { fermer(); etat('accueil', e.name === 'NotAllowedError' ? 'Accès refusé : autorise le micro, ou choisis un onglet à partager.' : 'Son indisponible : ' + e.message, true); }
 };
 function pauser(oui) {
   $('pause').textContent = oui ? 'Reprendre' : 'Pause';
-  etat(oui ? 'pause' : 'rec', oui ? 'En pause : rien n’est enregistré' : 'Enregistrement en cours');
+  etat(oui ? 'pause' : 'rec', oui ? 'En pause : rien n’est enregistré' : EN_COURS);
   prise?.pistes.forEach(t => { t.enabled = !oui; });
 }
 $('pause').onclick = () => pauser(corps.dataset.etat === 'rec');
-$('marquer').onclick = () => { moments.push(recu / 16000); $('etat').textContent = 'Moment marqué à ' + heure(recu / 16000); };
-$('effacer').onclick = () => {
-  if (!confirm('Arrêter et tout effacer ?')) return;
+$('marquer').onclick = () => {
+  const phrase = 'Moment marqué à ' + heure(recu / 16000); moments.push(recu / 16000); $('etat').textContent = phrase;
+  setTimeout(() => { if (corps.dataset.etat === 'rec' && $('etat').textContent === phrase) $('etat').textContent = EN_COURS; }, 2500);
+};
+// Une question importante : le dialogue de la page, pas celui du navigateur. Échap ou « Annuler » répondent non.
+function demander(titre, texte, oui, danger = false) {
+  const d = $('demande'), b = $('demande-oui');
+  $('dt').textContent = titre; $('dp').textContent = texte; b.textContent = oui;
+  b.classList.toggle('btn-danger', danger); b.classList.toggle('btn-primary', !danger);
+  d.returnValue = ''; d.showModal();
+  return new Promise(ok => { d.onclose = () => ok(d.returnValue === 'oui'); });
+}
+$('effacer').onclick = async () => {
+  if (!await demander('Arrêter et tout effacer ?', 'L’enregistrement s’arrête. Rien n’est gardé : ni le son, ni le texte.', 'Tout effacer', true)) return;
+  if (!['rec', 'pause'].includes(corps.dataset.etat)) return; // la réunion s'est terminée seule pendant la question
   fermer(); texte.postMessage({ type: 'effacer' }); if (avecVoix) voix.postMessage({ type: 'effacer' });
   remettre();
 };
 function remettre() {
   oublier(); mots = []; moments = []; niveaux = []; paquet = []; taille = recu = 0; resultat = null;
-  for (const id of ['texte', 'noms', 'moments', 'mesures', 'resume']) $(id).replaceChildren();
-  $('temps').textContent = '00:00'; $('pause').textContent = 'Pause'; etat('accueil', 'Appuie pour enregistrer');
+  for (const id of ['texte', 'noms', 'moments', 'resume']) $(id).replaceChildren();
+  $('temps').textContent = '00:00'; $('pause').textContent = 'Pause'; etat('accueil', pret ? INVITE : 'Préparation…');
 }
-$('nouvelle').onclick = () => { if (confirm('Commencer une nouvelle réunion ? Le texte affiché ici sera effacé.')) remettre(); };
+$('nouvelle').onclick = async () => { if (await demander('Commencer une nouvelle réunion ?', 'Le texte affiché ici sera effacé.', 'Effacer et recommencer', true)) remettre(); };
 addEventListener('beforeunload', e => { if (['rec', 'pause', 'calcul'].includes(corps.dataset.etat)) e.preventDefault(); });
 
 async function terminer() {
@@ -167,23 +181,27 @@ async function terminer() {
   attente = fin; envoyer();
   texte.postMessage({ type: 'fin' }); if (avecVoix) voix.postMessage({ type: 'fin' });
   const [a, b] = await Promise.all(promesses); attente = null;
-  montrer(b?.tours || [], {}, a.erreur ? 'La transcription s’est arrêtée en route : ' + a.erreur : mots.length ? 'Terminé' : 'Je n’ai entendu aucune parole.');
+  montrer(b?.tours || [], {}, a.erreur ? 'La transcription s’est arrêtée en route : ' + a.erreur : mots.length ? 'Ta réunion est prête.' : 'Je n’ai entendu aucune parole.', !!a.erreur);
   const duree = recu / 16000, x = s => (s ? (duree / s).toFixed(1).replace('.', ',') + ' fois plus vite que la parole' : 'non utilisé');
-  $('mesures').textContent = `Durée ${heure(duree)}. Texte : ${x(a.calcul)}. Voix : ${b?.erreur || x(b?.calcul)}. Attente à la fin : ${Math.round((performance.now() - t) / 1000)} s.`;
+  console.info(`Réunion : durée ${heure(duree)}. Texte : ${x(a.calcul)}. Voix : ${b?.erreur || x(b?.calcul)}. Attente à la fin : ${Math.round((performance.now() - t) / 1000)} s.`);
   garder();
 }
 const nom = p => (p ? resultat.noms[p] || 'Personne ' + p : '');
-function montrer(tours, noms, phrase, resume) {
+function montrer(tours, noms, phrase, erreur, resume) {
   resultat = { ...fusionner(mots, tours), voix: tours, noms, resume };
-  $('noms').replaceChildren(...Array.from({ length: resultat.personnes }, (_, i) => {
-    const c = document.createElement('input');
-    c.type = 'text'; c.maxLength = 60; c.placeholder = 'Personne ' + (i + 1); c.value = noms[i + 1] || ''; c.setAttribute('aria-label', 'Nom de la personne ' + (i + 1));
-    c.oninput = () => { resultat.noms[i + 1] = c.value.trim(); ecrire(); garder(); }; return c;
+  // Sous chaque nom à donner, ce que la voix a dit : c'est ce qui permet de la reconnaître.
+  $('noms').replaceChildren(...extraits(resultat.tours, resultat.personnes).map((x, i) => {
+    const l = document.createElement('div'), c = document.createElement('input'), e = document.createElement('span');
+    l.className = 're-voix'; e.id = 'extrait-' + (i + 1); e.textContent = `« ${x.texte} » ${heure(x.debut)}`;
+    c.type = 'text'; c.maxLength = 60; c.placeholder = 'Personne ' + (i + 1); c.value = noms[i + 1] || ''; c.setAttribute('aria-label', 'Nom de la personne ' + (i + 1)); c.setAttribute('aria-describedby', e.id);
+    c.oninput = () => { resultat.noms[i + 1] = c.value.trim(); ecrire(); garder(); }; l.append(c, e); return l;
   }));
+  $('qui').hidden = !resultat.personnes; $('note').toggleAttribute('data-vide', !mots.length);
+  $('bilan').textContent = [heure(recu / 16000), ...(resultat.personnes > 1 ? [resultat.personnes + ' voix'] : [])].join(' · ') + '.';
   $('moments').textContent = moments.length ? 'Moments marqués : ' + moments.map(heure).join(', ') : '';
   $('temps').textContent = heure(recu / 16000);
   if ($('titre')) $('titre').value = 'Réunion du ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-  ecrire(); montrerResume(); etat('note', phrase);
+  ecrire(); montrerResume(); etat('note', phrase, erreur);
 }
 // Le HTML vient du serveur, déjà nettoyé comme celui d'une note reçue.
 function montrerResume() {
@@ -208,26 +226,25 @@ $('copier').onclick = async () => {
   await navigator.clipboard.writeText(enMarkdown(resultat.resume?.texte)); $('copier').textContent = 'Copié'; setTimeout(() => { $('copier').textContent = 'Copier le texte'; }, 2000);
 };
 if ($('ranger')) {
-  const vu = () => { $('vu').textContent = $('espace').selectedOptions[0]?.dataset.vu || ''; };
+  const vu = () => { $('vu').textContent = $('espace').selectedOptions[0]?.dataset.vu || ''; $('vu').classList.remove('re-erreur'); };
   $('espace').onchange = vu; vu();
   $('creer').onclick = async () => {
     $('creer').disabled = true;
     try {
       const m = await poster('/reunion/note', { titre: $('titre').value, texte: enMarkdown(resultat.resume?.texte), space_id: $('espace').value }, 'La note n’a pas été créée. Le texte reste ici : copie-le, puis recharge la page.');
       oublier(); location.href = m.url;
-    } catch (e) { $('vu').textContent = e instanceof TypeError ? 'Pas de réseau : le texte reste ici, réessaie.' : e.message; $('creer').disabled = false; }
+    } catch (e) { $('vu').textContent = e instanceof TypeError ? 'Pas de réseau : le texte reste ici, réessaie.' : e.message; $('vu').classList.add('re-erreur'); $('creer').disabled = false; }
   };
 }
 if ($('resumer')) $('resumer').onclick = async () => {
-  if (!mots.length) { $('etat-resume').textContent = 'Il n’y a rien à résumer.'; return; }
-  if (!confirm('Envoyer le texte de la réunion à l’IA d’Anthropic (Claude) pour le résumer ?\n\nLe son n’est jamais envoyé. Les participants doivent être au courant.')) return;
-  const reunion = resultat, boutons = [$('resumer'), $('creer'), $('nouvelle')];
-  boutons.forEach(b => { b.disabled = true; }); $('etat-resume').textContent = 'Je résume… Cela peut prendre une minute.';
+    if (!await demander('Envoyer le texte à l’IA ?', 'Le texte de la réunion part à l’IA d’Anthropic (Claude) pour être résumé. Le son n’est jamais envoyé. Les participants doivent être au courant.', 'Envoyer et résumer')) return;
+  const reunion = resultat, boutons = [$('resumer'), $('creer'), $('nouvelle')], dire = (phrase, erreur = false) => { $('etat-resume').textContent = phrase; $('etat-resume').classList.toggle('re-erreur', erreur); };
+  boutons.forEach(b => { b.disabled = true; }); dire('Je résume… Cela peut prendre une minute.'); $('resume').hidden = true; $('attente-resume').hidden = false;
   try {
     reunion.resume = await poster('/reunion/resume', { texte: enMarkdown() }, 'Le résumé n’a pas abouti. Le texte reste ici : réessaie, ou recharge la page.');
-    montrerResume(); garder(); $('etat-resume').textContent = 'Résumé prêt. Relis-le : il sera placé en tête de la note.';
-  } catch (e) { $('etat-resume').textContent = e instanceof TypeError ? 'Pas de réseau : rien n’est perdu, réessaie.' : e.message; }
-  boutons.forEach(b => { b.disabled = false; });
+    garder(); dire('Résumé prêt. Relis-le : il sera placé en tête de la note.');
+  } catch (e) { dire(e instanceof TypeError ? 'Pas de réseau : rien n’est perdu, réessaie.' : e.message, true); }
+  $('attente-resume').hidden = true; if (resultat === reunion) montrerResume(); boutons.forEach(b => { b.disabled = false; });
 };
 $('fichier').onchange = async () => {
   const f = $('fichier').files[0]; $('fichier').value = ''; if (!f) return;
@@ -239,7 +256,7 @@ $('fichier').onchange = async () => {
     debuter(); recu = x.length;
     for (let i = 0; i < x.length; i += PAQUET) { paquet.push(x.slice(i, i + PAQUET)); taille = paquet[0].length; envoyer(); }
     $('temps').textContent = heure(recu / 16000); await terminer();
-  } catch (e) { etat('accueil', 'Fichier illisible : ' + e.message); }
+  } catch (e) { etat('accueil', 'Fichier illisible : ' + e.message, true); }
 };
 
 // La voix sort du bouton et s'éloigne des deux côtés, comme un sillage : le plus récent au centre.
@@ -251,13 +268,15 @@ function dessiner() {
   if (toile.width !== Math.round(L * e) || toile.height !== Math.round(H * e)) { toile.width = Math.round(L * e); toile.height = Math.round(H * e); }
   g.setTransform(e, 0, 0, e, 0, 0); g.clearRect(0, 0, L, H);
   const actif = corps.dataset.etat === 'rec', s = getComputedStyle(corps);
+  // Pendant que la note se prépare, une vague lente part du bouton : la page travaille, elle n'est pas figée.
+  const vague = corps.dataset.etat === 'calcul' ? i => 0.3 + 0.2 * Math.sin(performance.now() / 280 - i * 0.5) : null;
   g.strokeStyle = g.fillStyle = s.getPropertyValue(actif ? '--c-onde' : '--c-calme'); g.lineCap = 'round';
-  lisse += ((actif ? niveaux[0] || 0 : 0) - lisse) * 0.25;
+  lisse += ((actif ? niveaux[0] || 0 : vague ? vague(0) : 0) - lisse) * 0.25;
   g.globalAlpha = 0.18; g.beginPath(); g.arc(L / 2, H / 2, 62 + (calme.matches ? 0 : lisse * 46), 0, 7); g.fill();
   if (calme.matches) { g.globalAlpha = 0.8; g.lineWidth = 6; g.beginPath(); g.arc(L / 2, H / 2, 66, -Math.PI / 2, -Math.PI / 2 + Math.max(0.01, lisse) * 2 * Math.PI); g.stroke(); return; }
   const pas = 13, n = Math.floor((L / 2 - 84) / pas);
   for (let i = 0; i < n; i++) {
-    const v = niveaux[i * 2] || 0, loin = 1 - i / n, h = 3 + v * v * (H * 0.8) * (0.35 + 0.65 * loin);
+    const v = vague ? vague(i) : niveaux[i * 2] || 0, loin = 1 - i / n, h = 3 + v * v * (H * 0.8) * (0.35 + 0.65 * loin);
     g.globalAlpha = 0.15 + 0.85 * loin * loin; g.lineWidth = 2 + 4 * loin;
     for (const c of [-1, 1]) { const x = L / 2 + c * (84 + i * pas), biais = c * h * 0.18; g.beginPath(); g.moveTo(x - biais, H / 2 + h / 2); g.lineTo(x + biais, H / 2 - h / 2); g.stroke(); }
   }
@@ -265,5 +284,5 @@ function dessiner() {
 // Un téléphone n'a pas toujours la mémoire des deux moteurs à la fois : les voix y restent au choix.
 $('separer').checked = matchMedia('(pointer: fine)').matches;
 let reste = null; try { reste = JSON.parse(sessionStorage.getItem(BROUILLON)); } catch { /* illisible : rien à reprendre */ }
-if (reste?.mots?.length) { mots = reste.mots; moments = reste.moments; recu = reste.duree * 16000; montrer(reste.tours, reste.noms, 'Réunion retrouvée. Range-la, ou commences-en une nouvelle.', reste.resume); }
+if (reste?.mots?.length) { mots = reste.mots; moments = reste.moments; recu = reste.duree * 16000; montrer(reste.tours, reste.noms, 'Réunion retrouvée.', false, reste.resume); }
 dessiner(); preparer();
