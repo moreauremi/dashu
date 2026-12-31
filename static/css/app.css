@@ -7492,6 +7492,10 @@ input.note-title[type="text"],
   flex-wrap: nowrap;
 }
 
+:has(> .crumbs > .crumb-long) {
+  min-width: 0;
+}
+
 .crumb-long {
   min-width: 0;
   overflow: hidden;
@@ -15762,6 +15766,8 @@ ol.month-grid {
 .annuaire-inviter { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .annuaire-inviter select { min-height: var(--cible, 44px); width: 170px; min-width: 0; }
 @media (max-width: 560px) {
+  .annuaire-qui { flex-basis: 104px; }
+  .annuaire-ligne > .icon-btn { margin-left: auto; } /* à 320 px, « … » reste à droite : son menu tient dans l'écran */
   .annuaire-inviter { order: 1; flex: 1 1 100%; } /* « Écrire » et « … » restent à côté du nom */
   .annuaire-inviter select { flex: 1 1 auto; width: auto; }
   /* Le champ de recherche prend toute la largeur, le bouton dessous. */
