@@ -158,6 +158,7 @@ function demander(titre, texte, oui, danger = false) {
   $('dt').textContent = titre; $('dp').textContent = texte; b.textContent = oui;
   b.classList.toggle('btn-danger', danger); b.classList.toggle('btn-primary', !danger);
   d.returnValue = ''; d.showModal();
+  $('demande-non').onclick = () => d.close(''); b.onclick = () => d.close('oui');
   return new Promise(ok => { d.onclose = () => ok(d.returnValue === 'oui'); });
 }
 $('effacer').onclick = async () => {
