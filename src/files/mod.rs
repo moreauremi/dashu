@@ -3160,14 +3160,26 @@ pub async fn thumbs(
     State(state): State<AppState>,
     Query(query): Query<VignettesQuery>,
 ) -> AppResult<Response> {
-    let mut body = String::new();
-    let mut attendues = Vec::new();
-    for id in query
+    let ids: Vec<i64> = query
         .ids
         .split(',')
-        .filter_map(|id| id.parse::<i64>().ok())
+        .filter_map(|id| id.parse().ok())
         .take(VIGNETTES_MAX)
-    {
+        .collect();
+    // Les tâches avant les fichiers : une vignette rangée entre les deux lectures est alors
+    // vue prête. Dans l'autre ordre, elle passait pour abandonnée et l'icône restait.
+    let en_cours: HashSet<i64> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT file_id FROM jobs
+          WHERE kind = 'thumbnail' AND status IN ('queued', 'running') AND file_id IN ({})",
+        virgules(&ids)
+    ))
+    .fetch_all(&state.db)
+    .await?
+    .into_iter()
+    .collect();
+    let mut body = String::new();
+    let mut attendues = Vec::new();
+    for id in ids {
         // Comme la vignette elle-même : un fichier que le compte ne voit pas n'existe pas.
         match voir(&state.db, ctx.user.id, id).await? {
             Some(file) if file.thumb == 1 => {
@@ -3177,19 +3189,10 @@ pub async fn thumbs(
                     r#"<img id="thumb-{id}" hx-swap-oob="outerHTML" class="file-thumb" src="/files/{id}/thumb" alt="" width="40" height="40" decoding="async">"#
                 );
             }
-            Some(file) if file.thumb == 0 => attendues.push(id),
+            // Rien à attendre pour une vignette sans tâche en file ni en cours.
+            Some(file) if file.thumb == 0 && en_cours.contains(&id) => attendues.push(id),
             _ => {}
         }
-    }
-    if !attendues.is_empty() {
-        // Rien à attendre pour une vignette sans tâche en file ni en cours.
-        attendues = sqlx::query_scalar(&format!(
-            "SELECT DISTINCT file_id FROM jobs
-              WHERE kind = 'thumbnail' AND status IN ('queued', 'running') AND file_id IN ({})",
-            virgules(&attendues)
-        ))
-        .fetch_all(&state.db)
-        .await?;
     }
     if attendues.is_empty() || query.n >= VIGNETTES_ESSAIS {
         body.push_str(r#"<div id="thumb-poll" hidden></div>"#);

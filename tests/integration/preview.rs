@@ -108,6 +108,45 @@ async fn la_liste_redemande_les_vignettes_manquantes_puis_les_montre() {
     );
 }
 
+/// Une vignette rangée pendant que la page la redemande est rendue, ou redemandée :
+/// jamais oubliée (l'icône resterait jusqu'au rechargement).
+#[tokio::test]
+async fn une_vignette_rangee_pendant_la_demande_n_est_pas_oubliee() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let id = upload(&mut alice, "plage.png", &gradient_png(60, 40)).await;
+    app.copies_faites().await;
+    let poser = async |thumb: i64, tache: &str| {
+        sqlx::query("UPDATE files SET thumb = ? WHERE id = ?")
+            .bind(thumb)
+            .bind(id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE jobs SET status = ? WHERE file_id = ?")
+            .bind(tache)
+            .bind(id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    };
+    // D'autres numéros après le sien : la demande dure, comme avec trente photos.
+    let autres: String = (900_000..900_029).map(|n| format!(",{n}")).collect();
+    let url = format!("/files/thumbs?ids={id}{autres}&n=0");
+    for essai in 0..60 {
+        poser(0, "queued").await;
+        let (page, ()) = tokio::join!(alice.get_fragment(&url), async {
+            tokio::time::sleep(std::time::Duration::from_micros(150 * essai)).await;
+            poser(1, "done").await;
+        });
+        assert!(
+            page.body.contains("<img") || page.body.contains("hx-get"),
+            "essai {essai} : vignette oubliée : {}",
+            page.body
+        );
+    }
+}
+
 #[tokio::test]
 async fn la_vignette_est_faite_a_l_arrivee_puis_affichee() {
     let app = TestApp::new().await;
