@@ -357,8 +357,7 @@ impl Tools {
             Media::Heic => load_heic(&input, dir)?,
             Media::Pdf => {
                 let page = dir.join("page.ppm");
-                let mut cmd = Command::new("gs");
-                cmd.args(first_page_args(&page)).arg(&input);
+                let cmd = first_page_command(&input, &page);
                 run_tool(cmd, Duration::from_secs(120), |_| {})?;
                 let image = load_image(&page);
                 let _ = fs::remove_file(&page);
@@ -604,6 +603,18 @@ pub fn frame_args(tonemap: bool) -> Vec<String> {
         .iter()
         .map(|s| s.to_string())
         .collect()
+}
+
+/// Ghostscript pour la première page d'un PDF, arrêté s'il écrit plus de 513 Mio. Un PDF de
+/// 600 octets peut annoncer une page de 50 m, soit 145 Go de pixels : le disque serait plein
+/// avant la limite de temps. [`load_image`] refuse de toute façon plus de 512 Mio.
+fn first_page_command(input: &Path, page: &Path) -> Command {
+    let mut cmd = Command::new("sh");
+    // `ulimit -f` compte en blocs de 512 octets.
+    cmd.args(["-c", "ulimit -f 1050624 && exec gs \"$@\"", "gs"])
+        .args(first_page_args(page))
+        .arg(input);
+    cmd
 }
 
 /// Arguments Ghostscript : la première page d'un PDF (110 dpi), en PPM : les mêmes
@@ -1552,6 +1563,33 @@ mod tests {
                 "{w}x{h} vers {side}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn page_de_pdf_immense_arretee() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("dashu-immense-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // Un faux `gs` : un octet à la position donnée par le « PDF » (fichier creux, rien sur le disque).
+        let gs = dir.join("gs");
+        let script = "#!/bin/sh\nfor a; do case $a in -sOutputFile=*) page=${a#*=};; esac; done\n\
+                      exec dd if=/dev/zero of=\"$page\" bs=1 count=1 seek=\"$(cat \"$a\")\" 2>/dev/null\n";
+        fs::write(&gs, script).unwrap();
+        fs::set_permissions(&gs, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+        let (pdf, page) = (dir.join("a.pdf"), dir.join("page.ppm"));
+        let rendre = |octets: u64| {
+            fs::write(&pdf, octets.to_string()).unwrap();
+            let mut cmd = first_page_command(&pdf, &page);
+            cmd.env("PATH", &path);
+            run_tool(cmd, Duration::from_secs(20), |_| {})
+        };
+        // La plus grande image acceptée, et son en-tête.
+        assert_eq!(rendre((512 << 20) + 100), Ok(()));
+        assert!(rendre(600 << 20).is_err());
+        assert!(fs::metadata(&page).unwrap().len() <= 513 << 20);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
