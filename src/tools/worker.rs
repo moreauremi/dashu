@@ -782,7 +782,9 @@ pub(crate) fn run_command(
             Err(_) => return Err(ToolError::Lost),
         }
     };
-    while let Ok(line) = rx.try_recv() {
+    // Jusqu'à la fermeture de la sortie : l'outil peut finir avant que sa dernière ligne
+    // soit lue. Attente bornée, au cas où un programme qu'il a lancé la garderait ouverte.
+    while let Ok(line) = rx.recv_timeout(Duration::from_millis(100)) {
         on_line(&line);
     }
     if status.success() {
