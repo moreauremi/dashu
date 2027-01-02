@@ -455,7 +455,7 @@ pub fn video_filters(tonemap: bool) -> String {
     );
     if tonemap {
         format!(
-            "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,{scale},format=yuv420p"
+            "zscale=t=linear:npl=100:p=bt709,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,{scale},format=yuv420p"
         )
     } else {
         format!("{scale},format=yuv420p")
@@ -468,7 +468,7 @@ pub fn full_size_filters(tonemap: bool) -> String {
     let even = "scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2";
     if tonemap {
         format!(
-            "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,{even},format=yuv420p"
+            "zscale=t=linear:npl=100:p=bt709,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,{even},format=yuv420p"
         )
     } else {
         format!("{even},format=yuv420p")
@@ -595,7 +595,7 @@ pub fn frame_args(tonemap: bool) -> Vec<String> {
     let scale = "scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease";
     let filters = if tonemap {
         format!(
-            "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,{scale},format=yuvj420p"
+            "zscale=t=linear:npl=100:p=bt709,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,{scale},format=yuvj420p"
         )
     } else {
         scale.to_string()
