@@ -589,31 +589,47 @@ async fn deposer(state: &AppState, job_id: i64) -> anyhow::Result<()> {
     let Ok(annonce) = tokio::fs::read(dir.join(ANNONCE)).await else {
         return Ok(()); // déjà déposée, ou effacée avec son compte
     };
-    let file_id: Option<i64> = sqlx::query_scalar("SELECT file_id FROM jobs WHERE id = ?")
-        .bind(job_id)
-        .fetch_optional(&state.db)
-        .await?
-        .flatten();
-    let file = match file_id {
-        Some(id) => files::pour_vignette(&state.db, id).await?,
-        None => None,
+    let contenu = async || -> sqlx::Result<Option<PathBuf>> {
+        let file_id: Option<i64> = sqlx::query_scalar("SELECT file_id FROM jobs WHERE id = ?")
+            .bind(job_id)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+        Ok(match file_id {
+            Some(id) => files::pour_vignette(&state.db, id).await?,
+            None => None,
+        }
+        .map(|file| file.contenu.chemin(files)))
     };
-    let Some(file) = file else {
+    let Some(source) = contenu().await? else {
         // Fichier effacé depuis : sa tâche est partie avec lui.
         let _ = tokio::fs::remove_dir_all(&dir).await;
         return Ok(());
     };
-    let copie = async {
-        let spec: JobSpec = serde_json::from_slice(&annonce)?;
-        // Reste d'une copie coupée par l'arrêt du serveur.
-        let _ = tokio::fs::remove_file(dir.join(&spec.input)).await;
-        remplir_job(&dir, &file.contenu.chemin(files), &spec).await
+    let spec = serde_json::from_slice::<JobSpec>(&annonce);
+    let copie = match &spec {
+        Ok(spec) => {
+            // Reste d'une copie coupée par l'arrêt du serveur.
+            let _ = tokio::fs::remove_file(dir.join(&spec.input)).await;
+            copier_entree(&dir, &source, spec).await
+        }
+        Err(_) => Ok(()),
+    };
+    // Effacé pendant la copie, le fichier rend le numéro de sa tâche : ce dossier est
+    // peut-être déjà celui d'une autre, à qui on ne touche pas. Sans elle, le ménage passera.
+    if contenu().await?.as_ref() != Some(&source) {
+        return Ok(());
+    }
+    let prete = async {
+        copie?;
+        let spec = spec?;
+        publish_job(&dir, &[&dir.join(&spec.input)], &spec).await
     }
     .await;
-    if copie.is_err() {
+    if prete.is_err() {
         effacer_job(state, work_dir, job_id).await?;
     }
-    copie
+    prete
 }
 
 /// Au démarrage : reprend les copies que l'arrêt du serveur a coupées. Une
@@ -647,7 +663,8 @@ async fn prepare_job(
     spec: &JobSpec,
 ) -> anyhow::Result<()> {
     let dir = nouveau_dossier(work_dir, job_id).await?;
-    remplir_job(&dir, source, spec).await
+    copier_entree(&dir, source, spec).await?;
+    publish_job(&dir, &[&dir.join(&spec.input)], spec).await
 }
 
 async fn nouveau_dossier(work_dir: &FsPath, job_id: i64) -> anyhow::Result<PathBuf> {
@@ -661,14 +678,13 @@ async fn nouveau_dossier(work_dir: &FsPath, job_id: i64) -> anyhow::Result<PathB
     Ok(dir)
 }
 
-async fn remplir_job(dir: &FsPath, source: &FsPath, spec: &JobSpec) -> anyhow::Result<()> {
+async fn copier_entree(dir: &FsPath, source: &FsPath, spec: &JobSpec) -> anyhow::Result<()> {
     // Une copie, pas un lien : le service de conversion n'a aucun droit sur
     // les fichiers rangés.
-    let input = dir.join(&spec.input);
-    copy_new_file(source, &input)
+    copy_new_file(source, &dir.join(&spec.input))
         .await
         .context("copie du fichier à traiter")?;
-    publish_job(dir, &[&input], spec).await
+    Ok(())
 }
 
 /// Dernière étape de la préparation d'une tâche, tous ses `files` déjà dans son

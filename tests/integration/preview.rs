@@ -108,6 +108,57 @@ async fn la_liste_redemande_les_vignettes_manquantes_puis_les_montre() {
     );
 }
 
+/// Fichier effacé pendant sa copie de fond : SQLite redonne le numéro de sa tâche à la
+/// suivante, que la fin de l'ancienne copie ne doit ni publier ni effacer.
+#[cfg(unix)]
+#[tokio::test]
+async fn numero_de_tache_redonne_pendant_une_copie() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let tache = async |file: i64| -> Option<i64> {
+        sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'thumbnail' AND file_id = ?")
+            .bind(file)
+            .fetch_optional(&app.state.db)
+            .await
+            .unwrap()
+    };
+    let attente = app.state.copies.lock().await;
+    let un = upload(&mut alice, "un.png", &gradient_png(60, 40)).await;
+    let job = tache(un).await.unwrap();
+    // Son contenu devient un tube : la copie commence, puis attend la suite.
+    let contenu = app.stored_files().pop().unwrap();
+    std::fs::remove_file(&contenu).unwrap();
+    let tube = std::process::Command::new("mkfifo").arg(&contenu).status();
+    assert!(tube.unwrap().success());
+    drop(attente);
+    let suite = tokio::task::spawn_blocking(move || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(contenu)
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    let dir = tools::job_dir(&app.work_dir, job);
+    while std::fs::read_dir(&dir).unwrap().count() < 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+
+    sqlx::query("DELETE FROM files WHERE id = ?")
+        .bind(un)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let image = gradient_png(80, 50);
+    let deux = upload(&mut alice, "deux.png", &image).await;
+    assert_eq!(tache(deux).await, Some(job), "même numéro");
+    drop(suite);
+    app.copies_faites().await;
+    assert_eq!(tache(deux).await, Some(job), "la tâche neuve est effacée");
+    assert!(dir.join("job.json").exists());
+    assert_eq!(std::fs::read(dir.join("input.png")).unwrap(), image);
+}
+
 /// Une vignette rangée pendant que la page la redemande est rendue, ou redemandée :
 /// jamais oubliée (l'icône resterait jusqu'au rechargement).
 #[tokio::test]
