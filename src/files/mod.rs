@@ -2096,8 +2096,12 @@ async fn finish(
             Err(usage.full())
         }
         Ok(Ok(file_id)) => {
-            // La vignette se fait ensuite, sans faire attendre l'envoi.
-            if let Err(error) = crate::tools::enqueue_thumbnail(state, file_id).await {
+            // La vignette et les règles sont inscrites ici ; la copie du fichier
+            // pour le service de conversion se fait ensuite, sans faire attendre
+            // l'envoi.
+            if let Err(error) =
+                crate::tools::enqueue_thumbnail(state, file_id, crate::tools::Copie::Ensuite).await
+            {
                 tracing::warn!(error = format!("{error:#}"), "demande de vignette");
             }
             // Règles de l'espace (vidéo en MP4, HEIC doublée d'un JPEG). Un
@@ -2411,7 +2415,9 @@ pub async fn copier(
     })
     .await
     .context("copie d'un fichier")??;
-    if let Err(error) = crate::tools::enqueue_thumbnail(&state, copie).await {
+    if let Err(error) =
+        crate::tools::enqueue_thumbnail(&state, copie, crate::tools::Copie::Ensuite).await
+    {
         tracing::warn!(error = format!("{error:#}"), "demande de vignette");
     }
     ctx.flash_ok(format!("Fichier copié dans {}", perso.name))

@@ -111,6 +111,9 @@ pub struct AppState {
     pub uploads_busy: files::Busy,
     /// Empreinte en cours des envois en plusieurs morceaux.
     pub empreintes: files::Empreintes,
+    /// Tenu pendant la copie d'un fichier arrivé vers le service de conversion :
+    /// une à la fois (`tools::Copie::Ensuite`).
+    pub copies: Arc<tokio::sync::Mutex<()>>,
     /// Sessions des notes ouvertes en direct (voir `notes::live`).
     pub live: Arc<notes::live::Live>,
     /// Pages de la messagerie ouvertes, par compte (`messagerie::live`).
@@ -231,6 +234,7 @@ impl AppState {
             microsoft,
             uploads_busy: Default::default(),
             empreintes: Default::default(),
+            copies: Arc::default(),
             live: Arc::default(),
             messages: Arc::default(),
             tableaux: Arc::default(),

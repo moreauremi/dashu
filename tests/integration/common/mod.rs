@@ -527,6 +527,20 @@ impl TestApp {
         }
     }
 
+    /// Attend que les fichiers arrivés soient copiés pour le service de
+    /// conversion (`tools::Copie::Ensuite`) : plus aucune tâche annoncée.
+    pub async fn copies_faites(&self) {
+        for _ in 0..1000 {
+            let jobs = std::fs::read_dir(self.work_dir.join("jobs"));
+            let mut dossiers = jobs.into_iter().flatten().flatten();
+            if !dossiers.any(|d| d.path().join(".job.json").exists()) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("copies pour le service de conversion toujours pas faites");
+    }
+
     /// Fichiers présents sur le disque, hors envois en cours.
     pub fn stored_files(&self) -> Vec<PathBuf> {
         fn walk(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -131,7 +131,7 @@ pub(crate) async fn start(
         ),
         _ => None,
     };
-    let job = tools::queue(state, user.id, id, to, pages).await?;
+    let job = tools::queue(state, user.id, id, to, pages, tools::Copie::DeSuite).await?;
     tracing::info!(to = to.key(), "conversion lancée");
     fetch_job(state, user, job).await
 }

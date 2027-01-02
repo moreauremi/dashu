@@ -514,7 +514,9 @@ async fn store(
             super::fail(state, job.id, &usage.full_message()).await
         }
         Ok(Ok(file_id)) => {
-            if let Err(error) = super::enqueue_thumbnail(state, file_id).await {
+            if let Err(error) =
+                super::enqueue_thumbnail(state, file_id, super::Copie::DeSuite).await
+            {
                 tracing::warn!(error = format!("{error:#}"), "vignette d'un téléchargement");
             }
             Ok(())

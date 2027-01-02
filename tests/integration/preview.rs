@@ -54,6 +54,7 @@ async fn la_vignette_est_faite_a_l_arrivee_puis_affichee() {
     );
 
     // Une tâche de vignette attend le service de conversion.
+    app.copies_faites().await;
     let job: i64 =
         sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'thumbnail' AND file_id = ?")
             .bind(id)
@@ -98,6 +99,110 @@ async fn la_vignette_est_faite_a_l_arrivee_puis_affichee() {
         .post(&format!("/settings/trash/fichier/{id}/erase"), &[])
         .await;
     assert!(app.stored_files().is_empty(), "{:?}", app.stored_files());
+}
+
+/// Les tâches d'un fichier, par sorte : leur numéro et leur dossier.
+async fn taches(app: &TestApp, file: i64) -> Vec<(String, std::path::PathBuf)> {
+    let jobs: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, kind FROM jobs WHERE file_id = ? ORDER BY kind")
+            .bind(file)
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    jobs.into_iter()
+        .map(|(id, kind)| (kind, tools::job_dir(&app.work_dir, id)))
+        .collect()
+}
+
+#[tokio::test]
+async fn l_envoi_repond_avant_la_copie_pour_la_vignette() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let png = gradient_png(600, 400);
+
+    // Une autre copie est en cours : celle-ci attend, pas l'envoi.
+    let autre = app.state.copies.lock().await;
+    let id = upload(&mut alice, "plage.png", &png).await;
+    let dir = taches(&app, id).await.remove(0).1;
+    assert!(!dir.join("job.json").exists() && !dir.join("input.png").exists());
+    // Le relevé ne la prend pas pour une tâche perdue.
+    tools::collect(&app.state).await.unwrap();
+    drop(autre);
+
+    app.copies_faites().await;
+    assert_eq!(std::fs::read(dir.join("input.png")).unwrap(), png);
+    std::fs::write(dir.join("started"), "").unwrap();
+    worker::process_job(&dir, &|spec, dir, progress| {
+        worker::Tools { zscale: false }.convert(spec, dir, progress)
+    });
+    tools::collect(&app.state).await.unwrap();
+    let thumb = alice.get(&format!("/files/{id}/thumb")).await;
+    assert_eq!(thumb.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn un_arret_avant_la_copie_ne_perd_ni_vignette_ni_regle() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    sqlx::query("UPDATE spaces SET auto_mp4 = 1")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    // Jamais rendu : ce serveur-là s'arrête avant toute copie.
+    let _arrete = app.state.copies.lock().await;
+    alice.get("/files?dossier=espace").await;
+    let sent = alice.upload("clip.mov", b"une video").await;
+    let clip: i64 = sent.header("x-file-id").parse().unwrap();
+    let coupee = upload(&mut alice, "coupee.png", &gradient_png(60, 40)).await;
+    let perdue = upload(&mut alice, "perdue.png", &gradient_png(60, 40)).await;
+    let dir = taches(&app, coupee).await.remove(0).1;
+    std::fs::write(dir.join("input.png"), b"debut").unwrap();
+    std::fs::remove_dir_all(&taches(&app, perdue).await[0].1).unwrap();
+
+    let config = (*app.state.config).clone();
+    let relance = dashu::AppState::new(config, app.state.db.clone()).unwrap();
+    tools::rattraper(&relance).await.unwrap();
+    app.copies_faites().await;
+    tools::collect(&relance).await.unwrap();
+
+    for (file, name, kinds) in [
+        (clip, "input.mov", &["convert", "thumbnail"][..]),
+        (coupee, "input.png", &["thumbnail"]),
+        (perdue, "input.png", &["thumbnail"]),
+    ] {
+        let original = alice.get(&format!("/files/{file}/download")).await.bytes;
+        let taches = taches(&app, file).await;
+        assert_eq!(taches.iter().map(|t| &t.0).collect::<Vec<_>>(), kinds);
+        for (kind, dir) in taches {
+            assert!(dir.join("job.json").exists(), "{kind} {name}");
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), original, "{kind}");
+        }
+    }
+    let rates: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs WHERE status <> 'queued'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(rates, 0);
+}
+
+#[tokio::test]
+async fn un_fichier_efface_avant_sa_copie_ne_laisse_rien() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/tools").await;
+
+    let autre = app.state.copies.lock().await;
+    let sent = alice.upload_to_tools("x.png", &gradient_png(60, 40)).await;
+    let id: i64 = sent.header("x-file-id").parse().unwrap();
+    let dir = taches(&app, id).await.remove(0).1;
+    assert!(dir.exists());
+    alice.post(&format!("/files/{id}/delete"), &[]).await;
+    drop(autre);
+
+    app.copies_faites().await;
+    assert!(!dir.exists());
+    assert!(taches(&app, id).await.is_empty());
 }
 
 #[tokio::test]

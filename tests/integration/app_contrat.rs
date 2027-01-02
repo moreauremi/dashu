@@ -705,6 +705,7 @@ async fn vignette_et_apercu_par_l_api() {
     assert!(refus["error"].is_string());
 
     // Le service de conversion passe.
+    app.copies_faites().await;
     let job: i64 =
         sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'thumbnail' AND file_id = ?")
             .bind(id)

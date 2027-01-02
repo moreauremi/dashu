@@ -388,11 +388,14 @@ async fn start(
     to: Conversion,
     pages: Option<(u32, u32)>,
 ) -> AppResult<()> {
-    queue(state, ctx.user.id, id, to, pages).await.map(|_| ())
+    queue(state, ctx.user.id, id, to, pages, Copie::DeSuite)
+        .await
+        .map(|_| ())
 }
 
 /// Règles automatiques de l'espace d'un fichier qui vient d'arriver : vidéo
-/// convertie en MP4, photo HEIC doublée d'un JPEG.
+/// convertie en MP4, photo HEIC doublée d'un JPEG. N'attend pas la copie du
+/// fichier : l'envoi n'a plus qu'à répondre.
 pub async fn apply_rules(state: &AppState, user_id: i64, file_id: i64) -> AppResult<()> {
     if state.config.work_dir.is_none() {
         return Ok(());
@@ -412,13 +415,29 @@ pub async fn apply_rules(state: &AppState, user_id: i64, file_id: i64) -> AppRes
     };
     let wanted = conversions_for(&row.mime);
     if row.auto_mp4 && wanted.contains(&Conversion::Mp4) {
-        queue(state, user_id, file_id, Conversion::Mp4, None).await?;
+        queue(
+            state,
+            user_id,
+            file_id,
+            Conversion::Mp4,
+            None,
+            Copie::Ensuite,
+        )
+        .await?;
     }
     if row.auto_heic_jpeg
         && matches!(row.mime.as_str(), "image/heic" | "image/heif")
         && wanted.contains(&Conversion::Jpg)
     {
-        queue(state, user_id, file_id, Conversion::Jpg, None).await?;
+        queue(
+            state,
+            user_id,
+            file_id,
+            Conversion::Jpg,
+            None,
+            Copie::Ensuite,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -432,6 +451,7 @@ pub(crate) async fn queue(
     id: i64,
     to: Conversion,
     pages: Option<(u32, u32)>,
+    copie: Copie,
 ) -> AppResult<i64> {
     let (Some(files), Some(work_dir)) = (&state.config.files, &state.config.work_dir) else {
         return Err(AppError::NotFound);
@@ -487,14 +507,132 @@ pub(crate) async fn queue(
         to: (to != Conversion::Compress).then_some(to),
         pages,
     };
-    if let Err(error) = prepare_job(work_dir, job_id, &source, &spec).await {
-        let _ = tokio::fs::remove_dir_all(job_dir(work_dir, job_id)).await;
-        sqlx::query!("DELETE FROM jobs WHERE id = ?", job_id)
-            .execute(&state.db)
-            .await?;
-        return Err(error.into());
-    }
+    confier(state, work_dir, job_id, &source, &spec, copie).await?;
     Ok(job_id)
+}
+
+/// Quand copier le fichier d'une tâche dans son dossier de travail.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Copie {
+    /// Avant de rendre la main : une erreur se dit tout de suite.
+    DeSuite,
+    /// Après la réponse, pour un envoi que quelqu'un attend ([`deposer`]).
+    Ensuite,
+}
+
+/// Prépare une tâche déjà inscrite dans `jobs`. En cas d'échec, rien n'en reste.
+async fn confier(
+    state: &AppState,
+    work_dir: &FsPath,
+    job_id: i64,
+    source: &FsPath,
+    spec: &JobSpec,
+    copie: Copie,
+) -> anyhow::Result<()> {
+    let prete = match copie {
+        Copie::DeSuite => prepare_job(work_dir, job_id, source, spec).await,
+        Copie::Ensuite => annoncer_job(work_dir, job_id, spec).await,
+    };
+    if let Err(error) = prete {
+        effacer_job(state, work_dir, job_id).await?;
+        return Err(error);
+    }
+    if copie == Copie::Ensuite {
+        deposer_ensuite(state, job_id);
+    }
+    Ok(())
+}
+
+async fn effacer_job(state: &AppState, work_dir: &FsPath, job_id: i64) -> sqlx::Result<()> {
+    let _ = tokio::fs::remove_dir_all(job_dir(work_dir, job_id)).await;
+    sqlx::query!("DELETE FROM jobs WHERE id = ?", job_id)
+        .execute(&state.db)
+        .await?;
+    Ok(())
+}
+
+/// Ce que demande une tâche dont le fichier n'est pas encore copié. Le service
+/// ne lit que `job.json` ; au démarrage, [`reprendre_copies`] lit celui-ci.
+const ANNONCE: &str = ".job.json";
+
+/// Dossier d'une tâche dont le fichier sera copié plus tard.
+async fn annoncer_job(work_dir: &FsPath, job_id: i64, spec: &JobSpec) -> anyhow::Result<()> {
+    let dir = nouveau_dossier(work_dir, job_id).await?;
+    tokio::fs::write(dir.join(ANNONCE), serde_json::to_vec_pretty(spec)?).await?;
+    Ok(())
+}
+
+/// Lance [`deposer`] en tâche de fond, une copie à la fois : vingt photos
+/// envoyées d'affilée ne remplissent pas la mémoire (voir [`copy_file`]).
+fn deposer_ensuite(state: &AppState, job_id: i64) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        let _seule = state.copies.lock().await;
+        if let Err(error) = deposer(&state, job_id).await {
+            tracing::warn!(error = format!("{error:#}"), "copie pour une conversion");
+        }
+    });
+}
+
+/// Copie le fichier d'une tâche annoncée, puis la donne au service. Une base
+/// fermée (arrêt du serveur) laisse tout en place pour [`reprendre_copies`] ;
+/// une copie impossible efface la tâche.
+async fn deposer(state: &AppState, job_id: i64) -> anyhow::Result<()> {
+    let (Some(files), Some(work_dir)) = (&state.config.files, &state.config.work_dir) else {
+        return Ok(());
+    };
+    let dir = job_dir(work_dir, job_id);
+    let Ok(annonce) = tokio::fs::read(dir.join(ANNONCE)).await else {
+        return Ok(()); // déjà déposée, ou effacée avec son compte
+    };
+    let file_id: Option<i64> = sqlx::query_scalar("SELECT file_id FROM jobs WHERE id = ?")
+        .bind(job_id)
+        .fetch_optional(&state.db)
+        .await?
+        .flatten();
+    let file = match file_id {
+        Some(id) => files::pour_vignette(&state.db, id).await?,
+        None => None,
+    };
+    let Some(file) = file else {
+        // Fichier effacé depuis : sa tâche est partie avec lui.
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        return Ok(());
+    };
+    let copie = async {
+        let spec: JobSpec = serde_json::from_slice(&annonce)?;
+        // Reste d'une copie coupée par l'arrêt du serveur.
+        let _ = tokio::fs::remove_file(dir.join(&spec.input)).await;
+        remplir_job(&dir, &file.contenu.chemin(files), &spec).await
+    }
+    .await;
+    if copie.is_err() {
+        effacer_job(state, work_dir, job_id).await?;
+    }
+    copie
+}
+
+/// Au démarrage : reprend les copies que l'arrêt du serveur a coupées. Une
+/// vignette sans rien à reprendre perd sa tâche : [`backfill_thumbnails`] la
+/// redemande.
+async fn reprendre_copies(state: &AppState, work_dir: &FsPath) -> anyhow::Result<()> {
+    let jobs: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, kind FROM jobs WHERE status = 'queued' AND kind <> 'download' ORDER BY id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    for (id, kind) in jobs {
+        let dir = job_dir(work_dir, id);
+        if dir.join("job.json").exists() {
+            continue;
+        }
+        if dir.join(ANNONCE).exists() {
+            deposer_ensuite(state, id);
+        } else if kind == "thumbnail" {
+            effacer_job(state, work_dir, id).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Prépare le dossier d'une tâche : copie du fichier, puis `job.json`.
@@ -504,6 +642,11 @@ async fn prepare_job(
     source: &FsPath,
     spec: &JobSpec,
 ) -> anyhow::Result<()> {
+    let dir = nouveau_dossier(work_dir, job_id).await?;
+    remplir_job(&dir, source, spec).await
+}
+
+async fn nouveau_dossier(work_dir: &FsPath, job_id: i64) -> anyhow::Result<PathBuf> {
     let dir = job_dir(work_dir, job_id);
     // SQLite redonne le numéro d'une tâche effacée : un ancien `done` ferait
     // passer la nouvelle pour finie.
@@ -511,14 +654,17 @@ async fn prepare_job(
     tokio::fs::create_dir_all(&dir)
         .await
         .context("dossier de travail d'une tâche")?;
+    Ok(dir)
+}
 
+async fn remplir_job(dir: &FsPath, source: &FsPath, spec: &JobSpec) -> anyhow::Result<()> {
     // Une copie, pas un lien : le service de conversion n'a aucun droit sur
     // les fichiers rangés.
     let input = dir.join(&spec.input);
     copy_new_file(source, &input)
         .await
         .context("copie du fichier à traiter")?;
-    publish_job(&dir, &[&input], spec).await
+    publish_job(dir, &[&input], spec).await
 }
 
 /// Dernière étape de la préparation d'une tâche, tous ses `files` déjà dans son
@@ -526,7 +672,7 @@ async fn prepare_job(
 /// service ne peut rien y écrire ; après, un fichier créé n'aurait plus le
 /// groupe du service (voir [`share_with_worker`]).
 async fn publish_job(dir: &FsPath, files: &[&FsPath], spec: &JobSpec) -> anyhow::Result<()> {
-    let tmp = dir.join(".job.json");
+    let tmp = dir.join(ANNONCE);
     tokio::fs::write(&tmp, serde_json::to_vec_pretty(spec)?).await?;
     let files = [files, &[tmp.as_path()]].concat();
     share_with_worker(dir, &files).context("droits du dossier de travail")?;
@@ -735,7 +881,7 @@ pub async fn wait_for_output(
 /// Demande la vignette d'un fichier (à son arrivée). Sans outils, ou pour un
 /// type sans vignette, le fichier est marqué « pas de vignette » (-1) et la
 /// liste affiche une icône.
-pub async fn enqueue_thumbnail(state: &AppState, file_id: i64) -> anyhow::Result<()> {
+pub async fn enqueue_thumbnail(state: &AppState, file_id: i64, copie: Copie) -> anyhow::Result<()> {
     let (Some(files), Some(work_dir)) = (&state.config.files, &state.config.work_dir) else {
         return Ok(());
     };
@@ -774,14 +920,15 @@ pub async fn enqueue_thumbnail(state: &AppState, file_id: i64) -> anyhow::Result
         pages: None,
     };
     let source = file.contenu.chemin(files);
-    if let Err(error) = prepare_job(work_dir, job_id, &source, &spec).await {
-        let _ = tokio::fs::remove_dir_all(job_dir(work_dir, job_id)).await;
-        sqlx::query!("DELETE FROM jobs WHERE id = ?", job_id)
-            .execute(&state.db)
-            .await?;
-        return Err(error);
+    confier(state, work_dir, job_id, &source, &spec, copie).await
+}
+
+/// Ce que l'arrêt du serveur a coupé ou que les outils éteints ont manqué.
+pub async fn rattraper(state: &AppState) -> anyhow::Result<()> {
+    if let Some(work_dir) = &state.config.work_dir {
+        reprendre_copies(state, work_dir).await?;
     }
-    Ok(())
+    backfill_thumbnails(state).await
 }
 
 /// Fichiers arrivés avant les vignettes, ou pendant que les outils étaient
@@ -796,7 +943,7 @@ async fn backfill_thumbnails(state: &AppState) -> anyhow::Result<()> {
     .fetch_all(&state.db)
     .await?;
     for id in ids {
-        enqueue_thumbnail(state, id).await?;
+        enqueue_thumbnail(state, id, Copie::DeSuite).await?;
     }
     Ok(())
 }
@@ -971,7 +1118,7 @@ pub fn spawn_collector(state: AppState) {
         return;
     }
     tokio::spawn(async move {
-        if let Err(error) = backfill_thumbnails(&state).await {
+        if let Err(error) = rattraper(&state).await {
             tracing::warn!(error = format!("{error:#}"), "rattrapage des vignettes");
         }
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
@@ -1239,7 +1386,7 @@ async fn import(
             fail(state, job.id, &message).await
         }
         Ok(Ok(file_id)) => {
-            if let Err(error) = enqueue_thumbnail(state, file_id).await {
+            if let Err(error) = enqueue_thumbnail(state, file_id, Copie::DeSuite).await {
                 tracing::warn!(
                     error = format!("{error:#}"),
                     "vignette d'une copie compressée"
