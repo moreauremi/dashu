@@ -24,12 +24,16 @@
   if (window.dashuFiles) return;
   window.dashuFiles = true;
 
-  /** Envois simultanés au plus : le serveur est un vieux portable. */
-  const PARALLEL = 2;
+  /** Places d'envoi : le serveur est un vieux portable. Un petit fichier en
+   *  prend une (surtout de l'attente du réseau), un gros deux. */
+  const PLACES = 4;
+  const PETIT = 16 * 1024 * 1024;
+  const places = (job) => (job.file.size > PETIT ? 2 : 1);
   /** Taille d'un morceau : 50 Mo, sous la limite de Cloudflare. */
   const CHUNK = 50 * 1024 * 1024;
   const TRIES = 3;
   const waiting = [];
+  /** Places prises. */
   let running = 0;
   let received = 0;
   /** Ce que le serveur a dit de chaque fichier arrivé, pour le résumé. */
@@ -186,7 +190,7 @@
     });
 
   function pump() {
-    while (running < PARALLEL && waiting.length) send(waiting.shift());
+    while (waiting.length && running + places(waiting[0]) <= PLACES) send(waiting.shift());
     if (running === 0 && waiting.length === 0 && received > 0) {
       received = 0;
       const faits = arrives;
@@ -219,7 +223,7 @@
   }
 
   async function send(job) {
-    running += 1;
+    running += places(job);
     try {
       const { id, bilan } = await upload(job);
       job.status.removeAttribute("aria-live");
@@ -241,7 +245,8 @@
       fail(job, error.message);
       job.reject?.(error);
     }
-    finished();
+    running -= places(job);
+    pump();
   }
 
   async function upload(job) {
@@ -297,11 +302,6 @@
       }
       throw new Error(xhr ? errorText(xhr) : "Connexion perdue pendant l'envoi : réessaie");
     }
-  }
-
-  function finished() {
-    running -= 1;
-    pump();
   }
 
   /** Message à afficher pour un envoi refusé. */

@@ -281,7 +281,7 @@ Pour être prévenu, ajouter une notification (e-mail, Telegram, ntfy…) dans l
 
 Le contenu des fichiers va dans `FILES_DIR`, sur le second disque (`/srv/dashu/fichiers`) ; la base n'en garde que le nom, la taille, le type et l'empreinte SHA-256. Sur le disque, un fichier porte une clé aléatoire, jamais le nom choisi par l'utilisateur : un nom piégé comme `../../etc/passwd` ne peut désigner aucun autre fichier.
 
-- **Envoi, par morceaux** : l'offre gratuite de Cloudflare refuse toute requête de plus de 100 Mo. `frontend/js/files.js` découpe donc chaque fichier en morceaux de 50 Mo (deux fichiers à la fois, une barre de progression par fichier) :
+- **Envoi, par morceaux** : l'offre gratuite de Cloudflare refuse toute requête de plus de 100 Mo. `frontend/js/files.js` découpe donc chaque fichier en morceaux de 50 Mo (deux gros fichiers ou quatre de 16 Mo au plus à la fois, une barre de progression par fichier) :
   1. `POST /files/uploads?name=…&size=…` ouvre l'envoi ; une taille au-delà de `MAX_UPLOAD_MB` est refusée tout de suite ;
   2. chaque morceau part dans un `PUT /files/uploads/{id}?offset=…`, et dashu l'ajoute au fichier partiel `FILES_DIR/.envois/<id>.part`, au fil de l'eau, en comptant les octets ;
   3. au dernier morceau, le fichier rejoint la liste.

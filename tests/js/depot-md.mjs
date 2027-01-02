@@ -132,6 +132,25 @@ try {
   });
   await p.waitForSelector(".upload-queue.is-floating .upload-bilan");
   assert.match(await p.locator(".upload-item a").getAttribute("href"), /^\/notes\/\d+$/);
+
+  // ---- À la fois : deux gros fichiers, ou quatre petits. Les ouvertures sont retenues, puis coupées.
+  const retenues = [];
+  await p.route("**/files/uploads?*", (r) => retenues.push(r));
+  for (const [mo, ensemble] of [[17, 2], [1, 4]]) {
+    await p.evaluate((mo) => {
+      const d = new DataTransfer();
+      for (let i = 0; i < 6; i++) d.items.add(new File([new Uint8Array(mo << 20)], `${mo}-${i}.bin`));
+      document.querySelector("#main").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d }));
+    }, mo);
+    await p.waitForTimeout(1500);
+    assert.equal(retenues.length, ensemble, `fichiers de ${mo} Mo envoyés à la fois`);
+    while (retenues.length) {
+      for (const r of retenues.splice(0)) await r.abort();
+      await p.waitForTimeout(200);
+    }
+    assert.equal(await p.locator(".upload-item.is-error", { hasText: `${mo}-` }).count(), 6, "chacun a eu son tour");
+  }
+  await p.unroute("**/files/uploads?*");
   await p.close();
 
   // ---- Téléphone : la feuille « + », la question par-dessus, rien de coupé.
