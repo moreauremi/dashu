@@ -67,8 +67,9 @@ base64 = "0.22.1"
 flate2 = "1.1.11"
 
 # Compression des photos, dans le service de conversion (src/tools/worker.rs) :
-# lecture en Rust, sans mémoire non vérifiée, orientation EXIF comprise.
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+# lecture en Rust, sans mémoire non vérifiée, orientation EXIF comprise. `pnm` (sans
+# dépendance) : la page de PDF rendue par Ghostscript pour une vignette.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "pnm"] }
 
 # Divers
 serde ={ version = "1.0.229", features = ["derive"] }
