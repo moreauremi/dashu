@@ -23,13 +23,22 @@ async fn le_script_des_micro_interactions_est_charge() {
     assert!(response.body.contains("window.dashuAtelier"));
     assert_eq!(response.header("content-encoding"), "");
 
-    // Un navigateur le reçoit compressé, tel qu'il est dans le binaire.
-    let response = visitor
-        .with_header("accept-encoding", "gzip, deflate, br")
-        .get(&format!("/static/js/atelier.{src}"))
-        .await;
-    assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.header("content-encoding"), "gzip");
+    // Un navigateur le reçoit compressé, tel qu'il est dans le binaire : brotli
+    // s'il le connaît, sinon gzip.
+    let url = format!("/static/js/atelier.{src}");
+    for (accepte, attendu) in [
+        ("gzip, deflate, br", "br"),
+        ("gzip, br;q=0", "gzip"),
+        ("gzip", "gzip"),
+    ] {
+        let response = visitor
+            .with_header("accept-encoding", accepte)
+            .get(&url)
+            .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.header("content-encoding"), attendu, "{accepte}");
+        assert_eq!(response.header("vary"), "accept-encoding");
+    }
 }
 
 /// Brotli gardait de la mémoire par réponse en cours (150 Mo à 200 requêtes

@@ -109,8 +109,12 @@ demo = []
 # (tests/integration/notes_direct.rs). Mêmes versions que celles qu'axum tire déjà.
 [build-dependencies]
 flate2 = "1.1.11"
+# Statiques en brotli, préparés à la compilation (build.rs) ; rien au démarrage.
+brotli = { version = "9.1.6", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# Essai des statiques en brotli (src/assets.rs) : déjà tirée par brotli ci-dessus.
+brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 # Clé RSA tirée au lancement du faux Microsoft Entra (tests/integration/

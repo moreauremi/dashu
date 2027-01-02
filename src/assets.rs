@@ -18,8 +18,10 @@ pub struct Asset {
     /// URL publique avec empreinte, par exemple `/static/css/app.3fa91c20d4.css`.
     pub url: &'static str,
     pub mime: &'static str,
-    /// `bytes` est compressé (textes seulement, voir build.rs).
+    /// `bytes` est compressé en gzip, et `br` en brotli (textes seulement,
+    /// voir build.rs ; `br` est vide sinon).
     pub gzip: bool,
+    pub br: &'static [u8],
     pub bytes: &'static [u8],
 }
 
@@ -117,9 +119,14 @@ pub async fn serve(headers: HeaderMap, Path(path): Path<String>) -> Response {
     if !asset.gzip {
         return (common, asset.bytes).into_response();
     }
-    // Tel quel pour un navigateur ; décompressé pour qui n'accepte pas gzip.
+    // Tel quel pour un navigateur (brotli, sinon gzip) ; décompressé pour qui
+    // n'accepte ni l'un ni l'autre.
     let vary = [(header::VARY, "accept-encoding")];
-    if accepts_gzip(&headers) {
+    if accepts(&headers, "br") {
+        let encoding = [(header::CONTENT_ENCODING, "br")];
+        return (common, vary, encoding, asset.br).into_response();
+    }
+    if accepts(&headers, "gzip") {
         let encoding = [(header::CONTENT_ENCODING, "gzip")];
         return (common, vary, encoding, asset.bytes).into_response();
     }
@@ -130,8 +137,8 @@ pub async fn serve(headers: HeaderMap, Path(path): Path<String>) -> Response {
     }
 }
 
-/// `Accept-Encoding` cite gzip, sans le refuser (`gzip;q=0`).
-fn accepts_gzip(headers: &HeaderMap) -> bool {
+/// `Accept-Encoding` cite ce codage (`gzip`, `br`), sans le refuser (`gzip;q=0`).
+fn accepts(headers: &HeaderMap, coding: &str) -> bool {
     headers
         .get_all(header::ACCEPT_ENCODING)
         .iter()
@@ -144,7 +151,7 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
                     .and_then(|q| q.parse::<f32>().ok())
                     .is_some_and(|q| q <= 0.0)
             };
-            parts.next() == Some("gzip") && !parts.any(refused)
+            parts.next() == Some(coding) && !parts.any(refused)
         })
 }
 
@@ -153,17 +160,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gzip_seulement_pour_qui_l_accepte() {
-        let accepts = |value: &str| {
+    fn un_codage_seulement_pour_qui_l_accepte() {
+        let accepts = |value: &str, coding| {
             let mut headers = HeaderMap::new();
             headers.insert(header::ACCEPT_ENCODING, value.parse().unwrap());
-            accepts_gzip(&headers)
+            super::accepts(&headers, coding)
         };
-        assert!(accepts("gzip, deflate, br"));
-        assert!(accepts("br, gzip;q=0.5"));
-        assert!(!accepts("br, gzip;q=0"));
-        assert!(!accepts("identity"));
-        assert!(!accepts_gzip(&HeaderMap::new()));
+        assert!(accepts("gzip, deflate, br", "gzip"));
+        assert!(accepts("gzip, deflate, br", "br"));
+        assert!(accepts("br, gzip;q=0.5", "gzip"));
+        assert!(!accepts("br, gzip;q=0", "gzip"));
+        assert!(!accepts("gzip, br;q=0", "br"));
+        assert!(!accepts("gzip", "br"));
+        assert!(!accepts("identity", "gzip"));
+        assert!(!super::accepts(&HeaderMap::new(), "gzip"));
     }
 
     #[test]
@@ -174,6 +184,12 @@ mod tests {
                 .read_to_string(&mut plain)
                 .unwrap_or_else(|e| panic!("{} : {e}", asset.path));
             assert!(plain.len() > asset.bytes.len() / 2, "{}", asset.path);
+            // Même texte en brotli, plus court que le texte.
+            let mut from_br = Vec::new();
+            brotli_decompressor::BrotliDecompress(&mut &asset.br[..], &mut from_br)
+                .unwrap_or_else(|e| panic!("{} : {e}", asset.path));
+            assert_eq!(from_br, plain.as_bytes(), "{}", asset.path);
+            assert!(asset.br.len() < plain.len(), "{}", asset.path);
         }
     }
 }

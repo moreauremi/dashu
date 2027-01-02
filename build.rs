@@ -3,7 +3,7 @@
 //! Pour chaque fichier de `static/` :
 //!   1. on calcule une empreinte de son contenu,
 //!   2. on l'insère dans le nom (`css/app.css` -> `css/app.3fa91c20d4.css`),
-//!   3. on compresse les textes (JavaScript, CSS, SVG…), trois fois plus petits,
+//!   3. on compresse les textes (JavaScript, CSS, SVG…) en gzip et en brotli,
 //!   4. on génère `assets.rs`, une table que `src/assets.rs` inclut.
 //!
 //! Le nom changeant dès que le contenu change, le navigateur peut garder ces
@@ -81,22 +81,26 @@ fn main() {
 
     let mut code = String::from("pub static ASSETS: &[Asset] = &[\n");
     for (logical, hashed, path) in &entries {
-        let gzip = [".js", ".css", ".svg", ".webmanifest"]
+        let text = [".js", ".css", ".svg", ".webmanifest"]
             .iter()
             .any(|ext| logical.ends_with(ext));
-        let path = if gzip {
-            let compressed = out.join(format!("{}.gz", logical.replace('/', "_")));
+        let (path, br) = if text {
+            let plain = fs::read(path).unwrap();
+            let name = logical.replace('/', "_");
+            let gz = out.join(format!("{name}.gz"));
             let mut encoder =
                 flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-            encoder.write_all(&fs::read(path).unwrap()).unwrap();
-            fs::write(&compressed, encoder.finish().unwrap()).unwrap();
-            compressed
+            encoder.write_all(&plain).unwrap();
+            fs::write(&gz, encoder.finish().unwrap()).unwrap();
+            let br = out.join(format!("{name}.br"));
+            fs::write(&br, brotli(&plain)).unwrap();
+            (gz, format!("include_bytes!({:?})", br.to_str().unwrap()))
         } else {
-            path.clone()
+            (path.clone(), "&[]".to_string())
         };
         writeln!(
             code,
-            "    Asset {{ path: {logical:?}, url: {url:?}, mime: {mime:?}, gzip: {gzip}, bytes: include_bytes!({file:?}) }},",
+            "    Asset {{ path: {logical:?}, url: {url:?}, mime: {mime:?}, gzip: {text}, br: {br}, bytes: include_bytes!({file:?}) }},",
             url = format!("/static/{hashed}"),
             mime = mime(logical),
             file = path.to_str().unwrap(),
@@ -105,6 +109,20 @@ fn main() {
     }
     code.push_str("];\n");
     fs::write(out.join("assets.rs"), code).unwrap();
+}
+
+/// Brotli qualité 11 en release : lent (secondes pour les gros fichiers), mais
+/// fait une seule fois à la compilation ; le serveur ne compresse rien. Les
+/// compilations de débogage et d'essais se contentent de la qualité 5.
+fn brotli(bytes: &[u8]) -> Vec<u8> {
+    let release = env::var("PROFILE").is_ok_and(|p| p == "release");
+    let params = brotli::enc::BrotliEncoderParams {
+        quality: if release { 11 } else { 5 },
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    brotli::BrotliCompress(&mut &bytes[..], &mut out, &params).unwrap();
+    out
 }
 
 fn walk(root: &Path, dir: &Path, files: &mut Vec<(String, PathBuf)>) {
