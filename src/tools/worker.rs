@@ -259,16 +259,7 @@ impl Tools {
             (to @ (Conversion::Jpg | Conversion::Png | Conversion::Webp), media) => {
                 let image = match media {
                     Media::Image => load_image(&input)?,
-                    Media::Heic => {
-                        let decoded = dir.join("decoded.png");
-                        let mut cmd = Command::new("heif-dec");
-                        cmd.arg(&input).arg(&decoded);
-                        run_tool(cmd, Duration::from_secs(120), |_| {})
-                            .map_err(|e| e.replace("La conversion", "La lecture de la photo"))?;
-                        let image = load_image(&decoded);
-                        let _ = fs::remove_file(&decoded);
-                        image?
-                    }
+                    Media::Heic => load_heic(&input, dir)?,
                     _ => return Err(impossible()),
                 };
                 save_as(&image, &output, to)
@@ -341,17 +332,11 @@ impl Tools {
             Media::Video => self.video(&input, &output, progress),
             Media::Image => compress_image(&input, &output),
             Media::Audio | Media::Document => Err("Conversion impossible pour ce fichier.".into()),
-            Media::Heic => {
-                // libheif applique la rotation enregistrée par l'iPhone.
-                let decoded = dir.join("decoded.png");
-                let mut cmd = Command::new("heif-dec");
-                cmd.arg(&input).arg(&decoded);
-                run_tool(cmd, Duration::from_secs(120), |_| {})
-                    .map_err(|e| e.replace("La conversion", "La lecture de la photo"))?;
-                let result = compress_image(&decoded, &output);
-                let _ = fs::remove_file(&decoded);
-                result
-            }
+            Media::Heic => save_jpeg(
+                &fit(load_heic(&input, dir)?, IMAGE_MAX_SIDE),
+                &output,
+                JPEG_QUALITY,
+            ),
             Media::Pdf => {
                 let mut cmd = Command::new("gs");
                 cmd.args(pdf_args(&output)).arg(&input);
@@ -369,15 +354,7 @@ impl Tools {
             Media::Image => load_image(&input)?,
             Media::Audio => return Err("Pas de vignette pour un son.".into()),
             Media::Document => return Err("Pas de vignette pour un document.".into()),
-            Media::Heic => {
-                let decoded = dir.join("decoded.png");
-                let mut cmd = Command::new("heif-dec");
-                cmd.arg(&input).arg(&decoded);
-                run_tool(cmd, Duration::from_secs(120), |_| {})?;
-                let image = load_image(&decoded);
-                let _ = fs::remove_file(&decoded);
-                image?
-            }
+            Media::Heic => load_heic(&input, dir)?,
             Media::Pdf => {
                 let page = dir.join("page.png");
                 let mut cmd = Command::new("gs");
@@ -854,6 +831,22 @@ fn photo_reduite(photo: &Path, sortie: &Path, max_decodee: u64) -> Result<(), St
         .encode_image(&flatten_on_white(&image))
         .map_err(|_| "Photo impossible à réduire.".to_string())?;
     fs::write(sortie, jpeg).map_err(|_| "Photo impossible à écrire.".to_string())
+}
+
+/// Lit une photo HEIC : libheif la décode (rotation de l'iPhone appliquée) dans un PNG
+/// passager, sans compression puisqu'il est relu aussitôt. L'option existe partout où la
+/// commande s'appelle `heif-dec` (libheif 1.18 et plus ; Debian 13 a la 1.19 ou la 1.23).
+fn load_heic(input: &Path, dir: &Path) -> Result<DynamicImage, String> {
+    let decoded = dir.join("decoded.png");
+    let mut cmd = Command::new("heif-dec");
+    cmd.args(["--png-compression-level", "0"])
+        .arg(input)
+        .arg(&decoded);
+    run_tool(cmd, Duration::from_secs(120), |_| {})
+        .map_err(|e| e.replace("La conversion", "La lecture de la photo"))?;
+    let image = load_image(&decoded);
+    let _ = fs::remove_file(&decoded);
+    image
 }
 
 /// Lit une image, avec l'orientation enregistrée par l'appareil appliquée.
