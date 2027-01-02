@@ -227,7 +227,7 @@ jobs:
         run: |
           port=5100 # 4045 est refusé par le navigateur
           for t in editeur-app notes-ios accueil-ios arrivee-ecole verre-ios taches-ios agenda-ios fichiers-ios note-rapide depot-md \
-            lecture-seule historique reglages-ios recherche pages-ios messages-ios messages-ecran barre-messages deconnexion ordinateur-partage rail formulaires ecrire-dater evenement-groupe claude-direct premiers-pas ile-ordi annonce agenda-ajout; do
+            lecture-seule historique reglages-ios recherche pages-ios messages-ios messages-ecran barre-messages deconnexion ordinateur-partage rail formulaires ecrire-dater evenement-groupe claude-direct premiers-pas ile-ordi annonce agenda-ajout suivi-conversions; do
             echo "$t $((port += 5))"
           done | xargs -P 3 -n 2 bash -c '
             debut=$SECONDS code=0
