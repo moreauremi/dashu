@@ -772,11 +772,17 @@ pub(crate) fn run_command(
     });
 
     let deadline = Instant::now() + timeout;
+    // Un outil ferme sa sortie en finissant : on le regarde aussitôt, puis de moins en
+    // moins souvent s'il continue de tourner.
+    let mut pause = Duration::from_millis(1);
     let status = loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(line) => on_line(&line),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(Duration::from_millis(200)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(200));
+            }
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -1424,6 +1430,38 @@ mod tests {
         assert!(photo_reduite(&photo, &sortie, 9215).is_err() && !sortie.exists());
         assert!(photo_reduite(&photo, &sortie, 9216).is_ok() && sortie.exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn fin_d_un_outil_vue_aussitot() {
+        let outil = |script: &str, limite: u64| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]);
+            let (depart, mut lignes) = (Instant::now(), Vec::new());
+            let fin = run_command(cmd, Duration::from_millis(limite), |l| {
+                lignes.push(l.to_string())
+            });
+            (fin, lignes, depart.elapsed())
+        };
+        // Le plus rapide de cinq : une machine chargée peut en ralentir un.
+        let rapide = (0..5).map(|_| {
+            let (fin, lignes, duree) = outil("echo 1; echo 2", 5000);
+            assert!(fin.is_ok() && lignes == ["1", "2"], "{fin:?} {lignes:?}");
+            duree
+        });
+        assert!(rapide.min().unwrap() < Duration::from_millis(150));
+
+        // Sortie fermée, outil encore en marche : son vrai code est attendu…
+        let (fin, _, duree) = outil("exec >&-; sleep 0.3; echo raison >&2; exit 3", 5000);
+        assert!(
+            matches!(&fin, Err(ToolError::Failed(d)) if d == "raison"),
+            "{fin:?}"
+        );
+        assert!(duree >= Duration::from_millis(300));
+        // … et sa limite de temps tient toujours.
+        let (fin, _, duree) = outil("exec >&-; exec sleep 30", 300);
+        assert!(matches!(fin, Err(ToolError::Timeout)), "{fin:?}");
+        assert!(duree < Duration::from_secs(10));
     }
 
     #[test]
