@@ -91,7 +91,7 @@ src/tools/mod.rs 363df6b4e619 : suivi des conversions du compte (j.user_id) : ta
 src/tools/mod.rs 572f79745f55 : remplacer l'original : dans la transaction où files::voir l'a contrôlé
 src/tools/mod.rs abec70e15ef3 : remplacer l'original : dans la transaction où files::voir a contrôlé l'original et le résultat
 src/tools/mod.rs 832942c2c713 : conversions en cours du compte (j.user_id) : nombres et espace, aucun nom
-src/tools/mod.rs ffc38ff95ae5 : fin d'une conversion du compte (j.user_id) : le nom du résultat ne s'affiche qu'après files::voir
+src/tools/mod.rs d540b209c2e1 : fin d'une conversion du compte (j.user_id) : le nom du résultat ne s'affiche qu'après files::voir
 src/tools/mod.rs f07340f93846 : onglet Outils : Temporaire du compte (user_id)
 src/tools/mod.rs 0a2ec4f82a3f : remplacer l'original : réglage « lecture seule », dans la transaction où files::voir a contrôlé l'original et le résultat
 src/tools/telechargeur.rs b98b1d0008fc : arrivée d'un téléchargement, dans le Temporaire du compte de sa tâche
