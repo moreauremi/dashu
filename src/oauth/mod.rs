@@ -59,10 +59,15 @@ pub(crate) const UNUSED_CLIENT_SECONDS: i64 = 24 * 3600;
 
 /// Adresses de retour de claude.ai (et donc de l'app iPhone et de Claude
 /// Desktop, qui passent par le même compte). Claude Code, lui, revient sur
-/// une adresse locale (`http://localhost:<port>/…`).
-const CLAUDE_CALLBACKS: [&str; 2] = [
+/// une adresse locale (`http://localhost:<port>/…`). Puis celles de Cursor et de
+/// Grok Bot, publiées dans <https://cursor.com/oauth/mcp-client.json> : ils
+/// enregistrent toute la liste d'un coup, une seule refusée bloque tout.
+const CALLBACKS: [&str; 5] = [
     "https://claude.ai/api/mcp/auth_callback",
     "https://claude.com/api/mcp/auth_callback",
+    "https://www.cursor.com/agents/mcp/oauth/callback",
+    "https://www.cursor.com/bot/mcp/oauth/callback",
+    "https://grok.com/connectors-oauth-exchange-code/",
 ];
 
 pub(crate) fn base_url(state: &AppState) -> String {
@@ -74,12 +79,12 @@ pub(crate) fn resource(state: &AppState) -> String {
     format!("{}/mcp", base_url(state))
 }
 
-/// Adresse de retour admise : celles de claude.ai, ou une adresse locale de
-/// Claude Code (`http://localhost` ou `http://127.0.0.1`, n'importe quel
+/// Adresse de retour admise : celles de [`CALLBACKS`], ou une adresse locale
+/// (`http://localhost` ou `http://127.0.0.1`, n'importe quel
 /// port). Sans cette règle, n'importe quel site pourrait s'enregistrer,
 /// montrer la page « Autoriser » sous un faux nom et repartir avec un accès.
 pub fn redirect_allowed(uri: &str) -> bool {
-    if CLAUDE_CALLBACKS.contains(&uri) {
+    if CALLBACKS.contains(&uri) {
         return true;
     }
     let Ok(url) = url::Url::parse(uri) else {
@@ -105,9 +110,7 @@ fn redirect_label(uri: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
     {
-        Some(host) if host == "localhost" || host == "127.0.0.1" => {
-            "cet ordinateur (Claude Code)".to_string()
-        }
+        Some(host) if host == "localhost" || host == "127.0.0.1" => "cet ordinateur".to_string(),
         Some(host) => host,
         None => uri.to_string(),
     }
@@ -265,7 +268,9 @@ pub async fn authorize(
             // sûrs, aucune redirection (on ne renvoie pas un navigateur vers
             // une adresse inconnue).
             let client = load_client(&state, client_id).await?.ok_or_else(|| {
-                AppError::BadRequest("Application inconnue : recommence depuis Claude.".into())
+                AppError::BadRequest(
+                    "Application inconnue : recommence depuis l'application.".into(),
+                )
             })?;
             let registered: Vec<String> =
                 serde_json::from_str(&client.redirect_uris).unwrap_or_default();
@@ -323,7 +328,7 @@ pub async fn authorize(
             .filter(|p| now - p.created_at < PENDING_SECONDS)
             .ok_or_else(|| {
                 AppError::BadRequest(
-                    "Aucune autorisation en cours : recommence depuis Claude.".into(),
+                    "Aucune autorisation en cours : recommence depuis l'application.".into(),
                 )
             })?,
     };
@@ -373,14 +378,17 @@ pub async fn decide(
         .await?
         .filter(|p| now - p.created_at < PENDING_SECONDS)
         .ok_or_else(|| {
-            AppError::BadRequest("Cette autorisation a expiré : recommence depuis Claude.".into())
+            AppError::BadRequest(
+                "Cette autorisation a expiré : recommence depuis l'application.".into(),
+            )
         })?;
     let Some((user_id, _)) = signed_in(&state, &session).await? else {
         return Ok(web::see_other("/login"));
     };
     if form.demande != pending.numero {
         return Err(AppError::BadRequest(
-            "Une autre autorisation a été demandée entre-temps : recommence depuis Claude.".into(),
+            "Une autre autorisation a été demandée entre-temps : recommence depuis l'application."
+                .into(),
         ));
     }
     let client_state = pending.state.as_deref();
@@ -470,6 +478,11 @@ mod tests {
     fn adresses_de_retour() {
         assert!(redirect_allowed("https://claude.ai/api/mcp/auth_callback"));
         assert!(redirect_allowed("https://claude.com/api/mcp/auth_callback"));
+        assert!(redirect_allowed(
+            "https://www.cursor.com/agents/mcp/oauth/callback"
+        ));
+        assert!(!redirect_allowed("https://www.cursor.com/autre"));
+        assert!(!redirect_allowed("https://grok.com/"));
         assert!(redirect_allowed("http://localhost:33418/callback"));
         assert!(redirect_allowed("http://127.0.0.1:5000/"));
         assert!(redirect_allowed("http://localhost/callback"));
@@ -517,9 +530,6 @@ mod tests {
             redirect_label("https://claude.ai/api/mcp/auth_callback"),
             "claude.ai"
         );
-        assert_eq!(
-            redirect_label("http://127.0.0.1:5000/cb"),
-            "cet ordinateur (Claude Code)"
-        );
+        assert_eq!(redirect_label("http://127.0.0.1:5000/cb"), "cet ordinateur");
     }
 }

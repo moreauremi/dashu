@@ -351,6 +351,41 @@ async fn enregistrement_limite_aux_adresses_de_claude() {
     register(&app, "http://127.0.0.1:5000/callback").await;
 }
 
+/// Grok Bot enregistre toutes ses adresses d'un coup, puis revient sur celle de Cursor.
+#[tokio::test]
+async fn grok_bot_se_connecte() {
+    let app = TestApp::new().await;
+    let retour = "https://www.cursor.com/agents/mcp/oauth/callback";
+    let mut adresses = vec![
+        retour,
+        "https://www.cursor.com/bot/mcp/oauth/callback",
+        "https://grok.com/connectors-oauth-exchange-code/",
+        "http://localhost:8787/callback",
+        "http://127.0.0.1:8787/callback",
+    ];
+    let enregistrer = async |adresses: &[&str]| {
+        app.api(
+            Method::POST,
+            "/oauth/register",
+            Some(json!({ "client_name": "Grok Bot", "redirect_uris": adresses })),
+            None,
+        )
+        .await
+    };
+    let (status, body) = enregistrer(&adresses).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let client_id = body["client_id"].as_str().unwrap();
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice
+        .get(&authorize_url(client_id, retour, CHALLENGE))
+        .await;
+    assert!(page.body.contains("www.cursor.com"), "{}", page.body);
+    authorize(&mut alice, client_id, retour).await;
+    // Une seule adresse inconnue, et tout est refusé.
+    adresses.push("https://evil.example/callback");
+    assert_eq!(enregistrer(&adresses).await.0, StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn autorisation_stricte() {
     let app = TestApp::new().await;

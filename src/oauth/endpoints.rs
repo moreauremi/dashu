@@ -129,7 +129,7 @@ struct Registration {
 }
 
 /// `POST /oauth/register` : ouvert à tous, c'est ce qu'attend Claude, mais
-/// seulement pour les adresses de retour de Claude.
+/// seulement pour les adresses de retour admises (`redirect_allowed`).
 async fn register(State(state): State<AppState>, body: Bytes) -> Response {
     let Ok(registration) = serde_json::from_slice::<Registration>(&body) else {
         return oauth_error(
@@ -154,7 +154,7 @@ async fn register(State(state): State<AppState>, body: Bytes) -> Response {
         return oauth_error(
             StatusCode::BAD_REQUEST,
             "invalid_redirect_uri",
-            "seules les adresses de retour de Claude sont acceptées",
+            "seules les adresses de retour de Claude, Cursor et Grok sont acceptées",
         );
     }
     if registration
