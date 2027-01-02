@@ -878,7 +878,7 @@ pub async fn wait_for_output(
         {
             return Err(NoResult::NotStarted);
         }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
 
