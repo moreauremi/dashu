@@ -125,6 +125,15 @@ codegen-units = 16
 strip = true
 opt-level = "s"
 
+# Les calculs d'abord rapides : le binaire ne grossit pas. Images (vignettes, PNG), et
+# empreinte des fichiers, deux fois plus rapide sur un processeur sans instructions SHA.
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package."sha2@0.10"]
+opt-level = 3
+
 # Les dépendances sont optimisées même en debug : Argon2 et SQLite sont
 # inutilisables sinon (une connexion prendrait plusieurs secondes).
 [profile.dev.package."*"]
