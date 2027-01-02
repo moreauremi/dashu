@@ -430,6 +430,8 @@ pub async fn save(
 pub struct SizeQuery {
     w: Option<u8>,
     h: Option<u8>,
+    /// Empreinte de ce que le widget affiche déjà (widget « Conversions »).
+    pub v: Option<u64>,
 }
 
 impl SizeQuery {

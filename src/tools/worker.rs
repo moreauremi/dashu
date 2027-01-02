@@ -3,7 +3,8 @@
 //! Lancé par systemd (`deploy/lxc/dashu-worker.service`) sous son propre
 //! utilisateur, sans réseau, sans accès à la base ni aux fichiers rangés : il
 //! ne voit que `WORK_DIR`. Il n'a donc pas besoin de la configuration de
-//! dashu (ni de ses secrets). Toutes les 2 secondes, il cherche les dossiers
+//! dashu (ni de ses secrets). Cinq fois par seconde ([`POLL`] : lister un
+//! dossier presque vide ne coûte presque rien), il cherche les dossiers
 //! `jobs/<id>/` prêts (un `job.json`, pas encore de `started`), en prend deux
 //! au plus à la fois, et pour chacun :
 //!   * écrit `started`, puis `progress` (0 à 100) au fil de l'eau ;
@@ -34,6 +35,9 @@ use super::{Conversion, JobSpec, Media, Task};
 
 /// Conversions simultanées au plus : le serveur est un vieux portable.
 const PARALLEL: usize = 2;
+/// Pause entre deux coups d'œil au dossier des tâches : une vignette ou une
+/// compression ne doit pas attendre qu'on la remarque.
+const POLL: Duration = Duration::from_millis(200);
 /// Côté le plus long d'une vidéo compressée : 1920 px, soit du 1080p.
 const VIDEO_MAX_SIDE: u32 = 1920;
 /// Côté le plus long d'une photo compressée.
@@ -98,7 +102,7 @@ pub fn run(work_dir: &Path) -> anyhow::Result<()> {
                 running.fetch_sub(1, Ordering::SeqCst);
             });
         }
-        thread::sleep(Duration::from_secs(2));
+        thread::sleep(POLL);
     }
 }
 

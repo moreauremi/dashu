@@ -776,11 +776,19 @@ async fn widget_conversions_contenu_et_espaces() {
     // Sortie absente : pas de taille inventée.
     assert!(!perso.body.contains("0 o"), "{}", perso.body);
     // Une tâche en cours : le fragment se redemande tout seul, à sa taille.
-    assert!(
-        perso
-            .body
-            .contains("hx-get=\"/widgets/conversions?w=2&amp;h=2\"")
-    );
+    let start = perso
+        .body
+        .find("hx-get=\"/widgets/conversions?w=2&amp;h=2&amp;v=")
+        .expect("redemande avec l'empreinte")
+        + "hx-get=\"".len();
+    let redemande = perso.body[start..]
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&amp;", "&");
+    // Rien n'a changé depuis : 204, le widget reste tel quel.
+    let rien = alice.get_fragment(&redemande).await;
+    assert_eq!(rien.status, StatusCode::NO_CONTENT);
 
     // Un espace précis ne montre que les siennes.
     let ecole_only = alice

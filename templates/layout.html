@@ -186,7 +186,7 @@
       toutes les pages, barre latérale détachée ou repliée comprise (même
       balisage que _jobs_indicator.html). -#}
   {% if shell.jobs_active > 0 %}
-  <div id="jobs-indicator" class="jobs-indicator" role="status" hx-get="/jobs/indicator?active={{ shell.jobs_active }}" hx-trigger="every 3s" hx-swap="outerHTML">
+  <div id="jobs-indicator" class="jobs-indicator" role="status" hx-get="/jobs/indicator?active={{ shell.jobs_active }}" hx-trigger="every 1s" hx-swap="outerHTML">
     <a href="{{ shell.jobs_href }}">{{ crate::assets::icon("loader")|safe }}<span>{{ shell.jobs_active }} conversion{% if shell.jobs_active > 1 %}s{% endif %} en cours</span></a>
   </div>
   {% endif %}

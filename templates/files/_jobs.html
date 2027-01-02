@@ -1,8 +1,9 @@
 {#- Suivi des compressions. Tant qu'une tâche tourne, ce bloc se redemande
-    toutes les 2 secondes ; `active` dit au serveur combien il en restait. -#}
+    chaque seconde ; `active` dit au serveur combien il en restait, `v` ce qui
+    est affiché (inchangé : le serveur répond 204 et le bloc reste tel quel). -#}
 <section id="file-jobs" class="job-list" aria-label="Compressions" aria-live="polite"
   {%- if jobs.items.is_empty() %} hidden{% endif %}
-  {%- if jobs.active > 0 %} hx-get="/files/jobs?active={{ jobs.active }}{% if jobs.all %}&amp;all=1{% endif %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {%- if jobs.active > 0 %} hx-get="/files/jobs?active={{ jobs.active }}{% if jobs.all %}&amp;all=1{% endif %}&amp;v={{ jobs.empreinte() }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   {%- for job in jobs.items %}
   <div class="job-row is-{{ job.state }}">
     <span class="job-name">{{ crate::assets::icon("convert")|safe }}<span>{{ job.name }}</span><span class="muted">{{ job.what }}</span></span>

@@ -1311,6 +1311,9 @@ pub async fn conversions(
         .sort_by_key(|job| !matches!(job.state.as_str(), "queued" | "running"));
     jobs.items
         .truncate(usize::try_from(size.items([3, 5, 9, 12], 5)).unwrap_or(5));
+    if size.v == Some(jobs.empreinte()) {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let query = size
         .get()
         .map(|(w, h)| format!("?w={w}&amp;h={h}"))

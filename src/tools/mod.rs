@@ -10,8 +10,9 @@
 //!   2. le service `dashu-worker` ([`worker`]), sans réseau et sans accès à
 //!      la base ni aux fichiers rangés, produit `output.<ext>`, écrit
 //!      `progress` au fil de l'eau, puis `done` ou `error` ;
-//!   3. dashu relève le résultat toutes les 2 secondes ([`spawn_collector`]),
-//!      le range parmi les fichiers de l'espace et efface le dossier.
+//!   3. dashu relève le résultat ([`spawn_collector`] : quatre fois par seconde
+//!      tant qu'une tâche est en cours, toutes les 2 secondes sinon), le range
+//!      parmi les fichiers de l'espace et efface le dossier.
 
 pub mod telechargeur;
 pub mod worker;
@@ -21,7 +22,7 @@ use std::path::{Path as FsPath, PathBuf};
 use anyhow::Context as _;
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,8 @@ use crate::web::{self, AppError, AppResult, see_other};
 /// Une tâche sans résultat au bout de ce délai est déclarée en échec : le
 /// service de conversion ne tourne sans doute pas.
 const STALE_JOB_SECONDS: i64 = 24 * 3600;
+/// Délai laissé à une tâche inscrite pour avoir son dossier de travail.
+const DOSSIER_ATTENDU_SECONDES: i64 = 5;
 /// Les tâches terminées restent affichées ce temps-là.
 const RECENT_JOB_SECONDS: i64 = 10 * 60;
 
@@ -540,6 +543,7 @@ async fn confier(
     if copie == Copie::Ensuite {
         deposer_ensuite(state, job_id);
     }
+    reveiller();
     Ok(())
 }
 
@@ -692,8 +696,8 @@ async fn publish_job(dir: &FsPath, files: &[&FsPath], spec: &JobSpec) -> anyhow:
 /// avant les autres ([`worker`]), et le ménage des dossiers orphelins efface
 /// ceux qu'une coupure aurait laissés.
 pub const EXPORT_BASE: i64 = 1 << 50;
-/// Le service doit avoir pris la tâche dans ce délai : il passe toutes les
-/// 2 secondes, mais peut finir deux autres conversions avant.
+/// Le service doit avoir pris la tâche dans ce délai : il passe cinq fois par
+/// seconde, mais peut finir deux autres conversions avant.
 const EXPORT_START: std::time::Duration = std::time::Duration::from_secs(30);
 /// Durée maximale d'attente du PDF, au total.
 const EXPORT_TOTAL: std::time::Duration = std::time::Duration::from_secs(120);
@@ -1112,7 +1116,22 @@ fn safe_ext(name: &str) -> String {
 // Relever les résultats
 // ---------------------------------------------------------------------
 
-/// Relève les tâches en cours toutes les 2 secondes.
+/// Attente du relevé quand une tâche est en cours : le service de conversion
+/// regarde son dossier cinq fois par seconde ([`worker::POLL`]).
+const RELEVE_ACTIF: std::time::Duration = std::time::Duration::from_millis(250);
+/// Attente du relevé quand rien n'est en cours (une tâche qui part le réveille).
+const RELEVE_AU_REPOS: std::time::Duration = std::time::Duration::from_secs(2);
+
+static REVEIL: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Une tâche de conversion est prête dans son dossier : le relevé ne dort plus.
+fn reveiller() {
+    REVEIL.notify_one();
+}
+
+/// Relève les tâches en cours : toutes les 250 ms tant qu'il y en a, sinon
+/// toutes les 2 secondes ([`reveiller`] y met fin). Un seul passage à la fois :
+/// le suivant attend la fin d'un import.
 pub fn spawn_collector(state: AppState) {
     if state.config.work_dir.is_none() {
         return;
@@ -1121,30 +1140,41 @@ pub fn spawn_collector(state: AppState) {
         if let Err(error) = rattraper(&state).await {
             tracing::warn!(error = format!("{error:#}"), "rattrapage des vignettes");
         }
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
-        let mut ticks: u32 = 0;
+        // Ménage des dossiers orphelins : au démarrage, puis toutes les heures.
+        let mut menage: Option<std::time::Instant> = None;
         loop {
-            tick.tick().await;
-            if let Err(error) = collect(&state).await {
-                tracing::warn!(error = format!("{error:#}"), "relevé des conversions");
-            }
-            // Toutes les heures : ménage des dossiers orphelins.
-            ticks = ticks.wrapping_add(1);
-            if ticks % 1800 == 1
+            let attente = match collect(&state).await {
+                Ok(0) => RELEVE_AU_REPOS,
+                Ok(_) => RELEVE_ACTIF,
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "relevé des conversions");
+                    RELEVE_AU_REPOS
+                }
+            };
+            if menage.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3600))
                 && let Some(work_dir) = &state.config.work_dir
-                && let Err(error) = remove_orphan_dirs(&state, work_dir).await
             {
-                tracing::warn!(error = format!("{error:#}"), "ménage du dossier de travail");
+                menage = Some(std::time::Instant::now());
+                if let Err(error) = remove_orphan_dirs(&state, work_dir).await {
+                    tracing::warn!(error = format!("{error:#}"), "ménage du dossier de travail");
+                }
+            }
+            tokio::select! {
+                () = tokio::time::sleep(attente) => {}
+                () = REVEIL.notified() => {}
             }
         }
     });
 }
 
-/// Un passage du relevé : progression, résultats, échecs.
-pub async fn collect(state: &AppState) -> anyhow::Result<()> {
+/// Un passage du relevé : progression, résultats, échecs. Rend le nombre de
+/// conversions encore en file ou en cours (les téléchargements, longs, ne
+/// comptent pas : ils n'accélèrent pas le relevé).
+pub async fn collect(state: &AppState) -> anyhow::Result<usize> {
     let (Some(files), Some(work_dir)) = (&state.config.files, &state.config.work_dir) else {
-        return Ok(());
+        return Ok(0);
     };
+    let mut restantes = 0;
     let jobs = sqlx::query!(
         r#"SELECT id AS "id!", user_id, space_id, kind, target, file_id, source_name, source_size, status, progress, created_at
            FROM jobs WHERE status IN ('queued', 'running')"#
@@ -1211,6 +1241,11 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
             }
             let _ = tokio::fs::remove_dir_all(&dir).await;
         } else if !dir.exists() {
+            // Une tâche qui vient d'être inscrite n'a pas encore son dossier.
+            if time::now() - job.created_at <= DOSSIER_ATTENDU_SECONDES {
+                restantes += usize::from(!download);
+                continue;
+            }
             fail(state, job.id, "Dossier de travail introuvable.").await?;
         } else if time::now() - job.created_at > STALE_JOB_SECONDS {
             let silent = if download {
@@ -1238,9 +1273,11 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
                 .execute(&state.db)
                 .await?;
             }
+            restantes += usize::from(!download);
             continue;
         } else {
             // En attente de son tour : rien de neuf.
+            restantes += usize::from(!download);
             continue;
         }
         // La tâche vient de finir ou d'échouer : sa notification, si elle en
@@ -1249,7 +1286,7 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
             crate::push::job_finished_later(state, job.id);
         }
     }
-    Ok(())
+    Ok(restantes)
 }
 
 struct Pending {
@@ -1460,6 +1497,7 @@ async fn read_small(path: &FsPath) -> Option<String> {
 // Suivi dans la page Fichiers
 // ---------------------------------------------------------------------
 
+#[derive(Hash)]
 pub struct JobItem {
     pub name: String,
     /// « Compression », « En JPEG »…
@@ -1488,6 +1526,18 @@ pub struct JobsPanel {
     pub active: usize,
     /// Tous les espaces (onglet Outils) plutôt que l'espace actif.
     pub all: bool,
+}
+
+impl JobsPanel {
+    /// Empreinte de ce que le suivi affiche. La page la renvoie à chaque
+    /// demande : si elle n'a pas changé, le serveur répond 204 et la page
+    /// garde son bloc (ni annonce répétée, ni focus perdu).
+    pub fn empreinte(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.items.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// Libellé d'une tâche d'après sa sorte et sa cible.
@@ -1600,11 +1650,14 @@ pub struct JobsQuery {
     /// `1` : tous les espaces (onglet Outils).
     #[serde(default)]
     all: u8,
+    /// Empreinte du suivi que la page affiche (`JobsPanel::empreinte`).
+    v: Option<u64>,
 }
 
-/// `GET /files/jobs?active=…` : le suivi, redemandé toutes les 2 secondes
-/// par la page tant qu'une tâche tourne. Quand une tâche s'est terminée
-/// depuis, l'en-tête `HX-Trigger` fait recharger la liste des fichiers.
+/// `GET /files/jobs?active=…` : le suivi, redemandé chaque seconde par la
+/// page tant qu'une tâche tourne (204 quand rien n'a changé). Quand une tâche
+/// s'est terminée depuis, l'en-tête `HX-Trigger` fait recharger la liste des
+/// fichiers.
 pub async fn jobs_fragment(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -1612,6 +1665,9 @@ pub async fn jobs_fragment(
 ) -> AppResult<Response> {
     let space = (query.all == 0).then_some(ctx.active.id);
     let jobs = panel(&state, ctx.user.id, space).await?;
+    if query.v == Some(jobs.empreinte()) {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let finished = jobs.active < query.active;
     let mut response = web::html(JobsFragment { jobs });
     if finished {
@@ -1840,8 +1896,9 @@ struct Indicator {
 }
 
 /// `GET /jobs/indicator?active=…` : l'indicateur de la barre latérale,
-/// redemandé toutes les 3 secondes tant qu'une conversion tourne. Quand la
-/// dernière se termine, il dit ce qui est prêt, avec un lien, et se tait.
+/// redemandé chaque seconde tant qu'une conversion tourne (204 tant que leur
+/// nombre ne change pas : le texte serait le même). Quand la dernière se
+/// termine, il dit ce qui est prêt, avec un lien, et se tait.
 pub async fn indicator(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -1851,6 +1908,9 @@ pub async fn indicator(
         return Err(AppError::NotFound);
     }
     let (active, tools, space) = active_jobs(&state.db, ctx.user.id).await?;
+    if active > 0 && usize::try_from(active) == Ok(query.active) {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let href = jobs_link(tools, space, &ctx.all_spaces());
     let mut done = None;
     if active == 0 && query.active > 0 {

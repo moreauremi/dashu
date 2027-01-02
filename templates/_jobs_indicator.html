@@ -1,8 +1,8 @@
 {#- Conversions en cours, dans la barre latérale de toutes les pages : se
-    redemande toutes les 3 secondes tant qu'il en reste ; à la fin, dit ce
+    redemande chaque seconde tant qu'il en reste ; à la fin, dit ce
     qui est prêt, avec un lien, et se tait. -#}
 {%- if active > 0 %}
-<div id="jobs-indicator" class="jobs-indicator" role="status" hx-get="/jobs/indicator?active={{ active }}" hx-trigger="every 3s" hx-swap="outerHTML">
+<div id="jobs-indicator" class="jobs-indicator" role="status" hx-get="/jobs/indicator?active={{ active }}" hx-trigger="every 1s" hx-swap="outerHTML">
   <a href="{{ href }}">{{ crate::assets::icon("loader")|safe }}<span>{{ active }} conversion{% if active > 1 %}s{% endif %} en cours</span></a>
 </div>
 {%- else if let Some(done) = done %}

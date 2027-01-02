@@ -564,7 +564,7 @@ async fn inviter_camarades(
 }
 
 /// Attend que le service de conversion ait fait les vignettes des images, et
-/// les range (`tools::collect`, ce que fait le serveur toutes les secondes).
+/// les range (`tools::collect`, ce que fait le serveur en permanence).
 async fn wait_for_thumbnails(state: &AppState) -> anyhow::Result<()> {
     for _ in 0..240 {
         crate::tools::collect(state).await?;

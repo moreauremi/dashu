@@ -94,8 +94,40 @@ async fn compresser_prepare_une_tache_pour_le_service() {
     // Perso montre les tâches de tous les espaces : le suivi aussi.
     assert!(
         page.body
-            .contains("hx-get=\"/files/jobs?active=1&amp;all=1\"")
+            .contains("hx-get=\"/files/jobs?active=1&amp;all=1&amp;v=")
     );
+}
+
+#[tokio::test]
+async fn le_releve_compte_les_taches_restantes_et_le_suivi_se_tait_sans_changement() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let dir = start_compression(&app, &mut alice, "Vacances.MOV", &[9u8; 4096]).await;
+
+    // En file, puis prise : encore des tâches à surveiller (la compression et
+    // la vignette du fichier, que personne n'a prise).
+    assert_eq!(tools::collect(&app.state).await.unwrap(), 2);
+    std::fs::write(dir.join("started"), "").unwrap();
+    assert_eq!(tools::collect(&app.state).await.unwrap(), 2);
+
+    // La page donne l'adresse du suivi, avec l'empreinte de ce qu'elle montre : inchangé, 204.
+    let page = alice.get("/files?dossier=espace").await;
+    let start = page.body.find("hx-get=\"/files/jobs?").expect("suivi") + "hx-get=\"".len();
+    let suivi = page.body[start..]
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&amp;", "&");
+    assert!(suivi.contains("&v="), "{suivi}");
+    let same = alice.get_fragment(&suivi).await;
+    assert_eq!(same.status, StatusCode::NO_CONTENT);
+    let autre = suivi.split("&v=").next().unwrap().to_string() + "&v=0";
+    let changed = alice.get_fragment(&autre).await;
+    assert_eq!(changed.status, StatusCode::OK);
+
+    // Finie : il ne reste que la vignette.
+    worker::process_job(&dir, &fake(1000));
+    assert_eq!(tools::collect(&app.state).await.unwrap(), 1);
 }
 
 #[tokio::test]
@@ -124,7 +156,7 @@ async fn la_copie_compressee_rejoint_la_liste() {
     // Le suivi signale la fin à la page, qui recharge alors la liste.
     let fragment = alice.get_fragment("/files/jobs?active=1").await;
     assert_eq!(fragment.header("hx-trigger"), "files-changed");
-    assert!(!fragment.body.contains("every 2s"));
+    assert!(!fragment.body.contains("every 1s"));
 
     let id = id_of(&page.body, "Vacances (compressé).mp4");
     let file = alice.get(&format!("/files/{id}/download")).await;

@@ -130,12 +130,15 @@ async fn une_conversion_va_jusqu_au_resultat() {
         assert!(page.body.contains("1 conversion en cours"), "{path}");
         assert!(
             page.body
-                .contains("hx-get=\"/jobs/indicator?active=1\" hx-trigger=\"every 3s\""),
+                .contains("hx-get=\"/jobs/indicator?active=1\" hx-trigger=\"every 1s\""),
             "{path}"
         );
     }
+    // Même nombre que la dernière fois : rien à changer, la page garde son bloc.
     let still = alice.get_fragment("/jobs/indicator?active=1").await;
-    assert!(still.body.contains("1 conversion en cours"));
+    assert_eq!(still.status, StatusCode::NO_CONTENT);
+    let changed = alice.get_fragment("/jobs/indicator?active=2").await;
+    assert!(changed.body.contains("1 conversion en cours"));
 
     // Fini : le résultat rejoint l'espace, l'original reste.
     run_last_job(&app, 900).await;
@@ -153,7 +156,7 @@ async fn une_conversion_va_jusqu_au_resultat() {
     let done = alice.get_fragment("/jobs/indicator?active=1").await;
     assert!(done.body.contains("Prêt : IMG_1.jpg"));
     assert!(done.body.contains(&format!("href=\"/files/{result}\"")));
-    assert!(!done.body.contains("every 3s"));
+    assert!(!done.body.contains("every 1s"));
     assert!(
         !alice
             .get("/files?type=notes")
