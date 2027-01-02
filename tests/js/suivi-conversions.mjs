@@ -48,6 +48,11 @@ try {
   assert.equal(await page.locator("#file-jobs[hx-get]").count(), 1, "le suivi se redemande");
   await page.evaluate(() => {
     document.querySelector("#file-jobs").dataset.marque = "1";
+    // Ce qu'un lecteur d'écran entend : les textes posés dans la région, qui doit rester le même nœud.
+    window.dits = [];
+    const region = document.querySelector("#jobs-dit[role=status]");
+    region.dataset.marque = "1";
+    new MutationObserver(() => window.dits.push(region.textContent)).observe(region, { childList: true, characterData: true, subtree: true });
     document.querySelector("a.file-name").focus();
   });
   await attendre(3600);
@@ -55,6 +60,8 @@ try {
   assert.ok(reponses.jobs.every((c) => c === 204), `rien n'a changé : 204 : ${reponses.jobs}`);
   assert.equal(await page.locator("#file-jobs[data-marque]").count(), 1, "le bloc n'est pas remplacé");
   assert.equal(await page.evaluate(() => document.activeElement.className), "file-name", "le focus reste sur la ligne");
+  assert.deepEqual(await page.evaluate(() => window.dits), [], "rien n'a changé : rien n'est annoncé");
+  assert.equal(await page.locator("#file-jobs[aria-live], #file-jobs [aria-live]").count(), 0, "le suivi ne s'annonce pas à chaque pour cent");
 
   // Le service démarre : vignette et copie arrivent sans recharger.
   worker = spawn(resolve(bin), ["worker"], { env: { ...process.env, WORK_DIR: `${s.dir}/travail` }, stdio: "ignore" });
@@ -63,6 +70,9 @@ try {
   await attendre(2500);
   assert.equal(await page.locator("#thumb-poll[hx-get]").count(), 0, "plus de vignette à attendre");
   assert.equal(await page.locator("#file-jobs[hx-get]").count(), 0, "plus de tâche à suivre");
+  const dits = await page.evaluate(() => window.dits.filter(Boolean));
+  assert.ok(dits.length === 1 && /^(Prêt|Échec) : plage/.test(dits[0]), `la fin est annoncée une fois : ${JSON.stringify(dits)}`);
+  assert.equal(await page.locator("#jobs-dit[data-marque]").count(), 1, "la région annoncée reste en place");
   const avant = reponses.jobs.length + reponses.thumbs.length;
   await attendre(2500);
   assert.equal(reponses.jobs.length + reponses.thumbs.length, avant, "plus aucune demande");

@@ -1,7 +1,9 @@
 {#- Suivi des compressions. Tant qu'une tâche tourne, ce bloc se redemande
     chaque seconde ; `active` dit au serveur combien il en restait, `v` ce qui
-    est affiché (inchangé : le serveur répond 204 et le bloc reste tel quel). -#}
-<section id="file-jobs" class="job-list" aria-label="Compressions" aria-live="polite"
+    est affiché (inchangé : le serveur répond 204 et le bloc reste tel quel). Pas
+    de aria-live : chaque pour cent serait lu ; `#jobs-dit` (layout.html) annonce.
+    Les `id` du lien et du bouton y gardent le focus quand le bloc est remplacé. -#}
+<section id="file-jobs" class="job-list" aria-label="Compressions"
   {%- if jobs.items.is_empty() %} hidden{% endif %}
   {%- if jobs.active > 0 %} hx-get="/files/jobs?active={{ jobs.active }}{% if jobs.all %}&amp;all=1{% endif %}&amp;v={{ jobs.empreinte() }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   {%- for job in jobs.items %}
@@ -13,13 +15,13 @@
     <progress max="100" aria-label="{{ job.what }}"></progress>
     {%- endif %}
     {%- if let Some(result) = job.result_id %}
-    <a class="job-status" href="/files/{{ result }}">{{ job.status }}</a>
+    <a id="job-{{ job.job_id }}-voir" class="job-status" href="/files/{{ result }}">{{ job.status }}</a>
     {%- else %}
     <span class="job-status">{{ job.status }}</span>
     {%- endif %}
     {%- if job.can_replace %}
     <form class="job-replace" method="post" action="/files/jobs/{{ job.job_id }}/replace" hx-confirm="Supprimer « {{ job.name }} » et ne garder que sa copie ?">
-      <button class="btn btn-sm" type="submit">{{ crate::assets::icon("replace")|safe }}<span>Remplacer l'original</span></button>
+      <button id="job-{{ job.job_id }}-remplacer" class="btn btn-sm" type="submit">{{ crate::assets::icon("replace")|safe }}<span>Remplacer l'original</span></button>
     </form>
     {%- endif %}
   </div>

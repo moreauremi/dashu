@@ -134,7 +134,17 @@ async fn une_conversion_va_jusqu_au_resultat() {
             "{path}"
         );
     }
-    // Même nombre que la dernière fois : rien à changer, la page garde son bloc.
+    // La région annoncée est dans la page, vide ; le suivi, lui, n'en est pas une.
+    let page = alice.get("/files").await.body;
+    assert!(page.contains("<p id=\"jobs-dit\" class=\"sr-only\" role=\"status\"></p>"));
+    let suivi = crate::common::between(&page, "<section id=\"file-jobs\"", ">").unwrap();
+    assert!(!suivi.contains("aria-live"), "{suivi}");
+    // Même nombre que la dernière fois : rien à changer, la page garde son bloc, et la
+    // progression ne s'annonce pas.
+    sqlx::query("UPDATE jobs SET status = 'running', progress = 37 WHERE kind = 'convert'")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let still = alice.get_fragment("/jobs/indicator?active=1").await;
     assert_eq!(still.status, StatusCode::NO_CONTENT);
     let changed = alice.get_fragment("/jobs/indicator?active=2").await;
@@ -169,6 +179,49 @@ async fn une_conversion_va_jusqu_au_resultat() {
     let panel = alice.get_fragment("/files/jobs?active=0").await;
     assert!(panel.body.contains("En JPEG"));
     assert!(panel.body.contains(&format!("href=\"/files/{result}\"")));
+}
+
+/// Deux conversions à la fois : l'échec de l'une est annoncé pendant que l'autre tourne.
+#[tokio::test]
+async fn chaque_fin_est_annoncee() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    for nom in ["un.heic", "deux.heic"] {
+        alice.upload(nom, b"heic").await;
+        let (id, _) = file_of(&app, nom).await;
+        alice
+            .post(&format!("/files/{id}/convert"), &[("to", "jpg")])
+            .await;
+    }
+    let echouer = async |nom: &str, quand: i64| {
+        sqlx::query(
+            "UPDATE jobs SET status = 'failed', updated_at = updated_at + ?
+              WHERE source_name = ? AND kind = 'convert'",
+        )
+        .bind(quand)
+        .bind(nom)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    };
+    let dit = |page: &str| {
+        crate::common::between(
+            page,
+            "<p id=\"jobs-dit\" hx-swap-oob=\"innerHTML\">",
+            "</p>",
+        )
+        .unwrap()
+        .to_string()
+    };
+    echouer("un.heic", 10).await;
+    let page = alice.get_fragment("/jobs/indicator?active=2").await.body;
+    assert_eq!(dit(&page), "Échec : un.heic. 1 conversion en cours");
+    echouer("deux.heic", 20).await;
+    let page = alice.get_fragment("/jobs/indicator?active=1").await.body;
+    assert_eq!(dit(&page), "Échec : deux.heic");
+    // Les deux d'un coup : aucune n'est oubliée.
+    let page = alice.get_fragment("/jobs/indicator?active=2").await.body;
+    assert_eq!(dit(&page), "Échec : deux.heic. Échec : un.heic");
 }
 
 #[tokio::test]

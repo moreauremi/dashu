@@ -5,7 +5,7 @@
   {% else %}
   <ul class="note-links job-links" data-fit role="list">
     {% for job in jobs.items %}
-    <li class="is-{{ job.state }}"><a href="{% if let Some(result) = job.result_id %}/files/{{ result }}{% else %}/tools{% endif %}">
+    <li class="is-{{ job.state }}"><a id="w-job-{{ job.job_id }}" href="{% if let Some(result) = job.result_id %}/files/{{ result }}{% else %}/tools{% endif %}">
       <span class="job-icon">{% if job.state == "done" %}{{ crate::assets::icon("check")|safe }}{% else if job.state == "failed" %}{{ crate::assets::icon("alert")|safe }}{% else %}{{ crate::assets::icon("loader")|safe }}{% endif %}</span>
       <span class="note-link-title" title="{{ job.name }}">{{ job.name }}</span>
       <span class="muted row-kind">{{ job.what }}</span>

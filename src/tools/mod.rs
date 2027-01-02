@@ -1893,6 +1893,9 @@ struct Indicator {
     /// Lien de l'indicateur pendant les conversions (voir `jobs_link`).
     href: String,
     done: Option<Finished>,
+    /// Pour les lecteurs d'écran (`#jobs-dit`) : ce qui vient de finir ou d'échouer,
+    /// puis le nombre de conversions encore en cours.
+    dit: String,
 }
 
 /// `GET /jobs/indicator?active=…` : l'indicateur de la barre latérale,
@@ -1912,9 +1915,11 @@ pub async fn indicator(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let href = jobs_link(tools, space, &ctx.all_spaces());
-    let mut done = None;
-    if active == 0 && query.active > 0 {
-        let last = sqlx::query!(
+    let restent = usize::try_from(active).unwrap_or(0);
+    let mut finies = Vec::new();
+    if restent < query.active {
+        let combien = (query.active - restent).min(20) as i64;
+        let dernieres = sqlx::query!(
             r#"SELECT j.status, j.kind, j.source_name, j.result_file_id, f.name AS "result_name?: String",
                       src.expires_at AS "source_expires?: i64"
                FROM jobs j
@@ -1923,35 +1928,48 @@ pub async fn indicator(
                WHERE j.user_id = ? AND j.kind IN ('compress', 'convert', 'download')
                  AND j.status IN ('done', 'failed')
                ORDER BY j.updated_at DESC, j.id DESC
-               LIMIT 1"#,
-            ctx.user.id
+               LIMIT ?"#,
+            ctx.user.id,
+            combien
         )
-        .fetch_optional(&state.db)
+        .fetch_all(&state.db)
         .await?;
-        // Un résultat rangé depuis là où le compte ne le voit pas ne s'annonce plus.
-        let annonce = match last.as_ref().and_then(|last| last.result_file_id) {
-            Some(file) => files::voir(&state.db, ctx.user.id, file).await?.is_some(),
-            None => true,
-        };
-        let last = last.filter(|_| annonce);
-        done = last.map(|last| match (last.result_file_id, last.result_name) {
-            (Some(id), Some(name)) if last.status == "done" => Finished {
-                ok: true,
-                text: format!("Prêt : {name}"),
-                href: format!("/files/{id}"),
-            },
-            _ => Finished {
-                ok: false,
-                text: format!("Échec : {}", last.source_name),
-                href: if last.source_expires.is_some() || last.kind == "download" {
-                    "/tools".into()
-                } else {
-                    "/files".into()
+        for last in dernieres {
+            // Un résultat rangé depuis là où le compte ne le voit pas ne s'annonce plus.
+            if let Some(file) = last.result_file_id
+                && files::voir(&state.db, ctx.user.id, file).await?.is_none()
+            {
+                continue;
+            }
+            finies.push(match (last.result_file_id, last.result_name) {
+                (Some(id), Some(name)) if last.status == "done" => Finished {
+                    ok: true,
+                    text: format!("Prêt : {name}"),
+                    href: format!("/files/{id}"),
                 },
-            },
-        });
+                _ => Finished {
+                    ok: false,
+                    text: format!("Échec : {}", last.source_name),
+                    href: if last.source_expires.is_some() || last.kind == "download" {
+                        "/tools".into()
+                    } else {
+                        "/files".into()
+                    },
+                },
+            });
+        }
     }
-    Ok(web::html(Indicator { active, href, done }))
+    let mut dit: Vec<String> = finies.iter().map(|f| f.text.clone()).collect();
+    if active > 0 {
+        let s = if active > 1 { "s" } else { "" };
+        dit.push(format!("{active} conversion{s} en cours"));
+    }
+    Ok(web::html(Indicator {
+        active,
+        href,
+        done: finies.into_iter().next(),
+        dit: dit.join(". "),
+    }))
 }
 
 // ---------------------------------------------------------------------
