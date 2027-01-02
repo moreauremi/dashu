@@ -39,6 +39,76 @@ fn gradient_png(width: u32, height: u32) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn la_liste_redemande_les_vignettes_manquantes_puis_les_montre() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let id = upload(&mut alice, "plage.png", &gradient_png(600, 400)).await;
+
+    // La liste nomme la ligne et redemande d'un seul appel.
+    let page = alice.get("/files?dossier=espace").await.body;
+    assert!(page.contains(&format!("id=\"thumb-{id}\"")), "{page}");
+    assert!(page.contains(&format!(
+        "hx-get=\"/files/thumbs?ids={id}&amp;n=0\" hx-trigger=\"every 1s\""
+    )));
+
+    // Tâche de vignette en file : on redemande, une fois de plus.
+    app.copies_faites().await;
+    let encore = alice
+        .get_fragment(&format!("/files/thumbs?ids={id}&n=3"))
+        .await;
+    assert!(
+        encore.body.contains(&format!("ids={id}&amp;n=4")),
+        "{}",
+        encore.body
+    );
+    assert!(!encore.body.contains("hx-swap-oob"));
+    // Trop de fois : la page s'arrête.
+    let assez = alice
+        .get_fragment(&format!("/files/thumbs?ids={id}&n=120"))
+        .await;
+    assert!(!assez.body.contains("hx-get"), "{}", assez.body);
+
+    // La vignette arrive : elle prend la place de l'icône, et le suivi se tait.
+    let job: i64 =
+        sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'thumbnail' AND file_id = ?")
+            .bind(id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    let dir = tools::job_dir(&app.work_dir, job);
+    std::fs::write(dir.join("started"), "").unwrap();
+    let converter = worker::Tools { zscale: false };
+    worker::process_job(&dir, &|spec, dir, progress| {
+        converter.convert(spec, dir, progress)
+    });
+    tools::collect(&app.state).await.unwrap();
+    let prete = alice
+        .get_fragment(&format!("/files/thumbs?ids={id}&n=5"))
+        .await;
+    assert!(
+        prete
+            .body
+            .contains(&format!("id=\"thumb-{id}\" hx-swap-oob=\"outerHTML\"")),
+        "{}",
+        prete.body
+    );
+    assert!(prete.body.contains(&format!("src=\"/files/{id}/thumb\"")));
+    assert!(prete.body.contains("<div id=\"thumb-poll\" hidden></div>"));
+
+    // Un fichier qu'on ne voit pas n'existe pas : rien, et plus de suivi.
+    let autre = bob
+        .get_fragment(&format!("/files/thumbs?ids={id}&n=0"))
+        .await;
+    assert_eq!(autre.status, StatusCode::OK);
+    assert!(
+        !autre.body.contains("<img") && !autre.body.contains("hx-get"),
+        "{}",
+        autre.body
+    );
+}
+
+#[tokio::test]
 async fn la_vignette_est_faite_a_l_arrivee_puis_affichee() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;

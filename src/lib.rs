@@ -547,6 +547,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/files/{id}", get(files::view))
         .route("/files/{id}/download", get(files::download))
         .route("/files/{id}/raw", get(files::raw))
+        .route("/files/thumbs", get(files::thumbs))
         .route("/files/{id}/thumb", get(files::thumb))
         .route("/files/{id}/preview", get(files::preview))
         .route("/files/{id}/delete", post(files::delete))

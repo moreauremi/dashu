@@ -21,7 +21,7 @@
     {%- if item.thumb %}
     <img class="file-thumb" src="/files/{{ item.id }}/thumb" alt="" width="40" height="40" loading="lazy" decoding="async">
     {%- else %}
-    <span class="file-thumb file-thumb-icon">{{ crate::assets::icon(item.icon)|safe }}</span>
+    <span class="file-thumb file-thumb-icon"{% if item.vignette_attendue %} id="thumb-{{ item.id }}"{% endif %}>{{ crate::assets::icon(item.icon)|safe }}</span>
     {%- endif %}
     <span class="file-text"><span class="file-n"><span>{{ item.name_html|safe }}</span></span></span>
   </a>

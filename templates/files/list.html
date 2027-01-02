@@ -119,6 +119,10 @@
 <div hidden hx-get="{{ here }}" hx-select="#file-results" hx-target="#file-results" hx-swap="outerHTML" hx-trigger="files-changed from:body"></div>
 
 <div id="file-results"{% if neuf %} data-neuf{% endif %}>
+  {#- Vignettes pas encore faites : redemandées chaque seconde, d'un seul appel, jusqu'à leur arrivée. -#}
+  {%- if !vignettes.is_empty() %}
+  <div id="thumb-poll" hidden hx-get="/files/thumbs?ids={{ vignettes }}&amp;n=0" hx-trigger="every 1s" hx-swap="outerHTML"></div>
+  {%- endif %}
   {% if let Some(f) = filtres %}
   {#- Au téléphone, « Seulement Perso » et les étiquettes sont dans le menu « Trier » (file-tel) :
       les trois types et ce bouton tiennent entiers sur une ligne. -#}

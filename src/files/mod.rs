@@ -95,6 +95,8 @@ pub struct FileItem {
     pub conversions: Vec<(&'static str, &'static str)>,
     /// Vignette prête : affichée à gauche du nom, sinon `icon`.
     pub thumb: bool,
+    /// Vignette pas encore faite : la page la redemande (`vignettes`).
+    pub vignette_attendue: bool,
     pub icon: &'static str,
     /// Adresse de la fenêtre « Ranger » de la ligne.
     pub picker: String,
@@ -263,6 +265,8 @@ struct ListPage {
     /// « Dossiers », ou « Espaces et dossiers » à la racine.
     folders_title: &'static str,
     sections: Vec<Section>,
+    /// Fichiers de la liste dont la vignette n'est pas encore là (« 3,7,12 »).
+    vignettes: String,
     suite: Option<Suite>,
     /// Compte neuf : une invitation, ni recherche ni filtres.
     neuf: bool,
@@ -854,6 +858,7 @@ pub async fn list(
                 kind: kind_label(&row.mime),
                 conversions: menu(tools, &row.mime, false),
                 thumb: row.thumb == 1,
+                vignette_attendue: tools && row.thumb == 0,
                 icon: icon_for(&row.mime),
                 picker: folders::picker_url("fichier", row.id, Some(&here)),
                 expires: row
@@ -1041,6 +1046,7 @@ pub async fn list(
             "Dossiers"
         },
         folders: folder_rows,
+        vignettes: vignettes_attendues(&sections),
         sections,
         suite,
         neuf,
@@ -3111,6 +3117,91 @@ pub fn parse_range(header: Option<&str>, total: u64) -> Wanted {
         (start, end) if total > 0 && start <= end && start < total => Wanted::Part(start, end),
         _ => Wanted::Unsatisfiable,
     }
+}
+
+/// Plus de vignettes que cela à la fois : le reste attend le prochain rechargement.
+const VIGNETTES_MAX: usize = 30;
+/// Une page ne redemande pas ses vignettes plus de ce nombre de fois (une par seconde).
+const VIGNETTES_ESSAIS: u32 = 120;
+
+/// Des numéros en adresse : « 3,7,12 ».
+fn virgules(ids: &[i64]) -> String {
+    ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// Les fichiers de la liste sans vignette.
+fn vignettes_attendues(sections: &[Section]) -> String {
+    let ids: Vec<i64> = sections
+        .iter()
+        .flat_map(|section| &section.rangees)
+        .filter_map(|rangee| match rangee {
+            Rangee::Fichier(f) if f.vignette_attendue => Some(f.id),
+            _ => None,
+        })
+        .take(VIGNETTES_MAX)
+        .collect();
+    virgules(&ids)
+}
+
+#[derive(Deserialize)]
+pub struct VignettesQuery {
+    ids: String,
+    /// Nombre de fois où la page les a déjà redemandées.
+    #[serde(default)]
+    n: u32,
+}
+
+/// `GET /files/thumbs?ids=3,7&n=0` : la liste redemande chaque seconde, d'un
+/// seul appel, les vignettes qui manquaient. Celles qui sont prêtes remplacent
+/// l'icône de leur ligne (`hx-swap-oob`) ; le suivi se redemande tant que
+/// l'une est en cours de fabrication, dans la limite de [`VIGNETTES_ESSAIS`].
+pub async fn thumbs(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(query): Query<VignettesQuery>,
+) -> AppResult<Response> {
+    let mut body = String::new();
+    let mut attendues = Vec::new();
+    for id in query
+        .ids
+        .split(',')
+        .filter_map(|id| id.parse::<i64>().ok())
+        .take(VIGNETTES_MAX)
+    {
+        // Comme la vignette elle-même : un fichier que le compte ne voit pas n'existe pas.
+        match voir(&state.db, ctx.user.id, id).await? {
+            Some(file) if file.thumb == 1 => {
+                // Même image que `files/_rangees.html`.
+                let _ = write!(
+                    body,
+                    r#"<img id="thumb-{id}" hx-swap-oob="outerHTML" class="file-thumb" src="/files/{id}/thumb" alt="" width="40" height="40" decoding="async">"#
+                );
+            }
+            Some(file) if file.thumb == 0 => attendues.push(id),
+            _ => {}
+        }
+    }
+    if !attendues.is_empty() {
+        // Rien à attendre pour une vignette sans tâche en file ni en cours.
+        attendues = sqlx::query_scalar(&format!(
+            "SELECT DISTINCT file_id FROM jobs
+              WHERE kind = 'thumbnail' AND status IN ('queued', 'running') AND file_id IN ({})",
+            virgules(&attendues)
+        ))
+        .fetch_all(&state.db)
+        .await?;
+    }
+    if attendues.is_empty() || query.n >= VIGNETTES_ESSAIS {
+        body.push_str(r#"<div id="thumb-poll" hidden></div>"#);
+    } else {
+        let _ = write!(
+            body,
+            r#"<div id="thumb-poll" hidden hx-get="/files/thumbs?ids={}&amp;n={}" hx-trigger="every 1s" hx-swap="outerHTML"></div>"#,
+            virgules(&attendues),
+            query.n + 1
+        );
+    }
+    Ok(axum::response::Html(body).into_response())
 }
 
 /// `GET /files/{id}/thumb` : la vignette de la liste.
