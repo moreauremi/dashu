@@ -262,7 +262,7 @@ impl Tools {
                     Media::Heic => load_heic(&input, dir)?,
                     _ => return Err(impossible()),
                 };
-                save_as(&image, &output, to)
+                save_as(image, &output, to)
             }
             (Conversion::Mp4, Media::Video) => {
                 let probe = probe(&input)?;
@@ -333,7 +333,7 @@ impl Tools {
             Media::Image => compress_image(&input, &output),
             Media::Audio | Media::Document => Err("Conversion impossible pour ce fichier.".into()),
             Media::Heic => save_jpeg(
-                &fit(load_heic(&input, dir)?, IMAGE_MAX_SIDE),
+                fit(load_heic(&input, dir)?, IMAGE_MAX_SIDE),
                 &output,
                 JPEG_QUALITY,
             ),
@@ -388,18 +388,16 @@ impl Tools {
                 image?
             }
         };
-        if let Some(preview) = &spec.preview {
-            save_jpeg(
-                &fit(image.clone(), PREVIEW_SIDE),
-                &dir.join(preview),
-                JPEG_QUALITY,
-            )?;
-        }
         save_jpeg(
-            &image.thumbnail(THUMB_SIDE, THUMB_SIDE),
+            image.thumbnail(THUMB_SIDE, THUMB_SIDE),
             &dir.join(&spec.output),
             75,
-        )
+        )?;
+        // En dernier : l'image est donnée, pas copiée (48 Mpx : 146 Mo).
+        if let Some(preview) = &spec.preview {
+            save_jpeg(fit(image, PREVIEW_SIDE), &dir.join(preview), JPEG_QUALITY)?;
+        }
+        Ok(())
     }
 
     fn video(&self, input: &Path, output: &Path, progress: &dyn Fn(u8)) -> Result<(), String> {
@@ -789,7 +787,7 @@ pub(crate) fn run_command(
 /// transparence posée sur du blanc, JPEG qualité 82.
 pub fn compress_image(input: &Path, output: &Path) -> Result<(), String> {
     save_jpeg(
-        &fit(load_image(input)?, IMAGE_MAX_SIDE),
+        fit(load_image(input)?, IMAGE_MAX_SIDE),
         output,
         JPEG_QUALITY,
     )
@@ -829,7 +827,7 @@ fn photo_reduite(photo: &Path, sortie: &Path, max_decodee: u64) -> Result<(), St
     let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
     encoder.set_pixel_density(PixelDensity::dpi(dpi as u16));
     encoder
-        .encode_image(&flatten_on_white(&image))
+        .encode_image(&flatten_on_white(image))
         .map_err(|_| "Photo impossible à réduire.".to_string())?;
     fs::write(sortie, jpeg).map_err(|_| "Photo impossible à écrire.".to_string())
 }
@@ -896,7 +894,7 @@ fn fit(image: DynamicImage, side: u32) -> DynamicImage {
 
 /// Image convertie, dans sa définition d'origine. Le JPEG perd la
 /// transparence (posée sur du blanc) ; PNG et WebP (sans perte) la gardent.
-pub fn save_as(image: &DynamicImage, output: &Path, to: Conversion) -> Result<(), String> {
+pub fn save_as(image: DynamicImage, output: &Path, to: Conversion) -> Result<(), String> {
     let format = match to {
         Conversion::Jpg => return save_jpeg(image, output, 90),
         Conversion::Png => ImageFormat::Png,
@@ -905,8 +903,8 @@ pub fn save_as(image: &DynamicImage, output: &Path, to: Conversion) -> Result<()
     };
     // Le WebP sans perte ne connaît que le RGB et le RGBA en 8 bits.
     let image = match image.color().has_alpha() {
-        true => DynamicImage::ImageRgba8(image.to_rgba8()),
-        false => DynamicImage::ImageRgb8(image.to_rgb8()),
+        true => DynamicImage::ImageRgba8(image.into_rgba8()),
+        false => DynamicImage::ImageRgb8(image.into_rgb8()),
     };
     let file =
         fs::File::create(output).map_err(|_| "Écriture du résultat impossible.".to_string())?;
@@ -915,7 +913,7 @@ pub fn save_as(image: &DynamicImage, output: &Path, to: Conversion) -> Result<()
         .map_err(|_| "Écriture du résultat impossible.".to_string())
 }
 
-fn save_jpeg(image: &DynamicImage, output: &Path, quality: u8) -> Result<(), String> {
+fn save_jpeg(image: DynamicImage, output: &Path, quality: u8) -> Result<(), String> {
     let rgb = flatten_on_white(image);
     let file =
         fs::File::create(output).map_err(|_| "Écriture du résultat impossible.".to_string())?;
@@ -926,11 +924,11 @@ fn save_jpeg(image: &DynamicImage, output: &Path, quality: u8) -> Result<(), Str
 }
 
 /// JPEG n'a pas de transparence : les zones transparentes deviennent blanches.
-fn flatten_on_white(image: &DynamicImage) -> RgbImage {
+fn flatten_on_white(image: DynamicImage) -> RgbImage {
     if !image.color().has_alpha() {
-        return image.to_rgb8();
+        return image.into_rgb8();
     }
-    let rgba = image.to_rgba8();
+    let rgba = image.into_rgba8();
     RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
         let [r, g, b, a] = rgba.get_pixel(x, y).0;
         let blend =
@@ -1009,7 +1007,7 @@ mod tests {
             (Conversion::Webp, ImageFormat::WebP),
         ] {
             let output = dir.join(format!("sortie.{}", to.key()));
-            save_as(&image, &output, to).unwrap();
+            save_as(image.clone(), &output, to).unwrap();
             let reader = ImageReader::open(&output)
                 .unwrap()
                 .with_guessed_format()
@@ -1019,7 +1017,7 @@ mod tests {
             let back = reader.decode().unwrap();
             assert_eq!((back.width(), back.height()), (300, 200), "{to:?}");
         }
-        assert!(save_as(&image, &dir.join("x.mp3"), Conversion::Mp3).is_err());
+        assert!(save_as(image, &dir.join("x.mp3"), Conversion::Mp3).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1345,7 +1343,7 @@ mod tests {
         let motif = RgbImage::from_fn(4000, 3000, |x, y| {
             Rgb([(x ^ y) as u8, (x / 7) as u8, (y / 5) as u8])
         });
-        save_jpeg(&DynamicImage::ImageRgb8(motif), &grande, JPEG_QUALITY).unwrap();
+        save_jpeg(DynamicImage::ImageRgb8(motif), &grande, JPEG_QUALITY).unwrap();
         let grande = fs::read(grande).unwrap();
         let photos: Vec<(String, &[u8])> = (1..=20)
             .map(|n| (format!("photo-a-{n:02}"), &grande[..]))
@@ -1399,7 +1397,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dashu-photos-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let large = DynamicImage::ImageRgba8(image::RgbaImage::new(2400, 300));
-        save_as(&large, &dir.join("large.webp"), Conversion::Webp).unwrap();
+        save_as(large, &dir.join("large.webp"), Conversion::Webp).unwrap();
         fs::rename(dir.join("large.webp"), dir.join("photo-a-01")).unwrap();
         fs::write(
             dir.join("photo-a-02"),
