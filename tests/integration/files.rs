@@ -227,6 +227,88 @@ async fn un_fichier_vide_est_accepte() {
     );
 }
 
+/// L'empreinte se calcule pendant la réception. Quoi qu'il arrive entre deux
+/// morceaux, celle de la base est celle du fichier rangé.
+#[tokio::test]
+async fn l_empreinte_est_juste_quoi_qu_il_arrive_entre_deux_morceaux() {
+    use sha2::{Digest, Sha256};
+
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/files?dossier=espace").await;
+    let content: Vec<u8> = (0..30_000u32).map(|i| (i % 251) as u8).collect();
+    let (a, b) = (10_000, 20_000);
+    let retenue = |id: &str| {
+        let empreintes = app.state.empreintes.lock().unwrap();
+        empreintes.get(id).map(|(octets, _)| *octets)
+    };
+
+    for cas in [
+        "un seul morceau",
+        "trois morceaux",
+        "morceau raté",
+        "serveur relancé",
+        "octets non enregistrés",
+        "base revenue en arrière",
+    ] {
+        let id = alice.start_upload(cas, content.len()).await.body;
+        let part = app.files_dir.join(".envois").join(format!("{id}.part"));
+        let mut debut = 0;
+        if cas != "un seul morceau" {
+            for (de, a) in [(0, a), (a, b)] {
+                let recu = alice.put_chunk(&id, de, &content[de..a], true).await;
+                assert_eq!(recu.status, StatusCode::OK, "{cas} : {}", recu.body);
+                assert_eq!(retenue(&id), Some(a as u64), "{cas}");
+            }
+            debut = b;
+        }
+        match cas {
+            // Le morceau déborde : ses octets sont retirés, l'empreinte d'avant reste.
+            "morceau raté" => {
+                let refus = alice.put_chunk(&id, b, &content, false).await;
+                assert_eq!(
+                    refus.status,
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "{}",
+                    refus.body
+                );
+                assert_eq!(part.metadata().unwrap().len(), b as u64);
+                assert_eq!(retenue(&id), Some(b as u64));
+            }
+            "serveur relancé" => app.state.empreintes.lock().unwrap().clear(),
+            // Coupure entre l'écriture d'un morceau et son enregistrement.
+            "octets non enregistrés" => {
+                let mut octets = std::fs::read(&part).unwrap();
+                octets.extend([9; 500]);
+                std::fs::write(&part, octets).unwrap();
+            }
+            "base revenue en arrière" => {
+                sqlx::query("UPDATE uploads SET received = ? WHERE id = ?")
+                    .bind(a as i64)
+                    .bind(&id)
+                    .execute(&app.state.db)
+                    .await
+                    .unwrap();
+                debut = a;
+            }
+            _ => {}
+        }
+        let fini = alice.put_chunk(&id, debut, &content[debut..], true).await;
+        assert_eq!(fini.status, StatusCode::CREATED, "{cas} : {}", fini.body);
+        assert_eq!(retenue(&id), None, "{cas}");
+
+        let fichier = fini.header("x-file-id");
+        let range = alice.get(&format!("/files/{fichier}/download")).await;
+        assert!(range.bytes == content, "{cas} : contenu");
+        let stored: String = sqlx::query_scalar("SELECT sha256 FROM files WHERE id = ?")
+            .bind(fichier)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        assert_eq!(stored, format!("{:x}", Sha256::digest(&content)), "{cas}");
+    }
+}
+
 #[tokio::test]
 async fn les_envois_abandonnes_sont_effaces() {
     let app = TestApp::new().await;

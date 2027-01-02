@@ -25,7 +25,7 @@ pub(crate) use acces::{
     remove_stored, voir,
 };
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -1568,6 +1568,29 @@ impl Drop for BusyGuard {
     }
 }
 
+/// Empreinte des octets déjà reçus d'un envoi, d'un morceau au suivant : leur
+/// nombre, et le calcul en cours. Perdue (redémarrage), ou si ce nombre n'est
+/// pas celui de la base et du disque, le fichier entier est relu à la fin
+/// ([`hash_file`]).
+pub type Empreintes = Arc<Mutex<HashMap<String, (u64, Sha256)>>>;
+/// Au-delà, on les oublie toutes : elles ne font que gagner du temps.
+const EMPREINTES_MAX: usize = 1000;
+
+fn retenir(empreintes: &Empreintes, id: &str, octets: u64, calcul: Sha256) {
+    let mut empreintes = empreintes.lock().unwrap_or_else(|e| e.into_inner());
+    if empreintes.len() >= EMPREINTES_MAX {
+        empreintes.clear();
+    }
+    empreintes.insert(id.to_string(), (octets, calcul));
+}
+
+fn reprendre(empreintes: &Empreintes, id: &str) -> Option<(u64, Sha256)> {
+    empreintes
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id)
+}
+
 fn too_large(max: u64) -> AppError {
     AppError::TooLarge(format!(
         "Fichier trop volumineux : {} au plus.",
@@ -1820,6 +1843,7 @@ pub(crate) async fn abandon_upload(state: &AppState, user: i64, id: &str) -> App
     if deleted == 0 {
         return Err(AppError::NotFound);
     }
+    reprendre(&state.empreintes, id);
     let _ = tokio::fs::remove_file(part_path(&files.dir, id)).await;
     Ok(())
 }
@@ -1870,9 +1894,17 @@ pub(crate) async fn receive(
     };
     // Coupure entre l'écriture d'un morceau et l'enregistrement en base : on
     // revient à ce que la base connaît.
-    if out.metadata().await?.len() != received {
+    let intact = out.metadata().await?.len() == received;
+    if !intact {
         out.set_len(received).await?;
     }
+    // Retirée d'ici : elle n'y revient que pour un nombre d'octets enregistré.
+    let avant = match reprendre(&state.empreintes, id) {
+        _ if received == 0 => Some(Sha256::new()),
+        Some((octets, calcul)) if intact && octets == received => Some(calcul),
+        _ => None,
+    };
+    let mut calcul = avant.clone();
 
     let room = (size - received).min(CHUNK_MAX_BYTES);
     // Quota : les octets sont comptés pendant la réception (jamais d'après
@@ -1893,7 +1925,7 @@ pub(crate) async fn receive(
         Some((_, left)) => room.min(left),
         None => room,
     };
-    let written = match append(body, &mut out, limit).await {
+    let written = match append(body, &mut out, limit, calcul.as_mut()).await {
         Ok(written) => written,
         Err(error) => {
             if let (Receive::TooLarge, Some((usage, left))) = (&error, quota_room)
@@ -1909,6 +1941,9 @@ pub(crate) async fn receive(
                 return Err(usage.full());
             }
             let _ = out.set_len(received).await;
+            if let Some(avant) = avant.filter(|_| received > 0) {
+                retenir(&state.empreintes, id, received, avant);
+            }
             return Err(match error {
                 Receive::TooLarge if room < CHUNK_MAX_BYTES => {
                     AppError::TooLarge("Le fichier est plus gros qu'annoncé.".into())
@@ -1935,10 +1970,15 @@ pub(crate) async fn receive(
         )
         .execute(&state.db)
         .await?;
+        if let Some(calcul) = calcul {
+            retenir(&state.empreintes, id, received, calcul);
+        }
         return Ok(Received::Partial(received));
     }
 
-    let file_id = finish(state, files, id, &upload.name, user, for_tools, site).await?;
+    let empreinte = calcul.map(|calcul| (received, calcul));
+    let recu = (upload.name.as_str(), empreinte);
+    let file_id = finish(state, files, id, recu, user, for_tools, site).await?;
     Ok(Received::Done(file_id))
 }
 
@@ -1948,16 +1988,20 @@ async fn finish(
     state: &AppState,
     files: &FilesConfig,
     id: &str,
-    name: &str,
+    (name, empreinte): (&str, Option<(u64, Sha256)>),
     user_id: i64,
     for_tools: bool,
     site: Option<&arrivee::Site>,
 ) -> AppResult<i64> {
     let part = part_path(&files.dir, id);
-    let sha256 = hash_file(part.clone())
-        .await
-        .context("empreinte d'un fichier reçu")?;
-    let size = tokio::fs::metadata(&part).await?.len() as i64;
+    let size = tokio::fs::metadata(&part).await?.len();
+    let sha256 = match empreinte {
+        Some((octets, calcul)) if octets == size => to_hex(&calcul.finalize()),
+        _ => hash_file(part.clone())
+            .await
+            .context("empreinte d'un fichier reçu")?,
+    };
+    let size = size as i64;
 
     let contenu = Contenu::nouveau();
     let key = contenu.cle();
@@ -2106,8 +2150,13 @@ impl From<std::io::Error> for Receive {
 }
 
 /// Ajoute le corps de la requête à `out`, au fil de l'eau, `room` octets au
-/// plus. Renvoie le nombre d'octets écrits.
-async fn append(mut body: Body, out: &mut tokio::fs::File, room: u64) -> Result<u64, Receive> {
+/// plus, et à l'empreinte en cours. Renvoie le nombre d'octets écrits.
+async fn append(
+    mut body: Body,
+    out: &mut tokio::fs::File,
+    room: u64,
+    mut empreinte: Option<&mut Sha256>,
+) -> Result<u64, Receive> {
     let mut written: u64 = 0;
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|_| Receive::Interrupted)?;
@@ -2119,6 +2168,9 @@ async fn append(mut body: Body, out: &mut tokio::fs::File, room: u64) -> Result<
             return Err(Receive::TooLarge);
         }
         out.write_all(&data).await?;
+        if let Some(empreinte) = &mut empreinte {
+            empreinte.update(&data);
+        }
     }
     out.flush().await?;
     Ok(written)
@@ -2217,6 +2269,10 @@ pub fn spawn_cleanup(state: AppState) {
                 && let Err(error) = cleanup_stale(&state.db, files).await
             {
                 tracing::warn!(error = format!("{error:#}"), "nettoyage des envois");
+            }
+            if let Some(files) = &state.config.files {
+                let mut empreintes = state.empreintes.lock().unwrap_or_else(|e| e.into_inner());
+                empreintes.retain(|id, _| part_path(&files.dir, id).exists());
             }
         }
     });

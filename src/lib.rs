@@ -109,6 +109,8 @@ pub struct AppState {
     pub microsoft: Option<Arc<MicrosoftOidc>>,
     /// Envois de fichiers dont un morceau est en train d'arriver.
     pub uploads_busy: files::Busy,
+    /// Empreinte en cours des envois en plusieurs morceaux.
+    pub empreintes: files::Empreintes,
     /// Sessions des notes ouvertes en direct (voir `notes::live`).
     pub live: Arc<notes::live::Live>,
     /// Pages de la messagerie ouvertes, par compte (`messagerie::live`).
@@ -228,6 +230,7 @@ impl AppState {
             google,
             microsoft,
             uploads_busy: Default::default(),
+            empreintes: Default::default(),
             live: Arc::default(),
             messages: Arc::default(),
             tableaux: Arc::default(),
