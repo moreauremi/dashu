@@ -55,6 +55,23 @@ async fn les_pages_sont_compressees_en_gzip_meme_si_le_navigateur_annonce_brotli
     assert_eq!(page.header("content-encoding"), "gzip");
 }
 
+/// Une police WOFF2 est déjà compressée : gzip n'y gagnerait presque rien et
+/// coûterait du processeur à chaque requête.
+#[tokio::test]
+async fn les_polices_ne_sont_pas_recompressees() {
+    let app = TestApp::new().await;
+    let mut visitor = app.client();
+    let page = visitor.get("/login").await;
+    let src = between(&page.body, "href=\"/static/fonts/inter-latin.", "\"").expect("police");
+    let police = visitor
+        .with_header("accept-encoding", "gzip, deflate, br")
+        .get(&format!("/static/fonts/inter-latin.{src}"))
+        .await;
+    assert_eq!(police.status, StatusCode::OK);
+    assert_eq!(police.header("content-type"), "font/woff2");
+    assert_eq!(police.header("content-encoding"), "");
+}
+
 #[tokio::test]
 async fn les_taches_ont_leurs_balises() {
     let app = TestApp::new().await;
